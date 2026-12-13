@@ -7,10 +7,13 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   CUSTOM_APP_SIGN_IN_PROMPT,
+  DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+  DesktopAppActivationPlatform,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
@@ -31,14 +34,22 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isElectron } from "~/env";
 import { usePrimarySettings } from "~/hooks/useSettings";
-import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useHandleNewThread, useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
 import { m } from "~/i18n/messages";
+import { randomUUID } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { customAppMenuState, customAppRecordId, localPreviewAvailable } from "./customApp.logic";
+import {
+  customAppMenuState,
+  customAppRecordId,
+  editWithAgentAvailable,
+  editWithAgentDraft,
+  localPreviewAvailable,
+} from "./customApp.logic";
 import {
   customAppsGithubAuth,
   customAppsGithubSignIn,
@@ -70,6 +81,66 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
       description: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+const isPlatform = Schema.is(DesktopAppActivationPlatform);
+
+function EditWithAgentItem({
+  environmentId,
+  appId,
+  appName,
+  disabled,
+  onBusy,
+}: {
+  environmentId: EnvironmentId;
+  appId: string;
+  appName: string;
+  disabled: boolean;
+  onBusy: (busy: boolean) => void;
+}) {
+  const gt = useGT();
+  const prepare = useAtomCommand(prepareCustomApp);
+  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
+  const workspace = useOpenLocalWorkspace();
+  const newThread = useNewThreadHandler();
+  const reason = !canPrepare
+    ? gt("This connection does not have permission to change custom apps")
+    : !workspace.ready
+      ? gt("This computer's server is not connected yet")
+      : null;
+  const run = async (platform: DesktopAppActivationPlatform) => {
+    // Prepare is idempotent: it returns the existing fork, so the draft binds to this exact app.
+    const prepared = await prepare({ environmentId, input: { appId } });
+    if (prepared._tag !== "Success") return reportFailure(prepared);
+    const response = await workspace.open(
+      {
+        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+        requestId: randomUUID(),
+        type: "open-workspace",
+        workspaceRoot: prepared.value.path,
+        platform,
+      },
+      (projectRef) => newThread(projectRef, editWithAgentDraft(appName, prepared.value.appPath)),
+    );
+    if (!response.ok) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not open the editing chat")),
+        description: response.message,
+      });
+    }
+  };
+  const edit = () => {
+    const platform = window.desktopBridge?.getClientPlatform();
+    if (disabled || reason || !isPlatform(platform)) return;
+    onBusy(true);
+    void run(platform).finally(() => onBusy(false));
+  };
+  return (
+    <MenuItem disabled={disabled || reason !== null} title={reason ?? undefined} onClick={edit}>
+      <T>Edit with agent</T>
+    </MenuItem>
+  );
 }
 
 function ResolveConflictsItem({
@@ -368,6 +439,15 @@ function CustomAppVersionSubmenu({
           >
             {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
           </MenuItem>
+        ) : null}
+        {editWithAgentAvailable(appId, record, hasLabsAccess) ? (
+          <EditWithAgentItem
+            environmentId={environmentId}
+            appId={appId}
+            appName={appName}
+            disabled={unavailable}
+            onBusy={setBusy}
+          />
         ) : null}
         {hasLabsAccess && record ? (
           <>

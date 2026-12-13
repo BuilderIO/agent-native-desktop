@@ -5,6 +5,8 @@ import {
   customAppMenuState,
   customAppRecordId,
   customAppUrl,
+  editWithAgentAvailable,
+  editWithAgentDraft,
   localPreviewAvailable,
 } from "./customApp.logic";
 
@@ -103,5 +105,38 @@ describe("custom app selection (local-only)", () => {
     expect(state.changesDisabledReason).toBe(state.customDisabledReason);
     expect(state.showSwitchToProduction).toBe(false);
     expect(state.conflicts).toEqual([]);
+  });
+});
+
+describe("Edit with agent", () => {
+  const appPath = "/synthetic/workspaces/tasks-2-fork/templates/tasks-2";
+
+  it("is offered only for a prepared app in the Labs workspace with Labs access", () => {
+    const tasks = { workspaceId: LABS_WORKSPACE_ID, appId: "tasks-2", catalogId: "tasks-2" };
+    expect(editWithAgentAvailable(customAppRecordId(tasks), record, true)).toBe(true);
+    expect(editWithAgentAvailable(customAppRecordId(tasks), record, false)).toBe(false);
+    expect(editWithAgentAvailable(customAppRecordId(tasks), undefined, true)).toBe(false);
+    expect(editWithAgentAvailable(customAppRecordId(tasks), baseRecord, true)).toBe(false);
+    const other = {
+      workspaceId: "someone-elses-workspace",
+      appId: "tasks-2",
+      catalogId: "tasks-2",
+    };
+    expect(editWithAgentAvailable(customAppRecordId(other), record, true)).toBe(false);
+  });
+
+  it("opens a supervised source draft bound to the prepared app without an app-data scope", () => {
+    const draft = editWithAgentDraft("Tasks", appPath);
+    expect(draft).toMatchObject({
+      fresh: true,
+      localSource: true,
+      envMode: "local",
+      startFromOrigin: false,
+    });
+    expect(draft).not.toHaveProperty("originApp");
+    expect(draft.prompt).toContain("Tasks");
+    expect(draft.prompt).toContain(appPath);
+    expect(draft.prompt).toMatch(/source code/i);
+    expect(draft.prompt).not.toContain("—");
   });
 });
