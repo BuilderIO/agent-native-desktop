@@ -1985,6 +1985,7 @@ function waitForWorkspaceAppGuest(entry: ShellAppEntry, visible = true, timeoutM
 
 async function readWorkspaceAppIdentity(
   entry: ShellAppEntry,
+  selectedCalendarOnly: boolean,
 ): Promise<ReturnType<typeof workspaceAppContext> | undefined> {
   const deadline = performance.now() + 3000;
   const environment = cacheEnvironment;
@@ -2012,7 +2013,7 @@ async function readWorkspaceAppIdentity(
   if (!guest?.executeJavaScript || environment !== cacheEnvironment) return;
   resolveWorkspaceAppPath(entry.url, guest.getURL?.());
   const context = (await guest.executeJavaScript(
-    `(${waitForWorkspaceAppContext.toString()})(() => (${workspaceAppContext.toString()})(), ${Math.max(0, deadline - performance.now())})`,
+    `(${waitForWorkspaceAppContext.toString()})(() => (${workspaceAppContext.toString()})(${selectedCalendarOnly}), ${Math.max(0, deadline - performance.now())})`,
   )) as ReturnType<typeof workspaceAppContext>;
   return environment === cacheEnvironment ? context : undefined;
 }
@@ -2100,7 +2101,7 @@ export async function readWorkspaceAppPane(
     );
   if (input.operation === "readContext") {
     try {
-      const context = await readWorkspaceAppIdentity(entry);
+      const context = await readWorkspaceAppIdentity(entry, input.selectedCalendarOnly === true);
       if (!context || !("calendarId" in context) || !context.calendarId)
         return fail("pane_not_available", "The Calendar guest has no signed-in own calendar.");
       return {

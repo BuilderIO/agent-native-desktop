@@ -174,6 +174,7 @@ export interface AppActionCaller {
 }
 
 interface ActionApproval {
+  readonly accountEmail?: string;
   readonly environmentId: string;
   readonly app: string;
   readonly tool: string;
@@ -1073,6 +1074,7 @@ const make = Effect.gen(function* () {
           .map((item) => ({
             id: item.id,
             kind: "desktop_action",
+            ...(item.accountEmail ? { accountEmail: item.accountEmail } : {}),
             app: item.app,
             tool: item.tool,
             arguments: item.arguments,
@@ -1173,6 +1175,49 @@ const make = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         prune(now);
         let resolvedArgs = args;
+        // A provider without a proven turn grant cannot bind a list to the visible
+        // account. Resolve it again on every retry, never from the per-app cache.
+        let calendarAccount: string | undefined;
+        if (
+          entry.app === "calendar" &&
+          tool === "list-events" &&
+          isTurnGrantAppEntry(entry) &&
+          !caller.turnGrant &&
+          caller.threadId &&
+          !(yield* readNoApprovals())
+        ) {
+          const selected = caller.resolveCalendarContext
+            ? yield* caller.resolveCalendarContext
+            : undefined;
+          if (
+            !Predicate.isObject(args) ||
+            !selected?.accountEmail ||
+            !/^[^@\s]+@[^@\s]+$/.test(selected.accountEmail) ||
+            !selected.connectionId ||
+            /[\s*]/.test(selected.connectionId) ||
+            (args.connectionId != null && args.connectionId !== selected.connectionId)
+          ) {
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "Open Calendar and select the account to review before listing events.",
+            });
+          }
+          if (
+            typeof args.from !== "string" ||
+            typeof args.to !== "string" ||
+            !Number.isFinite(Date.parse(args.from)) ||
+            !Number.isFinite(Date.parse(args.to)) ||
+            Date.parse(args.from) >= Date.parse(args.to) ||
+            args.cursor != null
+          ) {
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "Choose a specific start and end time for the Calendar review.",
+            });
+          }
+          calendarAccount = selected.accountEmail;
+          resolvedArgs = { ...args, connectionId: selected.connectionId };
+        }
         // create-event puts an event without calendarId on the account's primary calendar itself.
         if (
           entry.app === "calendar" &&
@@ -1213,11 +1258,12 @@ const make = Effect.gen(function* () {
           isTurnGrantAppEntry(entry) &&
           isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
         const gated =
-          !hostedReview &&
-          caller.serverIssuedInverse !== true &&
-          (appActionAsksThePerson(tool, snapshot) ||
-            appToolIsUndeclaredWrite(cachedDescription(entry)?.value.tools, tool)) &&
-          !(yield* readNoApprovals());
+          calendarAccount !== undefined ||
+          (!hostedReview &&
+            caller.serverIssuedInverse !== true &&
+            (appActionAsksThePerson(tool, snapshot) ||
+              appToolIsUndeclaredWrite(cachedDescription(entry)?.value.tools, tool)) &&
+            !(yield* readNoApprovals()));
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
             kind: "arguments_too_large",
@@ -1232,6 +1278,7 @@ const make = Effect.gen(function* () {
           connection.mcpUrl,
           tool,
           snapshot,
+          ...(calendarAccount ? [calendarAccount, entry.profileId, entry.url] : []),
         ]);
         let approval = actionApprovals.get(key);
         if (gated) {
@@ -1252,7 +1299,9 @@ const make = Effect.gen(function* () {
               app: entry.app,
               tool,
               threadId: caller.threadId,
-              arguments: snapshot,
+              // Replays use the original input. Never give an inferred connection ID to the model.
+              arguments: calendarAccount ? structuredClone(args) : snapshot,
+              ...(calendarAccount ? { accountEmail: calendarAccount } : {}),
               expiresAt: now + ACTION_APPROVAL_TTL_MS,
               state: "pending",
             };
