@@ -38,6 +38,13 @@ import {
   PreviewForwardedShortcut,
   MAX_KEYBINDINGS_COUNT,
 } from "@t3tools/contracts";
+import {
+  appOriginForProfile,
+  encodeAppProfileId,
+  LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
+} from "@agent-native/shell/appProfile";
+import { WebContentsView } from "electron";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -412,30 +419,64 @@ export const readAgentNativeAccount = DesktopIpc.makeIpcMethod({
     profileId,
     url,
   }) {
-    const origin = URL.canParse(url) ? new URL(url) : undefined;
-    // Only an app partition's own https origin may be asked; its cookies never leave that origin.
-    if (!profileId.startsWith("anapp-") || origin?.protocol !== "https:") {
+    // Only the built-in Dispatch pane can answer onboarding's account question.
+    if (
+      profileId !== encodeAppProfileId(LABS_WORKSPACE_ID, "dispatch") ||
+      url !== `${LABS_ORIGIN}/dispatch` ||
+      appOriginForProfile(profileId) !== LABS_ORIGIN
+    ) {
       return { status: "unavailable" } satisfies DesktopPreviewAccount;
     }
     const manager = yield* PreviewManager.PreviewManager;
     const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
-    return yield* Effect.promise(async (): Promise<DesktopPreviewAccount> => {
-      try {
-        const response = await session.fetch(
-          resolveWorkspaceAppPath(origin.href, "/_agent-native/auth/session"),
-          {
-            credentials: "include",
-            redirect: "error",
-            cache: "no-store",
-            signal: AbortSignal.timeout(5000),
+    const endpoint = resolveWorkspaceAppPath(url, "/_agent-native/auth/session");
+    // A main-process fetch has no top-level site, so Chromium omits partitioned app state.
+    // Load the read-only JSON endpoint as a first-party page, even after the sign-in pane closes.
+    return yield* Effect.acquireUseRelease(
+      Effect.try({
+        try: () =>
+          new WebContentsView({
+            webPreferences: {
+              session,
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              javascript: false,
+            },
+          }),
+        catch: () => "account-view-unavailable" as const,
+      }),
+      ({ webContents }) =>
+        Effect.tryPromise({
+          try: async (): Promise<DesktopPreviewAccount> => {
+            webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+            webContents.on("will-redirect", (event) => event.preventDefault());
+            webContents.on("will-navigate", (event) => event.preventDefault());
+            let status = 0;
+            webContents.on("did-navigate", (_event, target, code) => {
+              status = target === endpoint ? code : 0;
+            });
+            await webContents.loadURL(endpoint);
+            if (webContents.getURL() !== endpoint) return { status: "unavailable" };
+            if (status !== 200) return classifyAgentNativeSession(status, "");
+            const body: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
+              {
+                code: 'document.contentType === "application/json" ? document.body.innerText.slice(0, 65537) : ""',
+              },
+            ]);
+            return classifyAgentNativeSession(status, typeof body === "string" ? body : "");
           },
-        );
-        return classifyAgentNativeSession(response.status, await response.text());
-      } catch {
-        return { status: "unavailable" };
-      }
-    });
+          catch: () => "account-read-unavailable" as const,
+        }),
+      ({ webContents }) =>
+        Effect.sync(() => {
+          if (!webContents.isDestroyed()) webContents.close();
+        }),
+    ).pipe(
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => ({ status: "unavailable" }) satisfies DesktopPreviewAccount),
+    );
   }),
 });
 
