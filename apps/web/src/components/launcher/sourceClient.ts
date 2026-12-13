@@ -1,4 +1,4 @@
-import type { BlenderActionReply, BlenderStatus } from "./blenderClient";
+import type { BlenderStatus } from "./blenderClient";
 
 export type SourceMod = {
   version: 1;
@@ -112,7 +112,7 @@ type Reply = Partial<SourceStatus> & {
   path?: string;
   item?: SourceMod;
   blender?: BlenderStatus;
-  blenderResult?: BlenderActionReply;
+  blenderResult?: Record<string, unknown>;
 };
 const bridge = (
   globalThis as typeof globalThis & {

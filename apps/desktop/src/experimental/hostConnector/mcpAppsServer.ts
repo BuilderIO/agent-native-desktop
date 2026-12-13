@@ -271,7 +271,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       let launched = false;
       let status: unknown = null;
       if (appId === "blender") {
-        status = launchNative ? await blender.launch({ modEnabled: true }) : await blender.status();
+        status = launchNative
+          ? await blender.launch({ modEnabled: false })
+          : await blender.status();
         launched = launchNative;
       }
       const structured = {
