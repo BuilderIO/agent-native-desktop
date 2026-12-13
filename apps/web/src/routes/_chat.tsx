@@ -38,6 +38,7 @@ import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { m } from "~/i18n/messages";
+import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
@@ -99,15 +100,20 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
   return bridge.getPreviewConfig(environmentId, profileId);
 };
 
-function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
+function useAppAssistantMentions(
+  environmentId: EnvironmentId | null,
+  enabled: boolean,
+  editors: boolean,
+) {
   const navigate = useNavigate();
-  const activeEnvironmentId = enabled && isElectron ? environmentId : null;
+  const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
+  const activeEnvironmentId = (enabled || editors) && isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
   const deliver = useEffectEvent(
     async (
       appId: string,
       appKey: string,
-      { handle, source, deliveryId, prompt }: WorkspaceAppAssistantMention,
+      { handle, source, deliveryId, prompt, response }: WorkspaceAppAssistantMention,
     ) => {
       if (!activeEnvironmentId || readPrimaryEnvironmentId() !== activeEnvironmentId) return false;
       const { threadId } = await runPrimaryHttp(
@@ -128,6 +134,16 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
           ),
         ),
       );
+      if (appKey.startsWith("editor:")) {
+        if (response)
+          watchEditorAnswer(
+            { environmentId: activeEnvironmentId, threadId },
+            deliveryId,
+            response.signal,
+            response.send,
+          );
+        return true;
+      }
       rememberThreadApp(scopedThreadKey({ environmentId: activeEnvironmentId, threadId }), appKey);
       if (
         readPrimaryEnvironmentId() === activeEnvironmentId &&
@@ -146,14 +162,17 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
   useEffect(() => {
     if (!activeEnvironmentId || !state) return;
     const assistants = state.bots.flatMap((bot) =>
-      !bot.isDefault && bot.handle ? [{ handle: bot.handle, name: bot.name }] : [],
+      (!bot.isDefault || (editors && defaultEnabled)) && bot.handle
+        ? [{ handle: bot.handle, name: bot.name }]
+        : [],
     );
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
+      editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state]);
+  }, [activeEnvironmentId, state, enabled, editors, defaultEnabled]);
 }
 
 function ChatRouteLayout() {
@@ -210,7 +229,9 @@ function ChatRouteLayout() {
   useCustomWorkspaceApps(primaryEnvironmentId);
   useAppAssistantMentions(
     primaryEnvironmentId,
-    enabledStarterMods.includes(ASSISTANT_MENTIONS_MOD),
+    enabledStarterMods.includes(ASSISTANT_MENTIONS_MOD) &&
+      !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
+    launcher && !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
   );
 
   const visibleWorkspaceApp =

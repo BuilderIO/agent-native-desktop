@@ -1,3 +1,4 @@
+import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
   previousTurnText,
@@ -456,6 +457,8 @@ export function useComposerSend(input: ComposerSendInput) {
     source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
+    const sendingSelection =
+      source === "composer" && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
@@ -1051,6 +1054,7 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
+      { selectedItem: sendingSelection },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({

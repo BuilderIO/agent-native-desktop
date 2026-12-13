@@ -1,3 +1,4 @@
+import { attachEditorBridge } from "./editorBridge";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
@@ -88,6 +89,7 @@ function declined() {
 }
 
 type FrameProps = {
+  editorId: string;
   photo?: File | undefined;
   name: string;
   url: string;
@@ -95,11 +97,16 @@ type FrameProps = {
   appearance: "light" | "dark" | null | undefined;
 };
 
-export function EditorFrame({ photo, name, url, unified, appearance }: FrameProps) {
+export function EditorFrame({ editorId, photo, name, url, unified, appearance }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [load, setLoad] = useState(0);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
   const local = url === origin + "/";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer a fresh port only to the current loaded guest.
+  useLayoutEffect(() => {
+    const guest = frame.current?.contentWindow;
+    if (load && guest) return attachEditorBridge(guest, editorId, name, url);
+  }, [load, editorId, name, url]);
   const tabs = useFigcraftTabs();
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.

@@ -80,6 +80,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : (
                   <>
                     <EditorFrame
+                      editorId={app.id}
                       photo={photo}
                       name={app.name}
                       url={url}

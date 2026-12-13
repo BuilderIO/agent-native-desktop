@@ -1,6 +1,8 @@
+import { AppSelectionChip } from "./chat/AppSelectionChip";
 import { IS_AGENT_NATIVE } from "../branding";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
+  shellAppKey,
   ChatAppReopenButton,
   useWorkspaceApp,
   useWorkspaceAppMode,
@@ -4105,6 +4107,19 @@ export default function ChatView(props: ChatViewProps) {
                           aria-busy={queuedRunEdit.isSaving}
                         >
                           <div className="relative z-10">
+                            {!embedded &&
+                            composerMounted &&
+                            !queuedRunEdit.isEditing &&
+                            !activePendingApproval &&
+                            !activePendingUserInput &&
+                            (launcherChat || (workspaceAppMode === "panel" && workspaceApp)) ? (
+                              <AppSelectionChip
+                                key={routeThreadKey}
+                                scope={routeThreadKey}
+                                launcher={launcherChat}
+                                workspaceKey={workspaceApp ? shellAppKey(workspaceApp) : null}
+                              />
+                            ) : null}
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar
                                 provider={selectedProviderEntry ?? null}
