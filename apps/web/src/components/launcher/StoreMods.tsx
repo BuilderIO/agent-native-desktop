@@ -115,16 +115,11 @@ export function SourceMods({ query }: { readonly query: string }) {
         )
       : [];
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
-  if (
-    !paged &&
-    catalog !== "error" &&
-    query &&
-    !results.length &&
-    !title.toLowerCase().includes(query)
-  )
-    return null;
+  const noMatches = !!query && !results.length && catalog !== "error" && !offline;
+  // Keep Refresh reachable on an empty store without crowding matches from other sections.
+  const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   return (
-    <section className="space-y-4">
+    <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
       <div className="flex items-center gap-2">
         <AppTile app={t3App} small />
         <h2 className="mr-auto text-lg font-semibold tracking-tight">{title}</h2>
@@ -139,6 +134,11 @@ export function SourceMods({ query }: { readonly query: string }) {
           <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
         </Button>
       </div>
+      {noMatches && !loading && !syncing ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {gt("No results found.")}
+        </p>
+      ) : null}
       {offline ? (
         <p role="status" className="text-sm text-muted-foreground">
           {gt("Could not refresh team mods. Check your GitHub connection and team access.")}
