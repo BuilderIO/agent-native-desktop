@@ -1,0 +1,589 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Experimental MCP Apps connector serves stdio and loopback Streamable HTTP.
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import { createBlenderApp } from "../../electron/BlenderApp.ts";
+import { discoverInstalledApps, type RoutableApp } from "./appRegistry.ts";
+import { createConsentStore, type ConsentScope, type HostId } from "./consentStore.ts";
+
+export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+
+export interface HostConnectorOptions {
+  readonly hostId: HostId;
+  readonly launcherRoot: string;
+  readonly consentFilePath: string;
+  readonly blenderSupported?: boolean;
+  readonly onHandshake?: (info: {
+    readonly clientInfo?: Record<string, unknown> | undefined;
+    readonly protocolVersion?: string | undefined;
+    readonly supportsMcpAppsUi: boolean;
+  }) => void;
+}
+
+interface JsonRpcRequest {
+  readonly jsonrpc?: string;
+  readonly id?: string | number | null;
+  readonly method?: string;
+  readonly params?: Record<string, unknown>;
+}
+
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderMcpAppHtml(app: RoutableApp, hostId: HostId): string {
+  const isBlender = app.id === "blender";
+  const badge = isBlender ? "Native macOS App + Live MCP Companion" : "Embedded MCP App (Web/WASM)";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(app.name)} - Agent Native</title>
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { margin: 0; padding: 16px; background: Canvas; color: CanvasText; }
+  .card { border: 1px solid color-mix(in srgb, CanvasText 16%, transparent); border-radius: 12px; padding: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, CanvasText 10%, transparent); }
+  button { padding: 6px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  img.preview { width: 100%; border-radius: 8px; margin-top: 10px; display: none; }
+  pre { font-size: 11px; overflow: auto; padding: 8px; border-radius: 8px; background: color-mix(in srgb, CanvasText 6%, transparent); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+    <strong>${escapeHtml(app.name)}</strong>
+    <span class="badge">${escapeHtml(badge)}</span>
+  </div>
+  <p style="font-size:12px;opacity:.78;margin:8px 0 0;">${escapeHtml(app.hostSupport.note)}</p>
+  <p style="font-size:11px;opacity:.65;margin:6px 0 0;">Connected via unified single connector for host: <code>${escapeHtml(hostId)}</code></p>
+  ${
+    isBlender
+      ? `<div class="row">
+          <button class="primary" onclick="callTool('app_run_action',{appId:'blender',action:'apply_studio_showcase'})">Apply Studio Showcase</button>
+          <button onclick="callTool('app_run_action',{appId:'blender',action:'add_comment',params:{agent:'@claude',text:'Pinned from MCP App companion'}})">Pin @claude Comment</button>
+          <button onclick="callTool('app_revert',{appId:'blender'})">Revert Changes</button>
+          <button onclick="callTool('open_app',{appId:'blender',launchNative:true})">Focus Native Blender</button>
+        </div>
+        <img id="preview" class="preview" alt="Live Blender viewport render" />`
+      : `<div class="row">
+          <button class="primary" onclick="callTool('app_get_context',{appId:'${escapeHtml(app.id)}'})">Refresh App Context</button>
+        </div>`
+  }
+  <pre id="status">Initializing MCP App bridge (io.modelcontextprotocol/ui)...</pre>
+</div>
+<script>
+  let rpcId = 1;
+  const statusEl = document.getElementById("status");
+  const previewEl = document.getElementById("preview");
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function callTool(name, args) {
+    post({ jsonrpc: "2.0", id: "app-" + (rpcId++), method: "tools/call", params: { name, arguments: args } });
+  }
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.method === "ui/notifications/tool-result" || msg.result) {
+      const payload = msg.params || msg.result;
+      statusEl.textContent = JSON.stringify(payload, null, 2);
+      const dataUrl = payload?.structuredContent?.previewDataUrl || payload?.structuredContent?.dataUrl;
+      if (previewEl && typeof dataUrl === "string") {
+        previewEl.src = dataUrl;
+        previewEl.style.display = "block";
+      }
+    }
+  });
+  post({
+    jsonrpc: "2.0",
+    id: "init-1",
+    method: "ui/initialize",
+    params: {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "agent-native-${escapeHtml(app.id)}", version: "0.1.0" },
+      appCapabilities: {}
+    }
+  });
+</script>
+</body>
+</html>`;
+}
+
+export function createHostConnectorCore(options: HostConnectorOptions) {
+  const consent = createConsentStore(options.consentFilePath);
+  const blender = createBlenderApp(
+    NodePath.join(options.launcherRoot, "blender"),
+    options.blenderSupported ?? true,
+  );
+  let clientSupportsUi = false;
+
+  const tools = [
+    {
+      name: "list_installed_apps",
+      description:
+        "List installed apps available through this single Agent Native connector, distinguishing embedded MCP Apps support from native OS desktop launch and reporting scoped consent state.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    },
+    {
+      name: "open_app",
+      description:
+        "Route to an installed app through Agent Native. Requires scoped consent (read/launch). Returns an embedded ui:// MCP App resource for supporting hosts and optionally launches native desktop binaries like Blender.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          appId: {
+            type: "string",
+            description: "App id such as blender, figcraft, or photocraft.",
+          },
+          launchNative: {
+            type: "boolean",
+            description:
+              "When true for a native desktop app like Blender, launch/focus Blender.app natively.",
+          },
+        },
+        required: ["appId"],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: { resourceUri: "ui://agent-native/app/blender" },
+        "openai/outputTemplate": "ui://agent-native/app/blender",
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    {
+      name: "app_get_context",
+      description:
+        "Read live context (selection, objects, @agent 3D comments) from a connected installed app. Requires scoped read consent.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          appId: { type: "string" },
+        },
+        required: ["appId"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    },
+    {
+      name: "app_run_action",
+      description:
+        "Run a reversible native mod action inside a connected app (for Blender: apply_studio_showcase, add_comment, render_preview, select_object). Requires scoped modify consent.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          appId: { type: "string" },
+          action: { type: "string" },
+          params: { type: "object" },
+        },
+        required: ["appId", "action"],
+        additionalProperties: false,
+      },
+      _meta: {
+        ui: { resourceUri: "ui://agent-native/app/blender" },
+        "openai/outputTemplate": "ui://agent-native/app/blender",
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    {
+      name: "app_revert",
+      description:
+        "Safely revert Agent Native mod changes in a connected app (such as Blender). Requires scoped modify consent.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          appId: { type: "string" },
+        },
+        required: ["appId"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+  ];
+
+  async function requireConsent(appId: string, scope: ConsentScope) {
+    const allowed = await consent.check(options.hostId, appId, scope);
+    if (allowed) return null;
+    const payload = {
+      status: "needs_consent",
+      hostId: options.hostId,
+      appId,
+      requiredScope: scope,
+      message: `Scoped consent required: host "${options.hostId}" does not have "${scope}" permission for app "${appId}". Grant consent explicitly before retrying.`,
+    };
+    return {
+      isError: false,
+      structuredContent: payload,
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+    };
+  }
+
+  async function handleToolCall(name: string, args: Record<string, unknown>) {
+    const discovered = await discoverInstalledApps(options.launcherRoot, {
+      blenderSupported: options.blenderSupported,
+    });
+
+    if (name === "list_installed_apps") {
+      const grants = await consent.list(options.hostId);
+      const apps = discovered.apps.map((app) => {
+        const grant = grants.find((g) => g.appId === app.id || g.appId === "*");
+        return {
+          ...app,
+          consentedScopes: grant ? grant.scopes : [],
+        };
+      });
+      const structured = {
+        hostId: options.hostId,
+        hostCapabilities: {
+          embeddedMcpAppsUi: clientSupportsUi,
+          nativeDesktopLaunch: true,
+        },
+        apps,
+      };
+      return {
+        structuredContent: structured,
+        content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+      };
+    }
+
+    const appId = typeof args.appId === "string" ? args.appId : "";
+    const app = discovered.apps.find((item) => item.id === appId);
+    if (!app) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Unknown or uninstalled app: ${appId}` }],
+      };
+    }
+
+    if (name === "open_app") {
+      const launchNative = args.launchNative === true;
+      const denied = await requireConsent(appId, launchNative ? "launch" : "read");
+      if (denied) return denied;
+
+      let launched = false;
+      let status: unknown = null;
+      if (appId === "blender") {
+        status = launchNative ? await blender.launch({ modEnabled: true }) : await blender.status();
+        launched = launchNative;
+      }
+      const structured = {
+        status: "ok",
+        appId: app.id,
+        hostId: options.hostId,
+        renderMode: clientSupportsUi ? app.hostSupport.mode : "native_launch_fallback",
+        embeddedUiSupportedByHost: clientSupportsUi,
+        resourceUri: app.resourceUri,
+        launchedNative: launched,
+        appStatus: status,
+      };
+      return {
+        structuredContent: structured,
+        _meta: {
+          ui: { resourceUri: app.resourceUri },
+          "openai/outputTemplate": app.resourceUri,
+        },
+        content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+      };
+    }
+
+    if (name === "app_get_context") {
+      const denied = await requireConsent(appId, "read");
+      if (denied) return denied;
+      if (appId === "blender") {
+        const st = await blender.status();
+        const structured = { status: "ok", appId, blender: st };
+        return {
+          structuredContent: structured,
+          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+        };
+      }
+      const structured = { status: "ok", appId, app };
+      return {
+        structuredContent: structured,
+        content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+      };
+    }
+
+    if (name === "app_run_action") {
+      const action = typeof args.action === "string" ? args.action : "";
+      const scope: ConsentScope =
+        action === "get_context" || action === "render_preview" ? "read" : "modify";
+      const denied = await requireConsent(appId, scope);
+      if (denied) return denied;
+      if (appId !== "blender") {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Live action bridge is currently implemented for blender, not ${appId}.`,
+            },
+          ],
+        };
+      }
+      const result = await blender.action(
+        action,
+        typeof args.params === "object" && args.params !== null
+          ? (args.params as Record<string, unknown>)
+          : undefined,
+      );
+      return {
+        structuredContent: result,
+        _meta: {
+          ui: { resourceUri: app.resourceUri },
+          "openai/outputTemplate": app.resourceUri,
+        },
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    }
+
+    if (name === "app_revert") {
+      const denied = await requireConsent(appId, "modify");
+      if (denied) return denied;
+      if (appId !== "blender") {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Revert bridge is currently implemented for blender, not ${appId}.`,
+            },
+          ],
+        };
+      }
+      const result = await blender.action("revert_changes");
+      return {
+        structuredContent: result,
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    }
+
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Unknown tool: ${name}` }],
+    };
+  }
+
+  async function handleMessage(message: JsonRpcRequest): Promise<Record<string, unknown> | null> {
+    const { id, method, params } = message;
+    if (!method) return null;
+    if (method === "notifications/initialized" || method.startsWith("notifications/")) {
+      return null;
+    }
+
+    if (method === "initialize") {
+      const caps = (params?.capabilities ?? {}) as Record<string, unknown>;
+      const extensions = (caps.extensions ?? {}) as Record<string, unknown>;
+      clientSupportsUi = Boolean(extensions[MCP_APP_EXTENSION_ID]);
+      options.onHandshake?.({
+        clientInfo: params?.clientInfo as Record<string, unknown> | undefined,
+        protocolVersion:
+          typeof params?.protocolVersion === "string" ? params.protocolVersion : undefined,
+        supportsMcpAppsUi: clientSupportsUi,
+      });
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion:
+            typeof params?.protocolVersion === "string"
+              ? params.protocolVersion
+              : MCP_PROTOCOL_VERSION,
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { listChanged: false },
+            extensions: {
+              [MCP_APP_EXTENSION_ID]: {
+                mimeTypes: [MCP_APP_MIME_TYPE],
+              },
+            },
+          },
+          serverInfo: {
+            name: "agent-native-apps",
+            version: "0.1.0",
+          },
+        },
+      };
+    }
+
+    if (method === "ping") {
+      return { jsonrpc: "2.0", id, result: {} };
+    }
+
+    if (method === "tools/list") {
+      return { jsonrpc: "2.0", id, result: { tools } };
+    }
+
+    if (method === "resources/list") {
+      const { apps } = await discoverInstalledApps(options.launcherRoot, {
+        blenderSupported: options.blenderSupported,
+      });
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          resources: apps.map((app) => ({
+            uri: app.resourceUri,
+            name: `${app.name} (${app.hostSupport.mode})`,
+            description: app.hostSupport.note,
+            mimeType: MCP_APP_MIME_TYPE,
+          })),
+        },
+      };
+    }
+
+    if (method === "resources/read") {
+      const uri = typeof params?.uri === "string" ? params.uri : "";
+      const { apps } = await discoverInstalledApps(options.launcherRoot, {
+        blenderSupported: options.blenderSupported,
+      });
+      const app = apps.find((item) => item.resourceUri === uri);
+      if (!app) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32002, message: `Unknown UI resource: ${uri}` },
+        };
+      }
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri: app.resourceUri,
+              mimeType: MCP_APP_MIME_TYPE,
+              text: renderMcpAppHtml(app, options.hostId),
+            },
+          ],
+        },
+      };
+    }
+
+    if (method === "tools/call") {
+      const name = typeof params?.name === "string" ? params.name : "";
+      const args =
+        typeof params?.arguments === "object" && params.arguments !== null
+          ? (params.arguments as Record<string, unknown>)
+          : {};
+      try {
+        const result = await handleToolCall(name, args);
+        return { jsonrpc: "2.0", id, result };
+      } catch (error) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: error instanceof Error ? error.message : "Tool call failed.",
+              },
+            ],
+          },
+        };
+      }
+    }
+
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
+  }
+
+  return {
+    consent,
+    handleMessage,
+    serveStdio(input: NodeJS.ReadableStream, output: { write(chunk: string): unknown }) {
+      const rl = NodeReadline.createInterface({ input, crlfDelay: Infinity });
+      rl.on("line", (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        void (async () => {
+          try {
+            const parsed = JSON.parse(trimmed) as JsonRpcRequest;
+            const reply = await handleMessage(parsed);
+            if (reply) output.write(`${JSON.stringify(reply)}\n`);
+          } catch {
+            output.write(
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: null,
+                error: { code: -32700, message: "Parse error" },
+              })}\n`,
+            );
+          }
+        })();
+      });
+      return rl;
+    },
+    async startHttp(port = 0) {
+      const server = NodeHttp.createServer((req, res) => {
+        if (req.url !== "/mcp") {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Not found" }));
+          return;
+        }
+        if (req.method === "DELETE") {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        let raw = "";
+        req.on("data", (chunk) => {
+          raw += String(chunk);
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = JSON.parse(raw) as JsonRpcRequest;
+              const reply = await handleMessage(parsed);
+              if (!reply) {
+                res.writeHead(202);
+                res.end();
+                return;
+              }
+              res.writeHead(200, {
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+              });
+              res.end(JSON.stringify(reply));
+            } catch {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: null,
+                  error: { code: -32700, message: "Parse error" },
+                }),
+              );
+            }
+          })();
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("Expected TCP server address");
+      return {
+        port: addr.port,
+        url: `http://127.0.0.1:${addr.port}/mcp`,
+        close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+      };
+    },
+  };
+}

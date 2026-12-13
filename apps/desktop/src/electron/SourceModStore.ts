@@ -186,9 +186,10 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
     async exportFile(input: SourceMod) {
       const mod = validate(input);
       const file = await save(filename(mod));
-      if (!file) return;
+      if (!file) return false;
       await directory(NodePath.dirname(file));
       await writeNew(file, mod);
+      return true;
     },
     async importFile() {
       const file = await open();

@@ -12,7 +12,28 @@ Enable **Settings → Labs → App launcher** on an Apple silicon Mac. Open the 
 
 For PhotoCraft, try `canvas { outline: 6px solid blue !important; outline-offset: -6px; }`. The canvas sets an inline outline reset and fills the viewport. Check that the outline appears inside all four edges.
 
+## Share a mod with the public catalog
+
+Anyone can propose a mod. No team account, token or GitHub CLI is needed, and the app never publishes anything itself.
+
+1. Make and keep a change, then choose **Share mod → Submit for review**.
+2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
+3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
+
+The curated starter set lives under `community-mods/t3/<base>/` in that repository, a directory owned by CODEOWNERS. Its `main` branch is protected: changes land only by a reviewer-approved pull request. **Mod Store → Refresh T3 mods** reads that folder anonymously over HTTPS, checks every file against the Git tree and the mod format, and lists only what is on `main`. An open pull request is never listed.
+
+Reviewers use the same checklist as below, on the exact pull request head:
+
+- One new `community-mods/t3/<base>/*.t3mod.json` file and nothing else.
+- Run the patch in an isolated profile with no personal accounts: read the whole diff, including new files, for secrets, network calls, unexpected data access and unrelated changes.
+- Build the preview and check the changed screen, then Keep, relaunch and **Roll back**.
+- Merge to accept. Close to reject. The contributor keeps their own file and fork.
+
+Until `community-mods/t3` exists on `main`, Refresh says "The public mod catalog is not published yet." and Submit still saves the file.
+
 ## Review a private submission
+
+Reviewers can opt in to the private queue by launching the app with `AGENT_NATIVE_PRIVATE_MOD_CATALOG=1` and a GitHub CLI signed into a team account. Without it, the app never runs `gh` or reads the signed-in account.
 
 1. **Submit for review** opens a proposal in the [private team review queue](https://github.com/BuilderIO/mod-anything/pulls?q=is%3Apr+is%3Aopen+head%3Amods%2Ft3-). An authorized reviewer checks the complete diff, including new files, for secrets, unexpected data access and unrelated changes. Preview runs contributor code. Use an isolated profile with no personal accounts and only build changes you trust.
 2. Confirm one new JSON file under `reviewed/t3/<base>/<id>.t3mod.json`. The [catalog](../../apps/desktop/src/electron/ModCatalog.ts) derives the ID from SHA-256 of the base followed by the patch. Review and test the exact proposed head. Close to reject or merge to accept. Any public distribution needs separate human approval.

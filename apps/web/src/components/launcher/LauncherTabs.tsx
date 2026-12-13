@@ -27,6 +27,7 @@ import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
   isLocalApp,
+  isNativeApp,
   setEditor,
   toggleDrawer,
   toggleEditorChat,
@@ -72,7 +73,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsChat = current !== undefined && !isLocalApp(current);
+  const supportsChat = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
   const supportsMods =
     supportsChat &&
     (current.id === "t3" || (!!current.web && !tabs.find((t) => t.app.id === current.id)?.photo));

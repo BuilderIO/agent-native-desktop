@@ -4,7 +4,8 @@ import { useGT } from "gt-react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { canMatchTheme, isLocalApp, useLibrary } from "./library";
+import { canMatchTheme, isLocalApp, isNativeApp, useLibrary } from "./library";
+import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { EditorStyles } from "./EditorStyles";
 import { hasSource } from "./sourceClient";
@@ -64,6 +65,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     url={url}
                     chatVisible={active === app.id && panel === "chat"}
                   />
+                ) : isNativeApp(app) ? (
+                  <BlenderSurface />
                 ) : app.id === "t3" ? (
                   <T3Editor
                     visible={show && active === app.id}

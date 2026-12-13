@@ -28,6 +28,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppTile, FeatureArt } from "./StoreArt";
+import { BlenderDetailMods } from "./BlenderSurface";
 import { SourceUpdate } from "./SourceUpdate";
 import { EditorMods, SourceMods, StoreMods } from "./StoreMods";
 import {
@@ -36,6 +37,7 @@ import {
   clearError,
   editors,
   isLocalApp,
+  isNativeApp,
   openLocalApp,
   readLocalApps,
   startLocalApp,
@@ -145,7 +147,7 @@ function AppAction({
         <ExternalLinkIcon className="size-3" />
       </a>
     );
-  const open = !!installed || (!localPackage(app) && app.id !== t3App.id);
+  const open = !!installed || (!localPackage(app) && !isNativeApp(app) && app.id !== t3App.id);
   const action = open ? gt("Open") : gt("Get");
   return (
     <Button
@@ -293,6 +295,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const running = tabs.some((t) => t.app.id === app.id);
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
+  const nativeApp = isNativeApp(app);
   async function remove() {
     if (
       await requestConfirmDialog(
@@ -336,15 +339,19 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
             ? canLaunch(app)
               ? gt("Mods")
               : gt("Requires Agent Native on an Apple silicon Mac")
-            : localPackage(app)
-              ? gt("Desktop download · {version}", {
-                  version: installed?.version ?? app.web!.version,
-                })
-              : app.url
-                ? gt("Hosted app")
-                : app.web
-                  ? gt("Requires Agent Native desktop")
-                  : gt("Source only")}
+            : nativeApp
+              ? canLaunch(app)
+                ? gt("Native desktop app · {version}", { version: installed?.version ?? "5.3.1" })
+                : gt("Requires Agent Native on an Apple silicon Mac")
+              : localPackage(app)
+                ? gt("Desktop download · {version}", {
+                    version: installed?.version ?? app.web!.version,
+                  })
+                : app.url
+                  ? gt("Hosted app")
+                  : app.web
+                    ? gt("Requires Agent Native desktop")
+                    : gt("Source only")}
         </span>
         <a
           className="ml-auto inline-flex items-center gap-1 hover:underline"
@@ -358,6 +365,8 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
       </div>
       {sourceApp && canLaunch(app) ? (
         <SourceMods query="" />
+      ) : nativeApp && canLaunch(app) ? (
+        <BlenderDetailMods />
       ) : localPackage(app) ? (
         <section className="space-y-4">
           <Title>{gt("Mods for {name}", { name: app.name })}</Title>
