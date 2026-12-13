@@ -39,6 +39,7 @@ import {
 } from "./T3ModCard";
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
+import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -222,7 +223,7 @@ export function T3Editor({
     const reply = await source({ action: "review" });
     return !setupInterrupted(reply) && matchesDraft(reply.patch ?? "", expected);
   }
-  function edit(mod?: SourceMod) {
+  function edit(mod?: Pick<SourceMod, "name" | "instructions">) {
     return run(
       gt("Preparing T3…"),
       async () => {
@@ -630,6 +631,9 @@ export function T3Editor({
                             ) : null}
                           </div>
                         ) : null}
+                        {!status.updatePending && (
+                          <SourceModIdeas appId="t3" onChoose={(idea) => void edit(idea)} />
+                        )}
                         <div className="divide-y divide-border/70">
                           {catalog.mods?.map((mod) => (
                             <T3ModCard
