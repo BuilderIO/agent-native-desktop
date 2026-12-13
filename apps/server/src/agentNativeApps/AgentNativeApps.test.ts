@@ -215,7 +215,7 @@ describe("Labs app catalog", () => {
 });
 
 describe("injected app schemas", () => {
-  it.effect("binds a Calendar list review to the live connection, exact inputs and one use", () =>
+  it.effect.each([false, true])("binds a Calendar list review (turn grant %s)", (proven) =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const app = { ...entry, url: entry.url + "/calendar-2" };
@@ -224,10 +224,23 @@ describe("injected app schemas", () => {
         sent.push(JSON.parse(String(init?.body)).params.arguments);
         return response(success);
       });
-      const input = { from: "2026-12-13T23:00:00Z", to: "2026-12-13T23:01:00Z", format: "summary" };
+      const input = {
+        from: "2026-12-13T23:00:00Z",
+        to: "2026-12-13T23:01:00Z",
+        format: "summary",
+      };
       let active = "selected";
+      let grantsRequested = 0;
       const scoped = {
         ...caller,
+        ...(proven
+          ? {
+              turnGrant: Effect.sync(() => {
+                grantsRequested++;
+                return { id: "turn-grant", isValid: Effect.succeed(true) };
+              }),
+            }
+          : {}),
         resolveCalendarContext: Effect.sync(() =>
           active
             ? { calendarId: "primary", accountEmail: "qa@example.test", connectionId: active }
@@ -244,7 +257,12 @@ describe("injected app schemas", () => {
         caller.environmentId,
       );
       expect(pending).toMatchObject([
-        { id: first!.id, accountEmail: "qa@example.test", tool: "list-events", arguments: input },
+        {
+          id: first!.id,
+          accountEmail: "qa@example.test",
+          tool: "list-events",
+          arguments: input,
+        },
       ]);
       const decision = {
         id: first!.id,
@@ -280,10 +298,15 @@ describe("injected app schemas", () => {
       ).toBe("unavailable");
       expect((yield* read({ ...input, to: "2026-12-13T23:02:00Z" })).actionApproval).toBeDefined();
       expect(sent).toEqual([]);
+      expect(grantsRequested).toBe(0);
       yield* read();
       expect(sent).toEqual([{ ...input, connectionId: "selected" }]);
       expect((yield* read()).actionApproval).toBeDefined();
       expect(sent).toHaveLength(1);
+      expect(grantsRequested).toBe(proven ? 1 : 0);
+      expect(
+        new Headers(_outbound.mock.calls[0]?.[1]?.headers).has("x-agent-native-turn-grant"),
+      ).toBe(proven);
     }).pipe(Effect.provide(testLayer)),
   );
 
