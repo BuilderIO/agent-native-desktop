@@ -2129,13 +2129,35 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect.each([
     { runtimeMode: "full-access", turnIdKind: "present" },
     { runtimeMode: "auto-accept-edits", turnIdKind: "null" },
+    { runtimeMode: "approval-required", turnIdKind: "present" },
   ] as const)(
     "handles MCP access approvals in $runtimeMode with a $turnIdKind turn id",
     ({ runtimeMode, turnIdKind }) =>
       Effect.gen(function* () {
         const nativeThreadId = "mcp-approval-thread";
         const nativeTurnId = "mcp-approval-turn";
-        const prompt = "Read the dashboard in Chrome.";
+        const workspace = runtimeMode === "approval-required";
+        const prompt = workspace ? "Read today's calendar." : "Read the dashboard in Chrome.";
+        const access = workspace
+          ? {
+              serverName: "t3-code",
+              message: 'Allow the t3-code MCP server to run tool "agent_native_app_call"?',
+              _meta: {
+                codex_approval_kind: "mcp_tool_call",
+                tool_name: "agent_native_app_call",
+                tool_params: { app: "calendar", tool: "list-calendar-events", arguments: {} },
+              },
+              requestedSchema: { type: "object", properties: {} },
+            }
+          : {
+              serverName: "browser",
+              message: "Allow ChatGPT to use Google Chrome?",
+              requestedSchema: {
+                type: "object",
+                properties: { approval: { type: "string", enum: ["once", "always"] } },
+                required: ["approval"],
+              },
+            };
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
@@ -2148,10 +2170,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 ...(runtimeMode === "full-access"
                   ? {}
                   : {
-                      turnPolicy: {
-                        approvalPolicy: "on-request",
-                        sandboxPolicy: { type: "workspaceWrite" },
-                      },
+                      turnPolicy: workspace
+                        ? { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } }
+                        : {
+                            approvalPolicy: "on-request",
+                            sandboxPolicy: { type: "workspaceWrite" },
+                          },
                     }),
               }),
               {
@@ -2162,20 +2186,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   params: {
                     threadId: nativeThreadId,
                     turnId: turnIdKind === "null" ? null : nativeTurnId,
-                    serverName: "browser",
                     mode: "form",
-                    message: "Allow ChatGPT to use Google Chrome?",
-                    requestedSchema: {
-                      type: "object",
-                      properties: { approval: { type: "string", enum: ["once", "always"] } },
-                      required: ["approval"],
-                    },
+                    ...access,
                   },
                 },
               },
               {
                 type: "expect_outbound",
-                frame: { id: 0, result: { action: "accept", content: { approval: "once" } } },
+                frame: {
+                  id: 0,
+                  result: { action: "accept", content: workspace ? {} : { approval: "once" } },
+                },
               },
               {
                 type: "emit_inbound",
@@ -2229,10 +2250,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ? [event.turnItem]
             : [],
         );
-        assert.deepEqual(
-          approvals.map((approval) => [approval.threadId, approval.appName, approval.prompt]),
-          [[harness.threadId, "Google Chrome", "Allow ChatGPT to use Google Chrome?"]],
-        );
+        assert.lengthOf(approvals, 1);
+        assert.equal(approvals[0]?.threadId, harness.threadId);
+        assert.equal(approvals[0]?.appName, workspace ? "calendar" : "Google Chrome");
+        assert.equal(approvals[0]?.prompt, access.message);
+        assert.equal(approvals[0]?.reason, workspace ? "list-calendar-events" : undefined);
         yield* harness.runtime.respondToRuntimeRequest({
           requestId: request.id,
           decision: "accept",
