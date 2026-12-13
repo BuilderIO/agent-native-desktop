@@ -171,13 +171,18 @@ describe("workspace app guides", () => {
     const context = buildAppGuideContext([docs, tasks]);
     expect(context.text).toContain("currentPage.id");
     expect(context.text).toContain("update-content-page");
-    expect(context.text).toContain("unchecked TipTap taskList");
+    expect(context.text).toContain("agent_native_app_call");
+    expect(context.text).toContain(
+      "append-content-checklist {pageId,expectedTitle:title,expectedBodyRevision:bodyRevision,tasks:string[]}",
+    );
+    expect(context.text).toContain("unchecked item with stated owners and dates");
     expect(context.text).toContain("Tasks only when named as the destination and available");
     expect(context.deliveredTools).toContainEqual({
       app: "content",
       tools: [
         "view-screen",
         "get-content-page",
+        "append-content-checklist",
         "update-content-page",
         "create-content-page",
         "navigate",
@@ -189,6 +194,8 @@ describe("workspace app guides", () => {
     );
     expect(tasksOnly.text).toContain("create-issue");
     expect(tasksOnly.text).not.toContain("update-content-page");
+    expect(tasksOnly.text).not.toContain("append-content-checklist");
+    expect(appGuideToolReadonly("content", "append-content-checklist")).toBe(false);
     expect(appGuideToolReadonly("content", "get-content-page")).toBe(true);
     expect(appGuideToolReadonly("content", "update-content-page")).toBe(false);
   });
@@ -197,6 +204,7 @@ describe("workspace app guides", () => {
     const docs = { app: "content", name: "Docs" };
     const cold = buildAppGuideContext([], [docs]);
     expect(cold.text).toContain("update-content-page");
+    expect(cold.text).toContain("append-content-checklist");
     expect(cold.deliveredTools).toEqual([]);
 
     const withManifest = buildAppGuideContext([
@@ -214,6 +222,7 @@ describe("workspace app guides", () => {
       },
     ]);
     expect(withManifest.text).toContain("update-content-page");
+    expect(withManifest.text).toContain("append-content-checklist");
     expect(withManifest.deliveredTools).toEqual([]);
   });
 

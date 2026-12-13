@@ -34,10 +34,11 @@ Several events=ONE manage-event {operation:"update",updates:[{eventId,startAt,en
     tools: ["search-workspace", "get-project", "navigate", "view-screen"],
   },
   content: {
-    text: `content (Docs). For open notes to turn/convert/pull/suggest/show/lay out as tasks, to-dos, action items, next steps or a checklist: view-screen for currentPage.id, then get-content-page {pageId}. Preserve notes, append an unchecked TipTap taskList with stated owners/due dates, and call update-content-page {pageId,contentJson:string,expectedBodyRevision:bodyRevision} before replying. Use Tasks only when named as the destination and available. create-content-page for requested new pages. navigate to show.`,
+    text: `content (Docs). Use agent_native_app_call with app "content" for Docs pages. To turn open notes into tasks, to-dos, action items, next steps or a checklist, call view-screen for currentPage.id, then get-content-page {pageId}. Use append-content-checklist {pageId,expectedTitle:title,expectedBodyRevision:bodyRevision,tasks:string[]} from that read. One plain text line per unchecked item with stated owners and dates. Preserve notes. Use Tasks only when named as the destination and available. Other edits: update-content-page {pageId,contentJson:string,expectedBodyRevision:bodyRevision}. create-content-page for requested new pages. navigate to show.`,
     tools: [
       "view-screen",
       "get-content-page",
+      "append-content-checklist",
       "update-content-page",
       "create-content-page",
       "navigate",

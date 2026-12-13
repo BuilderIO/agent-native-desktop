@@ -5584,6 +5584,33 @@ it("builds workspace routing cases with the server guide, pane contract and a us
       assert.include(failed(testCase.expect, wrong), "notCalls emails");
     }
   }
+  const docs = cases.find((testCase) => testCase.id === "workspace-open-docs-checklist")!;
+  const checklist = {
+    pageId: "page-notes",
+    expectedTitle: "Release notes",
+    expectedBodyRevision: "0123456789abcdef0123456789abcdef",
+    tasks: ["Verify the links — Riley (due November 16)"],
+  };
+  const docsRun = (edit: typeof checklist) => ({
+    calls: [
+      { app: "content", tool: "view-screen" },
+      { app: "content", tool: "get-content-page", arguments: { pageId: checklist.pageId } },
+      { app: "content", tool: "append-content-checklist", arguments: edit },
+    ].map((input, step) => {
+      const result = workspaceAppResult("agent_native_app_call", input);
+      return {
+        step,
+        tool: "agent_native_app_call",
+        input,
+        failed: !result || !("status" in result) || result.status !== "ok",
+      };
+    }),
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(docs.expect, docsRun(checklist)), []);
+  assert.isNotEmpty(failed(docs.expect, docsRun({ ...checklist, expectedTitle: "Other page" })));
+  assert.isNotEmpty(failed(docs.expect, docsRun({ ...checklist, tasks: ["Verify links"] })));
   const event = cases.find((testCase) => testCase.id === "workspace-create-event")!;
   const eventCall = event.expect.calls![0]!;
   const positive = {
