@@ -7,6 +7,7 @@ import {
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
+  CustomAppSaveModInput,
   type CustomAppForkResult,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
@@ -17,6 +18,7 @@ import {
   type CustomAppResyncResult,
   type CustomAppRevertModResult,
   type CustomAppRevertResult,
+  type CustomAppSaveModResult,
   type CustomAppShareModResult,
   type CustomAppStatusResult,
   type InstalledMod,
@@ -63,6 +65,7 @@ const decodeState = Schema.decodeEffect(Schema.fromJsonString(State));
 const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
 const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
+const decodeSaveMod = Schema.decodeEffect(CustomAppSaveModInput);
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
 const decodeInstallMod = Schema.decodeEffect(CustomAppInstallModInput);
 const CuratedModManifest = Schema.Struct({
@@ -129,6 +132,9 @@ export class CustomApps extends Context.Service<
       summary: string,
       modTrailer?: string,
     ) => Effect.Effect<CustomAppRecord, CustomAppError>;
+    readonly saveMod: (
+      input: CustomAppSaveModInput,
+    ) => Effect.Effect<CustomAppSaveModResult, CustomAppError>;
     readonly listMods: (appId?: string) => Effect.Effect<CustomAppModsListResult, CustomAppError>;
     readonly installMod: (
       appId: string,
@@ -219,7 +225,7 @@ const make = Effect.gen(function* () {
       }),
     ),
   });
-  const io = <A, E>(operation: string, effect: Effect.Effect<A, E>) =>
+  const io = <A, E, R>(operation: string, effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.mapError((cause) => new CustomAppError({ operation, reason: "io", cause })));
   const load = Effect.fn("CustomApps.load")(function* () {
     if (loaded) return;
@@ -328,6 +334,7 @@ const make = Effect.gen(function* () {
     cwd: string,
     operation: string,
     allowedCodes: ReadonlyArray<number> = [0],
+    gitIndexFile?: string,
   ) {
     const result = yield* runner
       .run({
@@ -335,7 +342,9 @@ const make = Effect.gen(function* () {
         args,
         cwd,
         timeout: "10 minutes",
-        env: commandEnv(command),
+        env: gitIndexFile
+          ? { ...commandEnv(command), GIT_INDEX_FILE: gitIndexFile }
+          : commandEnv(command),
       })
       .pipe(
         Effect.mapError((cause) => new CustomAppError({ operation, reason: "command", cause })),
@@ -799,6 +808,120 @@ const make = Effect.gen(function* () {
       body: instance ? `${body}\n\nReverted-Mod-Instance: ${instance}` : body,
     };
   });
+  // Prepare the exact tree in a temporary index. A cancelled review or failed
+  // commit must leave the user's files and staging area untouched.
+  const saveMod = Effect.fn("CustomApps.saveMod")(
+    function* (input: CustomAppSaveModInput) {
+      const operation = "save mod";
+      const { appId, confirm } = yield* decodeSaveMod(input).pipe(
+        Effect.mapError(
+          (cause) => new CustomAppError({ operation, reason: "invalid_input", cause }),
+        ),
+      );
+      const record = yield* requireRecord(appId);
+      if (!previews.running().has(appId))
+        return yield* new CustomAppError({ operation, reason: "build_not_ready" });
+      const path = worktree(appId);
+      const prefix = `templates/${appId}/`;
+      const changed = () => new CustomAppError({ operation, reason: "mod_changed" });
+      const outOfScope = () => new CustomAppError({ operation, reason: "mod_scope" });
+      yield* checkBranch(appId, record.branch);
+      for (const ref of ["MERGE_HEAD", "REVERT_HEAD", "CHERRY_PICK_HEAD"]) {
+        if (
+          (yield* git(["rev-parse", "--verify", "--quiet", ref], path, operation, [0, 1])).code ===
+          0
+        )
+          return yield* outOfScope();
+      }
+      const head = (yield* git(["rev-parse", "HEAD"], path, operation)).stdout.trim();
+      const status = yield* git(
+        ["status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z"],
+        path,
+        operation,
+      );
+      if (status.stdoutTruncated || status.stdoutInvalidUtf8) return yield* outOfScope();
+      const paths: string[] = [];
+      for (const row of status.stdout.split("\0").filter(Boolean)) {
+        const file = row.slice(3);
+        if (
+          ![" M ", " D ", "?? "].includes(row.slice(0, 3)) ||
+          !file.startsWith(prefix) ||
+          /[\p{Cc}\p{Cf}]|\/\./u.test(file)
+        )
+          return yield* outOfScope();
+        paths.push(file);
+      }
+      const temp = yield* io("prepare mod", fs.makeTempDirectoryScoped({ prefix: "app-mod-" }));
+      const index = join(temp, "index");
+      const stage = (args: readonly string[]) => run("git", args, path, operation, [0], index);
+      yield* stage(["read-tree", head]);
+      if (paths.length) {
+        yield* stage(["--literal-pathspecs", "add", "--all", "--", ...paths]);
+        // Bind the list the user sees to the staged snapshot. A file can be
+        // replaced by a directory between status and add. Don't include links,
+        // nested repositories or any path we didn't offer for review.
+        const diff = yield* stage(["diff", "--cached", "--raw", "--no-renames", "-z", head]);
+        if (diff.stdoutTruncated || diff.stdoutInvalidUtf8) return yield* outOfScope();
+        const entries = diff.stdout.split("\0");
+        const pending = new Set(paths);
+        if (entries.length !== paths.length * 2 + 1) return yield* changed();
+        for (let i = 0; i < entries.length - 1; i += 2) {
+          if (!/^:(?:100644|100755|000000) (?:100644|100755|000000) /.test(entries[i]!))
+            return yield* outOfScope();
+          if (!pending.delete(entries[i + 1]!)) return yield* changed();
+        }
+      }
+      const tree = (yield* stage(["write-tree"])).stdout.trim();
+      const revision = yield* io(
+        "identify mod",
+        digest
+          .digest(
+            Digest.sha256,
+            new TextEncoder().encode([appId, record.branch, head, tree].join("\0")),
+          )
+          .pipe(Effect.map(Hex.encode)),
+      );
+      if (!confirm)
+        return {
+          _tag: "Review" as const,
+          revision,
+          files: paths.map((file) => file.slice(prefix.length)),
+        };
+      if (!paths.length || confirm.revision !== revision) return yield* changed();
+      const instance = yield* random.uuidV4();
+      const message = buildCustomCommitMessage(appId, confirm.summary, `personal/${instance}`);
+      yield* checkBranch(appId, record.branch);
+      if (
+        (yield* git(["rev-parse", "HEAD"], path, operation)).stdout.trim() !== head ||
+        (yield* git(["diff", "--cached", "--quiet", head], path, operation, [0, 1])).code !== 0
+      )
+        return yield* changed();
+      yield* stage(["commit", "-m", message, "--trailer", `Mod-Instance: ${instance}`]);
+      const committed = yield* git(["log", "-1", "--format=%T %P"], path, operation);
+      if (committed.stdout.trim() !== tree + " " + head) return yield* changed();
+      // Sync only paths whose original index entries are still untouched. A
+      // concurrent staged edit belongs to the user, as does any later disk edit.
+      if (
+        (yield* git(
+          ["--literal-pathspecs", "diff", "--cached", "--quiet", head, "--", ...paths],
+          path,
+          operation,
+          [0, 1],
+        )).code !== 0
+      )
+        return yield* changed();
+      yield* git(
+        ["--literal-pathspecs", "restore", "--staged", "--source=" + tree, "--", ...paths],
+        path,
+        operation,
+      );
+      const mods = yield* refreshInstalledMods(appId);
+      if (mods?.[0]?.id !== "personal/" + instance) return yield* changed();
+      return { _tag: "Saved" as const, record: yield* saveLocalCommit(appId, record) };
+    },
+    Effect.scoped,
+    lock.withPermit,
+  );
   const publish = Effect.fn("CustomApps.publish")(function* (
     appId: string,
     summary: string,
@@ -1354,6 +1477,7 @@ const make = Effect.gen(function* () {
     prepare: withEditing(prepare),
     stop,
     publish: withEditing(publish),
+    saveMod: withEditing(saveMod),
     listMods,
     installMod: withEditing(installMod),
     revertMod: withEditing(revertMod),

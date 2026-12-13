@@ -7,7 +7,11 @@ import {
   customAppUrl,
   editWithAgentAvailable,
   editWithAgentDraft,
+  installedModLabel,
   localPreviewAvailable,
+  saveAsModAvailable,
+  saveModFailure,
+  saveModName,
 } from "./customApp.logic";
 
 const prod = "https://labs.agent-native.com/mail-2";
@@ -138,5 +142,39 @@ describe("Edit with agent", () => {
     expect(draft.prompt).toContain(appPath);
     expect(draft.prompt).toMatch(/source code/i);
     expect(draft.prompt).not.toContain("—");
+  });
+});
+
+describe("Save as mod", () => {
+  it("needs the same prepared running app as editing", () => {
+    const record = { ...baseRecord, localPreview: { url: localUrl } };
+    expect(saveAsModAvailable("tasks-2", record, true)).toBe(true);
+    expect(saveAsModAvailable("tasks-2", record, false)).toBe(false);
+    expect(saveAsModAvailable("tasks-2", baseRecord, true)).toBe(false);
+    expect(saveAsModAvailable(undefined, record, true)).toBe(false);
+  });
+
+  it("accepts only a trimmed single line of 1 to 200 characters", () => {
+    expect(saveModName("  Dark header  ")).toBe("Dark header");
+    expect(saveModName("   ")).toBeNull();
+    expect(saveModName("a".repeat(200))).toBe("a".repeat(200));
+    expect(saveModName("a".repeat(201))).toBeNull();
+    expect(saveModName("one\ntwo")).toBeNull();
+    expect(saveModName("one\u2028two")).toBeNull();
+    expect(saveModName("hello\u001fworld")).toBeNull();
+  });
+
+  it("labels a personal mod by its human name and any other mod by its id", () => {
+    const personal = { id: "personal/3f2a9c", subject: "custom(tasks-2): Dark header" };
+    expect(installedModLabel("tasks-2", personal)).toBe("Dark header");
+    expect(installedModLabel("tasks-2", { ...personal, subject: "something else" })).toBe("3f2a9c");
+    expect(
+      installedModLabel("tasks-2", { id: "curated/blue", subject: "custom(tasks-2): x" }),
+    ).toBe("curated/blue");
+  });
+
+  it("treats only a changed review as stale", () => {
+    expect(saveModFailure({ reason: "mod_changed", message: "m" }).stale).toBe(true);
+    expect(saveModFailure(new Error("disk full"))).toEqual({ stale: false, message: "disk full" });
   });
 });

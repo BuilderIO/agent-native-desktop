@@ -118,11 +118,34 @@ export const CustomAppShareModResult = Schema.Struct({
   sourcePath: Schema.String,
 });
 export type CustomAppShareModResult = typeof CustomAppShareModResult.Type;
+const CustomAppSummary = Schema.String.check(
+  Schema.isTrimmed(),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(200),
+  // Keep the commit subject separate from Git trailers on every write path.
+  Schema.makeFilter((value: string) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)),
+);
 export const CustomAppPublishInput = Schema.Struct({
   appId: CustomAppId,
-  summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
+  summary: CustomAppSummary,
   modTrailer: Schema.optionalKey(CustomAppModTrailer),
 });
+const ModReviewRevision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export const CustomAppSaveModInput = Schema.Struct({
+  appId: CustomAppId,
+  confirm: Schema.optionalKey(
+    Schema.Struct({ revision: ModReviewRevision, summary: CustomAppSummary }),
+  ),
+});
+export type CustomAppSaveModInput = typeof CustomAppSaveModInput.Type;
+export const CustomAppSaveModResult = Schema.Union([
+  Schema.TaggedStruct("Review", {
+    revision: ModReviewRevision,
+    files: Schema.Array(Schema.String),
+  }),
+  Schema.TaggedStruct("Saved", { record: CustomAppRecord }),
+]);
+export type CustomAppSaveModResult = typeof CustomAppSaveModResult.Type;
 export const CustomAppSelectInput = Schema.Struct({
   appId: CustomAppId,
   mode: CustomAppMode,
@@ -165,6 +188,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "invalid_input",
     "not_forked",
     "dirty",
+    "mod_changed",
+    "mod_scope",
     "conflicts",
     "build_not_ready",
     "wrong_branch",
@@ -181,7 +206,11 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
   override get message(): string {
     switch (this.reason) {
       case "invalid_input":
-        return "Use a valid app id and a nonempty publish summary of at most 200 characters.";
+        return "Use a valid app id and a single-line summary of 1 to 200 characters.";
+      case "mod_changed":
+        return "The changes no longer match your review. Review them again before saving.";
+      case "mod_scope":
+        return "Save only this app’s source files. Resolve staged changes and other edits separately.";
       case "not_forked":
         return "Fork this app before changing or publishing it.";
       case "dirty":
@@ -221,6 +250,7 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsResync: "customApps.resync",
   customAppsRevert: "customApps.revert",
   customAppsPublish: "customApps.publish",
+  customAppsSaveMod: "customApps.saveMod",
   customAppsListMods: "customApps.listMods",
   customAppsRevertMod: "customApps.revertMod",
   customAppsGithubAuth: "customApps.githubAuth",
