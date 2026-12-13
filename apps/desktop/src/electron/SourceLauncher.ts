@@ -2,6 +2,7 @@
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -688,10 +689,52 @@ export function createSourceLauncher(
       }
       await editorEditions.upgrade(context.id, true);
     },
-    async editorEdition(id: string) {
+    async beforeEditorRollback(context: {
+      readonly id: string;
+      readonly from: { readonly version: string; readonly sha256: string };
+      readonly to: { readonly version: string; readonly sha256: string };
+    }) {
+      if (!editorEditions.supported(context.id)) return undefined;
+      return editorEditions.preparePackageRollback(context.id, {
+        fromVersion: context.from.version,
+        toVersion: context.to.version,
+      });
+    },
+    async reconcileEditorRollback(context: {
+      readonly id: string;
+      readonly from: { readonly version: string; readonly sha256: string };
+      readonly to: { readonly version: string; readonly sha256: string };
+    }): Promise<"completed" | "reverted"> {
+      if (!editorEditions.supported(context.id)) return "reverted";
+      return editorEditions.reconcilePackageRollback(context.id, {
+        fromVersion: context.from.version,
+        toVersion: context.to.version,
+      });
+    },
+    async inspectEditorStatus(context: {
+      readonly id: string;
+      readonly version: string;
+      readonly previousVersion?: string;
+    }) {
+      if (!editorEditions.supported(context.id)) return undefined;
+      return editorEditions.inspectPackageStatus(context.id, {
+        version: context.version,
+        ...(context.previousVersion ? { previousVersion: context.previousVersion } : {}),
+      });
+    },
+    async editorEdition(id: string, packageVersion?: string) {
       if (editorEditions.supported(id)) {
         const active = await editorEditions.activeDist(id);
-        if (active) return { dir: active.dir, id: active.id };
+        if (active) {
+          if (packageVersion && active.version && active.version !== packageVersion) {
+            return undefined;
+          }
+          return { dir: active.dir, id: active.id };
+        }
+      }
+      const spec = editorSourceById(id);
+      if (packageVersion && spec && packageVersion !== spec.version) {
+        return undefined;
       }
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {

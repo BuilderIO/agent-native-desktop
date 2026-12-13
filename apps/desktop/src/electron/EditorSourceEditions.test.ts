@@ -4,9 +4,12 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
-import { expect, it } from "vite-plus/test";
+import * as NodeZlib from "node:zlib";
+import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions, validEditorPatch } from "./EditorSourceEditions.ts";
+import { createLauncherPackages } from "./LauncherPackages.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -103,7 +106,7 @@ async function createTestHarness(basePath: string) {
           webDir: "apps/figcraft-web",
           cargoBin: "figcraft-web",
           cargoProfile: "web-release",
-          wasmBindgen: "0.2.129",
+          wasmBindgen: "0.2.129" as const,
           minRustMinor: 95,
           fontsSource: fontsDir,
           fontsRevision: fontsRev,
@@ -155,7 +158,7 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
-    wasmBindgen: "0.2.129",
+    wasmBindgen: "0.2.129" as const,
     minRustMinor: 95,
     fontsSource: "https://example.invalid/fonts",
     fontsRevision: "b".repeat(40),
@@ -480,4 +483,421 @@ it("reports a clean merge conflict across separate repos and preserves the saved
   expect(await NodeFSP.readFile(webPath, "utf8")).toContain(
     "// Compatibility with the first editor host",
   );
+});
+
+function makeTestZip(files: Record<string, string>) {
+  const records: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const [entryPath, text] of Object.entries(files)) {
+    const name = Buffer.from(entryPath);
+    const data = Buffer.from(text);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(NodeZlib.crc32(data), 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(20, 4);
+    local.copy(central, 6, 4);
+    central.writeUInt32LE(offset, 42);
+    records.push(local, name, data);
+    directory.push(central, name);
+    offset += local.length + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(Buffer.concat(directory).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...records, ...directory, end]);
+}
+
+async function createCoordinatedHarness(
+  basePath: string,
+  app: {
+    readonly id: "figcraft" | "photocraft";
+    readonly name: string;
+    readonly webDir: string;
+    readonly canvasId: string;
+    readonly wasmBindgen: "0.2.129" | "0.2.130";
+    readonly v1: string;
+    readonly v2: string;
+  },
+) {
+  const binDir = NodePath.join(basePath, `bin-${app.id}`);
+  const sysroot = NodePath.join(basePath, `sysroot-${app.id}`);
+  const fontsDir = NodePath.join(basePath, `fonts-${app.id}`);
+  const repoV1 = NodePath.join(basePath, `repo-${app.id}-v1`);
+  const repoV2 = NodePath.join(basePath, `repo-${app.id}-v2`);
+  const storeRoot = NodePath.join(basePath, `source-${app.id}`);
+  const pkgRoot = NodePath.join(basePath, `pkg-${app.id}`);
+
+  await makeFakeTools(binDir, sysroot);
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "wasm-bindgen"),
+    `#!/bin/sh\necho "wasm-bindgen ${app.wasmBindgen}"\n`,
+    { mode: 0o755 },
+  );
+  const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+  const rev1 = await makeFixtureRepo(repoV1, {
+    "Cargo.toml": "[workspace]\n",
+    [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
+    [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v1}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/ui-egui/src/lib.rs": "// ui\n",
+  });
+  const rev2 = await makeFixtureRepo(repoV2, {
+    "Cargo.toml": "[workspace]\n",
+    [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
+    [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v2}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/ui-egui/src/lib.rs": "// ui\n",
+  });
+
+  const zip1 = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="${app.canvasId}"></canvas>stock-${app.v1}</body>`,
+    "app.wasm": `stock-wasm-${app.v1}`,
+  });
+  const zip2 = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="${app.canvasId}"></canvas>stock-${app.v2}</body>`,
+    "app.wasm": `stock-wasm-${app.v2}`,
+  });
+  const release1 = {
+    version: app.v1,
+    url: `https://example.invalid/${app.id}-${app.v1}.zip`,
+    sha256: NodeCrypto.createHash("sha256").update(zip1).digest("hex"),
+  };
+  const release2 = {
+    version: app.v2,
+    url: `https://example.invalid/${app.id}-${app.v2}.zip`,
+    sha256: NodeCrypto.createHash("sha256").update(zip2).digest("hex"),
+  };
+
+  let activeVersion = app.v1;
+  let activeRev = rev1;
+  let activeSource = repoV1;
+  const catalog = [{ id: app.id, web: release1 }];
+
+  const resolveSpec = (id: string): EditorSourceSpec | undefined =>
+    id === app.id
+      ? {
+          id: app.id,
+          name: app.name,
+          source: activeSource,
+          version: activeVersion,
+          revision: activeRev,
+          webDir: app.webDir,
+          cargoBin: `${app.id}-web`,
+          cargoProfile: app.id === "figcraft" ? "web-release" : "wasm-release",
+          wasmBindgen: app.wasmBindgen,
+          minRustMinor: 95,
+          fontsSource: fontsDir,
+          fontsRevision: fontsRev,
+          canvasId: app.canvasId,
+          editableRoots: [`${app.webDir}/`, "crates/"],
+        }
+      : undefined;
+
+  const makeStack = () => {
+    const editions = createEditorSourceEditions(storeRoot, {
+      resolveSpec,
+      env: { PATH: binDir },
+      buildCommand: async ({ workspace, distDir, spec }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "index.html"),
+          await NodeFSP.readFile(NodePath.join(workspace, `${spec.webDir}/index.html`), "utf8"),
+        );
+        const webRs = await NodeFSP.readFile(
+          NodePath.join(workspace, `${spec.webDir}/src/web.rs`),
+          "utf8",
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "app.wasm"),
+          `built:${spec.version}:${webRs}`,
+        );
+      },
+    });
+    const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => 1000, {
+      resolveEdition: async (id, packageVersion) => {
+        if (!editions.supported(id)) return undefined;
+        const active = await editions.activeDist(id);
+        if (!active) return undefined;
+        if (packageVersion && active.version && active.version !== packageVersion) {
+          return undefined;
+        }
+        return { dir: active.dir, id: active.id };
+      },
+      onBeforeUpgrade: async ({ id }) => {
+        if (!editions.supported(id)) return;
+        const st = await editions.status(id);
+        if (!st.prepared && !st.saved) return;
+        await editions.upgrade(id, true);
+      },
+      onBeforeRollback: ({ id, from, to }) =>
+        editions.preparePackageRollback(id, { fromVersion: from.version, toVersion: to.version }),
+      reconcileRollback: ({ id, from, to }) =>
+        editions.reconcilePackageRollback(id, {
+          fromVersion: from.version,
+          toVersion: to.version,
+        }),
+      inspectStatus: ({ id, version, previousVersion }) =>
+        editions.inspectPackageStatus(id, {
+          version,
+          ...(previousVersion ? { previousVersion } : {}),
+        }),
+    });
+    return { editions, packages };
+  };
+
+  return {
+    pkgRoot,
+    storeRoot,
+    rev1,
+    rev2,
+    zip1,
+    zip2,
+    release1,
+    release2,
+    setV2() {
+      activeVersion = app.v2;
+      activeRev = rev2;
+      activeSource = repoV2;
+      catalog[0] = { id: app.id, web: release2 };
+    },
+    makeStack,
+  };
+}
+
+it.each([
+  {
+    id: "figcraft" as const,
+    name: "FigCraft",
+    webDir: "apps/figcraft-web",
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129" as const,
+    v1: "0.19.0",
+    v2: "0.20.0",
+  },
+  {
+    id: "photocraft" as const,
+    name: "PhotoCraft",
+    webDir: "apps/photocraft-web",
+    canvasId: "photocraft_canvas",
+    wasmBindgen: "0.2.130" as const,
+    v1: "0.24.5",
+    v2: "0.24.6",
+  },
+])("coordinates package and kept source rollback with cold restart for $name", async (app) => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), `editor-coord-${app.id}-`),
+  );
+  const h = await createCoordinatedHarness(tmp.path, app);
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return new Response(new Uint8Array(url === h.release1.url ? h.zip1 : h.zip2));
+  });
+  try {
+    const s1 = h.makeStack();
+    await s1.packages.ensure(app.id, "weekly");
+    await s1.editions.ensureTools(app.id, async () => true);
+    const ws = await s1.editions.prepare(app.id);
+    const webFile = NodePath.join(ws, `${app.webDir}/src/web.rs`);
+    await NodeFSP.writeFile(
+      webFile,
+      `pub const RELEASE: &str = "${app.v1}";\n// separator\npub const LABEL: &str = "User Keep";\n`,
+    );
+    await s1.editions.preview(app.id, await s1.editions.diff(app.id));
+    await s1.editions.save(app.id);
+
+    h.setV2();
+    await s1.packages.ensure(app.id, "now");
+    const v2Wasm = await (
+      await s1.packages.serve(new Request(`t3code-dev://${app.id}.artcraft.invalid/app.wasm`))
+    ).text();
+    expect(v2Wasm).toContain(`built:${app.v2}:`);
+    expect(v2Wasm).toContain("User Keep");
+    expect(await s1.packages.status(app.id)).toMatchObject({
+      version: app.v2,
+      previousVersion: app.v1,
+      canRollback: true,
+      sourceVersion: app.v2,
+    });
+
+    await s1.packages.rollback(app.id);
+    s1.packages.close();
+
+    const s2 = h.makeStack();
+    try {
+      expect(await s2.packages.status(app.id)).toMatchObject({
+        version: app.v1,
+        canRollback: false,
+        sourceVersion: app.v1,
+      });
+      await s2.packages.ensure(app.id, "weekly");
+      const coldWasm = await (
+        await s2.packages.serve(new Request(`t3code-dev://${app.id}.artcraft.invalid/app.wasm`))
+      ).text();
+      expect(coldWasm).toContain(`built:${app.v1}:`);
+      expect(coldWasm).toContain("User Keep");
+    } finally {
+      s2.packages.close();
+    }
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+it("blocks mismatched rollback when no prior source edition exists", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-noprior-"),
+  );
+  const app = {
+    id: "figcraft" as const,
+    name: "FigCraft",
+    webDir: "apps/figcraft-web",
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129" as const,
+    v1: "0.19.0",
+    v2: "0.20.0",
+  };
+  const h = await createCoordinatedHarness(tmp.path, app);
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return new Response(new Uint8Array(url === h.release1.url ? h.zip1 : h.zip2));
+  });
+  const s = h.makeStack();
+  try {
+    await s.packages.ensure(app.id, "weekly");
+    h.setV2();
+    await s.packages.ensure(app.id, "now");
+    await s.editions.ensureTools(app.id, async () => true);
+    const ws = await s.editions.prepare(app.id);
+    await NodeFSP.writeFile(
+      NodePath.join(ws, `${app.webDir}/src/web.rs`),
+      `pub const RELEASE: &str = "0.20.0";\n// separator\npub const LABEL: &str = "V2 Only Edit";\n`,
+    );
+    await s.editions.preview(app.id, await s.editions.diff(app.id));
+    await s.editions.save(app.id);
+
+    expect(await s.packages.status(app.id)).toMatchObject({
+      version: "0.20.0",
+      canRollback: false,
+      sourceVersion: "0.20.0",
+      rollbackBlockedReason: expect.stringContaining("have no saved 0.19.0 edition"),
+    });
+    await expect(s.packages.rollback(app.id)).rejects.toThrow("have no saved 0.19.0 edition");
+
+    expect(await s.packages.status(app.id)).toMatchObject({ version: "0.20.0" });
+    const wasm = await (
+      await s.packages.serve(new Request("t3code-dev://figcraft.artcraft.invalid/app.wasm"))
+    ).text();
+    expect(wasm).toContain("V2 Only Edit");
+  } finally {
+    s.packages.close();
+    fetchSpy.mockRestore();
+  }
+});
+
+it("recovers from failure between writes and protects legacy mismatched profiles", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-legacy-"),
+  );
+  const app = {
+    id: "figcraft" as const,
+    name: "FigCraft",
+    webDir: "apps/figcraft-web",
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129" as const,
+    v1: "0.19.0",
+    v2: "0.20.0",
+  };
+  const h = await createCoordinatedHarness(tmp.path, app);
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return new Response(new Uint8Array(url === h.release1.url ? h.zip1 : h.zip2));
+  });
+  const s1 = h.makeStack();
+  try {
+    await s1.packages.ensure(app.id, "weekly");
+    await s1.editions.ensureTools(app.id, async () => true);
+    const ws = await s1.editions.prepare(app.id);
+    await NodeFSP.writeFile(
+      NodePath.join(ws, `${app.webDir}/src/web.rs`),
+      `pub const RELEASE: &str = "0.19.0";\n// separator\npub const LABEL: &str = "Original 019";\n`,
+    );
+    await s1.editions.preview(app.id, await s1.editions.diff(app.id));
+    await s1.editions.save(app.id);
+    h.setV2();
+    await s1.packages.ensure(app.id, "now");
+
+    const tx = await s1.editions.preparePackageRollback(app.id, {
+      fromVersion: "0.20.0",
+      toVersion: "0.19.0",
+    });
+    expect(tx).toBeDefined();
+    await tx!.commit();
+    expect(
+      await s1.editions.reconcilePackageRollback(app.id, {
+        fromVersion: "0.20.0",
+        toVersion: "0.19.0",
+      }),
+    ).toBe("completed");
+    await tx!.revert();
+    expect(
+      await s1.editions.reconcilePackageRollback(app.id, {
+        fromVersion: "0.20.0",
+        toVersion: "0.19.0",
+      }),
+    ).toBe("reverted");
+    expect((await s1.editions.activeDist(app.id))?.version).toBe("0.20.0");
+    s1.packages.close();
+
+    const edPath = NodePath.join(h.storeRoot, app.id, "editions.json");
+    const rawEd = JSON.parse(await NodeFSP.readFile(edPath, "utf8")) as {
+      active: Record<string, unknown>;
+      prior?: Record<string, unknown>;
+    };
+    delete rawEd.active.version;
+    if (rawEd.prior) delete rawEd.prior.version;
+    await NodeFSP.writeFile(edPath, JSON.stringify(rawEd));
+    await NodeFSP.writeFile(
+      NodePath.join(h.pkgRoot, app.id, "installed.json"),
+      JSON.stringify({
+        version: "0.19.0",
+        sha256: h.release1.sha256,
+        checkedAt: 1000,
+        skippedSha256: h.release2.sha256,
+      }),
+    );
+
+    const s2 = h.makeStack();
+    try {
+      expect(await s2.packages.status(app.id)).toMatchObject({
+        version: "0.19.0",
+        canRollback: false,
+        sourceVersion: "0.20.0",
+      });
+      await s2.packages.ensure(app.id, "weekly");
+      const honestStock = await (
+        await s2.packages.serve(new Request("t3code-dev://figcraft.artcraft.invalid/app.wasm"))
+      ).text();
+      expect(honestStock).toBe("stock-wasm-0.19.0");
+
+      await s2.editions.rollback(app.id);
+      const restored019 = await (
+        await s2.packages.serve(new Request("t3code-dev://figcraft.artcraft.invalid/app.wasm"))
+      ).text();
+      expect(restored019).toContain("built:0.19.0:");
+      expect(restored019).toContain("Original 019");
+    } finally {
+      s2.packages.close();
+    }
+  } finally {
+    s1.packages.close();
+    fetchSpy.mockRestore();
+  }
 });

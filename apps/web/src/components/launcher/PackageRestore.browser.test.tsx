@@ -76,6 +76,60 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
   }
 });
 
+it("explains a mismatched saved build even without a previous ZIP and clears the warning after repair", async () => {
+  const app = editors.find((a) => a.id === "figcraft")!;
+  const current = {
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 300,
+  };
+  const sourceVersion = current.version;
+  runtime.ensure
+    .mockResolvedValueOnce({ ...current, version: "0.19.0", checkedAt: 200 })
+    .mockResolvedValue(current);
+  runtime.status.mockResolvedValue({ version: "0.19.0", sourceVersion, canRollback: false });
+  await acquire(app, "check", "alignment-grid");
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    const mismatch = screen.getByText(
+      `Package 0.19.0 and custom build ${sourceVersion} differ. Use Check now to reactivate your custom build or review your edits in Mods.`,
+    );
+    await expect.element(mismatch).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Restore / }).query()).toBeNull();
+    runtime.status.mockResolvedValue({
+      version: sourceVersion,
+      sourceVersion,
+      previousVersion: "0.19.0",
+      canRollback: true,
+    });
+    await screen.getByRole("button", { name: "Check now" }).click();
+    await expect.element(mismatch).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
+    await expect
+      .element(screen.getByText(/Restore FigCraft and your saved source build to 0\.19\.0/))
+      .toBeVisible();
+    const reason = "Keep or discard your source preview in Mods before restoring.";
+    runtime.status.mockResolvedValue({
+      version: sourceVersion,
+      sourceVersion,
+      previousVersion: "0.19.0",
+      canRollback: false,
+      rollbackBlockedReason: reason,
+    });
+    const rollbacks = runtime.rollback.mock.calls.length;
+    await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect.element(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Restore 0.19.0" }).query()).toBeNull();
+    expect(runtime.rollback).toHaveBeenCalledTimes(rollbacks);
+    expect(
+      JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft,
+    ).toMatchObject({ version: sourceVersion, mods: ["alignment-grid"] });
+  } finally {
+    await removeEditor(app);
+  }
+});
+
 it("hides the recovered version until Check now installs a different release", async () => {
   const app = editors.find((editor) => editor.id === "figcraft")!;
   const url = "t3code://figcraft.artcraft.invalid/";

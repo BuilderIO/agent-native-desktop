@@ -92,7 +92,7 @@ export function EditorSourceMod(props: Props) {
   return <SourceSession key={props.appId + ":" + props.version} {...props} />;
 }
 
-function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "version">) {
+function SourceSession({ appId, name, version, visible, onEditionChange }: Props) {
   const gt = useGT();
   const chat = useSourceChat();
   const state = useSyncExternalStore(
@@ -386,7 +386,16 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
             {status?.saved && !status.previewing && !isRunningBuild ? (
-              <p className="text-xs text-muted-foreground">{gt("Running your saved build")}</p>
+              status.activeVersion && version && status.activeVersion !== version ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {gt(
+                    "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
+                    { savedVersion: status.activeVersion, installedVersion: version },
+                  )}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">{gt("Running your saved build")}</p>
+              )
             ) : null}
           </div>
         </div>
