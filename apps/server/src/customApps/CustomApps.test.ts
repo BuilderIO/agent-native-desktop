@@ -431,6 +431,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect(
           (yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip)).reason,
         ).toBe("local_editing_disabled");
+        expect((yield* apps.saveMod({ appId: "mail-2" }).pipe(Effect.flip)).reason).toBe(
+          "local_editing_disabled",
+        );
         expect(fixture.calls).toEqual([]);
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -934,6 +937,187 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
         }).pipe(Effect.provide(fixture.layer));
       }),
+  );
+
+  it.effect("reviews exact local app changes, saves a named mod and undoes only that save", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join, path } = fixture;
+      const labs = yield* cloneLabs(fixture.base, fixture.root);
+      const git = (...args: string[]) => labs.git(path, ...args);
+      const file = join(path, "templates/mail-2/app.tsx");
+      const extra = join(path, "templates/mail-2/compact rows.css");
+      const input = { appId: "mail-2" };
+      const base = yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare(input.appId);
+        const before = yield* git("rev-parse", "HEAD");
+        const initial = yield* fs.readFileString(file);
+        expect(yield* apps.saveMod(input)).toMatchObject({ _tag: "Review", files: [] });
+        yield* fs.writeFileString(file, "export const compact = true;\n");
+        yield* fs.writeFileString(extra, ".row { padding: 2px; }\n");
+        const review = yield* apps.saveMod(input);
+        if (review._tag !== "Review") return yield* Effect.die("Unexpected save");
+        expect(review.files.toSorted()).toEqual(["app.tsx", "compact rows.css"]);
+        expect(yield* git("rev-parse", "HEAD")).toBe(before);
+        expect(yield* git("diff", "--cached", "--name-only")).toBe("");
+        const confirm = { revision: review.revision, summary: "Compact inbox" };
+        yield* fs.writeFileString(extra, ".row { padding: 4px; }\n");
+        expect((yield* apps.saveMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "mod_changed",
+        );
+        expect(yield* git("diff", "--cached", "--name-only")).toBe("");
+        yield* fs.writeFileString(extra, ".row { padding: 2px; }\n");
+        const saved = yield* apps.saveMod({ ...input, confirm });
+        if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
+        const mod = saved.record.installedMods?.[0];
+        expect(mod?.id).toMatch(/^personal\/[a-f0-9-]+$/);
+        expect(mod?.subject).toBe("custom(mail-2): Compact inbox");
+        expect(mod?.commitSha).toBe(saved.record.build.sha);
+        expect(yield* git("status", "--porcelain")).toBe("");
+        expect((yield* apps.saveMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "mod_changed",
+        );
+        return { sha: saved.record.build.sha, initial, id: mod?.id };
+      }).pipe(Effect.provide(fixture.layer));
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.status()).apps["mail-2"]?.installedMods?.[0]?.commitSha).toBe(base.sha);
+        yield* apps.prepare(input.appId);
+        yield* fs.writeFileString(
+          join(path, "templates/mail-2/footer.tsx"),
+          "export const footer = 1;\n",
+        );
+        const review = yield* apps.saveMod(input);
+        if (review._tag !== "Review") return yield* Effect.die("Unexpected save");
+        const second = yield* apps.saveMod({
+          ...input,
+          confirm: { revision: review.revision, summary: "Footer" },
+        });
+        if (second._tag !== "Saved") return yield* Effect.die("Missing second save");
+        // A rewritten commit needs a fresh removal target, but the mod's
+        // identity and the edits on either side must survive.
+        yield* labs.write("templates/mail-2/news.tsx", "upstream");
+        yield* labs.commit("News");
+        yield* git("pull", "--rebase", "origin", "main");
+        const active = (yield* apps.status()).apps["mail-2"]?.installedMods ?? [];
+        expect(active.map((m) => m.id)).toEqual([second.record.installedMods?.[0]?.id, base.id]);
+        expect(active[1]!.commitSha).not.toBe(base.sha);
+        expect(yield* fs.readFileString(extra)).toBe(".row { padding: 2px; }\n");
+        expect((yield* apps.revertMod(input.appId, base.sha).pipe(Effect.flip)).reason).toBe(
+          "invalid_input",
+        );
+        const removed = yield* apps.revertMod(input.appId, active[1]!.commitSha);
+        expect(removed.record?.installedMods?.map((m) => m.commitSha)).toEqual([
+          active[0]!.commitSha,
+        ]);
+        expect(yield* fs.readFileString(file)).toBe(base.initial);
+        expect(yield* fs.exists(extra)).toBe(false);
+        expect(yield* fs.readFileString(join(path, "templates/mail-2/footer.tsx"))).toBe(
+          "export const footer = 1;\n",
+        );
+        expect(yield* git("status", "--porcelain")).toBe("");
+        expect(yield* fs.readFileString(join(path, "templates/mail-2/news.tsx"))).toBe("upstream");
+        yield* apps.revertMod(input.appId, active[0]!.commitSha);
+        expect(yield* git("rev-parse", "HEAD^{tree}")).toBe(
+          yield* git("rev-parse", "origin/main^{tree}"),
+        );
+        expect(fixture.calls.some((c) => c.args[0] === "push")).toBe(false);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("keeps a reviewed deletion unstaged on failed commit and refuses a changed base", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join, path } = fixture;
+      const labs = yield* cloneLabs(fixture.base, fixture.root);
+      const git = (...args: string[]) => labs.git(path, ...args);
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const input = { appId: "mail-2" };
+        yield* apps.prepare(input.appId);
+        const before = yield* git("rev-parse", "HEAD");
+        const index = yield* git("write-tree");
+        const file = join(path, "templates/mail-2/app.tsx");
+        yield* fs.remove(file);
+        const review = yield* apps.saveMod(input);
+        if (review._tag !== "Review") return yield* Effect.die("Unexpected save");
+        expect(review.files).toEqual(["app.tsx"]);
+        const confirm = { revision: review.revision, summary: "Remove old entry" };
+        const hooks = join(fixture.base, "test-hooks");
+        yield* fs.makeDirectory(hooks);
+        yield* git("config", "--local", "core.hooksPath", hooks);
+        const hook = join(hooks, "pre-commit");
+        yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+        expect((yield* apps.saveMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "command",
+        );
+        expect(yield* git("rev-parse", "HEAD")).toBe(before);
+        expect(yield* git("write-tree")).toBe(index);
+        expect(yield* fs.exists(file)).toBe(false);
+        yield* fs.remove(hook);
+        yield* git("commit", "--allow-empty", "-m", "Independent change");
+        expect((yield* apps.saveMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "mod_changed",
+        );
+        yield* git("switch", "--detach");
+        expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("wrong_branch");
+        expect(yield* git("write-tree")).toBe(index);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("refuses links and hidden files even when they appear inside the app", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join, path } = fixture;
+      const labs = yield* cloneLabs(fixture.base, fixture.root);
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const input = { appId: "mail-2" };
+        yield* apps.prepare(input.appId);
+        const dir = join(path, "templates/mail-2");
+        const hidden = join(dir, ".local-config");
+        yield* fs.writeFileString(hidden, "fixture");
+        expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("mod_scope");
+        yield* fs.remove(hidden);
+        yield* fs.symlink("app.tsx", join(dir, "another.tsx"));
+        expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("mod_scope");
+        expect(yield* labs.git(path, "diff", "--cached", "--name-only")).toBe("");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("refuses unrelated edits, a staged index, and fabricated mod metadata", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const { fs, join, path } = fixture;
+      const labs = yield* cloneLabs(fixture.base, fixture.root);
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const input = { appId: "mail-2" };
+        yield* apps.prepare(input.appId);
+        const file = "templates/mail-2/app.tsx";
+        const before = yield* labs.git(path, "rev-parse", "HEAD");
+        yield* fs.writeFileString(join(path, file), "export const app = 2;\n");
+        const other = join(path, "unrelated.txt");
+        yield* fs.writeFileString(other, "keep me");
+        expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("mod_scope");
+        expect(yield* fs.readFileString(other)).toBe("keep me");
+        yield* fs.remove(other);
+        yield* labs.git(path, "add", file);
+        const index = yield* labs.git(path, "write-tree");
+        yield* fs.writeFileString(join(path, file), "export const app = 3;\n");
+        expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("mod_scope");
+        expect(
+          (yield* apps.publish(input.appId, "Title\n\nMod: other").pipe(Effect.flip)).reason,
+        ).toBe("invalid_input");
+        expect(yield* labs.git(path, "rev-parse", "HEAD")).toBe(before);
+        expect(yield* labs.git(path, "write-tree")).toBe(index);
+        expect(yield* fs.readFileString(join(path, file))).toBe("export const app = 3;\n");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
   );
 
   it.effect("keeps a share draft through revert until a remote has all of it", () =>

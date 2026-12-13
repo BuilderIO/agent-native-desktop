@@ -354,6 +354,7 @@ it.effect(
         WS_METHODS.customAppsResync,
         WS_METHODS.customAppsRevert,
         WS_METHODS.customAppsPublish,
+        WS_METHODS.customAppsSaveMod,
       ]) {
         const command = createCommandPermissions(runtime, method);
         expect(registry.get(command.permissionAtom(env))).toBe(false);
@@ -381,6 +382,7 @@ it.effect(
         WS_METHODS.customAppsResync,
         WS_METHODS.customAppsRevert,
         WS_METHODS.customAppsPublish,
+        WS_METHODS.customAppsSaveMod,
       ]) {
         const command = createCommandPermissions(runtime, method);
         expect(registry.get(command.permissionAtom(env))).toBe(true);

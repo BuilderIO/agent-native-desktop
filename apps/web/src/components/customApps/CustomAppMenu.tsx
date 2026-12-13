@@ -37,7 +37,7 @@ import { usePrimarySettings } from "~/hooks/useSettings";
 import { useHandleNewThread, useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
 import { m } from "~/i18n/messages";
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -48,7 +48,10 @@ import {
   customAppRecordId,
   editWithAgentAvailable,
   editWithAgentDraft,
+  installedModLabel,
+  isPersonalMod,
   localPreviewAvailable,
+  saveAsModAvailable,
 } from "./customApp.logic";
 import {
   customAppsGithubAuth,
@@ -61,6 +64,7 @@ import {
   revertCustomApp,
   revertCustomAppMod,
 } from "./customAppsState";
+import { SaveAsModItem } from "./SaveAsModItem";
 
 function DisabledReason({ reason, children }: { reason: string | null; children: ReactNode }) {
   if (!reason) return children;
@@ -317,10 +321,10 @@ function CustomAppVersionSubmenu({
     setBusy(false);
   };
 
-  const removeMod = async (modId: string, commitSha: string) => {
+  const removeMod = async (label: string, commitSha: string) => {
     if (unavailable || !canRevertMod) return;
     const confirmed = await requestConfirmDialog(
-      gt("Remove plugin {modId} from {appName}?", { modId, appName }),
+      gt("Remove plugin {modId} from {appName}?", { modId: label, appName }),
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -449,6 +453,15 @@ function CustomAppVersionSubmenu({
             onBusy={setBusy}
           />
         ) : null}
+        {saveAsModAvailable(appId, record, hasLabsAccess) ? (
+          <SaveAsModItem
+            key={appId}
+            environmentId={environmentId}
+            appId={appId}
+            disabled={unavailable}
+            appName={appName}
+          />
+        ) : null}
         {hasLabsAccess && record ? (
           <>
             <MenuItem
@@ -478,10 +491,12 @@ function CustomAppVersionSubmenu({
               <MenuItem
                 key={mod.commitSha}
                 disabled={unavailable || !canRevertMod}
-                onClick={() => void removeMod(mod.id, mod.commitSha)}
+                onClick={() => void removeMod(installedModLabel(appId, mod), mod.commitSha)}
               >
                 <span className="flex w-full items-center justify-between gap-3">
-                  <span className="truncate font-mono text-xs">{mod.id}</span>
+                  <span className={cn("truncate text-xs", !isPersonalMod(mod) && "font-mono")}>
+                    {installedModLabel(appId, mod)}
+                  </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     <T>Remove</T>
                   </span>
