@@ -86,11 +86,118 @@ it("serializes installs, respects update cadence across restarts and keeps a ver
     expect(await packages.ensure(app.id, "manual")).toEqual(installed);
     expect(await read()).toBe("first");
     download.mockResolvedValueOnce(new Response(second));
-    expect(await open()).toEqual({ url, version: "2", checkedAt: now });
+    expect(await open()).toEqual(installed);
+    expect(await packages.ensure(app.id, "now")).toEqual({ url, version: "2", checkedAt: now });
     expect(await read()).toBe("second");
     await packages.remove(app.id);
     expect((await packages.serve(new Request(url))).status).toBe(404);
     expect(await NodeFSP.readdir(cache.path)).toEqual([]);
+  } finally {
+    packages.close();
+  }
+});
+
+it("opens the cached edition while a new pin downloads and keeps its assets until reopen", async () => {
+  await using cache = await tempCache();
+  const first = zip({ "index.html": "first", "editor.wasm": "original" });
+  const second = zip({ "index.html": "second", "editor.wasm": "updated" });
+  const app = { id: "editor", web: pin(first, "1") };
+  let now = day;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now);
+  const blocked = Promise.withResolvers<Response>();
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(new Error("unexpected download"))
+    .mockResolvedValueOnce(new Response(first))
+    .mockReturnValueOnce(blocked.promise);
+  try {
+    const installed = await packages.ensure(app.id, "weekly");
+    const readAsset = async () =>
+      (await packages.serve(new Request(installed.url + "editor.wasm"))).text();
+    app.web = pin(second, "2");
+    now += 8 * day;
+    expect(await packages.ensure(app.id, "weekly")).toEqual(installed);
+    expect(await packages.ensure(app.id, "daily")).toEqual(installed);
+    expect(await readAsset()).toBe("original");
+    expect(packages.version(app.id)).toEqual("1");
+    expect(await packages.ensure(app.id, "manual")).toEqual(installed);
+    const activation = packages.ensure(app.id, "now");
+    expect(await readAsset()).toBe("original");
+    blocked.resolve(new Response(second));
+    expect(await activation).toEqual({ ...installed, version: "2", checkedAt: now });
+    packages.close();
+    expect(await packages.ensure(app.id, "weekly")).toEqual({
+      ...installed,
+      version: "2",
+      checkedAt: now,
+    });
+    expect(await readAsset()).toBe("updated");
+    expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    blocked.resolve(new Response(second));
+    packages.close();
+  }
+});
+
+it("cancels a pending download on removal without recreating package files", async () => {
+  await using cache = await tempCache();
+  const first = zip({ "index.html": "first" });
+  const app = { id: "editor", web: pin(first, "1") };
+  let now = day;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now);
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(first))
+    .mockImplementationOnce(
+      (_, options) =>
+        new Promise((_, reject) =>
+          options!.signal!.addEventListener("abort", () => reject(new Error("cancelled"))),
+        ),
+    );
+  try {
+    const installed = await packages.ensure(app.id, "daily");
+    app.web = pin(zip({ "index.html": "second" }), "2");
+    now += day;
+    expect(await packages.ensure(app.id, "daily")).toEqual(installed);
+    await packages.remove(app.id);
+    expect(download.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(packages.version(app.id)).toBeUndefined();
+    expect(await NodeFSP.readdir(cache.path)).toEqual([]);
+  } finally {
+    packages.close();
+  }
+});
+
+it("recovers verified bytes offline after an interrupted index write and checks again after a clock correction", async () => {
+  await using cache = await tempCache();
+  const first = zip({ "index.html": "editor" });
+  const app = { id: "editor", web: pin(first, "1") };
+  let now = day * 20;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now);
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValue(new Error("offline"))
+    .mockResolvedValueOnce(new Response(first));
+  const dir = NodePath.join(cache.path, app.id);
+  const metadata = NodePath.join(dir, "installed.json");
+  try {
+    const installed = await packages.ensure(app.id, "daily");
+    packages.close();
+    now -= 10 * day;
+    expect(await packages.ensure(app.id, "manual")).toEqual(installed);
+    expect(await packages.ensure(app.id, "weekly")).toEqual({ ...installed, checkedAt: now });
+    packages.close();
+    await NodeFSP.writeFile(metadata, "incomplete");
+    expect(await packages.ensure(app.id, "daily")).toEqual({ ...installed, checkedAt: now });
+    expect(JSON.parse(await NodeFSP.readFile(metadata, "utf8")).sha256).toBe(app.web.sha256);
+    await NodeFSP.rm(metadata);
+    await NodeFSP.mkdir(metadata);
+    now += day;
+    expect(await packages.ensure(app.id, "daily")).toEqual({ ...installed, checkedAt: now - day });
+    await expect(packages.ensure(app.id, "now")).rejects.toThrow();
+    expect(await (await packages.serve(new Request(installed.url))).text()).toBe("editor");
+    expect(await NodeFSP.readdir(dir)).toHaveLength(2);
+    expect(download).toHaveBeenCalledTimes(1);
   } finally {
     packages.close();
   }

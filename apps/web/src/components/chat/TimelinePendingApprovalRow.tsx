@@ -4,13 +4,15 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { msg, T, useMessages } from "gt-react";
 import { ShieldIcon } from "lucide-react";
-import { memo, use } from "react";
+import { memo, use, useState } from "react";
+import { LauncherSideChatContext } from "~/lib/appLauncher";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { launcherApprovalPaths } from "../launcher/approvalPaths";
 import {
   TimelineApprovalRow,
   TimelineApprovalBody,
@@ -49,7 +51,14 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  const { respondingRequestIds, canOperateThread, onRespondToApproval, workspaceRoot } =
+    use(TimelineRowCtx);
+  const docked = use(LauncherSideChatContext);
+  const relative =
+    docked && approval.requestKind === "file-change"
+      ? launcherApprovalPaths(approval.detail, workspaceRoot)
+      : undefined;
+  const [expanded, setExpanded] = useState(false);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
@@ -71,14 +80,24 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         <code
           aria-label={m(presentation.detailLabel)}
           className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          data-approval-detail="complete"
+          data-approval-detail={relative && !expanded ? "relative" : "complete"}
           tabIndex={0}
         >
-          {approval.detail || m(presentation.label)}
+          {relative && !expanded ? relative : approval.detail || m(presentation.label)}
         </code>
       }
     >
       <TimelineApprovalBody>
+        {relative ? (
+          <InlineButton
+            tone="muted"
+            className="self-start"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? m(msg("Hide details")) : m(msg("Show details"))}
+          </InlineButton>
+        ) : null}
         {approval.appName ? (
           <TimelineApprovalSecondary>{approval.appName}</TimelineApprovalSecondary>
         ) : null}

@@ -13,6 +13,32 @@ import { classify, findLeaks } from "./brand-url-guard.mjs";
 
 const leaksIn = (text: string) => classify(findLeaks(text, "bundle.js"));
 
+it("recognizes only the complete launcher package pin inside the desktop archive", () => {
+  const source = NodeFS.readFileSync(
+    new URL("../agent-native/shell/t3Guest.ts", import.meta.url),
+    "utf8",
+  );
+  const pin = source.match(/pkg:github\/pingdotgg\/t3code@[0-9a-f]{40}/)?.[0];
+  if (!pin) throw new Error("Missing launcher package pin");
+  const archive = "Contents/Resources/app.asar";
+  const text = `const a="${pin}";const b=\`${pin}\`;`;
+  const approved = findLeaks(text, archive);
+  expect(approved.guestPins).toBe(2);
+  expect(classify(approved).foreign).toEqual([]);
+  expect(leaksIn(text).foreign).toHaveLength(1);
+  for (const foreign of [
+    pin.slice(0, -40) + "0".repeat(40),
+    pin + "/extra",
+    "https://github.com/pingdotgg/t3code",
+    "https://api.github.com/repos/pingdotgg/t3code/releases",
+    "pingdotgg/t3code",
+    "T3 Code",
+    "app.t3.codes",
+  ]) {
+    expect(classify(findLeaks(`${text}const other="${foreign}"`, archive)).foreign).toHaveLength(1);
+  }
+});
+
 it("catches every identifier family that shipped in 0.2.297", () => {
   const { foreign } = leaksIn(
     [

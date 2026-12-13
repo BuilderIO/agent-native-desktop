@@ -8,19 +8,24 @@ import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const desktop = vi.hoisted(() => ({
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
+  showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string) => {}),
   bounds: vi.fn(),
   dispose: vi.fn(),
   popOut: vi.fn(),
-  onOpen: vi.fn<(onDue: () => void) => void>(),
+  onOpen: vi.fn<(onDue: () => Promise<boolean>) => void>(),
+  ensureTools: vi.fn(async () => {}),
+  reviewNeedsTools: vi.fn(async () => false),
   status: vi.fn(async () => ({ saved: false, updatePending: false })),
   cached: vi.fn(async () => [] as SourceMod[]),
+  navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
   upgrade: vi.fn(async () => {}),
   rollback: vi.fn(async (_failed?: string): Promise<string | undefined> => undefined),
   diff: vi.fn(async () => ""),
-  apply: vi.fn(async () => {}),
+  apply: vi.fn(async () => "normalized Git diff"),
   shareDiff: vi.fn(async () => ""),
   submit: vi.fn(async () => "https://github.com/BuilderIO/mod-anything/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
@@ -29,11 +34,13 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
+vi.mock("electron", () => ({ dialog: desktop }));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: () => desktop }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
 vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
 vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
 vi.mock("./T3Shortcut.ts", () => ({
+  setT3ShortcutPreference: vi.fn(),
   listenForT3Shortcut: () => () => {},
   installT3Shortcut: vi.fn(),
 }));
@@ -82,12 +89,14 @@ it("requires a reviewed patch before preview and an active preview before saving
   await using app = await fixture();
   await app.handle({ action: "open" });
   expect(desktop.onOpen).toHaveBeenCalledTimes(1);
+  expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.prepare).not.toHaveBeenCalled();
   await expect(app.handle({ action: "preview" })).rejects.toThrow("Review");
   await expect(app.handle({ action: "save" })).rejects.toThrow("Preview");
   await expect(app.handle({ action: "apply" })).rejects.toThrow("another version");
   expect(desktop.prepare).not.toHaveBeenCalled();
   await app.handle({ action: "preview", reviewedPatch: "diff" });
+  expect(desktop.ensureTools).toHaveBeenCalledOnce();
   expect(desktop.preview).toHaveBeenCalledWith("diff");
   expect(desktop.load).toHaveBeenLastCalledWith("candidate");
   expect(desktop.load).toHaveBeenCalledTimes(2);
@@ -98,6 +107,43 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
+it("keeps the current guest and allows retry when editor setup fails", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.ensureTools.mockRejectedValueOnce(new Error("offline"));
+  await expect(app.handle({ action: "prepare" })).resolves.toEqual({ setupIssue: "failed" });
+  expect(desktop.prepare).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
+  desktop.prepare.mockRejectedValueOnce(new Error("checkout interrupted"));
+  await expect(app.handle({ action: "prepare" })).resolves.toEqual({ setupIssue: "failed" });
+  expect(desktop.stop).not.toHaveBeenCalled();
+  await expect(app.handle({ action: "prepare" })).resolves.toEqual({ workspace: "managed" });
+});
+
+it("can recover an interrupted checkout before checking for an unsaved draft", async () => {
+  await using app = await fixture();
+  desktop.reviewNeedsTools.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.ensureTools.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(app.handle({ action: "review" })).resolves.toEqual({ setupIssue: "failed" });
+  expect(desktop.diff).not.toHaveBeenCalled();
+  desktop.diff.mockResolvedValueOnce("my draft");
+  await expect(app.handle({ action: "review" })).resolves.toMatchObject({ patch: "my draft" });
+  expect(desktop.prepare).toHaveBeenCalledOnce();
+  expect(desktop.apply).not.toHaveBeenCalled();
+});
+
+it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  const run = desktop.onOpen.mock.calls[0]![0];
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.upgrade.mockRejectedValueOnce(new Error("build failed"));
+  await expect(run()).resolves.toBe(false);
+  expect(desktop.upgrade).toHaveBeenCalledWith(true);
+  expect(desktop.ensureTools).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
+});
+
 it("recovers the working guest on preview failure and does not allow saving it", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -147,10 +193,53 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     mod,
     { ...mod, base: "a".repeat(40), patch: "other" },
   ]);
-  expect(await app.handle({ action: "sync" })).toEqual({
+  desktop.navigation.mockReturnValueOnce({ previousPage: true });
+  expect(await app.handle({ action: "sync", page: "next" })).toEqual({
+    previousPage: true,
+    base: starter.base,
     mods: [...result.mods, mod],
     installedPatches: [],
   });
+  expect(desktop.list).toHaveBeenCalledWith("next");
+});
+
+it("checks a private import against the saved edition without publishing it in the catalog", async () => {
+  await using sender = await fixture();
+  await using recipient = await fixture();
+  const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx") };
+  const file = NodePath.join(sender.root, "shared.t3mod.json");
+  desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+  desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+  await sender.handle({ action: "export", mod });
+
+  desktop.installedPatches.mockResolvedValueOnce([mod.patch]);
+  desktop.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [file] });
+  const result = await recipient.handle({ action: "import" });
+  expect(result).toMatchObject({ item: mod, base: starter.base, installedPatches: [mod.patch] });
+  expect(desktop.installedPatches).toHaveBeenLastCalledWith(expect.arrayContaining([mod.patch]));
+  if (!("mods" in result) || !Array.isArray(result.mods)) throw new Error("Missing starters");
+  expect(result.mods).not.toContainEqual(mod);
+  await recipient.handle({ action: "catalog", mod });
+  expect(desktop.installedPatches).toHaveBeenLastCalledWith(expect.arrayContaining([mod.patch]));
+  const legacy = { ...mod, base: "0".repeat(40) };
+  await NodeFSP.writeFile(file, JSON.stringify(legacy));
+  desktop.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [file] });
+  await expect(recipient.handle({ action: "import" })).resolves.toMatchObject({
+    item: legacy,
+    base: starter.base,
+    installedPatches: [],
+  });
+  expect(desktop.installedPatches).toHaveBeenLastCalledWith(
+    expect.not.arrayContaining([mod.patch]),
+  );
+  await expect(recipient.handle({ action: "apply", mod: legacy })).rejects.toThrow(
+    "another version",
+  );
+  await expect(recipient.handle({ action: "import" })).resolves.toEqual({});
+  expect(desktop.list).not.toHaveBeenCalled();
+  expect(desktop.prepare).not.toHaveBeenCalled();
+  expect(desktop.apply).not.toHaveBeenCalled();
 });
 
 it("rejects a duplicate or dirty apply before touching the workspace", async () => {
@@ -161,8 +250,17 @@ it("rejects a duplicate or dirty apply before touching the workspace", async () 
   desktop.diff.mockResolvedValueOnce("agent changes");
   await expect(app.handle({ action: "apply", mod })).rejects.toThrow("draft");
   expect(desktop.apply).not.toHaveBeenCalled();
-  await app.handle({ action: "apply", mod });
+  desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+  await expect(app.handle({ action: "apply", mod })).resolves.toEqual({
+    patch: "normalized Git diff",
+    matchesMod: true,
+  });
   expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+  desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("interleaved agent edit");
+  await expect(app.handle({ action: "apply", mod })).resolves.toEqual({
+    patch: "interleaved agent edit",
+    matchesMod: false,
+  });
 });
 it("restores the working version if an upgrade builds but the guest cannot load", async () => {
   await using app = await fixture();
@@ -190,6 +288,7 @@ it("upgrades a reviewed pin and reloads an open guest only on explicit activatio
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: true });
   await app.handle({ action: "upgrade" });
   expect(desktop.upgrade).toHaveBeenCalledOnce();
+  expect(desktop.upgrade).toHaveBeenCalledWith(false);
   expect(desktop.load).toHaveBeenCalledTimes(2);
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: true });
   desktop.upgrade.mockRejectedValueOnce(new Error("conflict"));

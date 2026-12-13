@@ -1,0 +1,202 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The launcher checks local executables and unpacks pinned tool downloads without system-wide installs.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeUtil from "node:util";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
+export interface T3SetupPlan {
+  tools: string[];
+  downloadBytes: number;
+  dependencies: boolean;
+}
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+const releases = {
+  git: {
+    title: "Git",
+    url: "https://github.com/desktop/dugite-native/releases/download/v2.56.1/dugite-native-v2.56.1-238326e-macOS-arm64.tar.gz",
+    bytes: 63_505_330,
+    hash: "a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79",
+    entries: ["./bin/git", "./libexec/git-core/git-remote-http"],
+    executable: "af6e97b53f239d948114493c8585788dd2a1e32ddcf4191c55962b3c7e66f11f",
+  },
+  node: {
+    title: "Node.js",
+    url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz",
+    bytes: 58_318_372,
+    hash: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe",
+    entries: ["node-v26.14.0-darwin-arm64/bin/node", "node-v26.14.0-darwin-arm64/LICENSE"],
+    executable: "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13",
+  },
+  pnpm: {
+    title: "pnpm",
+    url: "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.26.0.tgz",
+    bytes: 23_888_725,
+    hash: "e4cf399951d6166e9843bf50c07a9139c5b5f7af023dfcf181b689809c0f8c3a",
+    entries: ["package/pnpm", "package/LICENSE", "package/THIRD-PARTY-NOTICES.md"],
+    executable: "2f270311bf8fe3ba29dc957fb2705198d444986f769017058e8f0f6d9a6630ee",
+  },
+};
+const helperHash = "3e9d306234422f98592c3ebde7e4e934f519b72e913c5220c1d920596508e0f3";
+const names = ["git", "node", "pnpm"] as const;
+type Tool = (typeof names)[number];
+
+function compatible(name: Tool, version: string) {
+  if (name === "pnpm") return version === "12.26.0";
+  if (name === "node") return /^v26\.\d+\.\d+$/.test(version);
+  const match = /^git version (\d+)\.(\d+)\./.exec(version);
+  return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
+}
+
+async function verify(path: string, expected: string) {
+  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 tool.");
+  const hash = NodeCrypto.createHash("sha256");
+  await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash);
+  if (hash.digest("hex") !== expected) throw new Error("The T3 tool checksum did not match.");
+}
+
+async function install(root: string, name: Tool, destination: string) {
+  const spec = releases[name];
+  const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-"));
+  try {
+    const archive = NodePath.join(stage, "archive.tar.gz");
+    const signal = AbortSignal.timeout(180_000);
+    // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
+    const response = await fetch(spec.url, { credentials: "omit", signal });
+    if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
+    let bytes = 0;
+    await NodeStreamPromises.pipeline(
+      response.body,
+      async function* (chunks) {
+        for await (const chunk of chunks) {
+          bytes += chunk.byteLength;
+          if (bytes > spec.bytes) throw new Error("The T3 tool download is too large.");
+          yield chunk;
+        }
+      },
+      NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
+      { signal },
+    );
+    await verify(archive, spec.hash);
+    await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...spec.entries], {
+      env: { PATH: "/usr/bin:/bin" },
+      timeout: 60_000,
+    });
+    await NodeFSP.mkdir(destination, { mode: 0o700, recursive: true });
+    if (!(await NodeFSP.lstat(destination)).isDirectory())
+      throw new Error("Invalid T3 tools folder.");
+    for (const entry of spec.entries) {
+      const file = NodePath.join(stage, entry);
+      const target =
+        NodePath.basename(entry) === "git-remote-http"
+          ? "git-remote-https"
+          : NodePath.basename(entry);
+      if (target === name) await verify(file, spec.executable);
+      if (target === "git-remote-https") await verify(file, helperHash);
+      await NodeFSP.rename(file, NodePath.join(destination, target));
+    }
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+  }
+}
+
+export function createT3BuildTools(root: string, env: NodeJS.ProcessEnv) {
+  const directory = (name: Tool) =>
+    NodePath.join(root, `tool-${name}-${releases[name].hash.slice(0, 12)}`);
+  const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
+  const resolved = new Map<Tool, string>();
+  const checksums = new Map<string, string>();
+
+  async function checkTool(file: string, expected: string) {
+    const stat = await NodeFSP.lstat(file, { bigint: true });
+    if (!stat.isFile() || !(stat.mode & 0o111n)) throw new Error("Invalid T3 executable.");
+    const stamp = [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(":");
+    if (checksums.get(file) !== stamp) {
+      await verify(file, expected);
+      checksums.set(file, stamp);
+    }
+  }
+
+  async function find(name: Tool) {
+    const cached = resolved.get(name);
+    const managed = NodePath.join(directory(name), name);
+    if (cached && cached !== managed) return cached;
+    try {
+      if ((await NodeFSP.lstat(directory(name))).isDirectory()) {
+        await checkTool(managed, releases[name].executable);
+        if (name === "git")
+          await checkTool(NodePath.join(directory(name), "git-remote-https"), helperHash);
+        resolved.set(name, managed);
+        return managed;
+      }
+    } catch {
+      // A missing or damaged installation can be replaced after consent.
+    }
+    const probe = { timeout: 4_000, cwd: root, env: { ...env, COREPACK_ENABLE_NETWORK: "0" } };
+    for (const bin of search) {
+      const file = NodePath.join(bin, name);
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        // A bare macOS Git shim would otherwise prompt to install Xcode.
+        if (
+          HostProcess.Platform.defaultValue() === "darwin" &&
+          name === "git" &&
+          (await NodeFSP.realpath(file)) === "/usr/bin/git"
+        )
+          await execFile("/usr/bin/xcode-select", ["-p"], probe);
+        const { stdout } = await execFile(file, ["--version"], probe);
+        if (!compatible(name, stdout.trim())) continue;
+        resolved.set(name, file);
+        return file;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
+  async function ensure(dependencies: boolean, confirm: (plan: T3SetupPlan) => Promise<boolean>) {
+    resolved.clear();
+    const found = await Promise.all(names.map(find));
+    const missing = names.filter((_, i) => !found[i]);
+    if (!missing.length && !dependencies) return;
+    if (
+      !(await confirm({
+        tools: missing.map((name) => releases[name].title),
+        downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
+        dependencies,
+      }))
+    )
+      throw new Error("T3 setup was cancelled.");
+    const results = await Promise.allSettled(
+      missing.map((name) => install(root, name, directory(name))),
+    );
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  }
+
+  async function command(program: string) {
+    const git = await find("git");
+    const node = program === "git" ? undefined : await find("node");
+    const pnpm = program === "pnpm" ? await find("pnpm") : undefined;
+    if (!git || (program !== "git" && !node) || (program === "pnpm" && !pnpm))
+      throw new Error("Open the editor to finish setting up T3.");
+    const path = [node && NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+      .filter(Boolean)
+      .join(NodePath.delimiter);
+    return {
+      program: program === "git" ? git : (pnpm ?? program),
+      env: {
+        ...env,
+        PATH: path,
+        ...(NodePath.dirname(git) === directory("git")
+          ? { GIT_EXEC_PATH: directory("git"), GIT_TEMPLATE_DIR: "" }
+          : {}),
+      },
+    };
+  }
+  return { ensure, command, hasGit: async () => !!(await find("git")) };
+}

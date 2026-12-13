@@ -32,11 +32,25 @@ export const OWN_MARKERS = [
 
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".cache"]);
 
+// Only a complete, quoted Package URL for the reviewed guest can live in the signed
+// archive. Never exempt its owner, a remote URL, or the rest of a minified line.
+const GUEST_PIN =
+  /(["'`])pkg:github\/pingdotgg\/t3code@38bf07b48706076ac2138b0cb508312acc2feb15\1/g;
+
 /** Lines (trimmed) that mention another project. Exported for the unit test. */
 export const findLeaks = (text, file = "") => {
   const leaks = [];
   const internal = [];
-  for (const line of text.split("\n")) {
+  const archive = NodePath.basename(file) === "app.asar";
+  let guestPins = 0;
+  for (const original of text.split("\n")) {
+    const line =
+      archive && original.includes("pkg:github/")
+        ? original.replace(GUEST_PIN, () => {
+            guestPins++;
+            return '""';
+          })
+        : original;
     if (!line.trim()) continue;
     const trimmed = line.trim().slice(0, 400);
     const hits = UPSTREAM_PATTERNS.filter((entry) => entry.pattern.test(line));
@@ -49,7 +63,7 @@ export const findLeaks = (text, file = "") => {
     }
     if (INTERNAL_IDENTIFIER_PATTERN.test(line)) internal.push({ file, line: trimmed });
   }
-  return { leaks, internal };
+  return { leaks, internal, guestPins };
 };
 
 export const classify = ({ leaks, internal }) => ({
@@ -101,6 +115,7 @@ const main = () => {
     }
     return findLeaks(text, NodePath.relative(process.cwd(), file));
   });
+  const guestPins = found.reduce((count, entry) => count + (entry.guestPins ?? 0), 0);
   const { foreign, ownAttribution, internalIdentifiers } = classify({
     leaks: found.flatMap((entry) => entry.leaks),
     internal: found.flatMap((entry) => entry.internal),
@@ -113,6 +128,7 @@ const main = () => {
           roots,
           foreign,
           ownAttribution,
+          guestPins,
           internalIdentifierCount: internalIdentifiers.length,
         },
         null,
@@ -129,6 +145,8 @@ const main = () => {
         " leak(s), " +
         ownAttribution.length +
         " own-attribution mention(s), " +
+        guestPins +
+        " pinned launcher guest(s), " +
         internalIdentifiers.length +
         " internal-identifier mention(s) (not a leak)",
     );

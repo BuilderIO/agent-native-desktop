@@ -5,7 +5,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { validPatch } from "./SourceModStore.ts";
+
+export type { T3SetupPlan } from "./T3BuildTools.ts";
 
 // Existing workspaces predate the persisted checkout pointer and used this exact pin.
 const legacyRevision = "38bf07b48706076ac2138b0cb508312acc2feb15";
@@ -25,6 +28,7 @@ interface Checkout {
 
 interface State {
   active: Checkout;
+  skipAutomatic?: string | undefined;
   prior?: Checkout | undefined;
   saved?: Edition | undefined;
   previous?: Edition | undefined;
@@ -88,6 +92,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     TMPDIR: temp,
     XDG_CACHE_HOME: NodePath.join(root, "cache"),
     XDG_DATA_HOME: NodePath.join(home, ".local/share"),
+    XDG_RUNTIME_DIR: temp,
+    GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
     GIT_TERMINAL_PROMPT: "0",
@@ -97,14 +103,24 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     T3CODE_WEB_SOURCEMAP: "0",
   };
 
-  function run(cwd: string, program: string, args: string[], input?: string, gitIndex?: string) {
+  const tools = createT3BuildTools(root, env);
+  let setupAllowed = false;
+
+  async function run(
+    cwd: string,
+    program: string,
+    args: string[],
+    input?: string,
+    gitIndex?: string,
+  ) {
+    const command = await tools.command(program);
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
-        program,
+        command.program,
         args,
         {
           cwd,
-          env: gitIndex ? { ...env, GIT_INDEX_FILE: gitIndex } : env,
+          env: gitIndex ? { ...command.env, GIT_INDEX_FILE: gitIndex } : command.env,
           timeout: 300_000,
           maxBuffer: 12 * 1024 * 1024,
           encoding: "utf8",
@@ -113,7 +129,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
           if (error) {
             const message =
               error.code === "ENOENT"
-                ? "Install Git, Node.js 26 and npm to build T3."
+                ? "Open the editor again to repair the T3 build tools."
                 : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
             reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
           } else resolve(stdout);
@@ -136,6 +152,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (!(await exists(stateFile))) return { active: legacy };
     const state: State = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
     if (state.active === undefined) state.active = legacy;
+    if (state.skipAutomatic !== undefined && !commit.test(state.skipAutomatic))
+      throw new Error("Invalid T3 update preference.");
     for (const ref of [state.active, state.prior]) {
       if (
         ref !== undefined &&
@@ -185,10 +203,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
 
   async function initialize() {
-    await NodeFSP.mkdir(root, { recursive: true });
+    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
     await checkDirectory(root);
     for (const path of [home, temp]) {
-      await NodeFSP.mkdir(path, { recursive: true });
+      await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
       await checkDirectory(path);
     }
   }
@@ -198,6 +216,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await run(stage, "git", [
       "fetch",
       "--quiet",
+      "--no-auto-maintenance",
       "--no-tags",
       "--depth=1",
       `${t3Guest.source}.git`,
@@ -210,6 +229,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const workspace = NodePath.join(root, id);
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
+    const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
     const git = (args: string[], input?: string) =>
       run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input);
     async function checkWorkspace() {
@@ -245,20 +265,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       const installed = await exists(vp);
       if (installed && !installed.isFile())
         throw new Error("The build tool must be a regular file.");
-      if (!installed) {
+      // pnpm can create its shims before an interrupted install finishes.
+      const pending = await exists(incomplete);
+      if (pending && !pending.isFile()) throw new Error("Invalid T3 install marker.");
+      if (!installed || pending) {
+        if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
         const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
         try {
-          await run(install, "npm", [
-            "install",
-            "--prefix",
-            install,
-            "--ignore-scripts",
-            "--no-audit",
-            "--no-fund",
-            "--no-package-lock",
-            "pnpm@12.26.0",
-          ]);
-          await run(workspace, NodePath.join(install, "node_modules/.bin/pnpm"), [
+          await run(workspace, "pnpm", [
             "install",
             "--frozen-lockfile",
             "--ignore-scripts",
@@ -270,6 +284,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             NodePath.join(install, "store"),
             "--reporter=append-only",
           ]);
+          if (!(await exists(vp))?.isFile()) throw new Error("T3 setup did not finish.");
+          await NodeFSP.unlink(incomplete);
         } finally {
           await NodeFSP.rm(install, { recursive: true, force: true });
           await NodeFSP.rm(NodePath.join(root, "cache"), { recursive: true, force: true });
@@ -345,8 +361,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await git([
         "fetch",
         "--quiet",
+        "--no-auto-maintenance",
         "--no-tags",
         "--depth=1",
+        // Use the selected Git's built-in. The standalone macOS git-upload-pack is an Xcode shim.
+        "--upload-pack=git upload-pack",
         NodePath.join(root, base.id),
         base.revision,
       ]);
@@ -406,7 +425,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return {
       workspace,
-      prepared: async () => !!(await exists(vp))?.isFile(),
+      prepared: async () => !!(await exists(vp))?.isFile() && !(await exists(incomplete)),
       install,
       assertClean,
       replay,
@@ -421,10 +440,21 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     };
   }
 
+  async function ensureTools(confirm: (plan: T3SetupPlan) => Promise<boolean>) {
+    setupAllowed = false;
+    await initialize();
+    const state = await read();
+    await tools.ensure(!(await checkout(state.active).prepared()), confirm);
+    setupAllowed = true;
+  }
+
   async function prepare() {
     await initialize();
     const state = await read();
     let active = checkout(state.active);
+    if (!setupAllowed && !(await active.prepared()))
+      throw new Error("Confirm T3 setup before preparing the editor.");
+    setupAllowed = false;
     if (!(await exists(active.workspace))) {
       if (state.saved || state.preview || state.active.id !== "workspace")
         throw new Error("The managed T3 workspace is missing.");
@@ -443,10 +473,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return active.workspace;
   }
 
-  async function upgrade(): Promise<void> {
+  async function upgrade(automatic = false): Promise<void> {
     const state = await read();
     const old = checkout(state.active);
-    if (state.active.revision === pin || !(await old.prepared())) return;
+    if (
+      state.active.revision === pin ||
+      (automatic && state.skipAutomatic === pin) ||
+      !(await old.prepared())
+    )
+      return;
+    await tools.command("pnpm");
     await initialize();
     const expected = await old.assertClean(state.saved);
     const stage = await NodeFSP.mkdtemp(NodePath.join(root, "workspace-"));
@@ -475,7 +511,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       });
     } catch (error) {
       if (saved) await NodeFSP.rm(dir(saved), { recursive: true, force: true });
-      await NodeFSP.rm(stage, { recursive: true, force: true });
+      await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
       throw error;
     }
   }
@@ -491,8 +527,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await active.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], input);
     const after = await active.tree();
     if (before === after) throw new Error("The patch makes no changes.");
+    // Calculate the exact change from the immutable trees before another editor can write.
+    const expected = await active.patch(before, after);
     await active.replace(before, after, state);
     await publish(state, { ...state, preview: undefined });
+    return expected;
   }
   async function preview(reviewedPatch?: string) {
     await prepare();
@@ -525,7 +564,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         (await NodeFSP.readFile(changes(shown), "utf8"))
     )
       throw new Error("Draft or preview changed. Preview again before saving.");
-    await publish(state, { active: state.active, saved: shown, previous: saved });
+    await publish(state, {
+      active: state.active,
+      saved: shown,
+      previous: saved,
+      skipAutomatic: state.skipAutomatic,
+    });
     return dist(shown);
   }
   async function rollback(failedUpgrade?: string) {
@@ -540,7 +584,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await verify(previous);
       await active.replace(before, await active.savedTree(previous), state);
     }
-    await publish(state, { active: prior ?? state.active, saved: previous });
+    await publish(state, {
+      active: prior ?? state.active,
+      saved: previous,
+      skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
+    });
     return previous ? dist(previous) : undefined;
   }
   async function discard(reviewedPatch?: string) {
@@ -607,6 +655,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     };
   }
   return {
+    ensureTools: serial(ensureTools),
+    reviewNeedsTools: serial(async () => {
+      const { active } = await read();
+      return !!(await exists(checkout(active).workspace)) && !(await tools.hasGit());
+    }),
     prepare: serial(prepare),
     upgrade: serial(upgrade),
     installedPatches: serial(installedPatches),
@@ -616,7 +669,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     save: serial(save),
     rollback: serial(rollback),
     discard: serial(discard),
-    current: serial(async () => {
+    // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
+    current: async () => {
       const { saved, previous } = await read();
       for (const edition of [saved, previous]) {
         if (
@@ -629,7 +683,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
           return dist(edition);
       }
       return undefined;
-    }),
+    },
     diff: serial(async () => {
       const state = await read();
       const active = checkout(state.active);

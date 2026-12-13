@@ -17,7 +17,12 @@ const mocks = vi.hoisted(() => ({
   chat: vi.fn(async (_workspace: string, _prompt: string) => {}),
   confirm: vi.fn(async (_message: string) => true),
 }));
-vi.mock("./sourceClient", () => ({ source: mocks.source, hasSource: true, hasT3: false }));
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  source: mocks.source,
+  hasSource: true,
+  hasT3: false,
+}));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 

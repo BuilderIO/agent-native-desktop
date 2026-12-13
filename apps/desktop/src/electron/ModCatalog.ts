@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The team catalog delegates sign-in and requests to the installed GitHub CLI.
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -16,6 +17,8 @@ const directory = "reviewed/t3";
 const maxFile = 4 * 1024 * 1024;
 const maxTotal = 16 * 1024 * 1024;
 const maxItems = 32;
+type Direction = "next" | "previous";
+type Page = Array<[id: string, size: number]>;
 const cacheName = "reviewed-t3-v1.json";
 const sha = /^[a-f0-9]{40}$/;
 const access = "Sign in with gh auth login and check your access to the private team catalog.";
@@ -120,7 +123,8 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     await requirePrivate();
     const id = key(mod);
     const branch = `mods/t3-${id}`;
-    const path = `${directory}/${id}.t3mod.json`;
+    const legacyPath = `${directory}/${id}.t3mod.json`;
+    const path = `${directory}/${mod.base}/${id}.t3mod.json`;
     const content = JSON.stringify(mod);
     const unconfirmed = new Error(
       `Could not confirm a pull request. Check branch ${branch} and existing submissions in ${repo}.`,
@@ -134,7 +138,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
         !Array.isArray(change?.files) ||
         change.files.length !== 1 ||
         file?.status !== "added" ||
-        file.filename !== path ||
+        (file.filename !== path && file.filename !== legacyPath) ||
         file.sha !== blobId(content)
       )
         throw unconfirmed;
@@ -184,7 +188,8 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     const main = await head("main");
     const base = await tree(main);
     for (const file of base.tree) {
-      if (file.path === path) throw new Error("This mod is already in the team catalog.");
+      if (file.path === path || file.path === legacyPath)
+        throw new Error("This mod is already in the team catalog.");
       if (path.startsWith(`${file.path}/`) && file.type !== "tree")
         throw new Error("The team catalog folder is unavailable.");
     }
@@ -238,7 +243,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
       if (!Array.isArray(items) || items.length > maxItems) return [];
       const mods = items.map(validate);
       if (new Set(mods.map(key)).size !== mods.length) return [];
-      return mods;
+      return mods.filter((item) => item.base === t3Guest.revision);
     } catch {
       return [];
     }
@@ -246,7 +251,11 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
 
   async function persist(mods: SourceMod[]) {
     if (!cacheRoot) return;
-    await checkedDirectory(NodePath.dirname(cacheRoot));
+    // Refresh can be the first launcher action. The package folder is created lazily.
+    const parent = NodePath.dirname(cacheRoot);
+    await checkedDirectory(NodePath.dirname(parent));
+    await NodeFSP.mkdir(parent, { recursive: true, mode: 0o700 });
+    await checkedDirectory(parent);
     await NodeFSP.mkdir(cacheRoot, { recursive: true, mode: 0o700 });
     const folder = await checkedDirectory(cacheRoot);
     const target = NodePath.join(folder, cacheName);
@@ -265,32 +274,41 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     }
   }
 
-  async function refresh() {
-    await requirePrivate();
+  async function pages() {
     const result = await tree("main");
-    const blobs = new Map<string, number>();
-    let remaining = maxTotal;
+    const current = new Map<string, number>();
+    const legacy = new Map<string, number>();
     for (const file of result.tree) {
       if (
         file?.type !== "blob" ||
         file.mode !== "100644" ||
         typeof file.path !== "string" ||
-        !/^reviewed\/t3\/[\w.-]+\.json$/.test(file.path) ||
         !Number.isSafeInteger(file.size) ||
         file.size < 1 ||
         file.size > maxFile
       )
         continue;
-      const id = objectId(file.sha);
-      if (blobs.has(id)) continue;
-      if (file.size > remaining || blobs.size >= maxItems)
-        throw new Error("Team catalog exceeds the refresh limit.");
-      remaining -= file.size;
-      blobs.set(id, file.size);
+      const match = /^reviewed\/t3\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(file.path);
+      if (!match || (match[1] && match[1] !== t3Guest.revision)) continue;
+      (match[1] ? current : legacy).set(objectId(file.sha), file.size);
     }
 
+    // Prefer versioned entries. A large archive of unversioned mods must not hide new ones.
+    const resultPages: Page[] = [[]];
+    let remaining = maxTotal;
+    for (const [id, size] of new Map([...current, ...legacy])) {
+      if (size > remaining || resultPages.at(-1)!.length === maxItems) {
+        resultPages.push([]);
+        remaining = maxTotal;
+      }
+      resultPages.at(-1)!.push([id, size]);
+      remaining -= size;
+    }
+    return resultPages;
+  }
+
+  async function download(entries: Page) {
     const mods = new Map<string, SourceMod>();
-    const entries = [...blobs];
     for (let i = 0; i < entries.length; i += 4) {
       const batch = await Promise.allSettled(
         entries.slice(i, i + 4).map(async ([id, size]) => {
@@ -319,21 +337,42 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
       for (const item of batch) {
         if (item.status === "rejected") throw item.reason;
         const mod = item.value;
-        if (mod && !mods.has(key(mod))) mods.set(key(mod), mod);
+        if (mod?.base === t3Guest.revision && !mods.has(key(mod))) mods.set(key(mod), mod);
       }
     }
-    const reviewed = [...mods.values()];
+    return [...mods.values()];
+  }
+
+  let snapshot: Page[] = [];
+  let index = 0;
+  function navigation() {
+    return {
+      ...(index > 0 && { previousPage: true }),
+      ...(index + 1 < snapshot.length && { nextPage: true }),
+    };
+  }
+
+  async function refresh(direction?: Direction) {
+    await requirePrivate();
+    // A page change must follow the same verified tree, even if main moved in the meantime.
+    const next = direction ? snapshot : await pages();
+    const position = direction ? index + (direction === "next" ? 1 : -1) : 0;
+    const entries = next[position];
+    if (!entries) throw new Error("Refresh the team catalog first.");
+    const reviewed = await download(entries);
     await persist(reviewed);
+    snapshot = next;
+    index = position;
     return reviewed;
   }
 
   let pending: Promise<SourceMod[]> | undefined;
-  function list() {
-    pending ??= refresh().finally(() => {
+  function list(direction?: Direction) {
+    pending ??= refresh(direction).finally(() => {
       pending = undefined;
     });
     return pending;
   }
 
-  return { submit, list, cached };
+  return { submit, list, cached, navigation };
 }
