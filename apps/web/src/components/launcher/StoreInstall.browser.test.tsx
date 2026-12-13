@@ -1,18 +1,21 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { activeEditor, closeEditor, editors, removeEditor } from "./library";
 
-const { source, ensure } = vi.hoisted(() => {
+const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
-  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
-  return { source: vi.fn(), ensure };
+  const remove = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove });
+  return { source: vi.fn().mockResolvedValue({ apps: [] }), ensure, remove };
 });
-vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: false, source }));
+vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 
+const confirmRemoval = vi.hoisted(() => vi.fn());
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 // The library captures its runtime during import. Restore the global before any tests.
 vi.unstubAllGlobals();
@@ -48,6 +51,51 @@ it("retries the same editor after a failed first download without installing ext
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
     ).toEqual([]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("leads with T3 and opens Excalidraw as a website without claiming a download or mods", async () => {
+  const app = editors.find((editor) => editor.id === "excalidraw")!;
+  ensure.mockClear();
+  remove.mockClear();
+  source.mockClear();
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("heading", { name: "Editable source" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
+    const t3 = screen.getByRole("button", { name: /^T3 Mods/ }).element();
+    const fig = screen.getByRole("button", { name: /FigCraft View app/ }).element();
+    expect(t3.compareDocumentPosition(fig) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const website = screen.getByRole("button", { name: "Open Excalidraw website" });
+    await expect.element(website).toHaveTextContent("Open website");
+    await screen.getByRole("button", { name: /Excalidraw Drawing/ }).click();
+    await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Mods", { exact: true })).not.toBeInTheDocument();
+    await website.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    await expect.element(website).toHaveTextContent("Open website");
+    await act(() => closeEditor(app.id));
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("button", { name: "Remove from My Apps" }).click();
+    expect(confirmRemoval).toHaveBeenCalledWith(
+      "Remove Excalidraw from My Apps?",
+      expect.anything(),
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Remove from My Apps" }))
+      .not.toBeInTheDocument();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(source.mock.calls.every(([request]) => request.action === "localList")).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

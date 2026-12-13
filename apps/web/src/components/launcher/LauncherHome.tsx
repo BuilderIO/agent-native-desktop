@@ -1,5 +1,6 @@
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { T, useGT } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -119,6 +120,14 @@ function Title({
     </div>
   );
 }
+function isHosted(app: ArtcraftApp) {
+  return Boolean(app.url) && !localPackage(app);
+}
+function editableSource(app: ArtcraftApp) {
+  return app.id === t3App.id
+    ? canLaunch(app)
+    : hasSource && localPackage(app) && isSourceEditableEditor(app.id);
+}
 function AppAction({ app }: { readonly app: ArtcraftApp }) {
   const { library, busy } = useLibrary();
   const installed = library.installed[app.id];
@@ -135,14 +144,19 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
         <ExternalLinkIcon className="size-3" />
       </a>
     );
-  const open = !!installed || (!localPackage(app) && !isNativeApp(app) && app.id !== t3App.id);
-  const action = open ? gt("Open") : gt("Get");
+  const hosted = isHosted(app);
+  const open = !!installed || hosted;
+  const action = hosted ? gt("Open website") : open ? gt("Open") : gt("Get");
   return (
     <Button
       size="sm-pill"
-      variant={installed ? "outline" : "default"}
+      variant={open ? "outline" : "default"}
       disabled={!!busy}
-      aria-label={gt("{action} {name}", { action, name: app.name })}
+      aria-label={
+        hosted
+          ? gt("Open {name} website", { name: app.name })
+          : gt("{action} {name}", { action, name: app.name })
+      }
       onClick={() => void acquire(app, open ? "open" : "get")}
     >
       {busy === app.id ? gt("Preparing…") : action}
@@ -376,10 +390,13 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
+  const hosted = isHosted(app);
   async function remove() {
     if (
       await requestConfirmDialog(
-        gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+        hosted
+          ? gt("Remove {name} from My Apps?", { name: app.name })
+          : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
@@ -433,6 +450,11 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
                     ? gt("Requires Agent Native desktop")
                     : gt("Source only")}
         </span>
+        {editableSource(app) ? (
+          <Badge variant="outline">
+            <T>Editable source</T>
+          </Badge>
+        ) : null}
         <a
           className="ml-auto inline-flex items-center gap-1 hover:underline"
           href={app.source}
@@ -461,7 +483,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
             disabled={!!busy}
             onClick={() => void remove()}
           >
-            <T>Remove app</T>
+            {hosted ? <T>Remove from My Apps</T> : <T>Remove app</T>}
           </Button>
         )
       ) : null}
@@ -528,6 +550,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
     return diff || a.name.localeCompare(b.name);
   });
+  const downloads = available.filter((app) => !isHosted(app) && !editableSource(app));
+  const hosted = available.filter(isHosted);
   const sourceOnly = editors.filter((app) => !canLaunch(app));
   const query = search.trim().toLowerCase();
   const builtin = entries
@@ -605,7 +629,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   function list(items: readonly App[], numbered = false) {
     return (
-      <div className="grid min-w-0 gap-x-7 @lg:grid-cols-2 @4xl:grid-cols-3">
+      <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
         {items
           .filter((app) => match(app, query))
           .map((app, i) => row(app, numbered ? i + 1 : undefined))}
@@ -634,47 +658,53 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <AppAction app={t3App} />
     </section>
   ) : null;
-  const featured = (
-    <div className="grid gap-4 @3xl:grid-cols-2">
-      {artcraftCatalog
-        .filter((app) => app.id === "figcraft" || app.id === "photocraft")
-        .map((app) => {
-          const photo = app.id === "photocraft";
-          return (
-            <article key={app.id} className="@container">
-              <button
-                type="button"
-                onClick={() => setDetail(app)}
-                className={cn(
-                  "group/feature relative isolate flex aspect-video w-full flex-col items-start justify-center overflow-hidden rounded-2xl text-left",
-                  photo ? styles.photo : styles.design,
-                )}
-              >
-                <FeatureArt photo={photo} />
-                <span className="relative ml-[6%] text-2xs @md:text-xs font-semibold uppercase tracking-widest">
-                  {app.category}
-                </span>
-                <span className="relative ml-[6%] text-2xl @sm:text-3xl @md:text-4xl @xl:text-5xl font-bold tracking-tighter">
-                  {app.name}
-                </span>
-                <span className="relative mt-[3%] ml-[6%] flex items-center gap-1 text-xs @md:text-sm font-medium group-hover/feature:underline">
-                  <T>View app</T>
-                  <ChevronRightIcon className="size-4" />
-                </span>
-              </button>
-              <div className="flex items-center gap-3 px-1 pt-3">
-                <AppTile app={app} />
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-medium">{app.name}</h3>
-                  <p className="truncate text-xs text-muted-foreground">{app.summary}</p>
-                </div>
-                <AppAction app={app} />
-              </div>
-            </article>
-          );
-        })}
-    </div>
-  );
+  const featuredEditors = artcraftCatalog.filter(editableSource);
+  const featured =
+    sourceCard || featuredEditors.length ? (
+      <section className="space-y-4">
+        <Title>{page === "home" ? gt("Featured") : gt("Editable source")}</Title>
+        {sourceCard}
+        {featuredEditors.length ? (
+          <div className="grid gap-4 @3xl:grid-cols-2">
+            {featuredEditors.map((app) => {
+              const photo = app.id === "photocraft";
+              return (
+                <article key={app.id} className="@container">
+                  <button
+                    type="button"
+                    onClick={() => setDetail(app)}
+                    className={cn(
+                      "group/feature relative isolate flex aspect-video w-full flex-col items-start justify-center overflow-hidden rounded-2xl text-left",
+                      photo ? styles.photo : styles.design,
+                    )}
+                  >
+                    <FeatureArt photo={photo} />
+                    <span className="relative ml-[6%] text-2xs @md:text-xs font-semibold uppercase tracking-widest">
+                      {app.category}
+                    </span>
+                    <span className="relative ml-[6%] text-2xl @sm:text-3xl @md:text-4xl @xl:text-5xl font-bold tracking-tighter">
+                      {app.name}
+                    </span>
+                    <span className="relative mt-[3%] ml-[6%] flex items-center gap-1 text-xs @md:text-sm font-medium group-hover/feature:underline">
+                      <T>View app</T>
+                      <ChevronRightIcon className="size-4" />
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-3 px-1 pt-3">
+                    <AppTile app={app} />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-medium">{app.name}</h3>
+                      <p className="truncate text-xs text-muted-foreground">{app.summary}</p>
+                    </div>
+                    <AppAction app={app} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+      </section>
+    ) : null;
   return (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
@@ -821,44 +851,57 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   </Button>
                 </div>
               )}
-              <section className="space-y-4 pt-5">
-                <Title>{gt("Featured")}</Title>
-                {featured}
-              </section>
+              {featured}
             </>
           ) : (
             <>
               {featured}
-              {sourceCard}
-              <section>
-                <Title
-                  action={
-                    <Select
-                      value={sort}
-                      onValueChange={(value) => {
-                        if (value === "stars" || value === "name") setSort(value);
-                      }}
-                    >
-                      <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                        <SelectValue>
-                          {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value="stars">
-                          <T>GitHub stars</T>
-                        </SelectItem>
-                        <SelectItem value="name">
-                          <T>Name</T>
-                        </SelectItem>
-                      </SelectPopup>
-                    </Select>
-                  }
-                >
-                  <T>Open-source apps</T>
-                </Title>
-                {list(available, sort === "stars")}
-              </section>
+              {downloads.length || hosted.length ? (
+                <section>
+                  <Title
+                    action={
+                      <Select
+                        value={sort}
+                        onValueChange={(value) => {
+                          if (value === "stars" || value === "name") setSort(value);
+                        }}
+                      >
+                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                          <SelectValue>
+                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value="stars">
+                            <T>GitHub stars</T>
+                          </SelectItem>
+                          <SelectItem value="name">
+                            <T>Name</T>
+                          </SelectItem>
+                        </SelectPopup>
+                      </Select>
+                    }
+                  >
+                    <T>Open-source apps</T>
+                  </Title>
+                  {downloads.length ? (
+                    <>
+                      <h3 className="mt-4 text-sm font-medium text-muted-foreground">
+                        <T>Desktop downloads</T>
+                      </h3>
+                      {list(downloads, sort === "stars")}
+                    </>
+                  ) : null}
+                  {hosted.length ? (
+                    <>
+                      <h3 className="mt-4 text-sm font-medium text-muted-foreground">
+                        <T>Hosted apps</T>
+                      </h3>
+                      {list(hosted, sort === "stars")}
+                    </>
+                  ) : null}
+                </section>
+              ) : null}
               {builtin.length ? (
                 <section>
                   <Title>
