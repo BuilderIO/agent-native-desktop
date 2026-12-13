@@ -4,6 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
+import { SidebarProvider } from "../ui/sidebar";
+import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { acquire, closeEditor, editors, preferences, removeEditor } from "./library";
 
@@ -20,7 +22,10 @@ function renderLauncher() {
   return render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
-        <LauncherHome entries={[]} initialPage="updates" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        <SidebarProvider>
+          <LauncherNavigation onNew={vi.fn()} />
+          <LauncherHome entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </SidebarProvider>
         <ConfirmDialogHost />
       </TooltipProvider>
     </GTProvider>,
@@ -46,6 +51,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
   preferences(app.id, { schedule: "manual" });
   try {
     await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
     await screen.getByRole("button", { name: "Retry version history" }).click();
     await expect.element(screen.getByText("Close FigCraft to restore 0.19.0.")).toBeVisible();
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });
@@ -81,6 +87,7 @@ it("hides the recovered version until Check now installs a different release", a
   closeEditor(app.id);
   try {
     await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
     await expect.element(screen.getByText("0.19.0", { exact: true })).toBeVisible();
     await act(async () => pending.resolve(history));
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });

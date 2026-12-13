@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..fa93898
+index 0000000..ab14b03
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,151 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -65,15 +65,22 @@ index 0000000..fa93898
 +      const target = assistants().find((a) => a.name === name);
 +      const key = doc + ":" + thread;
 +      const item = selected;
-+      if (!target || item?.documentId !== doc || thread !== "layer-" + item.id) return;
++      if ((name !== "" && !target) || item?.documentId !== doc || thread !== "layer-" + item.id) return;
 +      const history = threads.get(key) ?? { messages: [] };
 +      if (history.busy) return;
 +      threads.set(key, history);
++      if (!target) {
++        // This comment stays in the editor session. Never send it in a later prompt.
++        history.messages.push({ author: "You · Local", mine: true, body: text });
++        delete history.recipient;
++        changed();
++        return;
++      }
 +      history.recipient = name;
 +      history.busy = true;
 +      const deliveryId = crypto.randomUUID();
 +      const answer = { author: name, body: "Sending…" };
-+      history.messages.push({author: "You", mine: true, body: text}, answer);
++      history.messages.push({author: "You", mine: true, mention: name, body: text}, answer);
 +      changed();
 +      const source = session + ":" + key;
 +      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify(item);
@@ -251,20 +258,55 @@ index 1c18b12..5cbc3de 100644
  #[cfg(test)]
 diff --git a/crates/ui-egui/src/panels/comments.rs b/crates/ui-egui/src/panels/comments.rs
 new file mode 100644
-index 0000000..603e60c
+index 0000000..30fbfdc
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/comments.rs
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,157 @@
 +//! The selected layer owns the conversation and draft, independently of Photoshop Notes.
 +use super::PhotocraftApp;
 +use craft::behavior::DocKey;
 +use craft::ui::contract::{Bind, Props as _, Show as _};
++use craft::ui::primitives::{ColorRange, Completer, Completion, RangeInk};
 +use craft::ui::runtime::env::Label;
 +use craft::ui::runtime::focus::{self, FocusTarget};
 +use craft::ui::text::TextField;
 +use egui::RichText;
++use std::ops::Range;
 +
 +const COMPOSER: DocKey = DocKey::new("photocraft.layer-comment");
++
++struct Assistants(Vec<String>);
++
++fn tag_start(text: &str) -> Option<usize> {
++    let at = text.rfind('@')?;
++    (at == 0 || text[..at].ends_with(char::is_whitespace)).then_some(at)
++}
++
++impl Completer for Assistants {
++    fn complete(&self, text: &str, caret: usize, out: &mut Vec<Completion>) -> Option<Range<usize>> {
++        let prefix = text.get(..caret)?;
++        let at = tag_start(prefix)?;
++        let query = prefix[at + 1..].to_lowercase();
++        if query.ends_with(char::is_whitespace) {
++            return None;
++        }
++        for name in self.0.iter().filter(|n| n.to_lowercase().starts_with(&query)).take(6) {
++            out.push(Completion::new(format!("@{name}"), format!("@{name} ")));
++        }
++        (!out.is_empty()).then_some(at..caret)
++    }
++}
++
++// Resolve the same whole name for drawing and delivery. Never treat email as a mention.
++fn mention<'a>(text: &str, names: &'a [String]) -> Option<(Range<usize>, &'a str)> {
++    let at = tag_start(text)?;
++    let after = &text[at + 1..];
++    let name = names
++        .iter()
++        .filter(|name| after.strip_prefix(name.as_str()).is_some_and(|tail| tail.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')))
++        .max_by_key(|name| name.len())?;
++    Some((at..at + 1 + name.len(), name))
++}
 +
 +pub(super) fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 +    let Some((st, id)) = app.session.active().and_then(|st| Some((st, st.active_layer()?))) else {
@@ -281,68 +323,101 @@ index 0000000..603e60c
 +    let busy = state["busy"].as_bool().unwrap_or_default();
 +    let draft_key = egui::Id::unique(("comment-draft", &doc, &thread));
 +    let mut text = ui.ctx().data_mut(|d| d.get_temp::<String>(draft_key)).unwrap_or_default();
++    let blue = if ui.visuals().dark_mode { egui::Color32::from_rgb(119, 190, 255) } else { egui::Color32::from_rgb(0, 91, 181) };
 +    ui.add(egui::Label::new(RichText::new(&layer.name).strong()).truncate());
 +    ui.separator();
 +    let height = (ui.available_height() - 112.0).max(60.0);
 +    egui::ScrollArea::vertical().id_salt(draft_key).stick_to_bottom(true).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-+        if messages.is_empty() {
++        if messages.is_empty() && text.is_empty() {
 +            ui.add_space(8.0);
-+            ui.label("Mention an assistant to start a thread on this layer.");
++            ui.label("Comment on this layer or type @ to mention an assistant.");
 +        }
 +        for message in messages {
 +            let author = message["author"].as_str().unwrap_or_default();
-+            let color = if message["mine"] == true { ui.visuals().strong_text_color() } else { egui::Color32::from_rgb(110, 180, 255) };
++            let color = if message["mine"] == true { ui.visuals().strong_text_color() } else { blue };
 +            ui.add_space(5.0);
 +            ui.label(RichText::new(author).strong().color(color));
-+            ui.add(egui::Label::new(message["body"].as_str().unwrap_or_default()).wrap());
++            let body = message["body"].as_str().unwrap_or_default();
++            let font = egui::TextStyle::Body.resolve(ui.style());
++            let mut job = egui::text::LayoutJob::default();
++            let normal = egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() };
++            let mut rest = body;
++            if let Some(name) = message["mention"].as_str() {
++                if let Some((range, _)) = mention(body, &[name.to_owned()]) {
++                    job.append(&body[..range.start], 0.0, normal.clone());
++                    job.append(
++                        &body[range.clone()],
++                        0.0,
++                        egui::TextFormat { font_id: font, color: blue, background: blue.gamma_multiply(0.14), ..Default::default() },
++                    );
++                    rest = &body[range.end..];
++                }
++            }
++            job.append(rest, 0.0, normal);
++            ui.add(egui::Label::new(job).wrap());
 +            ui.add_space(5.0);
 +        }
 +    });
 +    ui.separator();
-+    // Use the host's registered text control so Delete and Cmd+A stay in the draft.
++    let previous = text.clone();
++    let colors = names.clone();
 +    ui.push_id(draft_key, |ui| {
-+        TextField::new(Label::from("Comment"), Bind::bound(&mut text))
++        let field = TextField::new(Label::from("Comment"), Bind::bound(&mut text))
 +            .doc_key(COMPOSER)
 +            .lines(3)
 +            .width_chars(34)
 +            .limit(3000usize)
 +            .wraps()
 +            .placeholder(Label::from(if messages.is_empty() { "Add a comment…" } else { "Reply…" }))
++            .complete(Assistants(names.clone()))
++            .complete_on_enter()
++            .color_ranges(move |body| mention(body, &colors).map(|(range, _)| ColorRange::new(range, RangeInk::Accent)).into_iter().collect())
 +            .show(ui);
-+    });
-+    let input = text.clone();
-+    let tag = input.trim_start().strip_prefix('@');
-+    let target = match tag {
-+        Some(s) => {
-+            names.iter().filter(|name| s.strip_prefix(name.as_str()).is_some_and(|tail| tail.starts_with(char::is_whitespace))).max_by_key(|name| name.len())
++        if field.escaped {
++            text = previous;
 +        }
-+        None => names.iter().find(|name| Some(name.as_str()) == state["recipient"].as_str()),
-+    };
-+    if target.is_none() {
-+        ui.horizontal_wrapped(|ui| {
-+            for name in names.iter().filter(|name| name.to_lowercase().starts_with(&tag.unwrap_or_default().to_lowercase())).take(5) {
-+                if ui.button(format!("@{name}")).clicked() {
-+                    text = format!("@{name} {}", if tag.is_some() { "" } else { &text });
-+                    let _ = focus::request(ui.ctx(), FocusTarget::Doc(COMPOSER));
++    });
++    let tagged = mention(&text, &names);
++    let prior = names.iter().find(|n| Some(n.as_str()) == state["recipient"].as_str()).map(String::as_str);
++    let explicit = tagged.as_ref().map(|(_, name)| *name);
++    let option_key = draft_key.with("send");
++    let current = explicit.map(str::to_owned);
++    let (last, mut enabled) = ui.ctx().data_mut(|d| d.get_temp::<(Option<String>, bool)>(option_key)).unwrap_or((None, prior.is_some()));
++    if last != current {
++        enabled = explicit.is_some();
++    }
++    let unresolved = tag_start(&text).is_some() && explicit.is_none();
++    let target = if unresolved { None } else { explicit.or(prior).or_else(|| if names.len() == 1 { Some(names[0].as_str()) } else { None }) };
++    let mut posted = false;
++    ui.horizontal(|ui| {
++        let label = if messages.is_empty() { "Comment" } else { "Reply" };
++        let valid = tagged.map_or(!text.trim().is_empty(), |(range, _)| !text[..range.start].trim().is_empty() || !text[range.end..].trim().is_empty());
++        if ui.add_enabled(valid && !busy && (!enabled || target.is_some()) && !unresolved, egui::Button::new(label)).clicked() {
++            send(if enabled { target.unwrap_or_default() } else { "" }, &doc, &thread, text.trim());
++            text.clear();
++            posted = true;
++            ui.ctx().request_repaint();
++        }
++        if !names.is_empty() {
++            let caption = target.map_or_else(|| "Send to assistant".to_owned(), |name| format!("Send to @{name}"));
++            if ui.checkbox(&mut enabled, caption).changed() && enabled && target.is_none() {
++                if !unresolved {
++                    if !text.is_empty() && !text.ends_with(char::is_whitespace) {
++                        text.push(' ');
++                    }
++                    text.push('@');
 +                }
-+            }
-+            if names.is_empty() {
-+                ui.label("No assistants connected");
-+            }
-+        });
-+    } else if let Some(name) = target {
-+        ui.horizontal(|ui| {
-+            let valid = tag.map_or(!text.trim().is_empty(), |s| !s[name.len()..].trim().is_empty());
-+            let label = if messages.is_empty() { "Comment" } else { "Reply" };
-+            if ui.add_enabled(valid && !busy, egui::Button::new(label)).clicked() {
-+                send(name, &doc, &thread, text.trim());
-+                text.clear();
++                let _ = focus::request(ui.ctx(), FocusTarget::Doc(COMPOSER));
 +                ui.ctx().request_repaint();
 +            }
-+            ui.label(RichText::new(format!("to @{name}")).weak());
-+        });
-+    }
-+    ui.ctx().data_mut(|d| d.insert_temp(draft_key, text));
++        } else {
++            enabled = false;
++        }
++    });
++    ui.ctx().data_mut(|d| {
++        d.insert_temp(option_key, (if posted { None } else { current }, enabled));
++        d.insert_temp(draft_key, text);
++    });
 +}
 diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs
 index 6f91bdb..e0457e1 100644

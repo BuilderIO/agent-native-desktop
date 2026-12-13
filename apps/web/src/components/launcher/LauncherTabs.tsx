@@ -30,7 +30,6 @@ import {
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
-  isNativeApp,
   setEditor,
   toggleDrawer,
   toggleEditorChat,
@@ -78,7 +77,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsChat = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
+  const supportsChat = current !== undefined && !isLocalApp(current);
   const supportsMods =
     supportsChat &&
     activeTab &&
@@ -187,7 +186,7 @@ export function LauncherTabs() {
   return (
     <nav
       aria-label={gt("Open apps")}
-      className="group/launcher-tabs drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-(--workspace-controls-right)"
+      className="group/launcher-tabs drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--launcher-controls-left) pr-(--workspace-controls-right)"
     >
       <Button
         size="icon-sm"

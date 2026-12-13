@@ -1,11 +1,21 @@
 import { GTProvider } from "gt-react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { publishAppSelection, readAppSelection } from "@agent-native/shell";
 import { selectedItemForSend } from "~/lib/selectedItem";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { render, act } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { acquire, closeEditor, editors, removeEditor, setEditor } from "../launcher/library";
+import { LauncherTabs } from "../launcher/LauncherTabs";
+import { SidebarProvider } from "../ui/sidebar";
+import { registerMenuAction } from "~/shortcuts/dispatcher";
 import { AppSelectionChip } from "./AppSelectionChip";
+
+vi.mock("../launcher/sourceClient", () => ({
+  hasT3: true,
+  hasSource: true,
+  source: async () => ({ blender: { version: "5.3.1" } }),
+}));
 
 const layer = {
   documentId: "doc",
@@ -60,4 +70,60 @@ it("rejects nested, nonfinite and oversize selection data", () => {
     ...layer,
     title: "a".repeat(200),
   });
+});
+
+it("limits the selected Blender object to its open chat pane", async () => {
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TooltipProvider>
+        <SidebarProvider>
+          <LauncherTabs />
+          <AppSelectionChip scope="object-draft" workspaceKey={null} launcher />
+        </SidebarProvider>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const app = editors.find((editor) => editor.id === "blender")!;
+  const openChat = vi.fn();
+  const unregister = registerMenuAction("chat.new", openChat);
+  try {
+    await act(() => acquire(app, "open"));
+    await screen.getByRole("button", { name: "Chat", exact: true }).click();
+    expect(openChat).toHaveBeenCalledOnce();
+    await act(() => {
+      publishAppSelection("editor:blender", "blender", "Blender", {
+        documentId: "scene-1",
+        id: "cube-1",
+        title: "Hero cube",
+        kind: "object",
+        metadata: { count: 1 },
+      });
+    });
+    await expect.element(screen.getByText("Hero cube")).toBeVisible();
+    expect(selectedItemForSend("object-draft")?.appId).toBe("blender");
+    await act(() =>
+      publishAppSelection("editor:blender", "blender", "Blender", {
+        documentId: "scene-1",
+        id: "light-2",
+        title: "Key light",
+        kind: "object",
+        metadata: { count: 1 },
+      }),
+    );
+    await expect.element(screen.getByText("Key light")).toBeVisible();
+    expect(screen.getByText("Hero cube").query()).toBeNull();
+    expect(selectedItemForSend("object-draft")?.id).toBe("light-2");
+    await screen.getByRole("button", { name: "Hide chat", exact: true }).click();
+    expect(selectedItemForSend("object-draft")).toBeNull();
+    await act(() => setEditor("figcraft", true));
+    expect(selectedItemForSend("object-draft")).toBeNull();
+  } finally {
+    unregister();
+    await act(async () => {
+      setEditor(null);
+      closeEditor(app.id);
+      await removeEditor(app);
+      publishAppSelection("editor:blender", "blender", "Blender", null);
+    });
+  }
 });

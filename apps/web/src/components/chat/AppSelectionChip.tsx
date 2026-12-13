@@ -2,7 +2,7 @@ import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { currentAppSelection, subscribeAppSelection } from "@agent-native/shell";
 import { useGT } from "gt-react";
-import { FrameIcon, LayersIcon, MousePointer2Icon, XIcon } from "lucide-react";
+import { BoxIcon, FrameIcon, LayersIcon, MousePointer2Icon, XIcon } from "lucide-react";
 import { bindSelectedItem } from "~/lib/selectedItem";
 import { Button } from "../ui/button";
 import { useLibrary } from "../launcher/library";
@@ -32,7 +32,9 @@ export function AppSelectionChip({
       ? FrameIcon
       : visible.kind.toLowerCase() === "layer"
         ? LayersIcon
-        : MousePointer2Icon;
+        : ["object", "scene"].includes(visible.kind.toLowerCase())
+          ? BoxIcon
+          : MousePointer2Icon;
   return (
     <div className="flex min-w-0 px-3 pt-2" data-app-selection="">
       <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">

@@ -46,6 +46,19 @@ function Shell() {
   );
 }
 
+it("keeps Home beyond the native Mac window controls as zoom changes", async () => {
+  using _launcher = enableLauncher();
+  await page.viewport(1100, 700);
+  await using screen = await render(<Shell />, { router: "/" });
+  const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
+  const home = screen.getByRole("button", { name: "Home", exact: true }).element();
+  for (const zoom of [1, 0.75, 1.25]) {
+    screen.container.style.setProperty("--desktop-window-controls-inset", `${90 / zoom}px`);
+    const offset = home.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+    expect(offset * zoom).toBeGreaterThanOrEqual(89.9);
+  }
+});
+
 it("keeps one sidebar across the launcher and the chat route", async () => {
   await page.viewport(1280, 800);
   using _launcher = enableLauncher();
