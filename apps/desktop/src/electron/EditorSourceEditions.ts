@@ -541,9 +541,9 @@ export function createEditorSourceEditions(
         return (await indexed(["write-tree"])).trim();
       }
 
-      async function baseTree(baseRevision = ref.revision) {
+      async function baseTree(baseRevision = ref.revision, basePatches?: readonly string[]) {
         await indexed(["read-tree", baseRevision]);
-        const patches = await readBasePatchesCopy();
+        const patches = basePatches ?? (await readBasePatchesCopy());
         for (const text of patches) {
           if (text) await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         }
@@ -576,8 +576,12 @@ export function createEditorSourceEditions(
         return text;
       }
 
-      async function savedTree(saved?: Edition, baseRevision = ref.revision) {
-        const base = await baseTree(baseRevision);
+      async function savedTree(
+        saved?: Edition,
+        baseRevision = ref.revision,
+        basePatches?: readonly string[],
+      ) {
+        const base = await baseTree(baseRevision, basePatches);
         if (!saved) return base;
         await indexed(["read-tree", base]);
         const text = await NodeFSP.readFile(paths.changes(saved), "utf8");
@@ -629,13 +633,13 @@ export function createEditorSourceEditions(
           NodePath.join(paths.appDir, base.id),
           base.revision,
         ]);
-        const priorRepo = checkout(base);
-        const priorBase = await priorRepo.baseTree();
-        const edited = await priorRepo.savedTree(saved);
+        const priorBasePatches = await checkout(base).readBasePatchesCopy();
+        const priorBase = await baseTree(base.revision, priorBasePatches);
+        const edited = await savedTree(saved, base.revision, priorBasePatches);
         if (edited !== expected) {
           throw new Error(`The saved ${spec.name} edition changed during the update.`);
         }
-        const userPatch = await priorRepo.patch(priorBase, edited);
+        const userPatch = await patch(priorBase, edited);
         const newBase = await baseTree();
         if (!userPatch) return newBase;
 
@@ -674,7 +678,7 @@ export function createEditorSourceEditions(
               );
             },
           );
-          const result = merged.trim();
+          const result = merged.split(/\r?\n/, 1)[0]?.trim() ?? "";
           if (!commit.test(result)) throw new Error(`Invalid ${spec.name} merge result.`);
           await replace(newBase, result);
           return result;
@@ -767,6 +771,7 @@ export function createEditorSourceEditions(
           !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
           !!(await exists(NodePath.join(webDir, "index.html")))?.isFile(),
         saveBasePatchesCopy,
+        readBasePatchesCopy,
         checkWorkspace,
         baseTree,
         snapshot,
