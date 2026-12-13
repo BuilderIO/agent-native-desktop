@@ -30,6 +30,13 @@ import {
 import { addBrowserSurface } from "./addBrowserSurface";
 import { openPreviewSession } from "./openPreviewSession";
 
+const workspace = vi.hoisted(() => ({
+  selectedWorkspaceAppKey: vi.fn<() => string | null>(() => null),
+  hideWorkspaceApp: vi.fn(),
+}));
+
+vi.mock("@agent-native/shell", () => workspace);
+
 const threadRef = {
   environmentId: "local" as ScopedThreadRef["environmentId"],
   threadId: "thread-1" as ScopedThreadRef["threadId"],
@@ -49,6 +56,8 @@ const snapshot: PreviewSessionSnapshot = {
 };
 
 beforeEach(() => {
+  workspace.selectedWorkspaceAppKey.mockReset();
+  workspace.hideWorkspaceApp.mockClear();
   resetPreviewStateForTests();
   useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
@@ -180,6 +189,33 @@ describe("openPreviewSession", () => {
 });
 
 describe("openUrlInPreview from a link", () => {
+  it("reveals a foreground link without closing the app or hiding a later selection", async () => {
+    workspace.selectedWorkspaceAppKey.mockReturnValue("calendar");
+    const url = "https://t3.chat/";
+    const openPreview = async () => AsyncResult.success(snapshot);
+    await openUrlInPreview({ threadRef, url, openPreview, background: true });
+    await openUrlInPreview({
+      threadRef,
+      url,
+      openPreview: async () => AsyncResult.failure(Cause.fail(new Error("offline"))),
+    });
+    await openUrlInPreview({
+      threadRef,
+      url,
+      openPreview: async () => {
+        workspace.selectedWorkspaceAppKey.mockReturnValue("mail");
+        return AsyncResult.success(snapshot);
+      },
+    });
+    expect(workspace.hideWorkspaceApp).not.toHaveBeenCalled();
+
+    await openUrlInPreview({ threadRef, url, openPreview });
+    expect(workspace.hideWorkspaceApp).toHaveBeenCalledOnce();
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.id,
+    ).toBe("browser:tab-1");
+  });
+
   it.each(["link", "file"] as const)(
     "opens a side chat's %s in the parent's browser panel after the pane unmounts",
     async (entryPoint) => {
