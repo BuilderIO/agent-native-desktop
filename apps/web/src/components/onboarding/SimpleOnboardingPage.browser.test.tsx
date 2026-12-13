@@ -1,6 +1,14 @@
 import "../../index.css";
 
 import {
+  coldStartUrl,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  desktopWorkspaces,
+  rememberWorkspaceAppPage,
+  resolveWorkspaceApps,
+} from "@agent-native/shell";
+
+import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -276,6 +284,20 @@ it("lets a user with no apps skip, and promotes the workspace action at three ap
 
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  const open = vi.fn();
+  using _open = stubGlobal("open", open);
+  for (const [name, path] of [
+    ["Gmail", "/mail-2/home?addAccounts=1"],
+    ["Google Calendar", "/calendar-2/add-calendar-account"],
+  ] as const) {
+    const row = screen.getByRole("listitem").filter({ hasText: name });
+    await row.getByRole("button", { name: "Connect" }).click();
+    expect(open).toHaveBeenLastCalledWith(
+      `https://labs.agent-native.com${path}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
   await screen.getByRole("button", { name: "Skip for now" }).click();
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
 
@@ -338,6 +360,64 @@ it("asks for the Agent-Native account after AI setup, and only gates the apps st
   await expect
     .element(screen.getByRole("heading", { name: "Connect your apps" }))
     .not.toBeInTheDocument();
+});
+
+it("opens account pickers without replacing the saved workspace view", async ({
+  onTestFinished,
+}) => {
+  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const mail = entries.find((entry) => entry.appId === "mail")!;
+  const saved = coldStartUrl(mail);
+  onTestFinished(() => rememberWorkspaceAppPage(mail, saved));
+  const conversation = mail.url + "/home?thread=keep-this-thread";
+  rememberWorkspaceAppPage(mail, conversation);
+  expect(coldStartUrl(mail)).toBe(conversation);
+  const { onDone, bridge } = renderWithAccount({ status: "signed-in", email: "qa@example.com" });
+  using _bridge = bridge;
+  const open = vi.fn();
+  using _open = stubGlobal("open", open);
+  mocks.connectionData = {
+    mail: "not_connected",
+    calendar: "not_connected",
+    content: "not_connected",
+    slack: "not_connected",
+  };
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Continue" }).click();
+  for (const [name, path] of [
+    ["Gmail", "/mail-2/home?addAccounts=1"],
+    ["Google Calendar", "/calendar-2/add-calendar-account"],
+    ["Gmail", "/mail-2/home?addAccounts=1"],
+  ] as const) {
+    const row = screen.getByRole("listitem").filter({ hasText: name });
+    await row.getByRole("button", { name: "Connect" }).click();
+    expect(open).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("webview")?.getAttribute("src")).toBe(
+        `https://labs.agent-native.com${path}`,
+      ),
+    );
+    expect(screen.container.querySelector("webview")?.getAttribute("partition")).toBe(
+      "persist:t3code-preview-agent-native-app-test",
+    );
+    const guest = screen.container.querySelector("webview")!;
+    await act(async () => {
+      guest.dispatchEvent(
+        Object.assign(new Event("did-navigate"), { url: guest.getAttribute("src") }),
+      );
+    });
+    expect(coldStartUrl(mail)).toBe(conversation);
+    mocks.refreshConnections.mockClear();
+    await screen.getByRole("button", { name: "Back to setup" }).click();
+    expect(mocks.refreshConnections).toHaveBeenCalledOnce();
+    await expect.element(row.getByRole("button", { name: "Connect" })).toBeVisible();
+  }
+  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("lets a signed-in account continue to the apps step", async () => {

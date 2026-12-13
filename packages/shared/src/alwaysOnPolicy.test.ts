@@ -16,6 +16,7 @@ import {
   type AlwaysOnDeliveryInput,
   alwaysOnBotDisplayName,
   alwaysOnCardPattern,
+  alwaysOnConnectionDestination,
   alwaysOnRepeatableAction,
   canGraduateAlwaysOnPattern,
   alwaysOnFriendlyName,
@@ -436,4 +437,14 @@ it("ignores transient paths and matches exactly one approved action label", () =
       "Draft reply",
     ),
   );
+});
+
+it("opens the same account picker from setup and the welcome card", () => {
+  const mail = { appId: "mail", path: "/home?addAccounts=1" };
+  const calendar = { appId: "calendar", path: "/add-calendar-account" };
+  assert.deepEqual(alwaysOnConnectionDestination("mail"), mail);
+  assert.deepEqual(alwaysOnConnectionDestination("Gmail"), mail);
+  assert.deepEqual(alwaysOnConnectionDestination("calendar"), calendar);
+  assert.deepEqual(alwaysOnConnectionDestination("Google Calendar"), calendar);
+  assert.isNull(alwaysOnConnectionDestination("Notion"));
 });
