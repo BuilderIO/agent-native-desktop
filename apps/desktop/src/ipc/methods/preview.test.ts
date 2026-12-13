@@ -4,9 +4,12 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   PreviewCaptureFailure,
 } from "@t3tools/contracts";
+import * as NodeEvents from "node:events";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as PreviewManager from "../../preview/Manager.ts";
@@ -14,13 +17,15 @@ import * as PreviewIpc from "./preview.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 
-const { fromPartition } = vi.hoisted(() => ({
+const { fromPartition, WebContentsView } = vi.hoisted(() => ({
+  WebContentsView: vi.fn(),
   fromPartition: vi.fn(() => {
     throw new Error("Session can only be received when app is ready");
   }),
 }));
 
 vi.mock("electron", () => ({
+  WebContentsView,
   BrowserWindow: {
     getAllWindows: vi.fn(() => []),
   },
@@ -112,6 +117,7 @@ describe("preview IPC methods", () => {
 
   beforeEach(() => {
     fromPartition.mockClear();
+    WebContentsView.mockReset();
   });
 
   it("derives distinct partition scopes when identifiers contain the delimiter", () => {
@@ -123,36 +129,100 @@ describe("preview IPC methods", () => {
     expect(first.scope).not.toBe(second.scope);
   });
 
-  effectIt.effect(
-    "recognizes the account signed in to Dispatch even if the site root is signed out",
-    () =>
-      Effect.gen(function* () {
-        const origin = "https://labs.example.com";
-        const session = {
-          fetch: async (url: string) =>
-            Response.json(
-              url === origin + "/dispatch/_agent-native/auth/session"
-                ? { email: "qa@example.com" }
-                : null,
-            ),
-        };
-        const manager: Partial<PreviewManager.PreviewManager["Service"]> = {
-          getBrowserSession: () => Effect.succeed(session as Electron.Session),
-        };
-        const account = yield* PreviewIpc.readAgentNativeAccount
-          .handler({
-            environmentId: "local",
-            profileId: "anapp-4-labs-8-dispatch",
-            url: origin + "/dispatch",
-          })
-          .pipe(
-            Effect.provideService(
-              PreviewManager.PreviewManager,
-              manager as PreviewManager.PreviewManager["Service"],
-            ),
-          );
-        expect(account).toEqual({ status: "signed-in", email: "qa@example.com" });
+  const dispatch = {
+    environmentId: "local",
+    profileId: "anapp-4-beta-8-dispatch",
+    url: "https://labs.agent-native.com/dispatch",
+  };
+  const loadAccount = (input = dispatch) => {
+    // A main-process fetch sees the guest as signed out even after a successful page login.
+    const session = { fetch: vi.fn(async () => Response.json(null)) };
+    const manager: Partial<PreviewManager.PreviewManager["Service"]> = {
+      getBrowserSession: () => Effect.succeed(session as unknown as Electron.Session),
+    };
+    const contents = Object.assign(new NodeEvents.EventEmitter(), {
+      loadURL: vi.fn(async (url: string) => {
+        contents.emit("did-navigate", {}, url, 200);
       }),
+      getURL: () => dispatch.url + "/_agent-native/auth/session",
+      setWindowOpenHandler: vi.fn(),
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => '{"email":"qa@example.com"}'),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    });
+    WebContentsView.mockImplementation(function () {
+      return { webContents: contents };
+    });
+    const read = PreviewIpc.readAgentNativeAccount
+      .handler(input)
+      .pipe(
+        Effect.provideService(
+          PreviewManager.PreviewManager,
+          manager as PreviewManager.PreviewManager["Service"],
+        ),
+      );
+    return { read, session, contents };
+  };
+
+  effectIt.effect("reads the Labs account as a Dispatch page in its own app session", () =>
+    Effect.gen(function* () {
+      const { read, contents, session } = loadAccount();
+      expect(yield* read).toEqual({ status: "signed-in", email: "qa@example.com" });
+      expect(session.fetch).not.toHaveBeenCalled();
+      expect(WebContentsView).toHaveBeenCalledWith({
+        webPreferences: {
+          session,
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          javascript: false,
+        },
+      });
+      expect(contents.loadURL.mock.calls[0]?.[0]).toBe(
+        dispatch.url + "/_agent-native/auth/session",
+      );
+      expect(contents.close).toHaveBeenCalledOnce();
+    }),
+  );
+
+  effectIt.effect("does not open an account check outside Dispatch", () =>
+    Effect.gen(function* () {
+      for (const input of [
+        { ...dispatch, url: "https://labs.example.com/dispatch" },
+        { ...dispatch, url: dispatch.url + "/other" },
+        { ...dispatch, profileId: "anapp-4-beta-4-mail" },
+      ]) {
+        const { read } = loadAccount(input);
+        expect(yield* read).toEqual({ status: "unavailable" });
+      }
+      expect(WebContentsView).not.toHaveBeenCalled();
+    }),
+  );
+
+  effectIt.effect("rejects a redirect and closes an interrupted account check", () =>
+    Effect.gen(function* () {
+      const { read, contents } = loadAccount();
+      const preventDefault = vi.fn();
+      contents.loadURL.mockImplementationOnce(async () => {
+        contents.emit("will-redirect", { preventDefault });
+        throw new Error("Navigation interrupted");
+      });
+      expect(yield* read).toEqual({ status: "unavailable" });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+      expect(contents.close).toHaveBeenCalledOnce();
+    }),
+  );
+
+  effectIt.effect("releases the account page when the endpoint never answers", () =>
+    Effect.gen(function* () {
+      const { read, contents } = loadAccount();
+      contents.loadURL.mockReturnValueOnce(new Promise<void>(() => {}));
+      const pending = yield* read.pipe(Effect.forkChild);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(pending)).toEqual({ status: "unavailable" });
+      expect(contents.close).toHaveBeenCalledOnce();
+    }),
   );
 
   it("tells a signed-out Agent-Native session apart from one it could not read", () => {
