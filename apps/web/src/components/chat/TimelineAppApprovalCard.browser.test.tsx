@@ -69,14 +69,20 @@ const tasksApp = vi.hoisted(() => ({
   displayName: "Tasks",
   url: "https://labs.example.invalid/tasks-2",
 }));
+const docsApp = vi.hoisted(() => ({
+  ...calendarApp,
+  appId: "content",
+  displayName: "Docs",
+  url: "https://labs.example.invalid/content-2",
+}));
+const apps = vi.hoisted(() => [mailApp, teamChatApp, tasksApp, calendarApp, docsApp]);
 vi.mock("../../../../../agent-native/shell/useWorkspaceAppEntries", () => ({
-  workspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
-  workspaceAppLinkEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
-  workspaceAppEntryFor: (baseUrl: string) =>
-    [mailApp, teamChatApp, tasksApp, calendarApp].find((app) => app.url === baseUrl),
+  workspaceAppEntries: () => apps,
+  workspaceAppLinkEntries: () => apps,
+  workspaceAppEntryFor: (baseUrl: string) => apps.find((app) => app.url === baseUrl),
   subscribeWorkspaceApps: () => () => {},
-  useWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
-  useInstalledWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
+  useWorkspaceAppEntries: () => apps,
+  useInstalledWorkspaceAppEntries: () => apps,
 }));
 vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -96,7 +102,7 @@ vi.mock("@agent-native/shell", () => ({
   approveShownWorkspaceAppReview: approveShown,
   decideWorkspaceAppApproval: decideApproval,
   readWorkspaceAppReview: readReview,
-  useWorkspaceAppEntries: () => [mailApp, teamChatApp, tasksApp, calendarApp],
+  useWorkspaceAppEntries: () => apps,
   useWorkspaceAppApprovalAvailable: appAvailable,
   shellAppKey: (entry: { workspaceId: string; appId: string }) =>
     JSON.stringify([entry.workspaceId, entry.appId]),
@@ -815,6 +821,111 @@ describe("what a card shows before it is approved", () => {
   const message = () => page.getByRole("region", { name: "Message" });
   const approve = () => page.getByRole("button", { name: "Approve", exact: true });
   const deny = () => page.getByRole("button", { name: "Deny", exact: true });
+
+  const notes = { type: "paragraph", content: [{ type: "text", text: "Existing notes" }] };
+  const expectedContentJson = JSON.stringify({ type: "doc", content: [notes] });
+  const checklist = (text: string, original = notes) =>
+    JSON.stringify({
+      type: "doc",
+      content: [
+        original,
+        {
+          type: "taskList",
+          content: [false, true].map((checked) => ({
+            type: "taskItem",
+            attrs: { checked },
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: checked ? "Pick a date" : text }],
+              },
+            ],
+          })),
+        },
+      ],
+    });
+  const docsRequest = (contentJson: string): PendingAppActionApproval => ({
+    ...review,
+    app: docsApp.appId,
+    tool: "update-content-page",
+    url: `${docsApp.url}/mcp/approvals/${heldView.id}`,
+    arguments: { pageId: "private-id", contentJson, expectedContentJson },
+  });
+  const docsView = (contentJson: string) => ({
+    ...heldView,
+    state: "pending",
+    summary: {
+      ...heldView.summary,
+      recipients: [],
+      fields: [
+        { label: "Page id", value: "[redacted]" },
+        { label: "Content json", value: contentJson },
+        { label: "Expected content json", value: expectedContentJson },
+      ],
+      details: JSON.stringify({ pageId: "[redacted]", contentJson, expectedContentJson }),
+    },
+  });
+
+  it("previews the Docs checklist while preserving the original approval and the complete review", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const body = checklist("Book <b>Hall</b>\u202e");
+    using app = await signedInApp(docsApp, docsView(body));
+    const request = docsRequest(body);
+    await using screen = await render(wrap(context, card(request)));
+    const list = screen.getByRole("list", { name: "Proposed checklist" });
+    await expect.element(list).toBeVisible();
+    expect(list.element().textContent).toBe("Book <b>Hall</b>[U+202E]Pick a date");
+    expect(list.element().querySelector("b, button, input")).toBeNull();
+    await expect.element(list.getByRole("img", { name: "Not completed" })).toBeVisible();
+    await expect.element(list.getByRole("img", { name: "Completed", exact: true })).toBeVisible();
+    expect(row("Content json")).toBe(body.replace("\u202e", "[U+202E]"));
+    expect(row("Page id")).toBe("[redacted]");
+    expect(app.decisions()).toEqual([]);
+    await userEvent.click(approve());
+    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
+    expect(app.decisions()).toHaveLength(1);
+    expect(serverDecision.mock.calls[0]?.[0].input.arguments).toEqual(request.arguments);
+  });
+
+  it.each(["[redacted]", "unreadable", "different"])(
+    "keeps the original review alone for %s Docs content",
+    async (kind) => {
+      using context = setup();
+      const held = kind === "unreadable" ? "{" : checklist(kind);
+      using app = await signedInApp(docsApp, docsView(held));
+      await using screen = await render(
+        wrap(context, card(docsRequest(kind === "different" ? checklist("not reviewed") : held))),
+      );
+      await expect.element(deny()).toBeEnabled();
+      await vi.waitFor(() => expect(row("Content json")).toBe(held));
+      expect(screen.container.textContent).not.toContain("Proposed checklist");
+      expect(screen.container.textContent).not.toContain("not reviewed");
+      expect(app.decisions()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["modifies other notes", checklist("Do this", { type: "paragraph", content: [] })],
+    [
+      "formats a task",
+      checklist("Do this").replace(
+        '"text":"Do this"',
+        '"text":"Do this","marks":[{"type":"bold"}]',
+      ),
+    ],
+    [
+      "adds an unrelated block",
+      checklist("Do this").replace('"type":"taskList"', '"type":"paragraph"},{"type":"taskList"'),
+    ],
+  ])("keeps the full review alone when the update %s", async (_why, body) => {
+    using context = setup();
+    using app = await signedInApp(docsApp, docsView(body));
+    await using screen = await render(wrap(context, card(docsRequest(body))));
+    await vi.waitFor(() => expect(row("Content json")).toBe(body));
+    expect(screen.container.textContent).not.toContain("Proposed checklist");
+    expect(app.decisions()).toEqual([]);
+  });
 
   it.each([
     ["message", "archive@example.test", "plan.pdf"],
