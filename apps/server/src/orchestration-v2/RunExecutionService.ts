@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
+import { withReplicaSkill } from "../agentNativeApps/replicaSkill.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -2302,7 +2303,10 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          workspaceApps: appGuide,
+          workspaceApps:
+            input.message.createdBy === "user"
+              ? withReplicaSkill(appGuide, input.message.text, input.runtimePolicy.cwd)
+              : appGuide,
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while
