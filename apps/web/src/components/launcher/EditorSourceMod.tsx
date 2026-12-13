@@ -198,15 +198,16 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
       await work();
     } catch (error) {
       const detail = formatLauncherError(error, "");
-      const upgradeDetail =
-        kind === "upgrade" &&
-        /^(?:Could not merge saved |Keep or discard |Discard or keep |Source editing is pinned |The saved |The .* changed)/i.test(
-          detail,
-        )
+      const actionableDetail =
+        (kind === "upgrade" &&
+          /^(?:Could not merge saved |Keep or discard |Discard or keep |Source editing is pinned |The saved |The .* changed)/i.test(
+            detail,
+          )) ||
+        (kind === "other" && /^(?:The previous saved edition |Discard or keep )/i.test(detail))
           ? detail
           : "";
       const message =
-        upgradeDetail ||
+        actionableDetail ||
         failure ||
         gt("Couldn’t finish this step. Try again or review your changes.");
       updateSession(appId, { error: message });
@@ -388,10 +389,15 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
             {status?.saved && !status.previewing && !isRunningBuild ? (
               status.activeVersion && version && status.activeVersion !== version ? (
                 <p role="status" className="text-xs text-muted-foreground">
-                  {gt(
-                    "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
-                    { savedVersion: status.activeVersion, installedVersion: version },
-                  )}
+                  {status.canRollback
+                    ? gt(
+                        "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
+                        { savedVersion: status.activeVersion, installedVersion: version },
+                      )
+                    : gt(
+                        "Saved build is for {savedVersion}, while {installedVersion} is installed. Update in Updates to use your saved build.",
+                        { savedVersion: status.activeVersion, installedVersion: version },
+                      )}
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">{gt("Running your saved build")}</p>
@@ -517,6 +523,11 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
                 <RotateCcwIcon />
                 {gt("Roll back")}
               </Button>
+            ) : null}
+            {status?.saved && !status.canRollback && status.rollbackUnavailableReason ? (
+              <p role="status" className="w-full text-xs text-muted-foreground">
+                {status.rollbackUnavailableReason}
+              </p>
             ) : null}
           </div>
         )}
