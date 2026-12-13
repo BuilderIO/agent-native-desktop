@@ -8,7 +8,6 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
-import { patchCanvasSource } from "./CanvasTools.ts";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { photoImportScript } from "./PhotoImport.ts";
@@ -27,7 +26,7 @@ const maxDownload = 256 * 1024 * 1024;
 const digest = /^[a-f0-9]{64}$/;
 
 // Archive paths never become filesystem paths. Only the selected web root is addressable.
-async function mount(origin: string, file: string, sha256: string) {
+async function mount(file: string, sha256: string) {
   const hash = NodeCrypto.createHash("sha256");
   if ((await NodeFSP.stat(file)).size > maxDownload) throw new Error("Package too large");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(file), hash);
@@ -59,14 +58,7 @@ async function mount(origin: string, file: string, sha256: string) {
       : [...files.keys()].filter((name) => /^[^/]+\/index\.html$/.test(name));
     if (roots.length !== 1) throw new Error("Expected one package entry point");
     const root = roots[0]!.slice(0, -"index.html".length);
-    const entry = files.get(roots[0]!)!;
-    if (entry.uncompressedSize > 4 * 1024 * 1024) throw new Error("Editor entry too large");
-    const html = await new Response(
-      NodeStream.Readable.toWeb(
-        await zip.openReadStreamPromise(entry),
-      ) as ReadableStream<Uint8Array>,
-    ).text();
-    return { zip, files, root, index: patchCanvasSource(html, origin) };
+    return { zip, files, root };
   } catch (error) {
     zip.close();
     throw error;
@@ -79,15 +71,11 @@ type Mounted = Awaited<ReturnType<typeof mount>> & {
   checkedAt: number;
 };
 
-async function fromDisk(origin: string, directory: string, sha256: string) {
-  return mount(origin, NodePath.join(directory, sha256 + ".zip"), sha256).catch(() => undefined);
+async function fromDisk(directory: string, sha256: string) {
+  return mount(NodePath.join(directory, sha256 + ".zip"), sha256).catch(() => undefined);
 }
 
-async function cached(
-  origin: string,
-  directory: string,
-  release: Release,
-): Promise<Mounted | undefined> {
+async function cached(directory: string, release: Release): Promise<Mounted | undefined> {
   try {
     const { sha256, version, checkedAt } = JSON.parse(
       await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8"),
@@ -98,17 +86,17 @@ async function cached(
       typeof version === "string" &&
       Number.isSafeInteger(checkedAt)
     ) {
-      const archive = await fromDisk(origin, directory, sha256);
+      const archive = await fromDisk(directory, sha256);
       if (archive) return { ...archive, sha256, version, checkedAt };
     }
   } catch {
     // A quit between writing the ZIP and publishing the index can leave only the verified ZIP.
   }
-  const pinned = await fromDisk(origin, directory, release.sha256);
+  const pinned = await fromDisk(directory, release.sha256);
   if (pinned) return { ...pinned, version: release.version, sha256: release.sha256, checkedAt: 0 };
 }
 
-async function download(origin: string, directory: string, release: Release, cancel?: AbortSignal) {
+async function download(directory: string, release: Release, cancel?: AbortSignal) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
   // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
@@ -133,7 +121,7 @@ async function download(origin: string, directory: string, release: Release, can
       NodeFS.createWriteStream(temp, { flags: "wx", mode: 0o600 }),
       { signal },
     );
-    const archive = await mount(origin, temp, release.sha256);
+    const archive = await mount(temp, release.sha256);
     try {
       signal.throwIfAborted();
       await NodeFSP.rename(temp, NodePath.join(directory, release.sha256 + ".zip"));
@@ -204,7 +192,7 @@ export function createLauncherPackages(
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
-        const current = mounted.get(id) ?? (await cached(origin, directory, release));
+        const current = mounted.get(id) ?? (await cached(directory, release));
         if (current) mounted.set(id, current);
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
@@ -223,14 +211,12 @@ export function createLauncherPackages(
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
         const { version, sha256 } = release;
         const staged =
-          current?.sha256 === sha256
-            ? current
-            : current && (await fromDisk(origin, directory, sha256));
+          current?.sha256 === sha256 ? current : current && (await fromDisk(directory, sha256));
         if (!staged && existing && frequency !== "now") {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
           const controller = new AbortController();
-          const done = download(origin, directory, release, controller.signal)
+          const done = download(directory, release, controller.signal)
             .then((archive) => archive.zip.close())
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
@@ -240,7 +226,7 @@ export function createLauncherPackages(
           return existing;
         }
         if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
-        const next = staged ?? (await download(origin, directory, release));
+        const next = staged ?? (await download(directory, release));
         const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
         try {
           await NodeFSP.writeFile(temp, JSON.stringify({ version, sha256, checkedAt }), {
@@ -294,19 +280,21 @@ export function createLauncherPackages(
       }
       if (!entry) return new Response(null, { status: 404 });
       const body =
-        request.method === "HEAD" || name === "index.html"
+        request.method === "HEAD"
           ? null
           : (NodeStream.Readable.toWeb(
               await app.zip.openReadStreamPromise(entry),
             ) as ReadableStream<Uint8Array>);
       const script =
-        request.method === "GET" &&
+        body &&
         name === "index.html" &&
         editorStylesScript(origin) +
           editorThemeScript(url, app, origin) +
           (figcraftTabsScript(url, app, origin) ?? "") +
           photoImportScript(url, app, origin);
-      const content = script ? app.index.replace(/<\/body>/i, () => script + "</body>") : body;
+      const content = script
+        ? (await new Response(body).text()).replace(/<\/body>/i, () => script + "</body>")
+        : body;
       return new Response(content, {
         headers: {
           "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),

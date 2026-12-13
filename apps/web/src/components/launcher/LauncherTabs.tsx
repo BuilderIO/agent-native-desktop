@@ -73,10 +73,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsChat = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
-  const supportsMods =
-    supportsChat &&
-    (current.id === "t3" || (!!current.web && !tabs.find((t) => t.app.id === current.id)?.photo));
+  const supportsMods = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
   const drawer = panel === "mods";
   function toggleChat() {
     if (!current) return;
@@ -187,7 +184,7 @@ export function LauncherTabs() {
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
-      {supportsChat && (current.id !== "t3" || sideChat) && (
+      {supportsMods && (current.id !== "t3" || sideChat) && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -209,7 +206,7 @@ export function LauncherTabs() {
           </TooltipPopup>
         </Tooltip>
       )}
-      {!supportsChat && (
+      {!supportsMods && (
         <Button
           size="icon-sm"
           variant={atChats ? "secondary" : "ghost"}

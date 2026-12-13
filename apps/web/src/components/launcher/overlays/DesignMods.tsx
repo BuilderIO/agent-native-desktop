@@ -6,12 +6,13 @@ import {
   MonitorIcon,
   PlusIcon,
   RulerIcon,
+  SlidersHorizontalIcon,
   SmartphoneIcon,
   TabletIcon,
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import {
@@ -21,14 +22,15 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "~/components/ui/number-field";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Toggle } from "~/components/ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { Guides } from "./Guides";
 import {
   applyRecipe,
   defaults,
   frames,
-  Guides,
   makeRecipe,
   Preferences,
   readRecipe,
@@ -146,88 +148,123 @@ function ToolValues({
   );
 }
 
-// The editor owns the canvas. The launcher only persists its per-app preferences.
-export function DesignMods({ appId, enabled }: { appId: string; enabled: readonly string[] }) {
+function Overlay({ appId, tools }: { appId: string; tools: Tool[] }) {
   const gt = useGT();
+  const labels = useTools();
   const [prefs, save] = usePreferences(appId);
-  const visible = (tool: Tool) => enabled.includes(tool) && !prefs.hidden.includes(tool);
-  const spacing = visible("alignment-grid") ? prefs.spacing : null;
-  const size = visible("device-frame") ? frames[prefs.frame] : null;
-  const lines = visible("layout-guides") ? prefs.guides : null;
-  const labels = {
-    vertical: gt("Vertical guide"),
-    horizontal: gt("Horizontal guide"),
-    addVertical: gt("Add vertical guide"),
-    addHorizontal: gt("Add horizontal guide"),
-  };
-  const commit = useEffectEvent((data: unknown) => {
-    if (!lines || !validGuides(data)) return;
-    save((current) => ({ ...current, guides: data }));
-  });
-  const settings = JSON.stringify({ spacing, size, lines, labels });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reconnect only this editor when the document loads or its settings change.
-  useEffect(() => {
-    const frame = document.querySelector<HTMLIFrameElement>(
-      `[data-style-tab="${CSS.escape(appId)}"] iframe`,
-    );
-    if (!frame) return;
-    const origin = window.location.protocol + "//" + appId + ".artcraft.invalid";
-    let port: MessagePort | undefined;
-    function connect() {
-      port?.close();
-      if (!frame?.contentWindow) return;
-      const { port1, port2 } = new MessageChannel();
-      port = port1;
-      port1.onmessage = ({ data }) => commit(data);
-      frame.contentWindow.postMessage(
-        { channel: "artcraft:canvas", ...JSON.parse(settings) },
-        origin,
-        [port2],
-      );
-    }
-    frame.addEventListener("load", connect);
-    connect();
-    return () => {
-      frame.removeEventListener("load", connect);
-      port?.close();
-    };
-  }, [appId, settings]);
-  return null;
-}
-
-const validGuides = Schema.is(Guides);
-
-export function CanvasSettings({ appId, id }: { appId: string; id: string }) {
-  const gt = useGT();
-  const [prefs, save] = usePreferences(appId);
-  const tool = toolIds.find((tool) => tool === id);
-  if (!tool) return null;
-  const hidden = prefs.hidden.includes(tool);
+  const [width, height] = frames[prefs.frame];
+  const visible = (tool: Tool) => tools.includes(tool) && !prefs.hidden.includes(tool);
+  const gridLine = "currentColor 1px, transparent 1px";
   return (
-    <div className="space-y-3 text-xs">
-      <Button
-        size="xs"
-        variant="outline"
-        aria-pressed={!hidden}
-        onClick={() =>
-          save({
-            ...prefs,
-            hidden: hidden ? prefs.hidden.filter((item) => item !== tool) : [...prefs.hidden, tool],
-          })
+    <div className="pointer-events-none absolute inset-0 z-10 @container">
+      {/* FigCraft draws both panels into its WASM canvas. Below 760px they collapse. */}
+      <div
+        className={
+          appId === "figcraft"
+            ? "absolute inset-x-11 top-[var(--figcraft-top,40px)] bottom-[68px] overflow-hidden @min-[760px]:right-[240px] @min-[760px]:left-[296px]"
+            : "absolute inset-0 overflow-hidden"
         }
       >
-        {hidden ? gt("Show on canvas") : gt("Hide on canvas")}
-      </Button>
-      <ToolValues
-        tool={tool}
-        values={prefs}
-        onChange={(values) =>
-          save({ ...values, hidden: values.hidden.filter((item) => item !== tool) })
-        }
-      />
+        {visible("device-frame") && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-7 top-20 bottom-3 grid place-items-center [container-type:size]"
+          >
+            <div
+              // oxlint-disable-next-line shadcn/no-arbitrary-values -- mask the canvas outside the device up to its clipped edges at any viewport size.
+              className={`border-2 border-black/70 outline-black/15 outline-[100vmax] ring-1 ring-inset ring-white/70 ${prefs.frame === "phone" ? "rounded-3xl" : "rounded-lg"}`}
+              style={{
+                aspectRatio: `${width}/${height}`,
+                width: `min(100cqw, ${(width / height) * 100}cqh, ${width}px)`,
+              }}
+            />
+          </div>
+        )}
+        {visible("alignment-grid") && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 text-info opacity-20"
+            style={{
+              backgroundImage: `linear-gradient(to right, ${gridLine}), linear-gradient(to bottom, ${gridLine})`,
+              backgroundSize: `${prefs.spacing}px ${prefs.spacing}px`,
+            }}
+          />
+        )}
+        {visible("layout-guides") && (
+          <Guides guides={prefs.guides} onChange={(guides) => save({ ...prefs, guides })} />
+        )}
+        <div
+          role="group"
+          aria-label={gt("Design tools")}
+          className="pointer-events-auto absolute top-7 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {tools.map((tool) => {
+            const { Icon, label } = labels[tool];
+            return (
+              <Hint key={tool} label={label}>
+                <Toggle
+                  size="sm"
+                  aria-label={label}
+                  pressed={visible(tool)}
+                  onPressedChange={(show) =>
+                    save({
+                      ...prefs,
+                      hidden: show
+                        ? prefs.hidden.filter((id) => id !== tool)
+                        : [...prefs.hidden, tool],
+                    })
+                  }
+                >
+                  <Icon />
+                  {tool === "alignment-grid" && (
+                    <span className="text-xs tabular-nums">
+                      {gt("{value} px", { value: prefs.spacing })}
+                    </span>
+                  )}
+                </Toggle>
+              </Hint>
+            );
+          })}
+          <span className="h-4 w-px bg-border" />
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={gt("Design tool settings")}
+                />
+              }
+            >
+              <SlidersHorizontalIcon />
+            </PopoverTrigger>
+            <PopoverPopup width="sm" padding="compact" aria-label={gt("Design tool settings")}>
+              <div className="grid divide-y text-xs">
+                {tools.map((tool) => (
+                  <div key={tool} className="py-2">
+                    <ToolValues
+                      tool={tool}
+                      values={prefs}
+                      onChange={(value) =>
+                        save({ ...value, hidden: prefs.hidden.filter((id) => id !== tool) })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </PopoverPopup>
+          </Popover>
+        </div>
+      </div>
     </div>
   );
 }
+
+export function DesignMods({ appId, enabled }: { appId: string; enabled: readonly string[] }) {
+  const tools = toolIds.filter((id) => enabled.includes(id));
+  return tools.length ? <Overlay key={appId} appId={appId} tools={tools} /> : null;
+}
+
 function download(recipe: Recipe) {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(recipe, null, 2)], { type: "application/json" }),

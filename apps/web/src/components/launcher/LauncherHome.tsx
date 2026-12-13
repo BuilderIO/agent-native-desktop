@@ -367,7 +367,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
         <SourceMods query="" />
       ) : nativeApp && canLaunch(app) ? (
         <BlenderDetailMods />
-      ) : localPackage(app) ? (
+      ) : canLaunch(app) ? (
         <section className="space-y-4">
           <Title>{gt("Mods for {name}", { name: app.name })}</Title>
           {!installed ? (
@@ -606,16 +606,6 @@ export function LauncherHome({
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
           {canLaunch(feature) ? <AppAction app={feature} featured /> : null}
-          {localPackage(feature) && !library.installed[feature.id] ? (
-            <Button
-              variant="secondary"
-              size="lg"
-              disabled={!!busy}
-              onClick={() => void acquire(feature, "get", "alignment-grid")}
-            >
-              {gt("Try with grid")}
-            </Button>
-          ) : null}
           <button
             className="flex items-center gap-1 text-sm font-medium hover:underline"
             onClick={() => setDetail(feature)}

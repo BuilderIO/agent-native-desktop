@@ -6,9 +6,6 @@ import { canMatchTheme, designMods, toggleDrawer, toggleMod, useLibrary } from "
 import { ModIcon, ModAction, ModListing } from "./ModListing";
 import { ModArt } from "./StoreArt";
 
-const CanvasSettings = lazy(async () => ({
-  default: (await import("./overlays/DesignMods")).CanvasSettings,
-}));
 const RecipeTools = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).RecipeTools,
 }));
@@ -110,13 +107,7 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
             {action(detail)}
           </div>
           <p className="leading-relaxed text-muted-foreground">{detail.summary}</p>
-          {!detail.defaultOn && library.installed[app.id]?.mods.includes(detail.id) ? (
-            <Suspense fallback={null}>
-              <CanvasSettings appId={app.id} id={detail.id} />
-            </Suspense>
-          ) : !detail.defaultOn ? (
-            <ModArt id={detail.id} />
-          ) : null}
+          {!detail.defaultOn ? <ModArt id={detail.id} /> : null}
         </div>
       ) : null}
       <div className="flex flex-col px-4 pb-5" hidden={!!detail}>

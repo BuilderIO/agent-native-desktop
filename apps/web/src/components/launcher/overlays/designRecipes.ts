@@ -8,7 +8,7 @@ export const frames = {
   desktop: [1440, 900],
 } as const;
 export const maxGuides = 32;
-const maxPosition = 16384;
+export const maxPosition = 16384;
 export const maxFileSize = 8192;
 const Spacing = Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 128 }));
 const Guide = Schema.Struct({
@@ -16,7 +16,7 @@ const Guide = Schema.Struct({
   at: Schema.Int.check(Schema.isBetween({ minimum: 20, maximum: maxPosition })),
 });
 export type Guide = typeof Guide.Type;
-export const Guides = Schema.Array(Guide).check(Schema.isMaxLength(maxGuides));
+const Guides = Schema.Array(Guide).check(Schema.isMaxLength(maxGuides));
 const Frame = Schema.Literals(["phone", "tablet", "desktop"]);
 export const Preferences = Schema.Struct({
   spacing: Spacing,
@@ -75,4 +75,14 @@ export function applyRecipe(current: Preferences, recipe: Recipe): Preferences {
     case "device-frame":
       return { ...current, hidden, frame: recipe.frame };
   }
+}
+
+// Only a complete recipe is actionable. Never interpret surrounding prose or source code.
+export function recipeFromReply(text: string) {
+  if (text.length > maxFileSize) return null;
+  const clean = text.trim();
+  const json = /^```json\s+([\s\S]+?)\s*```$/i.exec(clean)?.[1] ?? clean;
+  if (new TextEncoder().encode(json).byteLength > maxFileSize) return null;
+  const parsed = parseRecipe(json);
+  return parsed._tag === "Some" ? parsed.value : null;
 }

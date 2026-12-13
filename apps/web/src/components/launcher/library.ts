@@ -331,13 +331,6 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
     });
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
-  if (
-    enabled &&
-    designMods.some((item) => item.id === mod) &&
-    !session.tabs.some((tab) => tab.app.id === id && tab.app.web && !tab.photo) &&
-    !editors.some((editor) => editor.id === id && localPackage(editor))
-  )
-    return;
   const mods = session.library.installed[id]?.mods ?? [];
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }

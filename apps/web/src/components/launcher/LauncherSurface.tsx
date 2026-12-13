@@ -57,7 +57,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 key={app.id}
                 data-style-tab={app.id}
                 style={{ colorScheme: appearance }}
-                className={cn("absolute inset-0", active !== app.id && "hidden")}
+                className={cn(
+                  "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
+                  active !== app.id && "hidden",
+                )}
               >
                 {isLocalApp(app) ? (
                   <LocalAppEditor
@@ -96,16 +99,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                           : undefined
                       }
                     />
-                    {!photo &&
-                    app.web &&
-                    url === window.location.protocol + "//" + app.id + ".artcraft.invalid/" ? (
-                      <Suspense fallback={null}>
-                        <DesignMods
-                          appId={app.id}
-                          enabled={library.installed[app.id]?.mods ?? []}
-                        />
-                      </Suspense>
-                    ) : null}
+                    <Suspense fallback={null}>
+                      <DesignMods appId={app.id} enabled={library.installed[app.id]?.mods ?? []} />
+                    </Suspense>
                   </>
                 )}
                 {!photo && app.web && hasSource ? (
@@ -118,7 +114,12 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               </div>
             ))}
           </div>
-          {drawer && show && tab && !isLocalApp(tab.app) && tab.app.web && !tab.photo ? (
+          {drawer &&
+          show &&
+          tab &&
+          !isLocalApp(tab.app) &&
+          !isNativeApp(tab.app) &&
+          tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
         </div>

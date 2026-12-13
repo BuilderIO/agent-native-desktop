@@ -131,11 +131,3 @@ it("separates websites, downloads and source links, and does no work on a dorman
   expect(ensure).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });
-
-it("never installs a canvas mod on a remote website", async () => {
-  const { saved } = setup();
-  const library = await import("./library");
-  const site = library.editors.find((app) => app.id === "excalidraw")!;
-  await library.acquire(site, "get", "alignment-grid");
-  expect(saved().installed[site.id].mods).toEqual([]);
-});
