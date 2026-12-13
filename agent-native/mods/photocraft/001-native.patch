@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..ab14b03
+index 0000000..e4a037b
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,187 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -45,7 +45,43 @@ index 0000000..ab14b03
 +    revision++;
 +    wake?.();
 +  }
++  // A click only starts the native save sheet. Electron confirms the exact blob
++  // after the write. Exports and stale results must never acknowledge a document.
++  let saving;
++  window.addEventListener("agentNative.download", ({ detail }) => {
++    if (!saving || saving.state || detail?.url !== saving.url) return;
++    if (["completed", "cancelled", "interrupted"].includes(detail.state)) {
++      saving.state = detail.state;
++    }
++  });
 +  const api = {
++    saveDocument(name, bytes) {
++      if (saving) return false;
++      const link = document.createElement("a");
++      link.download = name;
++      link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
++      saving = { url: link.href, started: performance.now() };
++      try {
++        document.body.append(link);
++        link.click();
++        return true;
++      } catch {
++        URL.revokeObjectURL(saving.url);
++        saving = undefined;
++        return false;
++      } finally {
++        link.remove();
++      }
++    },
++    saveResult() {
++      if (!saving) return "interrupted";
++      // Fail closed if the host is missing or never sends a terminal event.
++      if (!saving.state && performance.now() - saving.started < 300_000) return "";
++      const result = saving.state || "interrupted";
++      URL.revokeObjectURL(saving.url);
++      saving = undefined;
++      return result;
++    },
 +    revision: () => revision,
 +    setWake(callback) {
 +      wake = callback;
@@ -169,7 +205,7 @@ index a608d4b..ae27379 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
    <title>PhotoCraft</title>
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index fe25657..8f089ec 100644
+index fe25657..6872d18 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -95,6 +95,9 @@ pub fn start() {
@@ -193,7 +229,15 @@ index fe25657..8f089ec 100644
          let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
          if !dropped.is_empty() {
              let names: Vec<String> =
-@@ -553,12 +560,50 @@ impl eframe::App for WebShell {
+@@ -505,6 +512,7 @@ impl eframe::App for WebShell {
+             });
+         }
+         self.serve_fonts(ctx);
++        self.app.finish_download(ctx, save_result);
+         self.app.logic_frame(ctx, frame);
+         self.save_presets(ctx);
+     }
+@@ -553,12 +561,54 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -204,6 +248,10 @@ index fe25657..8f089ec 100644
 
 +#[wasm_bindgen::prelude::wasm_bindgen]
 +extern "C" {
++    #[wasm_bindgen(catch, js_namespace = agentNative, js_name = saveDocument)]
++    fn save_document(name: &str, bytes: &[u8]) -> Result<bool, wasm_bindgen::JsValue>;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = saveResult)]
++    fn save_result() -> String;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = setWake)]
 +    fn set_wake(callback: wasm_bindgen::JsValue);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = revision)]
@@ -244,6 +292,72 @@ index fe25657..8f089ec 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
+@@ -602,8 +652,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+             }
+         })),
+         write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),
+-        // A download may be cancelled and never reports back: it doesn't save the document.
+-        write_unconfirmed: true,
++        // Only document saves wait for the native save sheet. Exports still use write.
++        download_document: Some(|path, bytes| {
++            let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("photocraft");
++            save_document(name, bytes).unwrap_or(false)
++        }),
+         inbox: Some(inbox),
+         place_inbox: Some(place_inbox),
+         cursor_pos: Some(cursor_pos),
+diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
+index fbc5579..4c998ec 100644
+--- a/crates/ui-egui/src/app/files.rs
++++ b/crates/ui-egui/src/app/files.rs
+@@ -603,6 +603,15 @@ impl PhotocraftApp {
+         let (doc, written, previous) = (st.doc.id, st.revision, st.saved_revision);
+         let export = self.services.export.as_ref().ok_or("no exporter configured")?;
+         let (bytes, warnings) = export(&st.doc, &path, settings)?;
++        if let Some(download) = self.services.download_document {
++            if self.services.pending_download.is_some() || !download(&path, &bytes) {
++                return Err("Could not start another save".into());
++            }
++            self.services.pending_download = Some((doc, written, path, warnings, copy));
++            self.ui.status = "Saving…".into();
++            self.ui.status_error = false;
++            return Ok(None);
++        }
+         let write = self.services.write.as_mut().ok_or("no writer configured")?;
+         write(&path, &bytes)?;
+         let revision = saved_revision_after_write(!self.services.write_unconfirmed, written, previous);
+@@ -806,7 +815,30 @@ impl PhotocraftApp {
+
+     /// A save is running in the background.
+     pub(crate) fn saving(&self) -> bool {
+-        !self.jobs.saves.is_empty()
++        self.services.pending_download.is_some() || !self.jobs.saves.is_empty()
++    }
++
++    /// The close prompt must wait for the actual write, including Save As.
++    pub fn finish_download(&mut self, ctx: &egui::Context, poll: impl FnOnce() -> String) {
++        if self.services.pending_download.is_none() { return; }
++        let result = poll();
++        if result.is_empty() {
++            ctx.request_repaint_after(std::time::Duration::from_millis(150));
++            return;
++        }
++        let Some((doc, revision, path, warnings, copy)) = self.services.pending_download.take() else { return };
++        match result.as_str() {
++            "completed" => {
++                self.saved(doc, revision, &path, &warnings, copy);
++                if !copy { crate::discard_ui::saved_document(self, ctx, doc); }
++            }
++            "cancelled" => self.ui.status = "Save cancelled".into(),
++            _ => {
++                self.ui.status = "Save not confirmed. Try saving again.".into();
++                self.ui.status_error = true;
++            }
++        }
++        ctx.request_repaint();
+     }
+
+     /// Save through the control session's capability-scoped writer. No file
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
 index 1c18b12..5cbc3de 100644
 --- a/crates/ui-egui/src/panels.rs
@@ -462,7 +576,7 @@ index 8671b37..1d31b2d 100644
  ];
 
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index f37b554..4e6a49c 100644
+index f37b554..5d1b841 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
 @@ -525,6 +525,10 @@ pub type TabletPollFn = Box<dyn FnMut(&egui::Context, &mut egui::RawInput)>;
@@ -476,3 +590,12 @@ index f37b554..4e6a49c 100644
      /// Explicit interactive SVG smart-object editing; unavailable in browser and automation.
      pub open_external_svg: Option<OpenExternalSvgFn>,
      /// A capture source for the screen picker; `None` uses the platform capture (`ScreenPick::tick`).
+@@ -567,6 +571,8 @@ pub struct Services {
+     /// cancel and which reports nothing back), so a save through it names the document but
+     /// leaves its changes unsaved and the leave-page guard armed (#4962).
+     pub write_unconfirmed: bool,
++    pub download_document: Option<fn(&str, &[u8]) -> bool>,
++    pub pending_download: Option<(photocraft_doc::DocId, u64, String, Vec<String>, bool)>,
+     /// Encode and write in one step on a worker thread, so a large save doesn't freeze the
+     /// window (#2017). With background jobs on, saves use it instead of `export` and `write`.
+     pub save_file: Option<SaveFileFn>,
