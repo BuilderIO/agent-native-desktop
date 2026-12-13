@@ -288,6 +288,20 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
         };
       if (args.tool === "get-content-page" && input?.pageId === docsPage.id)
         return { status: "ok", structured: { page: docsPage } };
+      if (args.tool === "append-content-checklist") {
+        if (
+          input?.pageId !== docsPage.id ||
+          input.expectedTitle !== docsPage.title ||
+          input.expectedBodyRevision !== docsPage.bodyRevision ||
+          !Array.isArray(input.tasks) ||
+          input.tasks.length !== 1 ||
+          typeof input.tasks[0] !== "string" ||
+          !input.tasks[0].trim() ||
+          /[\r\n]/.test(input.tasks[0])
+        )
+          return { status: "error", text: "Expected the reviewed page and its single follow-up." };
+        return { status: "ok", structured: { pageId: docsPage.id, appended: 1 } };
+      }
       if (
         args.tool === "update-content-page" &&
         input?.pageId === docsPage.id &&
