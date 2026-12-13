@@ -34,7 +34,11 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
   await writeExe(bin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 
-  const tools = createEditorBuildTools(NodePath.join(root.path, "managed"), { PATH: bin });
+  const tools = createEditorBuildTools(
+    NodePath.join(root.path, "managed"),
+    { PATH: bin },
+    { autoInstall: true },
+  );
   const confirm = vi.fn(async () => false);
 
   // FigCraft accepts Rust 1.99.1 + wasm-bindgen 0.2.129.
@@ -56,7 +60,7 @@ it("rejects tampered tool downloads and leaves the managed folder clean", async 
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-bad-"),
   );
-  const tools = createEditorBuildTools(root.path, { PATH: "" });
+  const tools = createEditorBuildTools(root.path, { PATH: "" }, { autoInstall: true });
   const request = vi.fn(async () => new Response("corrupted archive"));
   vi.stubGlobal("fetch", request);
   try {
@@ -67,4 +71,14 @@ it("rejects tampered tool downloads and leaves the managed folder clean", async 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("asks non-arm64 platforms to install missing tools on PATH instead of auto-downloading", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-plat-"),
+  );
+  const tools = createEditorBuildTools(root.path, { PATH: "" }, { autoInstall: false });
+  const confirm = vi.fn(async () => true);
+  await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("on this platform");
+  expect(confirm).not.toHaveBeenCalled();
 });

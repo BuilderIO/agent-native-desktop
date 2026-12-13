@@ -235,7 +235,11 @@ async function installRust(root: string, destination: string) {
   }
 }
 
-export function createEditorBuildTools(root: string, env: NodeJS.ProcessEnv) {
+export function createEditorBuildTools(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  options: { readonly autoInstall?: boolean } = {},
+) {
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
   const gitDir = () => NodePath.join(root, `tool-git-${gitRelease.hash.slice(0, 12)}`);
   const rustDir = () =>
@@ -248,8 +252,9 @@ export function createEditorBuildTools(root: string, env: NodeJS.ProcessEnv) {
     );
 
   const canAutoInstall = () =>
-    HostProcess.Platform.defaultValue() === "darwin" &&
-    HostProcess.Architecture.defaultValue() === "arm64";
+    options.autoInstall ??
+    (HostProcess.Platform.defaultValue() === "darwin" &&
+      HostProcess.Architecture.defaultValue() === "arm64");
 
   async function probeExec(file: string, args: string[]) {
     const { stdout } = await execFile(file, args, { timeout: 6_000, cwd: root, env });
