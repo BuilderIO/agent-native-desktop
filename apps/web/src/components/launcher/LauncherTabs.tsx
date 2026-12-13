@@ -26,6 +26,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
+  selectLauncherPage,
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
@@ -161,7 +162,7 @@ export function LauncherTabs() {
             />
           )}
         </button>
-        {!workspace || focused ? (
+        {focused ? (
           <Button
             variant="ghost"
             size="icon-xs"
@@ -194,7 +195,10 @@ export function LauncherTabs() {
         title={gt("Home", { $context: "the home screen" })}
         aria-label={gt("Home", { $context: "the home screen" })}
         aria-current={atHome ? "page" : undefined}
-        onClick={() => void home()}
+        onClick={() => {
+          selectLauncherPage("home");
+          void home();
+        }}
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
@@ -220,7 +224,7 @@ export function LauncherTabs() {
           </TooltipPopup>
         </Tooltip>
       )}
-      {!supportsChat && (
+      {!supportsChat && (current || selected) && (
         <Button
           size="icon-sm"
           variant={atChats ? "secondary" : "ghost"}
@@ -264,7 +268,7 @@ export function LauncherTabs() {
                 size="icon-sm"
                 aria-label={gt("New tab")}
                 onClick={() => {
-                  window.dispatchEvent(new Event("agentNative.launcherHome"));
+                  selectLauncherPage("home");
                   void home();
                 }}
               />

@@ -15,7 +15,7 @@ import { OnboardingAppPane } from "./OnboardingAppPane";
 
 type AccountState = DesktopPreviewAccount | { readonly status: "checking" };
 
-const DISPATCH_ENTRY = resolveWorkspaceApps(
+export const DISPATCH_ENTRY = resolveWorkspaceApps(
   withDispatchPane(desktopWorkspaces()),
   DESKTOP_ORIGIN_ALLOWLIST,
 ).entries.find((entry) => entry.catalogId === "dispatch");

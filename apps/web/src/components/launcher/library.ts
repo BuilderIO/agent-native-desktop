@@ -132,7 +132,10 @@ export function canMatchTheme({ app, version, url }: Tab) {
     url === `${window.location.protocol}//${app.id}.artcraft.invalid/`
   );
 }
+export type LauncherPage = "home" | "store" | "mods" | "updates";
 type Session = {
+  page: LauncherPage;
+  visit: number;
   library: Library;
   tabs: Tab[];
   active: string | null;
@@ -171,6 +174,8 @@ function loadLibrary(): Library {
   }
 }
 let session: Session = {
+  page: "home",
+  visit: 0,
   library: loadLibrary(),
   tabs: [],
   active: null,
@@ -239,6 +244,9 @@ export function toggleDrawer() {
 }
 export function toggleEditorChat() {
   if (session.sideChat) patch({ panel: session.panel === "chat" ? null : "chat" });
+}
+export function selectLauncherPage(page: LauncherPage) {
+  patch({ page, visit: session.visit + 1, error: "" });
 }
 export function clearError() {
   patch({ error: "" });

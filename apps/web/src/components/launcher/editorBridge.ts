@@ -1,6 +1,7 @@
 import { decodeAlwaysOnDiscussionMention } from "@t3tools/contracts";
 import {
   publishAppSelection,
+  currentAppSelection,
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
@@ -42,10 +43,17 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       !target.assistants.some((a) => a.handle === handle)
     )
       return false;
+    const layer = app === "photocraft" ? currentAppSelection(key) : null;
+    const label =
+      layer &&
+      layer.kind === "layer" &&
+      source.endsWith(":" + layer.documentId + ":layer-" + layer.id)
+        ? name + " · " + layer.title
+        : name;
     const message = decodeAlwaysOnDiscussionMention({
       handle,
       deliveryId,
-      source: { conversationId: source, label: name.slice(0, 120) },
+      source: { conversationId: source, label: label.slice(0, 120) },
     });
     const assistant = target.assistants.find((a) => a.handle === message.handle);
     if (!assistant) return false;
@@ -60,7 +68,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
               {
                 type: "reply",
                 deliveryId: message.deliveryId,
-                text: assistant.name + " · " + text,
+                text: app === "photocraft" ? text : assistant.name + " · " + text,
               },
               [],
             );

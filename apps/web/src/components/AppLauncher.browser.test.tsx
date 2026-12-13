@@ -46,16 +46,16 @@ function Shell() {
   );
 }
 
-it("switches the home sidebar live without reopening the client", async () => {
+it("keeps one sidebar across the launcher and the chat route", async () => {
   await page.viewport(1280, 800);
   using _launcher = enableLauncher();
   await using screen = await render(<Shell />, { router: "/" });
   const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
-  expect(sidebar()).toBeNull();
+  expect(sidebar()).not.toBeNull();
   await act(() => setLauncherPreview(false));
   expect(sidebar()).not.toBeNull();
   await act(() => setLauncherPreview(true));
-  expect(sidebar()).toBeNull();
+  expect(sidebar()).not.toBeNull();
 });
 
 it("returns from a split chat to Apps, restores the sidebar in chat, and opens Providers from Home", async () => {
@@ -68,14 +68,14 @@ it("returns from a split chat to Apps, restores the sidebar in chat, and opens P
   expect(sidebar()).toBeNull();
   await screen.getByRole("button", { name: "Return home" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.href).toBe("/"));
-  expect(sidebar()).toBeNull();
+  expect(sidebar()).not.toBeNull();
   await expect.element(screen.getByText("No editor")).toBeVisible();
   await act(async () => {
     await screen.router!.navigate({ to: "/", search: { newThread: true } });
   });
   expect(sidebar()).not.toBeNull();
   await screen.getByRole("button", { name: "Return home" }).click();
-  await vi.waitFor(() => expect(sidebar()).toBeNull());
+  await vi.waitFor(() => expect(sidebar()).not.toBeNull());
   dispatchMenuAction("open-settings");
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/settings/providers"),
@@ -118,6 +118,8 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await open.click();
     const frame = screen.container.querySelector("iframe");
     const document = frame!.contentDocument!;
+    const closeTab = screen.getByRole("button", { name: "Close Sketch fixture", exact: true });
+    await expect.element(closeTab).toBeVisible();
     const draft = document.createElement("input");
     draft.value = "Unsaved sketch";
     document.body.append(draft);
@@ -194,6 +196,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     expect(frame!.contentDocument).toBe(document);
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     expect(frame!.contentDocument).toBe(document);
+    await expect.element(closeTab).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Full")).toBeVisible();
     const second = { ...app, id: "second", name: "Sketch two" };

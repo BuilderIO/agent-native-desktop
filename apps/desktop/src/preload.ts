@@ -646,6 +646,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         profileId,
         tunnelLoopback,
       }),
+    signOutAgentNativeAccount: (environmentId, profileId, url) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL, {
+        environmentId,
+        profileId,
+        url,
+      }),
     readAgentNativeAccount: (environmentId, profileId, url) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL, {
         environmentId,

@@ -18,7 +18,7 @@ import { attachSidebarTree } from "../lib/sidebarTree";
 import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
 import { isBrowserOrigin } from "../browser/browserOrigin";
 import { useLauncherPreview } from "../lib/appLauncher";
-import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
+import { LauncherNavigation } from "./launcher/LauncherNavigation";
 import { ModsNavigation } from "./mods/ModsNavigation";
 import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -90,7 +90,6 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
-  ArrowLeftIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -282,14 +281,7 @@ import {
 import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import {
-  SidebarContent,
-  SidebarGroup,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  useSidebar,
-} from "./ui/sidebar";
+import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { ensureLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
@@ -915,7 +907,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
   const launcherPreview = useLauncherPreview();
-  const navigateToLauncher = useNavigateToLauncher();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -3093,21 +3084,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }}
     >
       {launcherPreview ? (
-        <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center px-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                  void navigateToLauncher();
-                }}
-              >
-                <ArrowLeftIcon aria-hidden="true" />
-                <span>{gt("Back to apps")}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </div>
+        <LauncherNavigation onNew={handleNewThreadClick} />
       ) : (
         <SidebarChromeHeader isElectron={isElectron} />
       )}
@@ -3341,6 +3318,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
+              hideNewThread={launcherPreview}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={
                 !IS_AGENT_NATIVE &&
@@ -3381,7 +3359,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <AlwaysOnSidebarSection onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null} />
         )}
         <SidebarSectionTitle
-          label={gt("Chats")}
+          label={
+            launcherPreview
+              ? pinnedThreads.length
+                ? gt("Pinned", { $context: "sidebar section" })
+                : gt("Recent")
+              : gt("Chats")
+          }
           action={
             IS_AGENT_NATIVE && createAssistant && !isSearchingThreads ? (
               !hasSidebarAssistants ? (
@@ -3773,7 +3757,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <SidebarDragBoundary
                                 key="pinned-divider"
                                 marker="pinned-divider"
-                                label={gt("Active", { $context: "sidebar section" })}
+                                label={
+                                  launcherPreview
+                                    ? gt("Recent")
+                                    : gt("Active", { $context: "sidebar section" })
+                                }
+                                permanent={
+                                  launcherPreview &&
+                                  pinnedThreads.length > 0 &&
+                                  activeThreads.length > 0
+                                }
                                 visible={from !== null}
                                 isDropTarget={dragTargetSection === "active"}
                               />,
@@ -3784,7 +3777,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <SidebarSectionPlaceholder
                                 key="active-placeholder"
                                 marker="active-placeholder"
-                                label={gt("Active", { $context: "sidebar section" })}
+                                label={
+                                  launcherPreview
+                                    ? gt("Recent")
+                                    : gt("Active", { $context: "sidebar section" })
+                                }
                                 showHint={
                                   from !== null &&
                                   (activeThreads.length === 0 ||
