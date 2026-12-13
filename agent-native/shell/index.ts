@@ -54,6 +54,8 @@ export { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppC
 export { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 
 export {
+  workspaceAppAssistantMentions,
+  subscribeWorkspaceAppAssistantMentions,
   registerWorkspaceAppAssistantMentions,
   registerWorkspaceAppChatTarget,
   type WorkspaceAppAssistantMention,
@@ -71,3 +73,5 @@ export * from "./workspaceConnection";
 
 export * from "./appTags";
 export { AppTag, AppTagMenuHeader, AppTagMenuLabel, MessageAppChips } from "./AppTagChips";
+
+export * from "./appSelection";

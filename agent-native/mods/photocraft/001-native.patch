@@ -1,0 +1,478 @@
+diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
+new file mode 100644
+index 0000000..ab14b03
+--- /dev/null
++++ b/apps/photocraft-web/agent-native.js
+@@ -0,0 +1,151 @@
++// Part of the editor build. Only its embedding desktop may establish the channel.
++(() => {
++  const session = crypto.randomUUID();
++  function assistants() {
++    return api.assistants.filter(
++      (a) =>
++        a.name.trim() &&
++        api.assistants.filter((b) => b.name.toLowerCase() === a.name.toLowerCase()).length === 1,
++    );
++  }
++  // Document IDs are process-local counters. Do not persist them across reloads.
++  const threads = new Map();
++  const deliveries = new Map();
++  let photo;
++  if (location.search === "?photoCopy") {
++    const receive = async (event) => {
++      if (
++        window === parent ||
++        event.source !== parent ||
++        event.origin !== location.protocol + "//app" ||
++        event.data?.channel !== "photocraft:import"
++      )
++        return;
++      const file = event.data.file;
++      if (!(file instanceof File) || file.type !== "image/png" || file.size > 24000000) return;
++      window.removeEventListener("message", receive);
++      photo = new Uint8Array(await file.arrayBuffer());
++      window.dispatchEvent(new Event("resize"));
++    };
++    window.addEventListener("message", receive);
++  }
++  let connection;
++  let selected = null;
++  let sequence = 0;
++  const pending = new Map();
++  let revision = 0;
++  let wake;
++  function changed() {
++    revision++;
++    wake?.();
++  }
++  const api = {
++    revision: () => revision,
++    setWake(callback) {
++      wake = callback;
++    },
++    takePhoto() {
++      const bytes = photo;
++      photo = undefined;
++      return bytes;
++    },
++    assistants: [],
++    names: () => JSON.stringify(assistants().map((a) => a.name)),
++    selected: (raw) => api.selection(JSON.parse(raw)),
++    response(doc, thread) {
++      return JSON.stringify(threads.get(doc + ":" + thread) ?? {});
++    },
++    comment(name, doc, thread, text) {
++      const target = assistants().find((a) => a.name === name);
++      const key = doc + ":" + thread;
++      const item = selected;
++      if ((name !== "" && !target) || item?.documentId !== doc || thread !== "layer-" + item.id) return;
++      const history = threads.get(key) ?? { messages: [] };
++      if (history.busy) return;
++      threads.set(key, history);
++      if (!target) {
++        // This comment stays in the editor session. Never send it in a later prompt.
++        history.messages.push({ author: "You · Local", mine: true, body: text });
++        delete history.recipient;
++        changed();
++        return;
++      }
++      history.recipient = name;
++      history.busy = true;
++      const deliveryId = crypto.randomUUID();
++      const answer = { author: name, body: "Sending…" };
++      history.messages.push({author: "You", mine: true, mention: name, body: text}, answer);
++      changed();
++      const source = session + ":" + key;
++      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify(item);
++      deliveries.set(deliveryId, (body) => {
++        answer.body = body;
++        history.busy = false;
++        deliveries.delete(deliveryId);
++        changed();
++      });
++      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
++        const finish = deliveries.get(deliveryId);
++        if (!finish) return;
++        if (ok) {
++          answer.body = "Working…";
++          changed();
++        } else finish("Couldn’t deliver this comment. Please try again.");
++      });
++    },
++    openPhoto(bytes) {
++      if (!connection || !bytes.length || bytes.length > 24000000) return false;
++      const file = new File([bytes], "Selection.png", { type: "image/png" });
++      connection.postMessage({ type: "photo", file }, []);
++      return true;
++    },
++    selection(item) {
++      selected = item;
++      connection?.postMessage({ type: "selection", item }, []);
++    },
++    mention(mention) {
++      if (!connection || !api.assistants.some((a) => a.handle === mention.handle))
++        return Promise.resolve(false);
++      const id = ++sequence;
++      return new Promise((resolve) => {
++        const timeout = setTimeout(() => {
++          pending.delete(id);
++          resolve(false);
++        }, 30000);
++        pending.set(id, (ok) => {
++          clearTimeout(timeout);
++          resolve(ok);
++        });
++        connection.postMessage({ type: "mention", mention, id }, []);
++      });
++    },
++  };
++  window.agentNative = api;
++  window.addEventListener("message", (event) => {
++    if (
++      window === parent ||
++      event.origin !== location.protocol + "//app" ||
++      event.source !== parent ||
++      event.data?.channel !== "agent-native:editor" ||
++      !event.ports[0]
++    )
++      return;
++    connection?.close();
++    connection = event.ports[0];
++    connection.onmessage = ({ data }) => {
++      if (data.type === "assistants") {
++        api.assistants = data.assistants;
++        changed();
++        window.dispatchEvent(new Event("agentNative.assistantsChanged"));
++      }
++      if (data.type === "reply") {
++        if (typeof data.text === "string") deliveries.get(data.deliveryId)?.(data.text);
++      }
++      if (data.type === "result") {
++        pending.get(data.id)?.(data.ok === true);
++        pending.delete(data.id);
++      }
++    };
++    api.selection(selected);
++  });
++})();
+diff --git a/apps/photocraft-web/index.html b/apps/photocraft-web/index.html
+index a608d4b..ae27379 100644
+--- a/apps/photocraft-web/index.html
++++ b/apps/photocraft-web/index.html
+@@ -1,6 +1,8 @@
+ <!DOCTYPE html>
+ <html lang="en">
+ <head>
++  <link data-trunk rel="copy-file" href="agent-native.js">
++  <script src="./agent-native.js"></script>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+   <title>PhotoCraft</title>
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index fe25657..8f089ec 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -95,6 +95,9 @@ pub fn start() {
+                 canvas,
+                 options,
+                 Box::new(move |cc| {
++                    let ctx = cc.egui_ctx.clone();
++                    let wake = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || ctx.request_repaint());
++                    set_wake(wake.into_js_value());
+                     PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::pro());
+                     let inbox: Inbox = Arc::default();
+                     let place_inbox: PlaceInbox = Arc::default();
+@@ -466,6 +469,10 @@ impl eframe::App for WebShell {
+     }
+
+     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
++        if let Some(bytes) = take_photo() {
++            self.inbox.lock().unwrap_or_else(PoisonError::into_inner).push(("Selection.png".to_owned(), bytes));
++            ctx.request_repaint();
++        }
+         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
+         if !dropped.is_empty() {
+             let names: Vec<String> =
+@@ -553,12 +560,50 @@ impl eframe::App for WebShell {
+             });
+         }
+         self.app.ui_frame(ui, frame);
++        publish_layer(&self.app);
+         self.save_presets(ui.ctx());
+     }
+ }
+
++#[wasm_bindgen::prelude::wasm_bindgen]
++extern "C" {
++    #[wasm_bindgen(js_namespace = agentNative, js_name = setWake)]
++    fn set_wake(callback: wasm_bindgen::JsValue);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = revision)]
++    fn comment_revision() -> u32;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = names)]
++    fn assistant_names_json() -> String;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = comment)]
++    fn send_note(name: &str, doc: &str, thread: &str, text: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
++    fn report_selection(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = takePhoto)]
++    fn take_photo() -> Option<Vec<u8>>;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
++    fn response(doc: &str, thread: &str) -> String;
++}
++
++fn publish_layer(app: &PhotocraftApp) {
++    thread_local! { static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
++    let selection = app.session.active().and_then(|st| {
++        let id = st.active_layer()?;
++        let layer = st.doc.layer(id)?;
++        let count = st.selected_layers().len();
++        let title = if count > 1 { format!("{count} layers") } else if layer.name.trim().is_empty() { "Layer".to_owned() } else { layer.name.chars().take(96).collect() };
++        Some(serde_json::json!({"documentId":st.doc.id.0.to_string(),"id":id.0.to_string(),"kind":"layer","title":title,
++          "metadata":{"count":count,"visible":layer.visible,"opacity":layer.opacity,"ids":st.selected_layers().iter().take(10).map(|id|id.0.to_string()).collect::<Vec<_>>().join(",")}}))
++    }).unwrap_or_default().to_string();
++    LAST.with(|last| {
++        if *last.borrow()!=selection { report_selection(&selection); *last.borrow_mut()=selection; }
++    });
++}
++
+ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egui::CursorPosFn) -> Services {
+     Services {
++        assistant_response: Some(|doc, thread| response(doc,thread)),
++        assistant_revision: Some(|| comment_revision()),
++        assistant_names: Some(|| assistant_names_json()),
++        send_note: Some(|name, doc, thread, text| send_note(name, doc, thread, text)),
+         import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
+             photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
+         })),
+diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
+index 1c18b12..5cbc3de 100644
+--- a/crates/ui-egui/src/panels.rs
++++ b/crates/ui-egui/src/panels.rs
+@@ -50,6 +50,7 @@ pub(super) mod layer_reveal;
+ pub mod layer_row_ui;
+ pub(super) mod layer_transfer;
+ mod layers;
++mod comments;
+ pub(crate) use layers::{HeldArrows as LayersHeldArrows, arrows_to_tool as layers_arrows_to_tool};
+ pub(crate) mod layers_events;
+ #[cfg(test)]
+diff --git a/crates/ui-egui/src/panels/comments.rs b/crates/ui-egui/src/panels/comments.rs
+new file mode 100644
+index 0000000..30fbfdc
+--- /dev/null
++++ b/crates/ui-egui/src/panels/comments.rs
+@@ -0,0 +1,157 @@
++//! The selected layer owns the conversation and draft, independently of Photoshop Notes.
++use super::PhotocraftApp;
++use craft::behavior::DocKey;
++use craft::ui::contract::{Bind, Props as _, Show as _};
++use craft::ui::primitives::{ColorRange, Completer, Completion, RangeInk};
++use craft::ui::runtime::env::Label;
++use craft::ui::runtime::focus::{self, FocusTarget};
++use craft::ui::text::TextField;
++use egui::RichText;
++use std::ops::Range;
++
++const COMPOSER: DocKey = DocKey::new("photocraft.layer-comment");
++
++struct Assistants(Vec<String>);
++
++fn tag_start(text: &str) -> Option<usize> {
++    let at = text.rfind('@')?;
++    (at == 0 || text[..at].ends_with(char::is_whitespace)).then_some(at)
++}
++
++impl Completer for Assistants {
++    fn complete(&self, text: &str, caret: usize, out: &mut Vec<Completion>) -> Option<Range<usize>> {
++        let prefix = text.get(..caret)?;
++        let at = tag_start(prefix)?;
++        let query = prefix[at + 1..].to_lowercase();
++        if query.ends_with(char::is_whitespace) {
++            return None;
++        }
++        for name in self.0.iter().filter(|n| n.to_lowercase().starts_with(&query)).take(6) {
++            out.push(Completion::new(format!("@{name}"), format!("@{name} ")));
++        }
++        (!out.is_empty()).then_some(at..caret)
++    }
++}
++
++// Resolve the same whole name for drawing and delivery. Never treat email as a mention.
++fn mention<'a>(text: &str, names: &'a [String]) -> Option<(Range<usize>, &'a str)> {
++    let at = tag_start(text)?;
++    let after = &text[at + 1..];
++    let name = names
++        .iter()
++        .filter(|name| after.strip_prefix(name.as_str()).is_some_and(|tail| tail.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')))
++        .max_by_key(|name| name.len())?;
++    Some((at..at + 1 + name.len(), name))
++}
++
++pub(super) fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
++    let Some((st, id)) = app.session.active().and_then(|st| Some((st, st.active_layer()?))) else {
++        ui.label("Select a layer to view comments.");
++        return;
++    };
++    let Some(layer) = st.doc.layer(id) else { return };
++    let doc = st.doc.id.0.to_string();
++    let thread = format!("layer-{}", id.0);
++    let (Some(names), Some(send), Some(read)) = (app.services.assistant_names, app.services.send_note, app.services.assistant_response) else { return };
++    let names: Vec<String> = serde_json::from_str(&names()).unwrap_or_default();
++    let state: serde_json::Value = serde_json::from_str(&read(&doc, &thread)).unwrap_or_default();
++    let messages = state["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
++    let busy = state["busy"].as_bool().unwrap_or_default();
++    let draft_key = egui::Id::unique(("comment-draft", &doc, &thread));
++    let mut text = ui.ctx().data_mut(|d| d.get_temp::<String>(draft_key)).unwrap_or_default();
++    let blue = if ui.visuals().dark_mode { egui::Color32::from_rgb(119, 190, 255) } else { egui::Color32::from_rgb(0, 91, 181) };
++    ui.add(egui::Label::new(RichText::new(&layer.name).strong()).truncate());
++    ui.separator();
++    let height = (ui.available_height() - 112.0).max(60.0);
++    egui::ScrollArea::vertical().id_salt(draft_key).stick_to_bottom(true).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
++        if messages.is_empty() && text.is_empty() {
++            ui.add_space(8.0);
++            ui.label("Comment on this layer or type @ to mention an assistant.");
++        }
++        for message in messages {
++            let author = message["author"].as_str().unwrap_or_default();
++            let color = if message["mine"] == true { ui.visuals().strong_text_color() } else { blue };
++            ui.add_space(5.0);
++            ui.label(RichText::new(author).strong().color(color));
++            let body = message["body"].as_str().unwrap_or_default();
++            let font = egui::TextStyle::Body.resolve(ui.style());
++            let mut job = egui::text::LayoutJob::default();
++            let normal = egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() };
++            let mut rest = body;
++            if let Some(name) = message["mention"].as_str() {
++                if let Some((range, _)) = mention(body, &[name.to_owned()]) {
++                    job.append(&body[..range.start], 0.0, normal.clone());
++                    job.append(
++                        &body[range.clone()],
++                        0.0,
++                        egui::TextFormat { font_id: font, color: blue, background: blue.gamma_multiply(0.14), ..Default::default() },
++                    );
++                    rest = &body[range.end..];
++                }
++            }
++            job.append(rest, 0.0, normal);
++            ui.add(egui::Label::new(job).wrap());
++            ui.add_space(5.0);
++        }
++    });
++    ui.separator();
++    let previous = text.clone();
++    let colors = names.clone();
++    ui.push_id(draft_key, |ui| {
++        let field = TextField::new(Label::from("Comment"), Bind::bound(&mut text))
++            .doc_key(COMPOSER)
++            .lines(3)
++            .width_chars(34)
++            .limit(3000usize)
++            .wraps()
++            .placeholder(Label::from(if messages.is_empty() { "Add a comment…" } else { "Reply…" }))
++            .complete(Assistants(names.clone()))
++            .complete_on_enter()
++            .color_ranges(move |body| mention(body, &colors).map(|(range, _)| ColorRange::new(range, RangeInk::Accent)).into_iter().collect())
++            .show(ui);
++        if field.escaped {
++            text = previous;
++        }
++    });
++    let tagged = mention(&text, &names);
++    let prior = names.iter().find(|n| Some(n.as_str()) == state["recipient"].as_str()).map(String::as_str);
++    let explicit = tagged.as_ref().map(|(_, name)| *name);
++    let option_key = draft_key.with("send");
++    let current = explicit.map(str::to_owned);
++    let (last, mut enabled) = ui.ctx().data_mut(|d| d.get_temp::<(Option<String>, bool)>(option_key)).unwrap_or((None, prior.is_some()));
++    if last != current {
++        enabled = explicit.is_some();
++    }
++    let unresolved = tag_start(&text).is_some() && explicit.is_none();
++    let target = if unresolved { None } else { explicit.or(prior).or_else(|| if names.len() == 1 { Some(names[0].as_str()) } else { None }) };
++    let mut posted = false;
++    ui.horizontal(|ui| {
++        let label = if messages.is_empty() { "Comment" } else { "Reply" };
++        let valid = tagged.map_or(!text.trim().is_empty(), |(range, _)| !text[..range.start].trim().is_empty() || !text[range.end..].trim().is_empty());
++        if ui.add_enabled(valid && !busy && (!enabled || target.is_some()) && !unresolved, egui::Button::new(label)).clicked() {
++            send(if enabled { target.unwrap_or_default() } else { "" }, &doc, &thread, text.trim());
++            text.clear();
++            posted = true;
++            ui.ctx().request_repaint();
++        }
++        if !names.is_empty() {
++            let caption = target.map_or_else(|| "Send to assistant".to_owned(), |name| format!("Send to @{name}"));
++            if ui.checkbox(&mut enabled, caption).changed() && enabled && target.is_none() {
++                if !unresolved {
++                    if !text.is_empty() && !text.ends_with(char::is_whitespace) {
++                        text.push(' ');
++                    }
++                    text.push('@');
++                }
++                let _ = focus::request(ui.ctx(), FocusTarget::Doc(COMPOSER));
++                ui.ctx().request_repaint();
++            }
++        } else {
++            enabled = false;
++        }
++    });
++    ui.ctx().data_mut(|d| {
++        d.insert_temp(option_key, (if posted { None } else { current }, enabled));
++        d.insert_temp(draft_key, text);
++    });
++}
+diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs
+index 6f91bdb..e0457e1 100644
+--- a/crates/ui-egui/src/panels/layers.rs
++++ b/crates/ui-egui/src/panels/layers.rs
+@@ -30,6 +30,12 @@ pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+     let holds_menu = crate::crop_ui::commit_on_panel_press(app, ui);
+     // Thumbnail Contents is the clip preference alone, so the panel reads it each pass.
+     app.ui.layers_settings.options.thumbnail_contents = crate::layers_panel_ui::thumbnail_contents(app);
++    if app.services.send_note.is_some() && app.session.active().and_then(|st| st.active_layer()).is_some() {
++        let open = crate::panel_docking::window_menu_checked(app, "layerComments");
++        if ui.selectable_label(open, "Layer comments").on_hover_text("Show comments for the selected layer").clicked() {
++            let _ = crate::panel_docking::show_panel(app, "layerComments", Some(!open));
++        }
++    }
+     let Some(st) = app.session.active_tracked() else {
+         layers_tree::no_model(app);
+         static TREE: LazyLock<Tracked<EmptyLayers>> = LazyLock::new(|| Tracked::new(EmptyLayers));
+diff --git a/crates/ui-egui/src/panels/region_versions.rs b/crates/ui-egui/src/panels/region_versions.rs
+index b2ed7cb..b84962e 100644
+--- a/crates/ui-egui/src/panels/region_versions.rs
++++ b/crates/ui-egui/src/panels/region_versions.rs
+@@ -155,6 +155,8 @@ pub(crate) fn title_bar(app: &PhotocraftApp) -> u64 {
+ /// ([`families_key`](crate::type_tool::families_key)). Every other panel shows only what every version holds.
+ pub(crate) fn panel(app: &PhotocraftApp, id: &str) -> u64 {
+     match id {
++        // A reply changes the dock and panel caches without editing the document.
++        "layerComments" => version(app, app.services.assistant_revision.map(|read| read())),
+         "navigator" => version(app, (view(app), adjustment_preview(app))),
+         "layers" => {
+             let filter_pick = app.session.active().and_then(|st| app.smart_filter_picks.get(&st.doc.id).copied());
+diff --git a/crates/ui-egui/src/panels/registry.rs b/crates/ui-egui/src/panels/registry.rs
+index 8671b37..1d31b2d 100644
+--- a/crates/ui-egui/src/panels/registry.rs
++++ b/crates/ui-egui/src/panels/registry.rs
+@@ -237,6 +237,7 @@ pub(crate) static PANELS: &[PanelEntry] = &[
+     floating("modifierKeys", || tl!("Modifier Keys").to_string(), "keyboard", [240.0, 140.0], |app, ui| scrolled(app, ui, crate::modifier_keys::panel)),
+     floating("gradientEditor", || tl!("Gradient Editor").to_string(), "blend", [520.0, 440.0], |app, ui| scrolled(app, ui, crate::gradient_ui::editor::show)),
+     floating("measurementLog", || tl!("Measurement Log").to_string(), "ruler", [620.0, 320.0], crate::tools::analysis::log_panel::body),
++    floating("layerComments", || "Comments".to_owned(), "layers", [306.0, 452.0], super::comments::body),
+     floating("notes", || tl!("Notes").to_string(), "square_plus", [260.0, 300.0], |app, ui| scrolled(app, ui, crate::tools::analysis::notes_panel::body)),
+ ];
+
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+index f37b554..4e6a49c 100644
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -525,6 +525,10 @@ pub type TabletPollFn = Box<dyn FnMut(&egui::Context, &mut egui::RawInput)>;
+ /// I/O dependencies.
+ #[derive(Default)]
+ pub struct Services {
++    pub assistant_response: Option<fn(&str, &str) -> String>,
++    pub assistant_revision: Option<fn() -> u32>,
++    pub assistant_names: Option<fn() -> String>,
++    pub send_note: Option<fn(&str, &str, &str, &str)>,
+     /// Explicit interactive SVG smart-object editing; unavailable in browser and automation.
+     pub open_external_svg: Option<OpenExternalSvgFn>,
+     /// A capture source for the screen picker; `None` uses the platform capture (`ScreenPick::tick`).

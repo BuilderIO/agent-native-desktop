@@ -1,7 +1,7 @@
-// PhotoCraft's web release supports file drops but exposes no document API.
+// Compatibility path for the stock archive only. Source editions own their file inbox.
 // Only arm a new import frame. Never send synthetic drops to an existing editor.
 function importPhoto(origin: string) {
-  if (window === window.parent) return;
+  if (window === window.parent || "agentNative" in window) return;
   function receive(event: MessageEvent) {
     if (
       event.source !== window.parent ||

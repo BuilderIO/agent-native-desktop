@@ -29,15 +29,7 @@ it("retries the same editor after a failed first download without installing ext
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
-          <LauncherHome
-            entries={[]}
-            initialPage="store"
-            onOpenApp={vi.fn()}
-            onOpenMods={vi.fn()}
-            onChats={vi.fn()}
-            onNewChat={vi.fn()}
-            onOpenSettings={vi.fn()}
-          />
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
         </TooltipProvider>
       </GTProvider>,
     );

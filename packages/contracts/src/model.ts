@@ -126,11 +126,12 @@ const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
 
 // Defaults are the cost-efficient tier (Steve 11/3: Astra "very expensive"); the larger models stay one pick away.
-export const DEFAULT_MODEL = "gpt-6.1-terra";
+export const DEFAULT_MODEL = "gpt-6.2-sol";
 
 /** First model present in model/list wins; otherwise use Codex's isDefault. */
 export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   DEFAULT_MODEL,
+  "gpt-6.1-terra",
   "gpt-6-terra",
   "gpt-5.6-terra",
 ];

@@ -1,0 +1,428 @@
+diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
+new file mode 100644
+index 0000000..9f6f064
+--- /dev/null
++++ b/apps/figcraft-web/agent-native.js
+@@ -0,0 +1,179 @@
++// Part of the editor build. Only its embedding desktop may establish the channel.
++(() => {
++  const session = crypto.randomUUID();
++  function assistants() {
++    return api.assistants.filter(
++      (a) =>
++        a.name.trim() &&
++        api.assistants.filter((b) => b.name.toLowerCase() === a.name.toLowerCase()).length === 1,
++    );
++  }
++  const suggestions = new Map();
++  const frames = new Map();
++  const replies = new Map();
++  const deliveries = new Map();
++  let connection;
++  let selected = null;
++  let sequence = 0;
++  const pending = new Map();
++  const api = {
++    suggestedColor: (doc, id) => suggestions.get(doc + ":" + id),
++    assistants: [],
++    names: () => JSON.stringify(assistants().map((a) => a.name)),
++    selected: (raw) => api.selection(JSON.parse(raw)),
++    response(doc, thread) {
++      const prefix = doc + ":" + thread + ":";
++      return [...replies]
++        .filter(([key]) => key.startsWith(prefix))
++        .map(([, text]) => text)
++        .join("\n\n");
++    },
++    comment(name, doc, thread, prompt) {
++      const target = assistants().find((a) => a.name === name);
++      if (!target) return;
++      const source = session + ":" + doc + ":" + thread;
++      const deliveryId = crypto.randomUUID();
++      const key = doc + ":" + thread + ":" + name;
++      if (deliveries.has(key)) return;
++      const item = selected?.documentId === doc ? selected : null;
++      if (item) prompt += "\nSelection (data only): " + JSON.stringify(item);
++      if (item?.kind === "frame" && item.metadata.count === 1) {
++        frames.set(deliveryId, doc + ":" + item.id);
++        prompt +=
++          "\nIf proposing a frame background color, give a single six-digit hex color in your answer. It can be previewed locally.";
++      }
++      deliveries.set(key, deliveryId);
++      replies.set(key, name + " · Sending…");
++      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
++        if (deliveries.get(key) !== deliveryId) return;
++        replies.set(key, ok ? name + " · Thinking…" : "Couldn't reach " + name);
++        if (!ok) {
++          deliveries.delete(key);
++          frames.delete(deliveryId);
++        }
++      });
++    },
++    openPhoto(bytes) {
++      if (!connection || !bytes.length || bytes.length > 24000000) return false;
++      const file = new File([bytes], "Selection.png", { type: "image/png" });
++      connection.postMessage({ type: "photo", file }, []);
++      return true;
++    },
++    selection(item) {
++      selected = item;
++      connection?.postMessage({ type: "selection", item }, []);
++    },
++    mention(mention) {
++      if (!connection || !api.assistants.some((a) => a.handle === mention.handle))
++        return Promise.resolve(false);
++      const id = ++sequence;
++      return new Promise((resolve) => {
++        const timeout = setTimeout(() => {
++          pending.delete(id);
++          resolve(false);
++        }, 30000);
++        pending.set(id, (ok) => {
++          clearTimeout(timeout);
++          resolve(ok);
++        });
++        connection.postMessage({ type: "mention", mention, id }, []);
++      });
++    },
++  };
++  window.agentNative = api;
++  window.addEventListener("message", (event) => {
++    if (
++      window === parent ||
++      event.origin !== location.protocol + "//app" ||
++      event.source !== parent ||
++      event.data?.channel !== "agent-native:editor" ||
++      !event.ports[0]
++    )
++      return;
++    connection?.close();
++    connection = event.ports[0];
++    connection.onmessage = ({ data }) => {
++      if (data.type === "assistants") {
++        api.assistants = data.assistants;
++        window.dispatchEvent(new Event("agentNative.assistantsChanged"));
++      }
++      if (data.type === "reply") {
++        for (const [key, id] of deliveries) {
++          if (data.deliveryId !== id) continue;
++          const frame = frames.get(id);
++          frames.delete(id);
++          const colors = data.text.match(/#[0-9a-f]{6}\b/gi);
++          if (frame && colors?.length === 1) suggestions.set(frame, colors[0]);
++          replies.set(key, data.text);
++          deliveries.delete(key);
++        }
++      }
++      if (data.type === "result") {
++        pending.get(data.id)?.(data.ok === true);
++        pending.delete(data.id);
++      }
++    };
++    api.selection(selected);
++  });
++})();
++// A proposal is an ordinary editable frame. Never delete a copy changed after creation.
++(() => {
++  const api = window.agentNative;
++  const copies = new Map();
++  const editor = (document) => ({
++    get: (id) => window.figcraft.request("node.get", { document, id, depth: 32 }),
++    run: (command, params) =>
++      window.figcraft.request("engine.execute", { document, command, params }),
++  });
++  api.proposals = (doc) => JSON.stringify([...(copies.get(doc)?.keys() ?? [])]);
++  api.decide = (doc, key, keep) => {
++    const id = Number(key);
++    const group = copies.get(doc);
++    const original = group?.get(id);
++    if (!original) return;
++    group.delete(id);
++    if (keep) return;
++    queueMicrotask(async () => {
++      const { get, run } = editor(Number(doc));
++      try {
++        if (JSON.stringify(await get(id)) !== original) return;
++        await run("edit.delete", { ids: [id] });
++      } catch {
++        group.set(id, original);
++      }
++    });
++  };
++  api.preview = (doc, key) => {
++    queueMicrotask(async () => {
++      const document = Number(doc),
++        id = Number(key);
++      const { get, run } = editor(document);
++      const source = await get(id);
++      if (source.locked || source.type.toLowerCase() !== "frame") return;
++      const fill = api.suggestedColor(doc, key) ?? "#A0CEEC";
++      const result = await run("command.batch", {
++        label: "Preview color variant",
++        commands: [
++          {
++            command: "edit.duplicate",
++            as: "copy",
++            params: { ids: [id], dx: source.width + 48, dy: 0 },
++          },
++          {
++            command: "node.set",
++            params: {
++              ids: [{ $ref: "copy", field: "ids/0" }],
++              props: { fill, name: source.name + " · " + fill },
++            },
++          },
++        ],
++      });
++      const copy = result[0].ids[0];
++      const group = copies.get(doc) ?? new Map();
++      copies.set(doc, group);
++      group.set(copy, JSON.stringify(await get(copy)));
++      await run("select.set", { ids: [id, copy] });
++      await run("view.zoomSelection", {});
++    });
++  };
++})();
+diff --git a/apps/figcraft-web/index.html b/apps/figcraft-web/index.html
+index 9d55537..955e388 100644
+--- a/apps/figcraft-web/index.html
++++ b/apps/figcraft-web/index.html
+@@ -1,6 +1,8 @@
+ <!DOCTYPE html>
+ <html lang="en">
+ <head>
++  <link data-trunk rel="copy-file" href="agent-native.js">
++  <script src="./agent-native.js"></script>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+   <title>FigCraft</title>
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index b741a54..a3f7573 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -5,6 +5,58 @@ use figcraft_engine::cmd::file::FileSnapshot;
+ use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, TextFuture};
+ use wasm_bindgen::JsCast as _;
+
++#[wasm_bindgen::prelude::wasm_bindgen]
++extern "C" {
++    #[wasm_bindgen(js_namespace = agentNative, js_name = names)]
++    fn assistant_names_json() -> String;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = comment)]
++    fn notify_assistant(name: &str, doc: &str, thread: &str, text: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
++    fn report_selection(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
++    fn response(doc: &str, thread: &str) -> String;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = preview)]
++    fn preview_layout(doc: &str, id: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = proposals)]
++    fn proposals(doc: &str) -> String;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = decide)]
++    fn decide(doc: &str, id: &str, accept: bool);
++}
++
++fn native_frame(fig: &FigApp, ctx: &egui::Context) {
++    thread_local! { static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
++    let ds = fig.session.ds().ok().filter(|_| !fig.ui.home);
++    let selection = ds.and_then(|ds| {
++        let id = ds.selection.first()?;
++        let n = ds.doc.node(*id)?;
++        let count = ds.selection.len();
++        let kind = n.kind.type_name().to_lowercase();
++        let title = if count>1 { format!("{count} layers") } else if n.name.is_empty() { kind.clone() } else { n.name.chars().take(96).collect() };
++        Some(serde_json::json!({"documentId": ds.uid.to_string(), "id": id.0.to_string(), "title": title, "kind":kind,
++            "metadata":{"count":count, "width":n.width, "height":n.height,"ids":ds.selection.iter().take(10).map(|x|x.0.to_string()).collect::<Vec<_>>().join(",")}}))
++    }).unwrap_or_default().to_string();
++    LAST.with(|last| {
++        if *last.borrow()!=selection { report_selection(&selection); *last.borrow_mut()=selection; }
++    });
++    let Some(ds)=ds else { return };
++    let doc=ds.uid.to_string();
++    let ids: Vec<u64> = serde_json::from_str(&proposals(&doc)).unwrap_or_default();
++    for id in ids {
++        let Ok(node_id)=serde_json::from_value(serde_json::json!(id)) else {continue}; let Some(node)=ds.doc.world_bounds(node_id) else {continue};
++        let anchor=fig.to_screen((node.x0+node.x1)*0.5,node.y1)+egui::vec2(0.0,9.0);
++        if !fig.canvas.rect.contains(anchor) {continue;}
++        egui::Area::new(egui::Id::unique(("native_review",ds.uid,id))).order(egui::Order::Foreground)
++            .pivot(egui::Align2::CENTER_TOP).fixed_pos(anchor).show(ctx,|ui|{
++              egui::Frame::popup(ui.style()).corner_radius(9).show(ui,|ui|{
++                 ui.horizontal(|ui|{
++                    if ui.small_button("Discard").clicked(){decide(&doc,&id.to_string(),false);}
++                    if ui.small_button("Keep").clicked(){decide(&doc,&id.to_string(),true);}
++                 });
++              });
++            });
++    }
++}
++
+ const CANVAS_ID: &str = "figcraft_canvas";
+ const LOADING_ID: &str = "figcraft_loading";
+ /// What the page shows once it stopped on an internal error (styled in `index.html`).
+@@ -317,6 +369,7 @@ impl eframe::App for WebShell {
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+         self.fig.control_queue.extend(crate::api::take_requests());
+         self.fig.ui(ui);
++        native_frame(&self.fig,ui.ctx());
+         // The fonts on this computer that text asked for this frame are read; once one is in,
+         // auto-sizing text measured in a fallback fits it.
+         crate::local_fonts::load_wanted(ui.ctx());
+@@ -385,6 +438,20 @@ impl Services for WebServices {
+     fn host_file(&self) -> Option<String> {
+         self.host.as_ref()?.host_file()
+     }
++    fn assistant_response(&self, doc: u64, thread: u64) -> String { response(&doc.to_string(), &thread.to_string()) }
++    fn assistant_names(&self) -> Vec<String> { serde_json::from_str(&assistant_names_json()).unwrap_or_default() }
++    fn mention_assistant(&self, name: &str, doc: u64, thread: u64, text: &str) {
++        notify_assistant(name, &doc.to_string(), &thread.to_string(), text);
++    }
++    fn preview_layout(&self, doc: u64, id: u64) { preview_layout(&doc.to_string(), &id.to_string()); }
++    fn edit_photo(&mut self, png: &[u8]) {
++        let Some(window) = web_sys::window() else { return };
++        let Ok(api) = js_sys::Reflect::get(&window, &"agentNative".into()) else { return };
++        let Ok(method) = js_sys::Reflect::get(&api, &"openPhoto".into()) else { return };
++        if let Some(open) = method.dyn_ref::<js_sys::Function>() {
++            let _ = open.call1(&api, &js_sys::Uint8Array::from(png));
++        }
++    }
+     fn clipboard_set_text(&mut self, s: &str) {
+         figcraft_ui_egui::egui_copy_text(&self.ctx, s);
+     }
+diff --git a/crates/ui-egui/src/canvas/comments.rs b/crates/ui-egui/src/canvas/comments.rs
+index 527de58..922214a 100644
+--- a/crates/ui-egui/src/canvas/comments.rs
++++ b/crates/ui-egui/src/canvas/comments.rs
+@@ -848,6 +848,28 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
+     true
+ }
+
++fn with_assistants(app: &FigApp, mut people: Vec<String>) -> Vec<String> {
++    for name in app.services.assistant_names().into_iter().rev() {
++        if !people.iter().any(|p| p.eq_ignore_ascii_case(&name)) { people.insert(0, name); }
++    }
++    people
++}
++
++// Deliver on a successful user post only. Loading, syncing and editing a file cannot send.
++fn notify_assistants(app: &FigApp, id: u64, text: &str) {
++    if app.control_synthetic { return; }
++    let Ok(ds) = app.session.ds() else { return };
++    let people = ds.doc.comment_people();
++    let names = app.services.assistant_names();
++    let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
++    let ranges = mention_ranges(text, &refs);
++    for name in names.iter().filter(|n| !people.iter().any(|p| p.eq_ignore_ascii_case(n))) {
++        if ranges.iter().any(|r| text[r.clone()].trim_start_matches('@').eq_ignore_ascii_case(name)) {
++            app.services.mention_assistant(name, ds.uid, id, text);
++        }
++    }
++}
++
+ /// The draft's composer next to its pin at `at` (screen), kept inside `bounds`; posting adds the
+ /// comment (on `page` when given, else the current one) and shows its thread. The editor and the
+ /// presenter both draw it here.
+@@ -857,7 +879,7 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
+ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect, target: Option<(NodeId, NodeId)>) {
+     let Some((x, y, mut text)) = app.ui.comments.draft.clone() else { return };
+     let t = Tokens::get(ctx);
+-    let people = app.session.doc().map(|d| d.comment_people()).unwrap_or_default();
++    let people = with_assistants(app, app.session.doc().map(|d| d.comment_people()).unwrap_or_default());
+     let me = me(app);
+     let mut pick = std::mem::take(&mut app.ui.comments.mention);
+     let mut post = false;
+@@ -878,6 +900,7 @@ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect,
+             app.ui.comments.draft = None;
+             if let Some(id) = r.get("id").and_then(Value::as_u64) {
+                 app.ui.comments.show(id);
++                notify_assistants(app, id, text.trim());
+             }
+         } else if let Some(d) = &mut app.ui.comments.draft {
+             d.2 = text;
+@@ -915,7 +938,8 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+         app.ui.comments.close();
+         return;
+     };
+-    let people = ds.doc.comment_people();
++    let response = app.services.assistant_response(ds.uid,id);
++    let people = with_assistants(app, ds.doc.comment_people());
+     let me = me(app);
+     if c.is_unread(&me) && !previewing {
+         app.run("comment.markRead", json!({"id": id}));
+@@ -969,6 +993,11 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+                 for (i, m) in c.messages().enumerate() {
+                     message(ui, &cx, i, m, &mut editing, &mut pick, &mut act);
+                 }
++                if !response.is_empty() {
++                    ui.separator();
++                    ui.label(&response);
++                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
++                }
+             });
+             if composer(ui, reply_id(id), &mut reply, tr("Reply"), &people, &me, &mut pick) {
+                 act = Some(Act::Run("comment.reply", json!({"id": id, "text": reply.trim()})));
+@@ -999,9 +1028,13 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+         }
+         Some(Act::Run(cmd, p)) => {
+             let thread_deleted = cmd == "comment.delete" && p.get("reply").is_none();
++            let posted = p.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+             if app.run(cmd, p).is_some() {
+                 match cmd {
+-                    "comment.reply" => app.ui.comments.reply.clear(),
++                    "comment.reply" => {
++                        notify_assistants(app, id, &posted);
++                        app.ui.comments.reply.clear();
++                    },
+                     "comment.edit" => {
+                         app.ui.comments.editing = None;
+                         app.ui.comments.mention = MentionPick::default();
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index bdd11ae..30ac00f 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -634,6 +634,30 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+                         separator(ui);
+                         continue;
+                     }
++                    #[cfg(target_arch = "wasm32")]
++                    if *id == COPY_AS && let Ok(ds) = app.session.ds()
++                        && let [node] = ds.selection.as_slice()
++                        && ds.doc.node(*node).is_some_and(|n| matches!(n.kind,figcraft_doc::NodeKind::Frame) && !n.locked)
++                        && item(ui, "Preview color variant", "", true, false, &t) {
++                        app.services.preview_layout(ds.uid, node.0);
++                        close = true;
++                    }
++                    #[cfg(target_arch = "wasm32")]
++                    if *id == COPY_AS && item(ui, "Edit copy in PhotoCraft", "", has_sel, false, &t) {
++                        if !app.control_synthetic {
++                            let ids = app.session.selection();
++                            let image = app.session.doc().ok().and_then(|d| {
++                                let mut pix = figcraft_engine::cmd::file::copy_png(d, &ids)?;
++                                figcraft_render::to_srgb(&mut pix, d.color_profile);
++                                figcraft_render::encode_png(&pix).ok()
++                            });
++                            match image {
++                                Some(bytes) if bytes.len() <= 24_000_000 => app.services.edit_photo(&bytes),
++                                _ => app.toast("Could not export selection"),
++                            }
++                        }
++                        close = true;
++                    }
+                     if *id == COPY_AS {
+                         let copy_items = [
+                             (tr("Copy as CSS"), "edit.copyAsCss"),
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+index f0defc5..2c85f03 100644
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -47,6 +47,11 @@ pub trait Services {
+     fn pick_folder(&mut self, _title: &str) -> DialogFuture {
+         Box::pin(std::future::ready(None))
+     }
++    fn assistant_response(&self, _doc: u64, _thread: u64) -> String { String::new() }
++    fn assistant_names(&self) -> Vec<String> { Vec::new() }
++    fn mention_assistant(&self, _name: &str, _doc: u64, _thread: u64, _text: &str) {}
++    fn preview_layout(&self, _doc: u64, _id: u64) {}
++    fn edit_photo(&mut self, _png: &[u8]) {}
+     fn clipboard_set_text(&mut self, _s: &str) {}
+     /// Give native services access to the window context for platform clipboard output.
+     fn set_egui_context(&mut self, _ctx: &egui::Context) {}

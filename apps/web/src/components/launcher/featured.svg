@@ -1,88 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" preserveAspectRatio="xMidYMid slice">
-<defs>
-<pattern id="gridDots" width="14" height="14" patternUnits="userSpaceOnUse">
-<circle r="1.2" cx="2" cy="2" fill="white" opacity=".33">
-</circle>
-</pattern>
-<linearGradient id="violetSky" x1="0" y1="0" x2=".65" y2="1">
-<stop stop-color="#b892ff">
-</stop>
-<stop offset="1" stop-color="#4d28b9">
-</stop>
-</linearGradient>
-</defs>
-<path fill="url(#gridDots)" d="M0 0h480v270H0z">
-</path>
-<g transform="translate(90 48) rotate(-7 156 103)">
-<rect x="6" y="10" width="300" height="268" rx="14" fill="#090547" opacity=".22">
-</rect>
-<rect width="300" height="268" rx="14" fill="white">
-</rect>
-<g fill="#b9b8d2">
-<circle cx="16" cy="16" r="3">
-</circle>
-<circle cx="26" cy="16" r="3">
-</circle>
-<circle cx="36" cy="16" r="3">
-</circle>
-</g>
-<path stroke="#dfdfee" d="M0 32h300M54 32v236">
-</path>
-<g fill="#e2e3f0">
-<rect x="11" y="48" width="33" height="5" rx="2">
-</rect>
-<rect x="11" y="64" width="23" height="5" rx="2">
-</rect>
-<rect x="11" y="80" width="33" height="5" rx="2">
-</rect>
-<rect x="11" y="96" width="23" height="5" rx="2">
-</rect>
-<rect x="11" y="112" width="33" height="5" rx="2">
-</rect>
-<rect x="11" y="128" width="23" height="5" rx="2">
-</rect>
-</g>
-<rect x="70" y="48" width="214" height="150" rx="5" fill="url(#violetSky)">
-</rect>
-<circle cx="220" cy="95" r="31" fill="#ffda83">
-</circle>
-<path d="M70 145Q125 54 176 127T284 118V198H70z" fill="#ff907c">
-</path>
-<path d="M70 144Q98 176 167 143T284 168V198H70Z" fill="#fece9d">
-</path>
-<path d="M70 184Q120 140 184 171T284 153V198H70Z" fill="#412781">
-</path>
-<g fill="white" stroke="#23bcec" stroke-width="2">
-<rect x="187" y="62" width="66" height="66" fill="none">
-</rect>
-<rect x="184" y="59" width="6" height="6">
-</rect>
-<rect x="184" y="125" width="6" height="6">
-</rect>
-<rect x="250" y="59" width="6" height="6">
-</rect>
-<rect x="250" y="125" width="6" height="6">
-</rect>
-</g>
-<path d="M251 123l11 38 6-14 16-5z" fill="#11132c" stroke="white" stroke-width="2">
-</path>
-</g>
-<g transform="translate(27 157) rotate(7)">
-<rect x="0" y="4" width="149" height="79" rx="12" fill="#20204e" opacity=".17">
-</rect>
-<rect width="149" height="79" rx="12" fill="white">
-</rect>
-<rect x="12" y="12" width="74" height="6" rx="3" fill="#ddddeb">
-</rect>
-<rect x="12" y="32" width="22" height="34" rx="4" fill="#40277c">
-</rect>
-<rect x="37" y="32" width="22" height="34" rx="4" fill="#9764e8">
-</rect>
-<rect x="62" y="32" width="22" height="34" rx="4" fill="#ff9178">
-</rect>
-<rect x="87" y="32" width="22" height="34" rx="4" fill="#ffd579">
-</rect>
-<rect x="112" y="32" width="22" height="34" rx="4" fill="#97ebd1">
-</rect>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <rect width="800" height="450" fill="#ded2ff"/>
+  <g transform="translate(592 221) rotate(12)">
+    <g fill="#ff4822">
+      <ellipse id="petal" cy="-98" rx="69" ry="100"/>
+      <use href="#petal" transform="rotate(45)"/>
+      <use href="#petal" transform="rotate(90)"/>
+      <use href="#petal" transform="rotate(135)"/>
+      <use href="#petal" transform="rotate(180)"/>
+      <use href="#petal" transform="rotate(225)"/>
+      <use href="#petal" transform="rotate(270)"/>
+      <use href="#petal" transform="rotate(315)"/>
+      <circle r="106"/>
+    </g>
+    <g fill="#161127">
+      <ellipse cx="-56" cy="-23" rx="23" ry="49"/>
+      <ellipse cx="10" cy="-23" rx="23" ry="49"/>
+    </g>
+    <g fill="white"><circle cx="-64" cy="-40" r="8"/><circle cx="2" cy="-40" r="8"/></g>
+    <path d="M-53 50Q-18 94 17 50" stroke="#161127" stroke-width="10" stroke-linecap="round"/>
+    <g stroke="#2848ff" stroke-width="2.5">
+      <rect x="-181" y="-181" width="362" height="362"/>
+      <path fill="white" d="M-187-187h12v12h-12zM175-187h12v12h-12zM-187 175h12v12h-12zM175 175h12v12h-12z"/>
+    </g>
+  </g>
+  <path fill="#ffdf00" d="M420 9Q420 64 369 71Q420 71 420 126Q427 71 476 71Q425 64 420 9Z"/>
+  <path stroke="#2340fa" stroke-width="31" stroke-linecap="round" d="M397 405Q450 338 481 397T570 411T670 440"/>
+  <path fill="#161127" stroke="white" stroke-width="4" stroke-linejoin="round" d="M707 356l12 57 12-19 24-3Z"/>
 </svg>

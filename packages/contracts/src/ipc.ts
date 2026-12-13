@@ -1021,12 +1021,22 @@ export const DesktopPreviewAccountInputSchema = Schema.Struct({
 
 /** "unavailable" means the session could not be read, which is not the same as signed out. */
 export type DesktopPreviewAccount =
-  | { readonly status: "signed-in"; readonly email: string }
+  | {
+      readonly status: "signed-in";
+      readonly email: string;
+      readonly name?: string;
+      readonly image?: string;
+    }
   | { readonly status: "signed-out" }
   | { readonly status: "unavailable" };
 
 export const DesktopPreviewAccountSchema: Schema.Codec<DesktopPreviewAccount> = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("signed-in"), email: Schema.String }),
+  Schema.Struct({
+    status: Schema.Literal("signed-in"),
+    email: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    image: Schema.optionalKey(Schema.String),
+  }),
   Schema.Struct({ status: Schema.Literal("signed-out") }),
   Schema.Struct({ status: Schema.Literal("unavailable") }),
 ]);
@@ -1750,6 +1760,11 @@ export interface DesktopPreviewBridge {
     tunnelLoopback?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Reads the signed-in account of an Agent-Native app partition without changing it. */
+  signOutAgentNativeAccount?: (
+    environmentId: EnvironmentId,
+    profileId: string,
+    url: string,
+  ) => Promise<DesktopPreviewAccount>;
   readAgentNativeAccount: (
     environmentId: EnvironmentId,
     profileId: string,

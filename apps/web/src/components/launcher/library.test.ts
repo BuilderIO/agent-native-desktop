@@ -132,6 +132,13 @@ it("separates websites, downloads and source links, and does no work on a dorman
   expect(remove).not.toHaveBeenCalled();
 });
 
+it("never offers legacy canvas overlays to a catalog editor or imported photo", async () => {
+  setup();
+  const { editors, supportsCanvasRecipes } = await import("./library");
+  for (const editor of editors) expect(supportsCanvasRecipes(editor.id)).toBe(false);
+  expect(supportsCanvasRecipes("photo-copy-1")).toBe(false);
+});
+
 it("never restores an open, changed, missing or failed archive over saved state", async () => {
   const { ensure, remove, saved } = setup();
   const status = vi.fn(async () => ({

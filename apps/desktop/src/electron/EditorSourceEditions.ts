@@ -144,7 +144,10 @@ export function validEditorPatch(spec: EditorSourceSpec, patch: string): boolean
       if ((added && before) || (deleted && after)) return false;
       let changed = false;
       while (before || after) {
-        const prefix = lines[i++]?.[0];
+        // Git accepts an empty line as blank context inside a hunk. It consumes
+        // one line on both sides, unlike a missing line at the end of a patch.
+        const line = lines[i++];
+        const prefix = line === "" ? " " : line?.[0];
         if (prefix !== " " && prefix !== "+" && prefix !== "-") return false;
         if (prefix !== " ") changed = true;
         if (prefix !== "+") before--;

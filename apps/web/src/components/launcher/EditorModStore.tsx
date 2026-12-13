@@ -2,7 +2,14 @@ import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { Button } from "../ui/button";
-import { canMatchTheme, designMods, toggleDrawer, toggleMod, useLibrary } from "./library";
+import {
+  supportsCanvasRecipes,
+  canMatchTheme,
+  designMods,
+  toggleDrawer,
+  toggleMod,
+  useLibrary,
+} from "./library";
 import { ModIcon, ModAction, ModListing } from "./ModListing";
 import { ModArt } from "./StoreArt";
 
@@ -47,8 +54,9 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
   const { app, url } = tab;
   const [selected, select] = useState<string | null>(null);
   const theme = useAppearanceMod();
+  const recipes = supportsCanvasRecipes(app.id);
   const mods = [
-    ...designMods.map(({ id, name, summary }) => ({
+    ...(recipes ? designMods : []).map(({ id, name, summary }) => ({
       id,
       name: m(name),
       summary: m(summary),
@@ -127,17 +135,22 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
           data-style-controls={app.id}
           className="not-empty:pt-1 has-[[data-style-edit]]:order-first has-[[data-style-edit]]:border-b has-[[data-style-edit]]:py-4"
         />
-        <details className="group/recipes mt-4 border-t pt-3">
-          <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-            <ChevronRightIcon className="size-3.5 group-open/recipes:rotate-90" />
-            {gt("Mod recipes")}
-          </summary>
-          <div className="pt-3">
-            <Suspense fallback={null}>
-              <RecipeTools appId={app.id} onEnable={(id: string) => toggleMod(app.id, id, true)} />
-            </Suspense>
-          </div>
-        </details>
+        {recipes && (
+          <details className="group/recipes mt-4 border-t pt-3">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+              <ChevronRightIcon className="size-3.5 group-open/recipes:rotate-90" />
+              {gt("Mod recipes")}
+            </summary>
+            <div className="pt-3">
+              <Suspense fallback={null}>
+                <RecipeTools
+                  appId={app.id}
+                  onEnable={(id: string) => toggleMod(app.id, id, true)}
+                />
+              </Suspense>
+            </div>
+          </details>
+        )}
       </div>
     </aside>
   );

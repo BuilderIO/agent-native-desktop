@@ -1,6 +1,8 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { setLauncherPreview, readLauncherPreview } from "../lib/appLauncher";
+import { selectLauncherPage } from "./launcher/library";
 import { render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -35,47 +37,51 @@ const project: Project = {
   scripts: [],
 };
 
+function renderSidebar(stack: DisposableStack, count: number, pinned: boolean) {
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    value: { preview: {} },
+  });
+  stack.defer(() => Reflect.deleteProperty(window, "desktopBridge"));
+  stack.defer(() => useUiStateStore.getState().setAppsSectionCollapsed(false));
+  stack.defer(() => useUiStateStore.getState().setChatsSectionCollapsed(false));
+  useUiStateStore.getState().setAppsSectionCollapsed(false);
+  useUiStateStore.getState().setChatsSectionCollapsed(false);
+  vi.mocked(useProjects).mockReturnValue([project]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(
+    Array.from({ length: count }, (_, index) =>
+      makeThreadFixture({
+        environmentId: project.environmentId,
+        id: ThreadId.make(`thread-${index}`),
+        projectId: project.id,
+        title: `Thread ${index}`,
+        ...(pinned && index === 0 ? { pinnedAt: project.createdAt } : {}),
+      }),
+    ),
+  );
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: { environmentId: project.environmentId, projectId: project.id },
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  return render(
+    <SidebarProvider>
+      <div className="flex h-[520px] w-64 flex-col">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>,
+  );
+}
+
 describe("sidebar apps section", () => {
   it("stays pinned in view below a long chat list, and its collapse persists", async () => {
     using stack = new DisposableStack();
-    Object.defineProperty(window, "desktopBridge", {
-      configurable: true,
-      value: { preview: {} },
-    });
-    stack.defer(() => Reflect.deleteProperty(window, "desktopBridge"));
-    stack.defer(() => useUiStateStore.getState().setAppsSectionCollapsed(false));
-    stack.defer(() => useUiStateStore.getState().setChatsSectionCollapsed(false));
-    useUiStateStore.getState().setAppsSectionCollapsed(false);
-    useUiStateStore.getState().setChatsSectionCollapsed(false);
-    vi.mocked(useProjects).mockReturnValue([project]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(
-      Array.from({ length: 60 }, (_, index) =>
-        makeThreadFixture({
-          environmentId: project.environmentId,
-          id: ThreadId.make(`thread-${index}`),
-          projectId: project.id,
-          title: `Thread ${index}`,
-        }),
-      ),
-    );
-    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: { environmentId: project.environmentId, projectId: project.id },
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn().mockResolvedValue(null),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-    await using screen = await render(
-      <SidebarProvider>
-        <div className="flex h-[520px] w-64 flex-col">
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        </div>
-      </SidebarProvider>,
-    );
-
+    await using screen = await renderSidebar(stack, 60, false);
     const chatsHeading = screen.getByRole("button", { name: "Chats", exact: true });
     await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");
     const firstThread = screen.container.querySelector<HTMLElement>("[data-thread-item]")!;
@@ -121,5 +127,36 @@ describe("sidebar apps section", () => {
     await expect.element(docsApp).toBeVisible();
     await expect.element(designApp).toBeInTheDocument();
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
+  });
+
+  it("keeps pinned and recent conversations accessible while switching store pages", async () => {
+    const wasEnabled = readLauncherPreview();
+    setLauncherPreview(true);
+    using stack = new DisposableStack();
+    stack.defer(() => {
+      selectLauncherPage("home");
+      setLauncherPreview(wasEnabled);
+    });
+    await using screen = await renderSidebar(stack, 2, true);
+    await expect
+      .element(screen.getByRole("button", { name: "New chat", exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Pinned", exact: true })).toBeVisible();
+    const recent = screen.getByText("Recent", { exact: true });
+    await expect.element(recent).toBeVisible();
+    const rows = screen.container.querySelectorAll<HTMLElement>("[data-thread-item]");
+    expect(rows).toHaveLength(2);
+    expect(recent.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      rows[0]!.getBoundingClientRect().bottom,
+    );
+    expect(recent.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      rows[1]!.getBoundingClientRect().top,
+    );
+    for (const name of ["App Store", "Mod Store", "Updates", "My Apps"]) {
+      const button = screen.getByRole("button", { name, exact: true });
+      await button.click();
+      await expect.element(button).toHaveAttribute("aria-current", "page");
+      await expect.element(rows[0]!).toBeVisible();
+    }
   });
 });

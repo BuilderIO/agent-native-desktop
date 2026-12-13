@@ -47,6 +47,13 @@ interface BlenderBridgeContext {
   readonly objectCount?: number;
   readonly studioApplied?: boolean;
   readonly commentCount?: number;
+  readonly selection?: {
+    readonly id: string;
+    readonly title: string;
+    readonly documentId: string;
+    readonly kind: "object" | "scene";
+    readonly metadata: Readonly<Record<string, string | number | boolean>>;
+  };
   readonly comments?: ReadonlyArray<{
     readonly id: string;
     readonly agent: string;
@@ -54,6 +61,33 @@ interface BlenderBridgeContext {
     readonly target?: string | null;
     readonly markerObject?: string;
   }>;
+  readonly threadCount?: number;
+  readonly threads?: ReadonlyArray<{
+    readonly id: string;
+    readonly scope: "object" | "scene";
+    readonly target?: string | null;
+    readonly targetType?: string;
+    readonly markerObject?: string;
+    readonly location?: readonly number[];
+    readonly createdAt?: number;
+    readonly updatedAt?: number;
+    readonly messages: ReadonlyArray<{
+      readonly id: string;
+      readonly author: string;
+      readonly role: "user" | "assistant";
+      readonly body: string;
+      readonly status?: string;
+      readonly deliveryId?: string;
+      readonly assistantName?: string;
+      readonly assistantHandle?: string;
+      readonly createdAt?: number;
+    }>;
+  }>;
+  readonly assistants?: ReadonlyArray<{
+    readonly handle: string;
+    readonly name: string;
+  }>;
+  readonly pendingMentionCount?: number;
 }
 
 export interface BlenderStatus {
@@ -101,7 +135,7 @@ export interface BlenderRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
-  /** Production stays disabled (false) until independent signed QA approves the v1.0.3 mod. */
+  /** Production stays disabled (false) until independent signed QA approves the v1.0.4 mod. */
   readonly allowRepairedMod?: boolean | undefined;
 }
 
@@ -338,7 +372,7 @@ export function createBlenderApp(
       });
       if (!response.ok) return null;
       const json = (await response.json()) as Record<string, unknown>;
-      // Reject any response whose runtime modVersion does not match the current safe v1.0.3 add-on.
+      // Reject any response whose runtime modVersion does not match the current safe v1.0.4 add-on.
       if (path === "/health" && json.modVersion !== BLENDER_MOD.version) {
         return null;
       }
@@ -348,14 +382,18 @@ export function createBlenderApp(
     }
   }
 
-  async function statusImpl(): Promise<BlenderStatus> {
+  async function statusImpl(
+    prefetchedHealth?: Record<string, unknown> | null,
+  ): Promise<BlenderStatus> {
     const state = await readState();
     await reconcileDiskScripts(state.modEnabled);
     const [detected, bridgeHealth] = await Promise.all([
       supported ? detectInstall() : Promise.resolve(null),
-      supported && modAvailable
-        ? queryVerifiedBridge("GET", "/health", undefined, 900)
-        : Promise.resolve(null),
+      prefetchedHealth !== undefined
+        ? Promise.resolve(prefetchedHealth)
+        : supported && modAvailable
+          ? queryVerifiedBridge("GET", "/health", undefined, 2_000)
+          : Promise.resolve(null),
     ]);
     const running = Boolean(bridgeHealth?.ok);
     return {
@@ -568,15 +606,19 @@ export function createBlenderApp(
         env,
       );
 
+      let readyHealth: Record<string, unknown> | null | undefined;
       if (modEnabled) {
         const deadline = Date.now() + 20_000;
         while (Date.now() < deadline) {
-          const ready = await queryVerifiedBridge("GET", "/health", undefined, 500);
-          if (ready?.ok) break;
+          const ready = await queryVerifiedBridge("GET", "/health", undefined, 1_500);
+          if (ready?.ok) {
+            readyHealth = ready;
+            break;
+          }
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
-      return statusImpl();
+      return statusImpl(readyHealth);
     });
   }
 

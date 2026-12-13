@@ -6,22 +6,23 @@
     oklch(48.8% 0.243 264.376)
   );
 }
-.hero {
-  background-image: linear-gradient(to bottom right in oklab, #201c9f, #4940dd, #9266fa);
+.photo {
+  background: #032e34;
+  color: white;
 }
-.kicker {
-  color: oklch(93% 0.034 272.788);
-  letter-spacing: 0.14em;
+.photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #02262a99 0%, transparent 64%);
+  pointer-events: none;
 }
-.heroDescription {
-  color: oklch(96.2% 0.018 272.314);
+.photo span {
+  z-index: 1;
 }
-.navActive {
-  background-color: oklch(58.5% 0.233 277.117 / 12%);
-  color: oklch(45.7% 0.24 277.023);
-}
-:global(.dark) .navActive {
-  color: oklch(78.5% 0.115 274.713);
+.design {
+  background: #ded2ff;
+  color: #161127;
 }
 .title {
   font-size: 28px;
@@ -30,10 +31,5 @@
 @container (min-width: 36rem) {
   .title {
     font-size: 32px;
-  }
-}
-@media (hover: hover) {
-  .appCard:hover {
-    border-color: oklch(67.3% 0.182 276.935);
   }
 }

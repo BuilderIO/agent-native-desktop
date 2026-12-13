@@ -1,3 +1,4 @@
+import { publishAppSelection } from "./appSelection";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 import {
   isWorkspaceAppApprovalUrl,
@@ -2970,6 +2971,10 @@ export function WorkspaceAppSurface({
       guest as Parameters<typeof attachWorkspaceAppChatBridge>[0],
       {
         baseUrl: entry.url,
+        selection: (value) => {
+          if (active && visible)
+            publishAppSelection(appKey, workspaceRpcAppId(entry), entry.displayName, value);
+        },
         deliver: async (request) => {
           if (!active || !visible) return false;
           target = workspaceAppChatTarget(environmentId);
@@ -2988,16 +2993,7 @@ export function WorkspaceAppSurface({
           : undefined,
       },
     );
-  }, [
-    entry.url,
-    entry.workspaceId,
-    catalogId,
-    key,
-    environmentId,
-    current?.partition,
-    active,
-    visible,
-  ]);
+  }, [entry, catalogId, appKey, key, environmentId, current?.partition, active, visible]);
   const entryUrl = entry.url;
   const reportAppNavigation = useEffectEvent((path: string) => onAppNavigation?.(path));
   const guestDisplayName = useEffectEvent(() => entry.displayName);

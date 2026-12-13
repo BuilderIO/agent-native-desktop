@@ -5,7 +5,21 @@ import { render } from "../../../test/render";
 import { BlenderDetailMods, BlenderSurface } from "./BlenderSurface";
 
 const source = vi.hoisted(() => vi.fn());
+const publishAppSelection = vi.hoisted(() => vi.fn());
+const deliver = vi.hoisted(() => vi.fn(async () => true));
+const workspaceAppAssistantMentions = vi.hoisted(() => vi.fn());
+const subscribeWorkspaceAppAssistantMentions = vi.hoisted(() => vi.fn(() => () => {}));
+
 vi.mock("./sourceClient", () => ({ hasT3: true, source }));
+vi.mock("@agent-native/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@agent-native/shell")>();
+  return {
+    ...actual,
+    publishAppSelection,
+    workspaceAppAssistantMentions,
+    subscribeWorkspaceAppAssistantMentions,
+  };
+});
 
 const baseStatus = {
   supported: true,
@@ -16,13 +30,28 @@ const baseStatus = {
   verified: true,
   teamId: "68UA947AUU",
   modEnabled: false,
+  modAvailable: false,
   modId: "agent-native-studio",
   modName: "Agent Native Bridge & Scene Comments",
   running: false,
   bridge: null,
 };
 
-it("keeps Apply, Revert, and mod toggle unreachable while preserving verified Blender launch", async () => {
+function resetMocks() {
+  source.mockReset();
+  publishAppSelection.mockReset();
+  deliver.mockReset();
+  deliver.mockResolvedValue(true);
+  workspaceAppAssistantMentions.mockReset();
+  workspaceAppAssistantMentions.mockReturnValue({
+    environmentId: "env-1",
+    assistants: [{ handle: "claude", name: "Claude" }],
+    deliver,
+  });
+}
+
+it("keeps Apply, Revert, discussions, and toggles unreachable in default production mode", async () => {
+  resetMocks();
   source.mockResolvedValue({ blender: baseStatus });
 
   await using screen = await render(
@@ -36,9 +65,105 @@ it("keeps Apply, Revert, and mod toggle unreachable while preserving verified Bl
   await expect.element(screen.getByText("Native Blender mod temporarily paused")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Launch Blender" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Apply Studio Showcase" }))
+    .element(screen.getByRole("switch", { name: "Send to assistant" }))
     .not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: "Revert changes" }))
+    .element(screen.getByRole("switch", { name: "Share selection with chat" }))
     .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Studio" })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Revert" })).not.toBeInTheDocument();
+});
+
+it("keeps selection sharing and Send to assistant off by default in opt-in preview and enables explicitly", async () => {
+  resetMocks();
+  const optInStatus = {
+    ...baseStatus,
+    modAvailable: true,
+    modEnabled: true,
+    running: true,
+    bridge: {
+      ok: true,
+      blenderVersion: "5.3.1",
+      modId: "agent-native-studio",
+      modVersion: "1.0.4",
+      scene: "Scene",
+      activeObject: "Cube",
+      selectedObjects: ["Cube"],
+      objectCount: 3,
+      selection: {
+        id: "object:Cube",
+        title: "Cube",
+        documentId: "unsaved:Scene",
+        kind: "object" as const,
+        metadata: { scene: "Scene", objectType: "MESH", vertexCount: 8 },
+      },
+      threads: [],
+      assistants: [{ handle: "claude", name: "Claude" }],
+      pendingMentionCount: 0,
+    },
+  };
+
+  source.mockImplementation(async (req: { action: string; blenderAction?: string }) => {
+    if (req.action === "blenderStatus") return { blender: optInStatus };
+    if (req.action === "blenderAction" && req.blenderAction === "create_thread") {
+      return {
+        blenderResult: {
+          ok: true,
+          thread: { id: "t1", scope: "object", target: "Cube", messages: [] },
+          mention: null,
+        },
+      };
+    }
+    return { blenderResult: { ok: true, mentions: [] } };
+  });
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <BlenderSurface />
+    </GTProvider>,
+  );
+
+  await expect.element(screen.getByText("Object: Cube")).toBeVisible();
+  const shareSwitch = screen.getByRole("switch", { name: "Share selection with chat" });
+  const sendSwitch = screen.getByRole("switch", { name: "Send to assistant" });
+  await expect.element(shareSwitch).not.toBeChecked();
+  await expect.element(sendSwitch).not.toBeChecked();
+
+  // Nothing published until Share selection is visibly toggled on.
+  expect(publishAppSelection).toHaveBeenLastCalledWith(
+    "editor:blender",
+    "blender",
+    "Blender",
+    null,
+  );
+  await shareSwitch.click();
+  await expect.element(shareSwitch).toBeChecked();
+  expect(publishAppSelection).toHaveBeenLastCalledWith(
+    "editor:blender",
+    "blender",
+    "Blender",
+    expect.objectContaining({ id: "object:Cube", title: "Cube", kind: "object" }),
+  );
+
+  // Local-only post when Send to assistant is unchecked.
+  const input = screen.getByPlaceholder("Comment on Cube…");
+  await input.fill("Check silhouette from low angle");
+  await screen.getByRole("button", { name: "Save local comment" }).click();
+  expect(source).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "blenderAction",
+      blenderAction: "create_thread",
+      blenderParams: expect.objectContaining({
+        scope: "object",
+        text: "Check silhouette from low angle",
+        sendToAssistant: false,
+      }),
+    }),
+  );
+  expect(deliver).not.toHaveBeenCalled();
+
+  // Picking an @assistant visibly flips Send to assistant ON before posting.
+  await screen.getByRole("button", { name: "@Claude" }).click();
+  await expect.element(sendSwitch).toBeChecked();
+  await expect.element(screen.getByRole("button", { name: "Send to @Claude" })).toBeVisible();
 });

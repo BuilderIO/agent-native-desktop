@@ -24,9 +24,9 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
     </GTProvider>
   );
   await using screen = await render(store("alignment grid"));
-  await expect.element(screen.getByText("Canvas tools")).toBeVisible();
+  await expect.element(screen.getByText("Canvas tools")).not.toBeInTheDocument();
   const empty = screen.getByText("No results found.");
-  await expect.element(empty).not.toBeVisible();
+  await expect.element(empty).toBeVisible();
   await screen.rerender(store("welcome question"));
   await expect.element(empty).toBeVisible();
   expect(source.mock.calls).toEqual([[{ action: "catalog" }]]);
