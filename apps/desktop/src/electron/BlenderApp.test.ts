@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and mock bridges to verify containment and v1.0.4 safety.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -6,7 +7,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { BLENDER_RELEASE, createBlenderApp, type BlenderRunner } from "./BlenderApp.ts";
-import { BLENDER_MOD, activeModScriptPath, hasActiveBlenderMod } from "./BlenderMod.ts";
+import {
+  BLENDER_MOD,
+  activeModScriptPath,
+  hasActiveBlenderMod,
+  syncBlenderModFiles,
+} from "./BlenderMod.ts";
 
 const cleanupDirs: string[] = [];
 
@@ -391,5 +397,291 @@ describe("BlenderApp opt-in v1.0.4 safe repair preview", () => {
     } finally {
       await bridge.close();
     }
+  });
+
+  it("keeps local-only comments out of outbound prompts and preserves user threads/markers across repeated Studio Apply and Revert", async () => {
+    const root = await makeTempDir();
+    await syncBlenderModFiles(root, true);
+    const scriptPath = activeModScriptPath(root);
+
+    const pyBin = ["python3", "python"].find(
+      (bin) => NodeChildProcess.spawnSync(bin, ["--version"], { encoding: "utf8" }).status === 0,
+    );
+    if (!pyBin) {
+      return;
+    }
+
+    const harness = `
+import json, runpy, sys, types
+
+class _FakeID:
+    _next_ptr = 1000
+    def __init__(self, name):
+        _FakeID._next_ptr += 1
+        self._ptr = _FakeID._next_ptr
+        self.name = name
+        self.users = 1
+        self.library = None
+    def as_pointer(self):
+        return self._ptr
+
+class _FakeMesh(_FakeID):
+    def __init__(self, name):
+        super().__init__(name)
+        self.vertices = [0] * 8
+        self.polygons = [0] * 6
+        self.materials = []
+    def from_pydata(self, *_args): pass
+    def update(self): pass
+
+class _FakeLight(_FakeID):
+    def __init__(self, name, ltype="AREA"):
+        super().__init__(name)
+        self.type = ltype
+        self.energy = 100.0
+        self.color = (1.0, 1.0, 1.0)
+        self.size = 1.0
+
+class _FakeMaterial(_FakeID):
+    def __init__(self, name):
+        super().__init__(name)
+        self.use_nodes = False
+        bsdf = types.SimpleNamespace(inputs={
+            "Base Color": types.SimpleNamespace(default_value=(0, 0, 0, 1)),
+            "Metallic": types.SimpleNamespace(default_value=0.0),
+            "Roughness": types.SimpleNamespace(default_value=0.5),
+        })
+        self.node_tree = types.SimpleNamespace(nodes={"Principled BSDF": bsdf})
+
+class _FakeObject(_FakeID):
+    def __init__(self, name, data=None):
+        super().__init__(name)
+        self.data = data
+        self.type = "EMPTY" if data is None else ("MESH" if isinstance(data, _FakeMesh) else "LIGHT")
+        self.location = [0.0, 0.0, 0.0]
+        self.rotation_euler = [0.0, 0.0, 0.0]
+        self.material_slots = []
+        self.empty_display_type = "SPHERE"
+        self.empty_display_size = 0.14
+        self.show_name = False
+        self._selected = False
+    def select_set(self, val):
+        self._selected = bool(val)
+
+class _FakeCollectionList:
+    def __init__(self):
+        self._items = []
+    def link(self, item):
+        if item not in self._items:
+            self._items.append(item)
+            item.users += 1
+    def unlink(self, item):
+        if item in self._items:
+            self._items.remove(item)
+            item.users = max(0, item.users - 1)
+    def __iter__(self):
+        return iter(self._items)
+    def __len__(self):
+        return len(self._items)
+    def __contains__(self, name_or_item):
+        if isinstance(name_or_item, str):
+            return any(x.name == name_or_item for x in self._items)
+        return name_or_item in self._items
+
+class _FakeCollection(_FakeID):
+    def __init__(self, name):
+        super().__init__(name)
+        self.objects = _FakeCollectionList()
+        self.children = _FakeCollectionList()
+    @property
+    def children_recursive(self):
+        out = []
+        for c in self.children:
+            out.append(c)
+            out.extend(c.children_recursive)
+        return out
+
+class _FakeScene(_FakeID):
+    def __init__(self, name="Scene"):
+        super().__init__(name)
+        self._props = {}
+        self.collection = _FakeCollection("Scene Collection")
+        self.render = types.SimpleNamespace(engine="BLENDER_EEVEE")
+        self.agent_native_props = types.SimpleNamespace(
+            id_data=self, active_thread_id="", composing_new_thread=False
+        )
+    @property
+    def objects(self):
+        class _SceneObjs:
+            def __init__(self, col):
+                self._all = self._walk(col)
+            def _walk(self, col):
+                out = list(col.objects)
+                for c in col.children:
+                    out.extend(self._walk(c))
+                return out
+            def __iter__(self): return iter(self._all)
+            def __len__(self): return len(self._all)
+            def __contains__(self, name):
+                return any(o.name == name for o in self._all)
+        return _SceneObjs(self.collection)
+    def keys(self): return list(self._props.keys())
+    def get(self, k, default=None): return self._props.get(k, default)
+    def __contains__(self, k): return k in self._props
+    def __getitem__(self, k): return self._props[k]
+    def __setitem__(self, k, v): self._props[k] = v
+    def __delitem__(self, k): del self._props[k]
+
+class _FakeStore:
+    def __init__(self, cls):
+        self._cls = cls
+        self._items = []
+    def new(self, name, *args, **kwargs):
+        base = name
+        idx = 1
+        existing = {x.name for x in self._items}
+        while name in existing:
+            name = f"{base}.{idx:03d}"
+            idx += 1
+        if self._cls is _FakeObject:
+            data = kwargs.get("object_data", args[0] if args else None)
+            obj = _FakeObject(name, data)
+        elif self._cls is _FakeLight:
+            obj = _FakeLight(name, kwargs.get("type", "AREA"))
+        else:
+            obj = self._cls(name)
+        obj.users = 0
+        self._items.append(obj)
+        return obj
+    def get(self, name):
+        return next((x for x in self._items if x.name == name), None)
+    def remove(self, item):
+        if item in self._items:
+            self._items.remove(item)
+    def __iter__(self): return iter(self._items)
+    def __len__(self): return len(self._items)
+
+bpy = types.ModuleType("bpy")
+bpy.app = types.SimpleNamespace(
+    version=(5, 3, 1),
+    background=True,
+    handlers=types.SimpleNamespace(persistent=lambda fn: fn, load_post=[]),
+    timers=types.SimpleNamespace(is_registered=lambda _fn: False, register=lambda *_a, **_k: None),
+)
+bpy.types = types.SimpleNamespace(
+    Object=_FakeObject, Collection=_FakeCollection, Mesh=_FakeMesh,
+    Light=_FakeLight, Material=_FakeMaterial, Scene=_FakeScene,
+    Operator=object, Menu=object, Panel=object, PropertyGroup=object,
+)
+bpy.props = types.SimpleNamespace(
+    StringProperty=lambda **_k: None,
+    BoolProperty=lambda **_k: None,
+    EnumProperty=lambda **_k: None,
+    PointerProperty=lambda **_k: None,
+)
+scene = _FakeScene("Scene")
+cube_mesh = _FakeMesh("Cube")
+cube = _FakeObject("Cube", cube_mesh)
+cube.users = 0
+scene.collection.objects.link(cube)
+
+objs = _FakeStore(_FakeObject)
+objs._items.append(cube)
+meshes = _FakeStore(_FakeMesh)
+meshes._items.append(cube_mesh)
+cols = _FakeStore(_FakeCollection)
+lights = _FakeStore(_FakeLight)
+mats = _FakeStore(_FakeMaterial)
+
+bpy.data = types.SimpleNamespace(
+    filepath="/tmp/synthetic.blend",
+    objects=objs, collections=cols, meshes=meshes, lights=lights, materials=mats,
+    scenes=[scene],
+)
+bpy.context = types.SimpleNamespace(
+    scene=scene,
+    view_layer=types.SimpleNamespace(objects=types.SimpleNamespace(active=cube)),
+    selected_objects=[cube],
+    window_manager=None,
+)
+sys.modules["bpy"] = bpy
+
+api = runpy.run_path(sys.argv[1], run_name="unit_test_only")
+api["sync_assistants"]([{"name": "Fixture", "handle": "fixture-local"}])
+
+# 1. Explicit-only outbound prompt: local-only notes MUST NEVER leak into later sent replies
+t1 = api["create_thread"](scope="object", target_name="Cube", text="LOCAL_ONLY_1", send_to_assistant=False)["thread"]
+tid = t1["id"]
+api["reply_thread"](tid, text="LOCAL_ONLY_2", send_to_assistant=False)
+assert api["_scene_context"]()["pendingMentionCount"] == 0
+
+r_sent1 = api["reply_thread"](tid, text="Explicit synthetic reply", send_to_assistant=True, assistant_name="Fixture")
+assert r_sent1["ok"]
+p1 = r_sent1["mention"]["prompt"]
+assert "Explicit synthetic reply" in p1
+assert "LOCAL_ONLY_1" not in p1
+assert "LOCAL_ONLY_2" not in p1
+
+# Receive assistant reply, add another private local note, then send a second explicit reply
+api["post_thread_reply"](r_sent1["mention"]["deliveryId"], "Assistant synthetic response", thread_id=tid, assistant_name="Fixture")
+api["reply_thread"](tid, text="LOCAL_ONLY_3", send_to_assistant=False)
+r_sent2 = api["reply_thread"](tid, text="Explicit follow-up", send_to_assistant=True, assistant_name="Fixture")
+assert r_sent2["ok"]
+p2 = r_sent2["mention"]["prompt"]
+assert "Explicit follow-up" in p2
+assert "Explicit synthetic reply" in p2
+assert "Assistant synthetic response" in p2
+assert "LOCAL_ONLY_1" not in p2 and "LOCAL_ONLY_2" not in p2 and "LOCAL_ONLY_3" not in p2
+
+# 2. User-owned threads & markers MUST survive repeated Studio Apply and Revert
+t_scene = api["create_thread"](scope="scene", text="SCENE_NOTE", send_to_assistant=False)["thread"]
+assert api["apply_studio_showcase"]()["ok"]
+assert api["apply_studio_showcase"]()["ok"]
+
+def all_bodies():
+    return [m["body"] for t in api["_read_threads"](scene) for m in t["messages"]]
+
+assert "LOCAL_ONLY_1" in all_bodies()
+assert "SCENE_NOTE" in all_bodies()
+assert t1["markerObject"] in scene.objects
+assert t_scene["markerObject"] in scene.objects
+
+t_after = api["create_thread"](scope="scene", text="AFTER_APPLY", send_to_assistant=False)["thread"]
+rev = api["revert_agent_changes"]()
+assert rev["ok"] and rev["reverted"] is True
+assert "LOCAL_ONLY_1" in all_bodies()
+assert "SCENE_NOTE" in all_bodies()
+assert "AFTER_APPLY" in all_bodies()
+assert t1["markerObject"] in scene.objects
+assert t_scene["markerObject"] in scene.objects
+assert t_after["markerObject"] in scene.objects
+assert "AN_Studio_Floor" not in scene.objects
+assert "AN_Key_Light" not in scene.objects
+
+# Second Revert when only user comments exist is a safe no-op
+rev2 = api["revert_agent_changes"]()
+assert rev2["ok"] and rev2["noop"] is True
+assert "AFTER_APPLY" in all_bodies()
+
+# 3. Per-conversation draft/send/recipient scoping, explicit uncheck persistence, and load_post clear
+props = scene.agent_native_props
+api["_set_conv_draft"](props, "@Fixture check bevel")
+assert api["_get_conv_send"](props) is True
+api["_set_conv_send"](props, False)
+api["_set_conv_draft"](props, "@Fixture check bevel and rim")
+assert api["_get_conv_send"](props) is False
+api["_on_load_post"]()
+assert api["_get_conv_draft"](props) == ""
+assert api["_get_conv_send"](props) is False
+print("BLENDER_MOD_PY_REGRESSIONS_OK")
+`;
+
+    const res = NodeChildProcess.spawnSync(pyBin, ["-c", harness, scriptPath], {
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(res.stderr).toBe("");
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain("BLENDER_MOD_PY_REGRESSIONS_OK");
   });
 });
