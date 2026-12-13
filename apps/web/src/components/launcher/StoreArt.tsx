@@ -5,6 +5,8 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { BoxesIcon } from "lucide-react";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
+import markmapPreview from "./previews/markmap.png";
+import opencutPreview from "./previews/opencut.png";
 import featuredArt from "./featured.svg";
 import gridArt from "./grid.svg";
 import guidesArt from "./guides.svg";
@@ -38,6 +40,16 @@ export function AppTile({
       <BoxesIcon className={small ? "size-3" : "size-6"} />
     </span>
   );
+}
+
+const previews = new Map([
+  ["markmap", markmapPreview],
+  ["opencut", opencutPreview],
+]);
+
+export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
+  const src = previews.get(app.id);
+  return src ? <img alt="" src={src} className="w-full max-w-2xl rounded-xl border" /> : null;
 }
 
 export function FeatureArt() {

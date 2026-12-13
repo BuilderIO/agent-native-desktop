@@ -3,6 +3,8 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { StoreMods } from "./StoreMods";
+import { editors } from "./library";
+import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ hasT3: true, source }));
@@ -37,4 +39,24 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   expect(source).toHaveBeenLastCalledWith({ action: "sync" });
+});
+
+it("loads the same artwork on Store cards and tabs and decodes the hosted previews", async () => {
+  await using screen = await render(
+    <>
+      {editors.map((app) => (
+        <section key={app.id}>
+          <AppTile app={app} />
+          <AppTile app={app} small />
+          <AppPreview app={app} />
+        </section>
+      ))}
+    </>,
+  );
+  for (const row of screen.container.querySelectorAll("section")) {
+    const images = Array.from(row.querySelectorAll("img"));
+    expect(images.length).toBeGreaterThanOrEqual(2);
+    await Promise.all(images.map((image) => image.decode()));
+    expect(images[0]!.currentSrc).toBe(images[1]!.currentSrc);
+  }
 });

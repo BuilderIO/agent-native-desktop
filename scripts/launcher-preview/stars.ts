@@ -19,7 +19,6 @@ const projects = [
   "SVG-Edit/svgedit",
   "open-pencil/open-pencil",
   "wrong-nebula/sculta",
-  "openfilm/openfilm",
   "nexu-io/open-design",
   "doop-design/doop",
   "penpot/penpot",

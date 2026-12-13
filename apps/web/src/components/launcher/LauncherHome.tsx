@@ -27,7 +27,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { AppTile, FeatureArt } from "./StoreArt";
+import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { SourceUpdate } from "./SourceUpdate";
 import { EditorMods, SourceMods, StoreMods } from "./StoreMods";
 import {
@@ -354,6 +354,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
+      <AppPreview app={app} />
       {sourceApp && canLaunch(app) ? (
         <SourceMods query="" />
       ) : canLaunch(app) ? (
