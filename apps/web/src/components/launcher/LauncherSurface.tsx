@@ -16,7 +16,8 @@ const DesignMods = lazy(async () => ({
 }));
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
-  const { tabs, active, sideChat, library, drawer } = useLibrary();
+  const { tabs, active, sideChat, library, panel } = useLibrary();
+  const drawer = panel === "mods";
   const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
@@ -26,7 +27,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   if (tabs.length === 0) return children;
   const show = enabled && !!tab && (home || sideChat);
   return (
-    <div className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)] md:flex-row">
+    <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-1",
+          show && panel !== "chat" && "hidden",
+          // Keep fixed thread controls inside the chat pane.
+          show &&
+            sideChat &&
+            "w-(--launcher-pane) max-w-full flex-none border-r bg-background [contain:layout]",
+        )}
+        data-app-split-chat={show && sideChat ? "true" : undefined}
+      >
+        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
+      </div>
+
       <section
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
@@ -50,7 +65,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <LocalAppEditor
                     app={app}
                     url={url}
-                    chatVisible={active === app.id && sideChat && !drawer}
+                    chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : app.id === "t3" ? (
                   <T3Editor
@@ -100,19 +115,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           ) : null}
         </div>
       </section>
-      <div
-        className={cn(
-          "min-h-0 min-w-0 flex-1",
-          show && (!sideChat || drawer) && "hidden",
-          // Keep fixed thread controls inside the chat pane.
-          show &&
-            sideChat &&
-            "max-w-full border-l bg-background [contain:layout] md:w-(--launcher-pane) md:flex-none",
-        )}
-        data-app-split-chat={show && sideChat ? "true" : undefined}
-      >
-        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
-      </div>
     </div>
   );
 }

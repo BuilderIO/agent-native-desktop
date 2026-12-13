@@ -117,9 +117,10 @@ type Session = {
   active: string | null;
   busy: string | null;
   error: string;
+  // The draft route stays attached when both panels are closed or Mods is open.
   sideChat: boolean;
   styleWorkspace: string | null;
-  drawer: boolean;
+  panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
 };
 const key = "agent-native:launcher-library:v1";
@@ -156,7 +157,7 @@ let session: Session = {
   error: "",
   sideChat: false,
   styleWorkspace: null,
-  drawer: false,
+  panel: null,
   requestedMod: null,
 };
 // A download may finish after the user switches tabs or goes back to their chats.
@@ -196,17 +197,27 @@ function patch(next: Partial<Session>) {
   for (const fn of subscribers) fn();
 }
 export function selectSourceMod(mod: SourceMod | null) {
-  if (session.active === t3App.id) patch({ requestedMod: mod, drawer: true });
+  if (session.active === t3App.id) patch({ requestedMod: mod, panel: "mods" });
 }
 export function setEditor(
   id: string | null,
   sideChat = false,
   styleWorkspace: string | null = null,
 ) {
-  patch({ active: id, requestedMod: null, sideChat, styleWorkspace, drawer: false, error: "" });
+  patch({
+    active: id,
+    requestedMod: null,
+    sideChat,
+    styleWorkspace,
+    panel: sideChat ? "chat" : null,
+    error: "",
+  });
 }
 export function toggleDrawer() {
-  patch({ drawer: !session.drawer });
+  patch({ panel: session.panel === "mods" ? null : "mods" });
+}
+export function toggleEditorChat() {
+  if (session.sideChat) patch({ panel: session.panel === "chat" ? null : "chat" });
 }
 export function clearError() {
   patch({ error: "" });
@@ -215,7 +226,7 @@ export function closeEditor(id: string, error = "") {
   if (id === t3App.id) void source({ action: "close" }).catch(() => {});
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
-    ...(session.active === id ? { active: null, sideChat: false, drawer: false, error } : {}),
+    ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
 export function startLocalApp(id: string) {
@@ -225,7 +236,7 @@ export function startLocalApp(id: string) {
     active: app.id,
     sideChat: true,
     requestedMod: null,
-    drawer: false,
+    panel: "chat",
     error: "",
   });
 }
@@ -347,7 +358,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
         tabs: [...session.tabs, { app, url: result.url, version: result.version }],
         active: app.id,
         requestedMod: null,
-        drawer: app.id === t3App.id,
+        panel: app.id === t3App.id ? "mods" : null,
         sideChat: false,
       });
     }

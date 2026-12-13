@@ -1491,15 +1491,15 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   expect(pane.getBoundingClientRect().width).toBe(760);
 });
 
-it("aligns launcher chat and its drag handle on the right and preserves the app", async () => {
+it("keeps chat on the left when switching between launcher and classic widths", async () => {
   const key = `agent-native.chat-width:${window.name || "main"}`;
   const previous = layoutStorage.getItem(key);
   layoutStorage.removeItem(key);
   try {
-    function split(right: boolean) {
+    function split(compact: boolean) {
       return (
         <div style={{ display: "flex", width: 970, height: 520 }}>
-          <WorkspaceAppLayout chatOnRight={right}>
+          <WorkspaceAppLayout compactChat={compact}>
             <div data-app-split-chat="true" data-testid="chat-pane" />
             <div data-testid="app-pane" />
           </WorkspaceAppLayout>
@@ -1512,19 +1512,19 @@ it("aligns launcher chat and its drag handle on the right and preserves the app"
     const resizer = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
     const bounds = () => chat.getBoundingClientRect();
     expect(bounds().width).toBe(320);
-    expect(bounds().left).toBe(app.getBoundingClientRect().right);
-    expect(Math.abs(resizer.getBoundingClientRect().left + 5 - bounds().left)).toBeLessThan(2);
+    expect(bounds().right).toBe(app.getBoundingClientRect().left);
+    expect(Math.abs(resizer.getBoundingClientRect().left + 4 - bounds().right)).toBeLessThan(2);
     await act(async () => {
-      resizer.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      resizer.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(bounds().width).toBe(330);
     resizer.setPointerCapture = () => {};
     resizer.releasePointerCapture = () => {};
     await act(async () => {
       for (const [type, x] of [
-        ["pointerdown", 640],
-        ["pointermove", 590],
-        ["pointerup", 590],
+        ["pointerdown", 330],
+        ["pointermove", 380],
+        ["pointerup", 380],
       ] as const)
         resizer.dispatchEvent(
           new PointerEvent(type, { bubbles: true, button: 0, clientX: x, pointerId: 1 }),
@@ -1532,6 +1532,7 @@ it("aligns launcher chat and its drag handle on the right and preserves the app"
     });
     expect(bounds().width).toBe(380);
     await screen.rerender(split(false));
+    expect(bounds().width).toBe(380);
     expect(chat.getBoundingClientRect().right).toBe(app.getBoundingClientRect().left);
     expect(app.isConnected).toBe(true);
   } finally {

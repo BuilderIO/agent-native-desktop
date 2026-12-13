@@ -437,9 +437,7 @@ function ChatRouteLayout() {
         ) : null}
         {/* One host keeps every opened guest mounted; only visibility toggles. */}
         <LauncherSurface>
-          <WorkspaceAppLayout
-            chatOnRight={launcher && !!visibleWorkspaceApp && !modalOpen && appMode === "panel"}
-          >
+          <WorkspaceAppLayout compactChat={launcher}>
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
               // a narrow side pane never inherits the wide-window padding.
@@ -473,7 +471,7 @@ function ChatRouteLayout() {
                 visibleWorkspaceApp && !modalOpen
                   ? appMode === "panel"
                     ? launcher
-                      ? "relative h-full min-w-0 flex-1 border-r border-border"
+                      ? "relative h-full min-w-0 flex-1 border-l border-border"
                       : "relative h-full min-w-[770px] flex-1 border-l border-border"
                     : "relative h-full min-w-0 flex-1"
                   : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"

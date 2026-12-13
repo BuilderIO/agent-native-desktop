@@ -3731,10 +3731,10 @@ export function WorkspaceAppHost({
 
 export function WorkspaceAppLayout({
   children,
-  chatOnRight = false,
+  compactChat = false,
 }: {
   children: ReactNode;
-  chatOnRight?: boolean;
+  compactChat?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
@@ -3758,8 +3758,7 @@ export function WorkspaceAppLayout({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const defaultWidth = chatOnRight ? CHAT_PANE_MIN_WIDTH : CHAT_PANE_DEFAULT_WIDTH;
-  const direction = chatOnRight ? -1 : 1;
+  const defaultWidth = compactChat ? CHAT_PANE_MIN_WIDTH : CHAT_PANE_DEFAULT_WIDTH;
   const width = chatPaneWidth(preferredWidth ?? defaultWidth, available);
   const save = (next: number | null) => {
     setPreferredWidth(next);
@@ -3777,7 +3776,6 @@ export function WorkspaceAppLayout({
       className="workspace-app-layout relative flex h-dvh min-h-0 min-w-0 flex-1"
       style={{ "--workspace-chat-width": `${width}px` } as CSSProperties}
       data-chat-resizing={dragging || undefined}
-      data-chat-right={chatOnRight || undefined}
     >
       {parts[0]}
       <div
@@ -3801,10 +3799,7 @@ export function WorkspaceAppLayout({
         onPointerMove={(event) => {
           if (!drag.current) return;
           save(
-            chatPaneWidth(
-              drag.current.startWidth + direction * (event.clientX - drag.current.startX),
-              available,
-            ),
+            chatPaneWidth(drag.current.startWidth + event.clientX - drag.current.startX, available),
           );
         }}
         onPointerUp={(event) => {
@@ -3818,7 +3813,7 @@ export function WorkspaceAppLayout({
         }}
         onDoubleClick={() => save(null)}
         onKeyDown={(event) => {
-          const step = direction * (event.shiftKey ? 40 : 10);
+          const step = event.shiftKey ? 40 : 10;
           const next =
             event.key === "ArrowLeft"
               ? width - step
