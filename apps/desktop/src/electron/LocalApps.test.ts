@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { createLocalApps } from "./LocalApps.ts";
 
@@ -27,6 +28,21 @@ it("asks new apps to restore saved data before rendering defaults", async () => 
   expect(guide).toContain("Restore saved data from localStorage before the first render");
   expect(guide).toContain("Preview and saved apps have separate storage");
   expect(await NodeFSP.readFile(join(workspace, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
+});
+
+it("renders the saved value before any interaction in the new app example", async () => {
+  await using root = await temp();
+  const { workspace } = await launcher(root.path).create();
+  const guide = await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8");
+  const example = guide.match(/(?:^ {4}.+\n)+/m)?.[0] ?? "";
+  for (const saved of [null, "0", "2", "saved note"]) {
+    const output = { textContent: "placeholder" };
+    NodeVM.runInNewContext(example, {
+      document: { querySelector: (selector: string) => (selector === "output" ? output : null) },
+      localStorage: { getItem: () => saved },
+    });
+    expect(output.textContent).toBe(saved ?? "");
+  }
 });
 
 it("promotes only reviewed bytes and keeps the saved app independent of ongoing edits", async () => {
