@@ -84,6 +84,7 @@ export const sourceRequest = Schema.Struct({
     "export",
     "import",
     "pop",
+    "dock",
     "shortcut",
     "shortcutPreference",
     "catalog",
@@ -309,6 +310,10 @@ export function createSourceLauncher(
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null, theme);
+      return {};
+    }
+    if (action === "dock") {
+      view?.dock();
       return {};
     }
     if (action === "updates") {

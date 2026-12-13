@@ -15,6 +15,7 @@ const desktop = vi.hoisted(() => ({
   bounds: vi.fn(),
   dispose: vi.fn(),
   popOut: vi.fn(),
+  dock: vi.fn(),
   onOpen: vi.fn<(onDue: () => Promise<boolean>) => void>(),
   ensureTools: vi.fn(async () => {}),
   reviewNeedsTools: vi.fn(async () => false),
@@ -106,6 +107,18 @@ it("requires a reviewed patch before preview and an active preview before saving
   expect(desktop.load).toHaveBeenLastCalledWith("candidate");
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
+});
+it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  await app.handle({ action: "pop" });
+  await app.handle({ action: "dock" });
+  expect(desktop.popOut).toHaveBeenCalledTimes(1);
+  expect(desktop.dock).toHaveBeenCalledTimes(1);
+  expect(desktop.open).toHaveBeenCalledTimes(1);
+  expect(desktop.load).toHaveBeenCalledTimes(1);
+  expect(desktop.stop).not.toHaveBeenCalled();
+  expect(desktop.dispose).not.toHaveBeenCalled();
 });
 it("keeps the current guest and allows retry when editor setup fails", async () => {
   await using app = await fixture();

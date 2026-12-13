@@ -4,6 +4,7 @@ import { createT3View } from "./T3View.ts";
 import { hostAppearance } from "./T3Appearance.ts";
 
 const mocks = vi.hoisted(() => {
+  const report = vi.fn();
   class Window {
     static fromWebContents = () => owner;
     static popup: Window;
@@ -12,14 +13,20 @@ const mocks = vi.hoisted(() => {
       addChildView: (view: View) => this.contentView.children.add(view),
       removeChildView: (view: View) => this.contentView.children.delete(view),
     };
-    webContents = { getZoomFactor: () => 1.25, isDestroyed: () => false };
+    webContents = {
+      getZoomFactor: () => 1.25,
+      isDestroyed: () => false,
+      send: (channel: string, ...args: unknown[]) => report(channel, ...args),
+    };
     getContentBounds = () => ({ x: 50, y: 80, width: 900, height: 650 });
     isDestroyed = () => false;
+    isFocused = () => true;
     on = vi.fn();
     once(_event: "closed", close: () => void) {
       this.destroy = close;
     }
     destroy = () => {};
+    close = () => this.destroy();
     constructor() {
       Window.popup = this;
     }
@@ -38,6 +45,7 @@ const mocks = vi.hoisted(() => {
       session: { fetch },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(),
+      focus: vi.fn(),
       close: vi.fn(),
       isDestroyed: () => false,
     };
@@ -55,7 +63,7 @@ const mocks = vi.hoisted(() => {
     },
     shell: { openExternal: vi.fn(async () => {}) },
   };
-  return { electron, owner, fetch };
+  return { electron, owner, fetch, report };
 });
 
 vi.mock("electron", () => mocks.electron);
@@ -70,10 +78,39 @@ const rect = { x: 40, y: 80, width: 520, height: 400 };
 const popup = () => mocks.electron.BrowserWindow.popup;
 
 function setup() {
+  mocks.report.mockClear();
   mocks.fetch.mockReset().mockImplementation(async () => Response.json({ authenticated: true }));
   const t3 = createT3View({ bind: async () => {} });
   return { ...t3, [Symbol.dispose]: t3.dispose };
 }
+
+it("brings the same standalone guest back from the launcher after switching tabs", async () => {
+  using t3 = setup();
+  await t3.load(url);
+  t3.popOut();
+  const [view] = popup().contentView.children;
+  const { report } = mocks;
+  t3.bounds(owner, rect, "dark");
+  expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true);
+  t3.bounds(owner, null);
+  t3.bounds(owner, rect, "light");
+  expect(report).toHaveBeenCalledTimes(2);
+  const window = popup();
+  t3.popOut();
+  expect(popup()).toBe(window);
+  t3.dock();
+  t3.dock();
+  expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false);
+  expect([...mocks.owner.contentView.children]).toEqual([view]);
+  expect(view?.webContents.send).toHaveBeenLastCalledWith(hostAppearance, "light");
+  expect(view?.webContents.loadURL).toHaveBeenCalledTimes(1);
+  expect(view?.webContents.close).not.toHaveBeenCalled();
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  t3.popOut();
+  expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true);
+  popup().close();
+  expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false);
+});
 
 it("scopes the appearance override to the docked guest and uses the latest theme on return", async () => {
   using t3 = setup();
