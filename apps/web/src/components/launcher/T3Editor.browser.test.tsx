@@ -1,13 +1,14 @@
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { setEditor, toggleDrawer, useLibrary } from "./library";
 import { SourceMods } from "./StoreMods";
 import { T3Editor } from "./T3Editor";
 import type { SourceMod } from "./sourceClient";
 
 const mocks = vi.hoisted(() => ({
+  onWindowChange: vi.fn<(listener: (separate: boolean) => void) => () => void>(),
   chat: vi.fn(async (_path: string, _prompt: string) => {}),
   confirm: vi.fn(async (_message: string) => true),
   call: vi.fn(
@@ -23,6 +24,7 @@ vi.mock("./sourceClient", () => ({
   hasSource: true,
   hasT3: true,
   hasT3Shortcut: true,
+  subscribeToT3Window: mocks.onWindowChange,
   source: mocks.call,
 }));
 vi.mock("./SourceUpdate", () => ({ SourceUpdate: () => null }));
@@ -53,6 +55,40 @@ function Surface() {
     </GTProvider>
   );
 }
+
+it("shows the live window or brings it back even with the mods drawer closed", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  const off = vi.fn();
+  mocks.onWindowChange.mockReturnValue(off);
+  {
+    await using screen = await render(<Surface />);
+    await screen.getByText("Advanced").click();
+    await button("Open in separate window").click();
+    expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
+    const notify = mocks.onWindowChange.mock.calls.at(-1)?.[0];
+    if (!notify) throw new Error("No window listener registered.");
+    act(() => notify(true));
+    await expect.element(button("Open in separate window")).not.toBeInTheDocument();
+    await button("Close mods").click();
+    await expect.element(screen.getByText("T3 is open in another window")).toBeVisible();
+    await button("Show window").click();
+    expect(mocks.call.mock.calls.filter(([request]) => request.action === "pop")).toHaveLength(2);
+    state.fail = "dock";
+    await button("Move to this tab").click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Could not display T3.");
+    state.fail = "";
+    await button("Move to this tab").click();
+    expect(mocks.call.mock.calls.filter(([request]) => request.action === "dock")).toHaveLength(2);
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(button("Move to this tab")).toBeVisible();
+    act(() => notify(false));
+    await expect.element(button("Move to this tab")).not.toBeInTheDocument();
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "open" });
+  }
+  expect(off).toHaveBeenCalledTimes(mocks.onWindowChange.mock.calls.length);
+});
 
 it("leaves a preview if the agent has already reverted every change", async () => {
   const state = edition();

@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 import * as Option from "effect/Option";
 import * as Electron from "electron";
 
+import { LAUNCHER_T3_WINDOW_CHANNEL } from "../ipc/channels.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import { parseWebExternalUrl } from "./ElectronShell.ts";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
@@ -106,6 +107,13 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   let popup: Electron.BrowserWindow | undefined;
   let disposed = false;
 
+  function reportWindow() {
+    const owner = embedded?.window;
+    if (owner && !owner.isDestroyed() && !owner.webContents.isDestroyed()) {
+      owner.webContents.send(LAUNCHER_T3_WINDOW_CHANNEL, !!popup);
+    }
+  }
+
   function detach() {
     if (guest && attached && !attached.isDestroyed())
       attached.contentView.removeChildView(guest.view);
@@ -184,8 +192,14 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     ): void {
       if (disposed) return;
       const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
+      const previous = embedded?.window;
       embedded = window && rect ? { window, rect, theme } : undefined;
       if (!popup) layout();
+      // A standalone shortcut can open T3 before its tab mounts, or while another tab is active.
+      if (embedded && previous !== embedded.window) reportWindow();
+    },
+    dock(): void {
+      if (!disposed && popup && !popup.isDestroyed()) popup.close();
     },
     popOut(): void {
       if (!guest || disposed) return;
@@ -202,8 +216,11 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         popup.once("closed", () => {
           popup = undefined;
           layout();
+          reportWindow();
+          if (attached?.isFocused() && !isBackgroundProof()) guest?.view.webContents.focus();
         });
         layout();
+        reportWindow();
       }
       if (!isBackgroundProof()) {
         if (popup.isMinimized()) popup.restore();

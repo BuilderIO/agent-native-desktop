@@ -52,6 +52,7 @@ type Request = {
     | "export"
     | "import"
     | "pop"
+    | "dock"
     | "shortcut"
     | "catalog"
     | "bounds";
@@ -106,12 +107,16 @@ const bridge = (
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
       source?: (request: Request) => Promise<Reply>;
+      onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
 ).launcherPackages;
 export const hasSource = !!bridge?.source;
 export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
+export function subscribeToT3Window(listener: (separate: boolean) => void) {
+  return bridge?.onT3WindowChange?.(listener);
+}
 export function source(request: Request) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
   return bridge.source(request);
