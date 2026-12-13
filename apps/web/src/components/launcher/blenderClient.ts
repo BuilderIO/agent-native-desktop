@@ -9,10 +9,11 @@ export interface BlenderStatus {
   readonly verified: boolean;
   readonly teamId: string | null;
   readonly modEnabled: boolean;
+  readonly modAvailable?: boolean;
   readonly modId: string;
   readonly modName: string;
   readonly running: boolean;
-  readonly bridge: null;
+  readonly bridge: Record<string, unknown> | null;
 }
 
 export async function blenderStatus(): Promise<BlenderStatus> {
