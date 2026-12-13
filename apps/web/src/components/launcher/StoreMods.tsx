@@ -13,6 +13,7 @@ import {
   canLaunch,
   designMods,
   editors,
+  isNativeApp,
   selectSourceMod,
   t3App,
   toggleMod,
@@ -141,7 +142,7 @@ export function SourceMods({ query }: { readonly query: string }) {
       ) : null}
       {offline ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {gt("Could not refresh team mods. Check your GitHub connection and team access.")}
+          {gt("Could not refresh team mods. Check your connection and try again.")}
         </p>
       ) : null}
       {catalog === "error" ? (
@@ -261,7 +262,9 @@ export function StoreMods({
 }) {
   const gt = useGT();
   const { library, busy } = useLibrary();
-  const available = editors.filter((app) => app.id !== t3App.id && canLaunch(app));
+  const available = editors.filter(
+    (app) => app.id !== t3App.id && !isNativeApp(app) && canLaunch(app),
+  );
   const [choice, setChoice] = useState(
     () => available.find((app) => library.installed[app.id])?.id ?? available[0]!.id,
   );

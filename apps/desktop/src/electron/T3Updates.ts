@@ -15,7 +15,8 @@ interface Status {
 }
 const release = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-nightly\.\d{8}\.\d{1,12})?$/;
 
-async function upstream() {
+async function upstream(currentVersion: string) {
+  const allowPrerelease = currentVersion.includes("-");
   // @effect-diagnostics-next-line globalFetch:off -- Public metadata only, independent of Electron's session.
   const response = await fetch(t3Guest.releases, {
     credentials: "omit",
@@ -31,14 +32,15 @@ async function upstream() {
       const tag = item.tag_name.slice(1);
       if (!item.tag_name.startsWith("v") || !release.test(tag)) continue;
       if (item.prerelease !== tag.includes("-nightly.")) continue;
+      if (!allowPrerelease && item.prerelease) continue;
       if (!newest || compareSemverVersions(tag, newest) > 0) newest = tag;
     }
   }
   if (!newest) throw new Error("No valid T3 releases found.");
-  return compareSemverVersions(newest, version) > 0 ? newest : null;
+  return compareSemverVersions(newest, currentVersion) > 0 ? newest : null;
 }
 
-export function createT3Updates(root: string, clock = Date.now) {
+export function createT3Updates(root: string, clock = Date.now, currentVersion: string = version) {
   const file = NodePath.join(root, "t3-updates.json");
   type State = Status & { retryAt: number; replayAfter: number };
   async function load(): Promise<State> {
@@ -55,7 +57,7 @@ export function createT3Updates(root: string, clock = Date.now) {
       );
       if (schedule === "manual" || schedule === "daily" || schedule === "weekly")
         empty.schedule = schedule;
-      if (pin !== version) return empty;
+      if (pin !== currentVersion) return empty;
       if (Number.isSafeInteger(replayAfter) && replayAfter > 0 && replayAfter <= clock() + day)
         empty.replayAfter = replayAfter;
       if (
@@ -67,7 +69,8 @@ export function createT3Updates(root: string, clock = Date.now) {
         (available === null ||
           (typeof available === "string" &&
             release.test(available) &&
-            compareSemverVersions(available, version) > 0))
+            (currentVersion.includes("-") || !available.includes("-")) &&
+            compareSemverVersions(available, currentVersion) > 0))
       )
         return { ...empty, checkedAt, retryAt, available };
     } catch {
@@ -92,7 +95,9 @@ export function createT3Updates(root: string, clock = Date.now) {
       const value = { ...current, ...change };
       await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       const temp = file + ".tmp";
-      await NodeFSP.writeFile(temp, JSON.stringify({ ...value, pin: version }), { mode: 0o600 });
+      await NodeFSP.writeFile(temp, JSON.stringify({ ...value, pin: currentVersion }), {
+        mode: 0o600,
+      });
       await NodeFSP.rename(temp, file);
       return value;
     });
@@ -101,7 +106,7 @@ export function createT3Updates(root: string, clock = Date.now) {
   }
 
   function check() {
-    pending ??= upstream()
+    pending ??= upstream(currentVersion)
       .then(
         (available) => update({ available, checkedAt: clock(), retryAt: 0 }),
         async (error) => {

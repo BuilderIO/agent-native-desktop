@@ -11,10 +11,100 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 
+export interface T3RuntimePin {
+  readonly version: string;
+  readonly executableHash: string;
+  readonly clientHash: string;
+}
+
+export interface T3RuntimeSpec extends T3RuntimePin {
+  readonly archive: string;
+  readonly archiveHash: string;
+}
+
 export const version = t3Guest.version;
-const { archive: release, archiveHash, executableHash, clientHash } = t3Guest;
+// Signed 0.2.859 shipped this verified nightly without runtime/installed.json.
+const legacyT3RuntimePin: T3RuntimePin = {
+  version: "0.1.16-nightly.20261212.6106",
+  executableHash: "c0532e6d0cde76c545d8de978a315c93594b3060a64f28bb18fc637c2642340f",
+  clientHash: "4ae2c9d21585ba2420f235a572edf686e1a9be56af3cf560e98b5437947b041f",
+};
 const host = "127.0.0.1";
+const maxArchiveBytes = 256 * 1024 * 1024;
+const sha256Pattern = /^[a-f0-9]{64}$/;
+const versionPattern = /^[0-9A-Za-z._-]+$/;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+type InstalledRuntimes = {
+  readonly active: T3RuntimePin;
+  readonly previous?: T3RuntimePin;
+};
+
+function parseRuntimePin(value: unknown): T3RuntimePin | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as { version?: unknown; executableHash?: unknown; clientHash?: unknown };
+  if (
+    typeof candidate.version === "string" &&
+    versionPattern.test(candidate.version) &&
+    candidate.version !== "." &&
+    candidate.version !== ".." &&
+    typeof candidate.executableHash === "string" &&
+    sha256Pattern.test(candidate.executableHash) &&
+    typeof candidate.clientHash === "string" &&
+    sha256Pattern.test(candidate.clientHash)
+  ) {
+    return {
+      version: candidate.version,
+      executableHash: candidate.executableHash,
+      clientHash: candidate.clientHash,
+    };
+  }
+  return undefined;
+}
+
+async function readInstalledRuntimes(base: string): Promise<InstalledRuntimes | undefined> {
+  try {
+    const raw = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(base, "installed.json"), "utf8"),
+    ) as { active?: unknown; previous?: unknown };
+    const active = parseRuntimePin(raw.active);
+    if (!active) return undefined;
+    const previous = parseRuntimePin(raw.previous);
+    return {
+      active,
+      ...(previous && previous.version !== active.version ? { previous } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeInstalledRuntimes(base: string, state: InstalledRuntimes) {
+  const temp = NodePath.join(base, NodeCrypto.randomUUID() + ".tmp");
+  try {
+    await NodeFSP.writeFile(temp, JSON.stringify(state), { flag: "wx", mode: 0o600 });
+    await NodeFSP.rename(temp, NodePath.join(base, "installed.json"));
+  } catch (error) {
+    await NodeFSP.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function pruneOldRuntimes(base: string, keep: ReadonlySet<string>) {
+  const entries = await NodeFSP.readdir(base, { withFileTypes: true }).catch(() => []);
+  await Promise.all(
+    entries
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".install-") && !keep.has(entry.name),
+      )
+      .map((entry) =>
+        NodeFSP.rm(NodePath.join(base, entry.name), { recursive: true, force: true }).catch(
+          () => {},
+        ),
+      ),
+  );
+}
 
 async function verify(path: string, expected: string, signal: AbortSignal) {
   if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 release file.");
@@ -23,9 +113,27 @@ async function verify(path: string, expected: string, signal: AbortSignal) {
   if (hash.digest("hex") !== expected) throw new Error("T3 SHA-256 mismatch.");
 }
 
-async function runtimeFor(root: string, signal: AbortSignal) {
+async function verifyInstalledRuntime(base: string, pin: T3RuntimePin, signal: AbortSignal) {
+  const runtime = NodePath.join(base, pin.version);
+  const info = await NodeFSP.lstat(runtime).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (!info?.isDirectory()) return undefined;
+  try {
+    await Promise.all([
+      verify(NodePath.join(runtime, "t3"), pin.executableHash, signal),
+      verify(NodePath.join(runtime, "client", "index.html"), pin.clientHash, signal),
+    ]);
+    return runtime;
+  } catch {
+    return undefined;
+  }
+}
+
+async function runtimeFor(root: string, spec: T3RuntimeSpec, signal: AbortSignal) {
   const base = NodePath.join(root, "runtime");
-  const runtime = NodePath.join(base, version);
+  const runtime = NodePath.join(base, spec.version);
   await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
   const cached = await NodeFSP.lstat(runtime).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -36,7 +144,7 @@ async function runtimeFor(root: string, signal: AbortSignal) {
     try {
       const archive = NodePath.join(staging, "release.tar.gz");
       // @effect-diagnostics-next-line globalFetch:off -- Public release download without Electron cookies.
-      const response = await fetch(release, {
+      const response = await fetch(spec.archive, {
         credentials: "omit",
         signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
       });
@@ -48,14 +156,14 @@ async function runtimeFor(root: string, signal: AbortSignal) {
         async function* (chunks) {
           for await (const chunk of chunks) {
             bytes += chunk.byteLength;
-            if (bytes > 176_941_164) throw new Error("T3 archive too large.");
+            if (bytes > maxArchiveBytes) throw new Error("T3 archive too large.");
             yield chunk;
           }
         },
         NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
         { signal },
       );
-      await verify(archive, archiveHash, signal);
+      await verify(archive, spec.archiveHash, signal);
       await execFile("/usr/bin/tar", ["-xf", archive, "--strip-components=1", "-C", staging], {
         signal,
         timeout: 90_000,
@@ -68,8 +176,8 @@ async function runtimeFor(root: string, signal: AbortSignal) {
     }
   } else if (!cached.isDirectory()) throw new Error("Invalid T3 runtime directory.");
   await Promise.all([
-    verify(NodePath.join(runtime, "t3"), executableHash, signal),
-    verify(NodePath.join(runtime, "client", "index.html"), clientHash, signal),
+    verify(NodePath.join(runtime, "t3"), spec.executableHash, signal),
+    verify(NodePath.join(runtime, "client", "index.html"), spec.clientHash, signal),
   ]);
   return runtime;
 }
@@ -266,9 +374,14 @@ async function launch(
   }
 }
 
-export function createT3Host(root: string) {
+export function createT3Host(
+  root: string,
+  spec: T3RuntimeSpec = t3Guest,
+  legacyPins: readonly T3RuntimePin[] = [legacyT3RuntimePin],
+) {
   const base = NodePath.resolve(root);
-  let current: Awaited<ReturnType<typeof launch>> | undefined;
+  const runtimeBase = NodePath.join(base, "runtime");
+  let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
   let lifetime = new AbortController();
   let pending = Promise.resolve();
   function serial<T>(work: () => Promise<T>) {
@@ -284,7 +397,52 @@ export function createT3Host(root: string) {
     current = undefined;
     if (running) await running.shutdown();
   }
+  async function findLegacyRuntime(signal: AbortSignal) {
+    for (const pin of legacyPins) {
+      if (pin.version === spec.version) continue;
+      const runtime = await verifyInstalledRuntime(runtimeBase, pin, signal);
+      if (runtime) return { runtime, pin };
+    }
+    return undefined;
+  }
+  async function findFallbackRuntime(signal: AbortSignal) {
+    const installed = await readInstalledRuntimes(runtimeBase);
+    if (installed) {
+      for (const candidate of [installed.active, installed.previous]) {
+        if (!candidate || candidate.version === spec.version) continue;
+        const runtime = await verifyInstalledRuntime(runtimeBase, candidate, signal);
+        if (runtime) return { runtime, pin: candidate };
+      }
+    }
+    return findLegacyRuntime(signal);
+  }
+  async function recordActiveRuntime(signal: AbortSignal) {
+    const existing = await readInstalledRuntimes(runtimeBase);
+    const active: T3RuntimePin = {
+      version: spec.version,
+      executableHash: spec.executableHash,
+      clientHash: spec.clientHash,
+    };
+    let previous =
+      existing?.active.version && existing.active.version !== spec.version
+        ? existing.active
+        : existing?.previous && existing.previous.version !== spec.version
+          ? existing.previous
+          : undefined;
+    if (!previous && !existing) {
+      previous = (await findLegacyRuntime(signal))?.pin;
+    }
+    await writeInstalledRuntimes(runtimeBase, {
+      active,
+      ...(previous ? { previous } : {}),
+    }).catch(() => {});
+    const keep = new Set<string>([active.version, ...(previous ? [previous.version] : [])]);
+    await pruneOldRuntimes(runtimeBase, keep);
+  }
   return {
+    activeVersion(): string | undefined {
+      return current?.alive() ? current.runtimeVersion : undefined;
+    },
     open(clientDir?: string): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
@@ -303,17 +461,52 @@ export function createT3Host(root: string) {
         )
           throw new Error("Expected a built T3 web client.");
         if (current?.alive() && current.clientDir === clientDir) return current.url;
-        const runtime = await runtimeFor(base, signal);
+
+        const existingMeta = await readInstalledRuntimes(runtimeBase);
+        const alreadyVerifiedActive = existingMeta?.active.version === spec.version;
+        let runtime: string;
+        let runtimeVersion = spec.version;
+        let usingFallback = false;
+        try {
+          runtime = await runtimeFor(base, spec, signal);
+        } catch (primaryError) {
+          if (signal.aborted) throw primaryError;
+          const fallback = await findFallbackRuntime(signal);
+          if (!fallback) throw primaryError;
+          runtime = fallback.runtime;
+          runtimeVersion = fallback.pin.version;
+          usingFallback = true;
+        }
+
         signal.throwIfAborted();
         await shutdown();
-        const running = await launch(base, runtime, clientDir, signal);
-        current = running;
-        void running.ended.then(() =>
+
+        let running: Awaited<ReturnType<typeof launch>>;
+        try {
+          running = await launch(base, runtime, clientDir, signal);
+        } catch (launchError) {
+          if (signal.aborted || usingFallback || alreadyVerifiedActive) throw launchError;
+          const fallback = await findFallbackRuntime(signal);
+          if (!fallback) throw launchError;
+          try {
+            running = await launch(base, fallback.runtime, clientDir, signal);
+          } catch {
+            throw launchError;
+          }
+          await NodeFSP.rm(runtime, { recursive: true, force: true }).catch(() => {});
+          runtimeVersion = fallback.pin.version;
+          usingFallback = true;
+        }
+
+        const active = { ...running, runtimeVersion };
+        current = active;
+        if (!usingFallback) await recordActiveRuntime(signal);
+        void active.ended.then(() =>
           serial(async () => {
-            if (current === running) await shutdown();
+            if (current === active) await shutdown();
           }),
         );
-        return running.url;
+        return active.url;
       });
     },
     stop(): Promise<void> {

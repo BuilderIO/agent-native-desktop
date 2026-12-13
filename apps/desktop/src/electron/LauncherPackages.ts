@@ -13,11 +13,38 @@ import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
-interface Release {
+export interface LauncherPackageRelease {
   readonly version: string;
   readonly sha256: string;
   readonly url: string;
 }
+
+export interface LauncherPackageHooks {
+  readonly verifyArchive?: (context: {
+    readonly id: string;
+    readonly version: string;
+    readonly sha256: string;
+    readonly files: ReadonlyMap<string, Yauzl.Entry>;
+    readonly root: string;
+    readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
+  }) => void | Promise<void>;
+  readonly onBeforeUpgrade?: (context: {
+    readonly id: string;
+    readonly from: { readonly version: string; readonly sha256: string };
+    readonly to: { readonly version: string; readonly sha256: string };
+  }) => void | Promise<void>;
+  readonly resolveEdition?: (id: string) => Promise<LauncherEditionOverride | undefined>;
+}
+
+type Release = LauncherPackageRelease;
+type PinnedRef = { readonly version: string; readonly sha256: string };
+type InstalledMetadata = {
+  readonly version: string;
+  readonly sha256: string;
+  readonly checkedAt: number;
+  readonly previous?: PinnedRef;
+  readonly skippedSha256?: string;
+};
 
 type Frequency = "manual" | "daily" | "weekly" | "now";
 const day = 86_400_000;
@@ -25,8 +52,89 @@ const intervals = { manual: Infinity, daily: day, weekly: 7 * day, now: 0 };
 const maxDownload = 256 * 1024 * 1024;
 const digest = /^[a-f0-9]{64}$/;
 
+function parsePinRef(value: unknown): PinnedRef | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as { version?: unknown; sha256?: unknown };
+  if (
+    typeof candidate.version === "string" &&
+    candidate.version.length > 0 &&
+    typeof candidate.sha256 === "string" &&
+    digest.test(candidate.sha256)
+  ) {
+    return { version: candidate.version, sha256: candidate.sha256 };
+  }
+  return undefined;
+}
+
+async function readMetadata(directory: string): Promise<InstalledMetadata | undefined> {
+  try {
+    const raw = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8"),
+    ) as {
+      sha256?: unknown;
+      version?: unknown;
+      checkedAt?: unknown;
+      previous?: unknown;
+      skippedSha256?: unknown;
+    };
+    if (
+      typeof raw.sha256 === "string" &&
+      digest.test(raw.sha256) &&
+      typeof raw.version === "string" &&
+      Number.isSafeInteger(raw.checkedAt)
+    ) {
+      const previous = parsePinRef(raw.previous);
+      const skippedSha256 =
+        typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
+          ? raw.skippedSha256
+          : undefined;
+      return {
+        version: raw.version,
+        sha256: raw.sha256,
+        checkedAt: raw.checkedAt as number,
+        ...(previous && previous.sha256 !== raw.sha256 ? { previous } : {}),
+        ...(skippedSha256 ? { skippedSha256 } : {}),
+      };
+    }
+  } catch {
+    // A quit between writing the ZIP and publishing the index can leave only the verified ZIP.
+  }
+  return undefined;
+}
+
+async function writeMetadata(directory: string, metadata: InstalledMetadata) {
+  const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
+  try {
+    await NodeFSP.writeFile(temp, JSON.stringify(metadata), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await NodeFSP.rename(temp, NodePath.join(directory, "installed.json"));
+  } catch (error) {
+    await NodeFSP.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function pruneOldZips(directory: string, keep: ReadonlySet<string>) {
+  const entries = await NodeFSP.readdir(directory).catch(() => [] as string[]);
+  await Promise.all(
+    entries
+      .filter((name) => name.endsWith(".zip") && !keep.has(name.slice(0, -4)))
+      .map((name) => NodeFSP.rm(NodePath.join(directory, name), { force: true }).catch(() => {})),
+  );
+}
+
 // Archive paths never become filesystem paths. Only the selected web root is addressable.
-async function mount(file: string, sha256: string) {
+async function mount(
+  file: string,
+  sha256: string,
+  check?: {
+    readonly id: string;
+    readonly version: string;
+    readonly verifyArchive?: LauncherPackageHooks["verifyArchive"];
+  },
+) {
   const hash = NodeCrypto.createHash("sha256");
   if ((await NodeFSP.stat(file)).size > maxDownload) throw new Error("Package too large");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(file), hash);
@@ -58,6 +166,26 @@ async function mount(file: string, sha256: string) {
       : [...files.keys()].filter((name) => /^[^/]+\/index\.html$/.test(name));
     if (roots.length !== 1) throw new Error("Expected one package entry point");
     const root = roots[0]!.slice(0, -"index.html".length);
+    if (check?.verifyArchive) {
+      await check.verifyArchive({
+        id: check.id,
+        version: check.version,
+        sha256,
+        files,
+        root,
+        readEntryText: async (relativePath: string, maxBytes = 4 * 1024 * 1024) => {
+          const target = files.get(root + relativePath);
+          if (!target) throw new Error(`Missing package entry: ${relativePath}`);
+          if (target.uncompressedSize > maxBytes)
+            throw new Error(`Package entry too large: ${relativePath}`);
+          return new Response(
+            NodeStream.Readable.toWeb(
+              await zip.openReadStreamPromise(target),
+            ) as ReadableStream<Uint8Array>,
+          ).text();
+        },
+      });
+    }
     return { zip, files, root };
   } catch (error) {
     zip.close();
@@ -69,34 +197,88 @@ type Mounted = Awaited<ReturnType<typeof mount>> & {
   sha256: string;
   version: string;
   checkedAt: number;
+  previous?: PinnedRef;
+  skippedSha256?: string;
 };
 
-async function fromDisk(directory: string, sha256: string) {
-  return mount(NodePath.join(directory, sha256 + ".zip"), sha256).catch(() => undefined);
+async function fromDisk(
+  directory: string,
+  sha256: string,
+  check?: {
+    readonly id: string;
+    readonly version: string;
+    readonly verifyArchive?: LauncherPackageHooks["verifyArchive"];
+  },
+) {
+  return mount(NodePath.join(directory, sha256 + ".zip"), sha256, check).catch(() => undefined);
 }
 
-async function cached(directory: string, release: Release): Promise<Mounted | undefined> {
-  try {
-    const { sha256, version, checkedAt } = JSON.parse(
-      await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8"),
-    );
-    if (
-      typeof sha256 === "string" &&
-      digest.test(sha256) &&
-      typeof version === "string" &&
-      Number.isSafeInteger(checkedAt)
-    ) {
-      const archive = await fromDisk(directory, sha256);
-      if (archive) return { ...archive, sha256, version, checkedAt };
+async function cached(
+  directory: string,
+  release: Release,
+  id: string,
+  verifyArchive?: LauncherPackageHooks["verifyArchive"],
+): Promise<Mounted | undefined> {
+  const metadata = await readMetadata(directory);
+  if (metadata) {
+    const archive = await fromDisk(directory, metadata.sha256, {
+      id,
+      version: metadata.version,
+      verifyArchive,
+    });
+    if (archive) {
+      return {
+        ...archive,
+        sha256: metadata.sha256,
+        version: metadata.version,
+        checkedAt: metadata.checkedAt,
+        ...(metadata.previous ? { previous: metadata.previous } : {}),
+        ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+      };
     }
-  } catch {
-    // A quit between writing the ZIP and publishing the index can leave only the verified ZIP.
   }
-  const pinned = await fromDisk(directory, release.sha256);
-  if (pinned) return { ...pinned, version: release.version, sha256: release.sha256, checkedAt: 0 };
+  const pinned = await fromDisk(directory, release.sha256, {
+    id,
+    version: release.version,
+    verifyArchive,
+  });
+  if (pinned) {
+    return {
+      ...pinned,
+      version: release.version,
+      sha256: release.sha256,
+      checkedAt: 0,
+      ...(metadata?.previous && metadata.previous.sha256 !== release.sha256
+        ? { previous: metadata.previous }
+        : {}),
+    };
+  }
+  if (metadata?.previous) {
+    const fallback = await fromDisk(directory, metadata.previous.sha256, {
+      id,
+      version: metadata.previous.version,
+      verifyArchive,
+    });
+    if (fallback) {
+      return {
+        ...fallback,
+        version: metadata.previous.version,
+        sha256: metadata.previous.sha256,
+        checkedAt: metadata.checkedAt,
+        skippedSha256: metadata.sha256,
+      };
+    }
+  }
+  return undefined;
 }
 
-async function download(directory: string, release: Release, cancel?: AbortSignal) {
+async function download(
+  directory: string,
+  release: Release,
+  id: string,
+  verifyArchive?: LauncherPackageHooks["verifyArchive"],
+  cancel?: AbortSignal,
+) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
   // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
@@ -121,7 +303,11 @@ async function download(directory: string, release: Release, cancel?: AbortSigna
       NodeFS.createWriteStream(temp, { flags: "wx", mode: 0o600 }),
       { signal },
     );
-    const archive = await mount(temp, release.sha256);
+    const archive = await mount(temp, release.sha256, {
+      id,
+      version: release.version,
+      verifyArchive,
+    });
     try {
       signal.throwIfAborted();
       await NodeFSP.rename(temp, NodePath.join(directory, release.sha256 + ".zip"));
@@ -169,14 +355,7 @@ export function createLauncherPackages(
   origin: string,
   catalog: readonly { readonly id: string; readonly web?: Release }[],
   now = Date.now,
-  options?: {
-    readonly resolveEdition?: (id: string) => Promise<LauncherEditionOverride | undefined>;
-    readonly onBeforeUpgrade?: (context: {
-      readonly id: string;
-      readonly from: { readonly version: string; readonly sha256: string };
-      readonly to: { readonly version: string; readonly sha256: string };
-    }) => void | Promise<void>;
-  },
+  hooks?: LauncherPackageHooks,
 ) {
   const mounted = new Map<string, Mounted>();
   const pending = new Map<string, Promise<unknown>>();
@@ -226,10 +405,41 @@ export function createLauncherPackages(
     version(id: string) {
       return mounted.get(id)?.version;
     },
+    async status(id: string) {
+      if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
+      const active = mounted.get(id);
+      if (active) {
+        const canRollback = active.previous
+          ? await NodeFSP.stat(NodePath.join(base, id, active.previous.sha256 + ".zip"))
+              .then((info) => info.isFile())
+              .catch(() => false)
+          : false;
+        return {
+          version: active.version,
+          ...(canRollback && active.previous ? { previousVersion: active.previous.version } : {}),
+          canRollback,
+          ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
+        };
+      }
+      const metadata = await readMetadata(NodePath.join(base, id));
+      if (!metadata) return { canRollback: false };
+      const canRollback = metadata.previous
+        ? await NodeFSP.stat(NodePath.join(base, id, metadata.previous.sha256 + ".zip"))
+            .then((info) => info.isFile())
+            .catch(() => false)
+        : false;
+      return {
+        version: metadata.version,
+        ...(canRollback && metadata.previous ? { previousVersion: metadata.previous.version } : {}),
+        canRollback,
+        ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+      };
+    },
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
-        const current = mounted.get(id) ?? (await cached(directory, release));
+        const current =
+          mounted.get(id) ?? (await cached(directory, release, id, hooks?.verifyArchive));
         if (current) mounted.set(id, current);
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
@@ -239,6 +449,7 @@ export function createLauncherPackages(
           frequency !== "now" &&
           (frequency === "manual" ||
             stagingJob ||
+            current.skippedSha256 === release.sha256 ||
             (checkedAt >= existing.checkedAt &&
               checkedAt - existing.checkedAt < intervals[frequency]))
         )
@@ -248,12 +459,19 @@ export function createLauncherPackages(
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
         const { version, sha256 } = release;
         const staged =
-          current?.sha256 === sha256 ? current : current && (await fromDisk(directory, sha256));
+          current?.sha256 === sha256
+            ? current
+            : current &&
+              (await fromDisk(directory, sha256, {
+                id,
+                version,
+                verifyArchive: hooks?.verifyArchive,
+              }));
         if (!staged && existing && frequency !== "now") {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
           const controller = new AbortController();
-          const done = download(directory, release, controller.signal)
+          const done = download(directory, release, id, hooks?.verifyArchive, controller.signal)
             .then((archive) => archive.zip.close())
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
@@ -263,41 +481,106 @@ export function createLauncherPackages(
           return existing;
         }
         if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
-        const next = staged ?? (await download(directory, release));
-        if (current && current !== next && current.sha256 !== sha256 && options?.onBeforeUpgrade) {
+        const next = staged ?? (await download(directory, release, id, hooks?.verifyArchive));
+        const upgrading = Boolean(current && current !== next && current.sha256 !== sha256);
+        if (upgrading && current && hooks?.onBeforeUpgrade) {
           try {
-            await options.onBeforeUpgrade({
+            await hooks.onBeforeUpgrade({
               id,
               from: { version: current.version, sha256: current.sha256 },
               to: { version, sha256 },
             });
           } catch (error) {
             next.zip.close();
-            if (existing && frequency !== "now") return existing;
+            if (existing && frequency !== "now") {
+              current.skippedSha256 = sha256;
+              await writeMetadata(directory, {
+                version: current.version,
+                sha256: current.sha256,
+                checkedAt: current.checkedAt,
+                ...(current.previous ? { previous: current.previous } : {}),
+                skippedSha256: sha256,
+              }).catch(() => {});
+              return existing;
+            }
             throw error;
           }
         }
-        const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
+        const previous =
+          upgrading && current
+            ? { version: current.version, sha256: current.sha256 }
+            : current?.previous && current.previous.sha256 !== sha256
+              ? current.previous
+              : undefined;
+
         try {
-          await NodeFSP.writeFile(temp, JSON.stringify({ version, sha256, checkedAt }), {
-            flag: "wx",
-            mode: 0o600,
+          await writeMetadata(directory, {
+            version,
+            sha256,
+            checkedAt,
+            ...(previous ? { previous } : {}),
           });
-          await NodeFSP.rename(temp, NodePath.join(directory, "installed.json"));
         } catch (error) {
           if (next !== current) next.zip.close();
-          await NodeFSP.rm(temp, { force: true }).catch(() => {});
           if (existing && frequency !== "now") return existing;
           throw error;
         }
-        mounted.set(id, { ...next, version, sha256, checkedAt });
+        mounted.set(id, {
+          ...next,
+          version,
+          sha256,
+          checkedAt,
+          ...(previous ? { previous } : {}),
+        });
         if (current && current !== next) {
           current.zip.close();
-          await NodeFSP.rm(NodePath.join(directory, current.sha256 + ".zip"), {
-            force: true,
-          }).catch(() => {});
+          // Retain the immediate previous verified archive for rollback; prune any older copies.
+          const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);
+          await pruneOldZips(directory, keep);
         }
         return { url, version, checkedAt };
+      });
+    },
+
+    rollback(id: string) {
+      return serialize(id, async (directory, release) => {
+        const job = staging.get(id);
+        job?.controller.abort();
+        await job?.done;
+        const url = `${scheme}//${id}.artcraft.invalid/`;
+        const current =
+          mounted.get(id) ?? (await cached(directory, release, id, hooks?.verifyArchive));
+        if (!current?.previous)
+          throw new Error("No previous package version available to roll back.");
+        const target = current.previous;
+        const restored = await fromDisk(directory, target.sha256, {
+          id,
+          version: target.version,
+          verifyArchive: hooks?.verifyArchive,
+        });
+        if (!restored) throw new Error("Previous package archive is missing or corrupted.");
+        const skippedSha256 = current.sha256;
+        try {
+          await writeMetadata(directory, {
+            version: target.version,
+            sha256: target.sha256,
+            checkedAt: current.checkedAt,
+            skippedSha256,
+          });
+        } catch (error) {
+          restored.zip.close();
+          throw error;
+        }
+        mounted.set(id, {
+          ...restored,
+          version: target.version,
+          sha256: target.sha256,
+          checkedAt: current.checkedAt,
+          skippedSha256,
+        });
+        current.zip.close();
+        await pruneOldZips(directory, new Set([target.sha256]));
+        return { url, version: target.version, checkedAt: current.checkedAt };
       });
     },
 
@@ -339,7 +622,7 @@ export function createLauncherPackages(
           photoImportScript(url, app, origin);
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
-      const edition = await options?.resolveEdition?.(id);
+      const edition = await hooks?.resolveEdition?.(id);
       if (edition) {
         let data = await readEditionFile(edition.dir, name);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {

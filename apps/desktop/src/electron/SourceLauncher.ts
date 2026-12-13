@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
@@ -154,6 +155,12 @@ export const sourceRequest = Schema.Struct({
     "shortcutPreference",
     "catalog",
     "bounds",
+    "blenderStatus",
+    "blenderInstall",
+    "blenderLaunch",
+    "blenderSetMod",
+    "blenderAction",
+    "blenderRemove",
   ]),
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   page: Schema.optional(Schema.Literals(["next", "previous"])),
@@ -164,6 +171,8 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -191,8 +200,13 @@ export function createSourceLauncher(
   origin = "t3code://app",
   installedVersion: (id: string) => string | undefined = () => undefined,
   t3Supported = true,
+  openExternal: (url: string) => Promise<void> = async (url) => {
+    const { shell } = await import("electron");
+    await shell.openExternal(url);
+  },
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
@@ -312,6 +326,8 @@ export function createSourceLauncher(
       enabled,
       reviewedCss,
       reviewedDigest,
+      blenderAction,
+      blenderParams,
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
   ) {
@@ -320,6 +336,18 @@ export function createSourceLauncher(
       if (owner && t3Supported) setT3ShortcutPreference(owner, enabled === true);
       return {};
     }
+    if (action === "blenderStatus") return { blender: await blender.status() };
+    if (action === "blenderInstall") return { blender: await blender.install() };
+    if (action === "blenderLaunch")
+      return {
+        blender: await blender.launch(enabled === undefined ? undefined : { modEnabled: enabled }),
+      };
+    if (action === "blenderSetMod") return { blender: await blender.setMod(enabled === true) };
+    if (action === "blenderAction") {
+      if (!blenderAction) throw new Error("Choose a Blender action.");
+      return { blenderResult: await blender.action(blenderAction, blenderParams) };
+    }
+    if (action === "blenderRemove") return { blender: await blender.remove() };
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
     if (action.startsWith("local")) {
@@ -456,7 +484,7 @@ export function createSourceLauncher(
           : frequency
             ? await updates.setSchedule(frequency)
             : await updates.status();
-      return { ...result, version };
+      return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
     if (action === "catalog") return catalog(mod);
@@ -507,7 +535,7 @@ export function createSourceLauncher(
         case "open":
           await production();
           void updates.onOpen(() => upgrade(true));
-          return { version };
+          return { version: host.activeVersion?.() ?? version };
         case "close":
           await close();
           return {};
@@ -589,6 +617,13 @@ export function createSourceLauncher(
           if (action === "export") {
             await store.exportFile(item);
             return {};
+          }
+          if (team.proposalOnly) {
+            // Public contributors send the saved file from their own GitHub account.
+            if (!(await store.exportFile(item))) return {};
+            const location = await team.submit(item);
+            await openExternal(location);
+            return { location, proposal: true };
           }
           return { location: await team.submit(item) };
         }

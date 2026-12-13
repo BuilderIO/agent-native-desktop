@@ -8,6 +8,7 @@ import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const desktop = vi.hoisted(() => ({
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   stop: vi.fn(async () => {}),
@@ -30,7 +31,8 @@ const desktop = vi.hoisted(() => ({
   diff: vi.fn(async () => ""),
   apply: vi.fn(async () => "normalized Git diff"),
   shareDiff: vi.fn(async () => ""),
-  submit: vi.fn(async () => "https://github.com/BuilderIO/mod-anything/pull/23"),
+  proposalOnly: false,
+  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
   current: vi.fn(async (): Promise<string | undefined> => undefined),
   prepare: vi.fn(async () => "managed"),
@@ -56,9 +58,15 @@ vi.mock("./SourceEditions.ts", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
 });
-async function fixture() {
+async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
-  const launcher = createSourceLauncher(root.path);
+  const launcher = createSourceLauncher(
+    root.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    openExternal,
+  );
   return {
     root: root.path,
     handle: launcher.handle,
@@ -244,6 +252,35 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     installedPatches: [],
   });
   expect(desktop.list).toHaveBeenCalledWith("next");
+});
+
+it("saves a public proposal, then opens the contributor's own GitHub upload", async () => {
+  const opened = vi.fn(async (_url: string) => {});
+  await using app = await fixture(opened);
+  const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx") };
+  const upload = `https://github.com/BuilderIO/agent-native/upload/main/community-mods/t3/${mod.base}`;
+  desktop.proposalOnly = true;
+  desktop.submit.mockResolvedValueOnce(upload);
+  try {
+    // Cancelling the save dialog sends nothing and opens no page.
+    desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+    await expect(app.handle({ action: "submit", mod })).resolves.toEqual({});
+    expect(desktop.submit).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+
+    const file = NodePath.join(app.root, "proposal.t3mod.json");
+    desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+    desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+    await expect(app.handle({ action: "submit", mod })).resolves.toEqual({
+      location: upload,
+      proposal: true,
+    });
+    expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toEqual(mod);
+    expect(opened).toHaveBeenCalledExactlyOnceWith(upload);
+  } finally {
+    desktop.proposalOnly = false;
+  }
 });
 
 it("checks a private import against the saved edition without publishing it in the catalog", async () => {
@@ -457,6 +494,22 @@ it("keeps style drafts separate and refuses to apply one to a newly installed re
   } finally {
     await launcher.dispose();
   }
+});
+
+it("reports the host's active fallback runtime version on open and updates", async () => {
+  await using app = await fixture();
+  desktop.activeVersion.mockReturnValue("0.1.16-nightly.20261212.6106");
+  desktop.status.mockResolvedValueOnce({
+    checkedAt: 1,
+    available: null,
+    schedule: "weekly",
+  } as never);
+  expect(await app.handle({ action: "open" })).toEqual({
+    version: "0.1.16-nightly.20261212.6106",
+  });
+  expect(await app.handle({ action: "updates" })).toMatchObject({
+    version: "0.1.16-nightly.20261212.6106",
+  });
 });
 
 it("exposes editor source status for supported editors and rejects unknown editor ids", async () => {

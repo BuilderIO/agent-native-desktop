@@ -27,6 +27,7 @@ import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
   isLocalApp,
+  isNativeApp,
   setEditor,
   toggleDrawer,
   toggleEditorChat,
@@ -72,7 +73,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsMods = current !== undefined && !isLocalApp(current);
+  const supportsMods = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
   const drawer = panel === "mods";
   function toggleChat() {
     if (!current) return;

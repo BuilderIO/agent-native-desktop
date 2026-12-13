@@ -230,7 +230,6 @@ export function createEditorSourceEditions(
   options: EditorSourceEditionsOptions = {},
 ) {
   const resolveSpec = options.resolveSpec ?? editorSourceById;
-  // @effect-diagnostics-next-line globalDate:off -- Build duration timestamps live inside the standalone Electron edition manager.
   const now = options.now ?? Date.now;
   const basePatchesDir = options.basePatchesDir ?? defaultBasePatchesDir;
   const home = NodePath.join(root, "home");

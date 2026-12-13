@@ -385,7 +385,7 @@ it("shares saved changes for review only after receiving a review location", asy
   await button("Submit for review").click();
   await expect
     .element(screen.getByRole("alert"))
-    .toHaveTextContent("Could not submit. Check your GitHub connection and team access.");
+    .toHaveTextContent("Could not submit this mod. Try again.");
   state.location = "https://review.example/1";
   await button("Submit for review").click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
