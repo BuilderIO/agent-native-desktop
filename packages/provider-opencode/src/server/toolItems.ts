@@ -10,6 +10,52 @@ import {
   type ToolOutputImage,
 } from "@t3tools/shared/toolOutput";
 
+// Keep only bounded display fields. A tool payload can include private message bodies and credentials.
+export function appCallSummary(name: string, input: Record<string, unknown>) {
+  if (!/(?:^|_)agent_native_app_call$/.test(name)) return undefined;
+  const { app, tool, arguments: args } = input;
+  if (
+    typeof app !== "string" ||
+    !/^[\w.:-]{1,80}$/.test(app) ||
+    typeof tool !== "string" ||
+    !/^[\w.-]{1,80}$/.test(tool)
+  )
+    return undefined;
+  const lines = [app + " · " + tool];
+  if (
+    /(?:^|:)calendar(?:-2)?$/i.test(app) &&
+    tool === "list-events" &&
+    args &&
+    typeof args === "object"
+  ) {
+    const { from, to, connectionId, format } = args as Record<string, unknown>;
+    const boundary = (value: unknown) =>
+      typeof value === "string" &&
+      /^\d{4}-\d\d-\d\d[T\d:.+Z-]{0,30}$/.test(value) &&
+      Number.isFinite(Date.parse(value));
+    lines.push(boundary(from) && boundary(to) ? `${from} to ${to}` : "Date range unavailable");
+    lines.push(connectionId == null ? "No connection specified" : "Specific connection requested");
+    if (format === "inventory" || format === "calendar" || format === "summary")
+      lines.push("Format: " + format);
+  }
+  return lines.join("\n");
+}
+
+export function openCodePermissionPrompt(
+  action: string,
+  patterns: readonly string[],
+  summary?: string,
+) {
+  if (
+    patterns.length === 1 &&
+    patterns[0] === "*" &&
+    /(?:^|_)agent_native_app_call$/.test(action)
+  ) {
+    return (summary ?? "App call details unavailable") + "\nOpenCode permission pattern: *";
+  }
+  return patterns.length === 0 ? action : patterns.join("\n");
+}
+
 export function openCodeToolOutput(
   output: string | undefined,
   files: ReadonlyArray<{ readonly uri: string; readonly mime: string }> = [],
