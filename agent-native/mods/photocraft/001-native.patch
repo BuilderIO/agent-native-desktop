@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..a598125
+index 0000000..fa93898
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,144 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -39,7 +39,17 @@ index 0000000..a598125
 +  let selected = null;
 +  let sequence = 0;
 +  const pending = new Map();
++  let revision = 0;
++  let wake;
++  function changed() {
++    revision++;
++    wake?.();
++  }
 +  const api = {
++    revision: () => revision,
++    setWake(callback) {
++      wake = callback;
++    },
 +    takePhoto() {
 +      const bytes = photo;
 +      photo = undefined;
@@ -64,18 +74,22 @@ index 0000000..a598125
 +      const deliveryId = crypto.randomUUID();
 +      const answer = { author: name, body: "Sending…" };
 +      history.messages.push({author: "You", mine: true, body: text}, answer);
++      changed();
 +      const source = session + ":" + key;
 +      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify(item);
 +      deliveries.set(deliveryId, (body) => {
 +        answer.body = body;
 +        history.busy = false;
 +        deliveries.delete(deliveryId);
++        changed();
 +      });
 +      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
 +        const finish = deliveries.get(deliveryId);
 +        if (!finish) return;
-+        if (ok) answer.body = "Working…";
-+        else finish("Couldn’t deliver this comment. Please try again.");
++        if (ok) {
++          answer.body = "Working…";
++          changed();
++        } else finish("Couldn’t deliver this comment. Please try again.");
 +      });
 +    },
 +    openPhoto(bytes) {
@@ -120,6 +134,7 @@ index 0000000..a598125
 +    connection.onmessage = ({ data }) => {
 +      if (data.type === "assistants") {
 +        api.assistants = data.assistants;
++        changed();
 +        window.dispatchEvent(new Event("agentNative.assistantsChanged"));
 +      }
 +      if (data.type === "reply") {
@@ -147,10 +162,20 @@ index a608d4b..ae27379 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
    <title>PhotoCraft</title>
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index fe25657..8b6d59b 100644
+index fe25657..8f089ec 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
-@@ -466,6 +466,10 @@ impl eframe::App for WebShell {
+@@ -95,6 +95,9 @@ pub fn start() {
+                 canvas,
+                 options,
+                 Box::new(move |cc| {
++                    let ctx = cc.egui_ctx.clone();
++                    let wake = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || ctx.request_repaint());
++                    set_wake(wake.into_js_value());
+                     PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::pro());
+                     let inbox: Inbox = Arc::default();
+                     let place_inbox: PlaceInbox = Arc::default();
+@@ -466,6 +469,10 @@ impl eframe::App for WebShell {
      }
 
      fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -161,7 +186,7 @@ index fe25657..8b6d59b 100644
          let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
          if !dropped.is_empty() {
              let names: Vec<String> =
-@@ -553,12 +557,45 @@ impl eframe::App for WebShell {
+@@ -553,12 +560,50 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -172,6 +197,10 @@ index fe25657..8b6d59b 100644
 
 +#[wasm_bindgen::prelude::wasm_bindgen]
 +extern "C" {
++    #[wasm_bindgen(js_namespace = agentNative, js_name = setWake)]
++    fn set_wake(callback: wasm_bindgen::JsValue);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = revision)]
++    fn comment_revision() -> u32;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = names)]
 +    fn assistant_names_json() -> String;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = comment)]
@@ -202,6 +231,7 @@ index fe25657..8b6d59b 100644
  fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egui::CursorPosFn) -> Services {
      Services {
 +        assistant_response: Some(|doc, thread| response(doc,thread)),
++        assistant_revision: Some(|| comment_revision()),
 +        assistant_names: Some(|| assistant_names_json()),
 +        send_note: Some(|name, doc, thread, text| send_note(name, doc, thread, text)),
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
@@ -221,10 +251,10 @@ index 1c18b12..5cbc3de 100644
  #[cfg(test)]
 diff --git a/crates/ui-egui/src/panels/comments.rs b/crates/ui-egui/src/panels/comments.rs
 new file mode 100644
-index 0000000..d45d0a9
+index 0000000..603e60c
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/comments.rs
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,89 @@
 +//! The selected layer owns the conversation and draft, independently of Photoshop Notes.
 +use super::PhotocraftApp;
 +use craft::behavior::DocKey;
@@ -248,7 +278,7 @@ index 0000000..d45d0a9
 +    let names: Vec<String> = serde_json::from_str(&names()).unwrap_or_default();
 +    let state: serde_json::Value = serde_json::from_str(&read(&doc, &thread)).unwrap_or_default();
 +    let messages = state["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
-+    let mut busy = state["busy"].as_bool().unwrap_or_default();
++    let busy = state["busy"].as_bool().unwrap_or_default();
 +    let draft_key = egui::Id::unique(("comment-draft", &doc, &thread));
 +    let mut text = ui.ctx().data_mut(|d| d.get_temp::<String>(draft_key)).unwrap_or_default();
 +    ui.add(egui::Label::new(RichText::new(&layer.name).strong()).truncate());
@@ -306,15 +336,11 @@ index 0000000..d45d0a9
 +            let label = if messages.is_empty() { "Comment" } else { "Reply" };
 +            if ui.add_enabled(valid && !busy, egui::Button::new(label)).clicked() {
 +                send(name, &doc, &thread, text.trim());
-+                busy = true;
 +                text.clear();
 +                ui.ctx().request_repaint();
 +            }
 +            ui.label(RichText::new(format!("to @{name}")).weak());
 +        });
-+    }
-+    if busy {
-+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(350));
 +    }
 +    ui.ctx().data_mut(|d| d.insert_temp(draft_key, text));
 +}
@@ -336,22 +362,18 @@ index 6f91bdb..e0457e1 100644
          layers_tree::no_model(app);
          static TREE: LazyLock<Tracked<EmptyLayers>> = LazyLock::new(|| Tracked::new(EmptyLayers));
 diff --git a/crates/ui-egui/src/panels/region_versions.rs b/crates/ui-egui/src/panels/region_versions.rs
-index b2ed7cb..c60820b 100644
+index b2ed7cb..b84962e 100644
 --- a/crates/ui-egui/src/panels/region_versions.rs
 +++ b/crates/ui-egui/src/panels/region_versions.rs
-@@ -33,6 +33,12 @@ struct PanelBody<'a> {
-
- /// Panel `id`'s body, replaying while [`panel`]'s version holds.
- pub(crate) fn show_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
-+    // Replies arrive outside the document revision and undo history.
-+    // Only this panel must read the live inbox on an otherwise idle frame.
-+    if id == "layerComments" {
-+        super::panel_docking::body(app, ui, id);
-+        return;
-+    }
-     let version = panel(app, id);
-     let body = PanelBody { id, version, app };
-     let _ =
+@@ -155,6 +155,8 @@ pub(crate) fn title_bar(app: &PhotocraftApp) -> u64 {
+ /// ([`families_key`](crate::type_tool::families_key)). Every other panel shows only what every version holds.
+ pub(crate) fn panel(app: &PhotocraftApp, id: &str) -> u64 {
+     match id {
++        // A reply changes the dock and panel caches without editing the document.
++        "layerComments" => version(app, app.services.assistant_revision.map(|read| read())),
+         "navigator" => version(app, (view(app), adjustment_preview(app))),
+         "layers" => {
+             let filter_pick = app.session.active().and_then(|st| app.smart_filter_picks.get(&st.doc.id).copied());
 diff --git a/crates/ui-egui/src/panels/registry.rs b/crates/ui-egui/src/panels/registry.rs
 index 8671b37..1d31b2d 100644
 --- a/crates/ui-egui/src/panels/registry.rs
@@ -365,14 +387,15 @@ index 8671b37..1d31b2d 100644
  ];
 
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index f37b554..6adc4db 100644
+index f37b554..4e6a49c 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
-@@ -525,6 +525,9 @@ pub type TabletPollFn = Box<dyn FnMut(&egui::Context, &mut egui::RawInput)>;
+@@ -525,6 +525,10 @@ pub type TabletPollFn = Box<dyn FnMut(&egui::Context, &mut egui::RawInput)>;
  /// I/O dependencies.
  #[derive(Default)]
  pub struct Services {
 +    pub assistant_response: Option<fn(&str, &str) -> String>,
++    pub assistant_revision: Option<fn() -> u32>,
 +    pub assistant_names: Option<fn() -> String>,
 +    pub send_note: Option<fn(&str, &str, &str, &str)>,
      /// Explicit interactive SVG smart-object editing; unavailable in browser and automation.
