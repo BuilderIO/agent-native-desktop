@@ -16,9 +16,12 @@ Bundle dependencies locally.
 Follow the launcher's light and dark themes with color-scheme: light dark and
 @media (prefers-color-scheme: dark). Update live without losing work or changing artwork.
 
-Keep the app local and private. Use browser storage for data. The preview and saved
-app have separate storage. Do not deploy, publish or push. Leave Preview and Save to
-the launcher. Only app.json and public/ are included in previews and version history.
+Keep the app local and private. Preview and saved apps have separate storage.
+Restore saved data from localStorage before the first render. Use defaults only
+when no value is stored. Save changes as the user makes them. Reopening the app
+must show the last saved state without a click or a manual load step.
+Do not deploy, publish or push. Leave Preview and Save to the launcher.
+Only app.json and public/ are included in previews and version history.
 `;
 
 interface Edition {
