@@ -506,12 +506,16 @@ def _queue_explicit_mention(scene, thread, text, assistant, selection, current_m
     tid = thread["id"]
     source = _clean_text(f"{_SESSION_ID}:{scene_uid}:{scope}:{target_label}:{tid}", 240)
     label = _clean_text(f"Blender · {target_label}", 120)
+    target_handle = str(assistant.get("handle") or "").strip().lower()
     history_lines = []
     for msg in thread.get("messages", []):
         if current_msg_id and msg.get("id") == current_msg_id:
             continue
+        msg_handle = str(msg.get("assistantHandle") or "").strip().lower()
         if (
             msg.get("shared") is True
+            and target_handle
+            and msg_handle == target_handle
             and msg.get("role") in ("user", "assistant")
             and msg.get("status") in ("sent", "replied")
         ):
@@ -627,6 +631,8 @@ def create_thread(
         "body": clean_body,
         "status": "sent" if assistant else "local",
         "shared": bool(assistant is not None),
+        "assistantName": assistant["name"] if assistant else None,
+        "assistantHandle": assistant["handle"] if assistant else None,
         "createdAt": now,
     }
     messages = [user_msg]
@@ -723,6 +729,8 @@ def reply_thread(
         "body": clean_body,
         "status": "sent" if assistant else "local",
         "shared": bool(assistant is not None),
+        "assistantName": assistant["name"] if assistant else None,
+        "assistantHandle": assistant["handle"] if assistant else None,
         "createdAt": now,
     }
     msgs.append(user_msg)
