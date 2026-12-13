@@ -167,15 +167,17 @@ function loadLibrary(): Library {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
       return empty;
-    for (const app of editors) {
-      const value = data.installed[app.id];
+    // Keep preferences for retired apps without making them available in the Store.
+    for (const id of Object.keys(data.installed)) {
+      if (!/^[a-z0-9-]+$/.test(id)) continue;
+      const value = data.installed[id];
       if (
         typeof value?.version === "string" &&
         typeof value.checkedAt === "number" &&
         Array.isArray(value.mods) &&
         ["weekly", "daily", "manual"].includes(value.schedule)
       )
-        empty.installed[app.id] = value;
+        empty.installed[id] = value;
     }
     return {
       ...empty,

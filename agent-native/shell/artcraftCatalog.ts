@@ -224,19 +224,6 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     },
   },
   {
-    id: "craft-anything",
-    name: "Craft Anything",
-    summary: "Inspect files and identify their formats.",
-    category: "Development",
-    source: "https://github.com/storytold/craft-anything",
-    url: "",
-    web: {
-      version: "0.7.0",
-      url: "https://github.com/storytold/craft-anything/releases/download/v0.7.0/craft-anything-web-0.7.0.zip",
-      sha256: "3138e0beded43946368a98e5d270c4201b67fbc0a61f4312cd0782fba27e91c3",
-    },
-  },
-  {
     id: "solidcraft",
     name: "SolidCraft",
     summary: "Model 3D parts with parametric constraints.",

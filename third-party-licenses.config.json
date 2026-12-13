@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "name": "Craft Anything investigation skill (adapted for replica requests)",
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/storytold/craft-anything/blob/44e20e77260cdfd717e6b3e070876cf05fb4c7dd/crates/setup/src/skill.md",
+      "noticeFile": "third-party-licenses/craft-anything/LICENSE-MIT"
+    },
+    {
       "name": "Store artwork (ArtCraft, Excalidraw, Markmap and OpenCut)",
       "bundles": ["desktop", "web"],
       "license": "MIT",

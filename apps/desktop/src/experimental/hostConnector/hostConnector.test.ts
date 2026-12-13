@@ -36,6 +36,13 @@ describe("Experimental unified host MCP Apps connector", () => {
       JSON.stringify({ version: "0.20.0", sha256: "a".repeat(64), checkedAt: 1 }),
     );
 
+    const retired = NodePath.join(launcherRoot, "craft-anything");
+    await NodeFSP.mkdir(retired);
+    await NodeFSP.writeFile(
+      NodePath.join(retired, "installed.json"),
+      JSON.stringify({ version: "0.7.0" }),
+    );
+
     const parsedArgs = parseHostConnectorArgs([
       "node",
       "cli.ts",
@@ -89,6 +96,7 @@ describe("Experimental unified host MCP Apps connector", () => {
       }
     ).structuredContent;
     expect(listData.hostCapabilities.embeddedMcpAppsUi).toBe(true);
+    expect(listData.apps.map((app) => app.id)).not.toContain("craft-anything");
     expect(listData.apps.find((a) => a.id === "blender")?.hostSupport.mode).toBe(
       "native_launch_with_companion",
     );
