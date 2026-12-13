@@ -5,7 +5,7 @@ const pin = /^pkg:github\/([\w.-]+\/[\w.-]+)@([0-9a-f]{40})$/.exec(packageUrl);
 if (!pin?.[1] || !pin[2]) throw new Error("Invalid launcher guest source or revision.");
 const [, repository, revision] = pin;
 const source = `https://github.com/${repository}`;
-const version = "0.1.16-nightly.20261212.6106";
+const version = "0.1.16";
 
 export const t3Guest = {
   source,
@@ -13,7 +13,7 @@ export const t3Guest = {
   releases: `https://api.github.com/repos/${repository}/releases?per_page=10`,
   version,
   archive: `${source}/releases/download/v${version}/t3-${version}-darwin-arm64.tar.gz`,
-  archiveHash: "25fcafa2901be445d1c2efa59d314ba90fee2696c258000a9e534c281083dba6",
-  executableHash: "c0532e6d0cde76c545d8de978a315c93594b3060a64f28bb18fc637c2642340f",
-  clientHash: "4ae2c9d21585ba2420f235a572edf686e1a9be56af3cf560e98b5437947b041f",
+  archiveHash: "a9cb55a39c98e7d135e966edccc222a08c7ddba23c950e6730a3e045efd714b1",
+  executableHash: "0daf69d8dc05b5a4043f266efda04259ba3e323a1ae1261d335d0f8b3d99903d",
+  clientHash: "3a391f2ed19a3661b8813a950f12fe1d08369dd0c2876099ef37c080f7a25f75",
 } as const;
