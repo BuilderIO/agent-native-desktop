@@ -11,6 +11,7 @@ import type {
 } from "@opencode-ai/sdk/v2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import {
   type AgentFeedbackMode,
@@ -59,6 +60,7 @@ import * as Stream from "effect/Stream";
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
+import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
@@ -1100,13 +1102,22 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           mcpSession?.capabilities?.has("device") === true,
         );
         if (hasT3Mcp) {
+          // The full T3 tool list can fill a local model's context before its first edit.
+          // OpenCode picks up tool_search results on the next turn, so limit deferral
+          // to launcher workspaces where the first task is a local file change.
+          const deferTools =
+            input.modelSelection.model.startsWith("ollama/") &&
+            workspaceRelativeFilePath(cwd, host.paths.stateDir)?.startsWith("launcher-packages/");
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
               name: "t3-code",
               config: {
                 type: "remote",
                 url: mcpSession.endpoint,
-                headers: { Authorization: mcpSession.authorizationHeader },
+                headers: {
+                  Authorization: mcpSession.authorizationHeader,
+                  ...(deferTools ? { [MCP_TOOL_EXPOSURE_HEADER]: "deferred" } : {}),
+                },
                 oauth: false,
               },
             }),

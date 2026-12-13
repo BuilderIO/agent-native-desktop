@@ -20,6 +20,15 @@ async function setup(root: string) {
   return { apps, id, workspace, index, metadata };
 }
 
+it("asks new apps to restore saved data before rendering defaults", async () => {
+  await using root = await temp();
+  const { workspace } = await launcher(root.path).create();
+  const guide = await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8");
+  expect(guide).toContain("Restore saved data from localStorage before the first render");
+  expect(guide).toContain("Preview and saved apps have separate storage");
+  expect(await NodeFSP.readFile(join(workspace, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
+});
+
 it("promotes only reviewed bytes and keeps the saved app independent of ongoing edits", async () => {
   await using root = await temp();
   const { apps, id, workspace, index, metadata } = await setup(root.path);
