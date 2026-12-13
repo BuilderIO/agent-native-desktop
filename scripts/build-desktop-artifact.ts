@@ -2877,6 +2877,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const backgroundProof = yield* Config.Boolean("AGENT_NATIVE_BACKGROUND_PROOF").pipe(
     Config.withDefault(false),
   );
+  const path = yield* Path.Path;
+  const repoRoot = yield* RepoRoot;
+  const fsService = yield* FileSystem.FileSystem;
+  const hasEditorMods = yield* fsService.exists(path.join(repoRoot, "agent-native/mods"));
+  const hasEditorDefaults = yield* fsService.exists(
+    path.join(repoRoot, "apps/desktop/prod-resources/editor-defaults"),
+  );
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: backgroundProof ? "com.agentnative.nativeproof" : "com.agentnative.app",
@@ -2902,6 +2909,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(hasEditorMods ? [{ from: "agent-native/mods", to: "editor-mods" }] : []),
+      ...(hasEditorDefaults
+        ? [{ from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" }]
+        : []),
       ...(localCompanionBundled
         ? [{ from: "apps/desktop/prod-resources/companion", to: "companion" }]
         : []),

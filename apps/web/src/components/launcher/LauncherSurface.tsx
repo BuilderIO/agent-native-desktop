@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -7,6 +7,8 @@ import { cn } from "~/lib/utils";
 import { canMatchTheme, isLocalApp, isNativeApp, useLibrary } from "./library";
 import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { EditorSourceMod } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { hasSource } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
@@ -23,6 +25,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
+  const [editions, setEditions] = useState<Record<string, number>>({});
+  const reloadEdition = (id: string) =>
+    setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   const tab = tabs.find((t) => t.app.id === active);
   // Keep open editor frames mounted when switching layouts in Labs.
   if (tabs.length === 0) return children;
@@ -83,6 +88,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : (
                   <>
                     <EditorFrame
+                      edition={editions[app.id] ?? 0}
                       photo={photo}
                       name={app.name}
                       url={url}
@@ -105,11 +111,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   </>
                 )}
                 {!photo && app.web && hasSource ? (
-                  <EditorStyles
-                    appId={app.id}
-                    version={version}
-                    visible={show && active === app.id && drawer}
-                  />
+                  isSourceEditableEditor(app.id) ? (
+                    <EditorSourceMod
+                      appId={app.id}
+                      name={app.name}
+                      version={version}
+                      visible={show && active === app.id && drawer}
+                      onEditionChange={() => reloadEdition(app.id)}
+                    />
+                  ) : (
+                    <EditorStyles
+                      appId={app.id}
+                      version={version}
+                      visible={show && active === app.id && drawer}
+                    />
+                  )
                 ) : null}
               </div>
             ))}
