@@ -10,6 +10,8 @@ export const DISPATCH_STARTER_SETUP_APPS = {
   "calendar-meeting-briefs": ["calendar-2"],
   "meetings-to-tasks": ["meeting-notes-2"],
   "local-assistant-mentions": ["content-2", "slack-2"],
+  "mail-unanswered-questions": ["mail-2"],
+  "merge-review-draft-tray": ["merge-2"],
 } as const;
 export type DispatchStarterSetupId = keyof typeof DISPATCH_STARTER_SETUP_APPS;
 export const DISPATCH_STARTER_SETUP_IDS = Object.keys(
