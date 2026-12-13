@@ -28,7 +28,8 @@
     "./voice/pill": "./voice/VoicePill.tsx",
     "./theme.css": "./theme/index.css",
     "./icons": "./icons.tsx",
-    "./appTags": "./appTags.ts"
+    "./appTags": "./appTags.ts",
+    "./editorSources": "./editorSources.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

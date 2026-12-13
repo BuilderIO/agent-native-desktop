@@ -4,6 +4,30 @@ import { m } from "~/i18n/messages";
 
 export const openApps: readonly ArtcraftApp[] = [
   {
+    id: "markmap",
+    name: "Markmap",
+    get summary() {
+      return m(msg("Turn Markdown outlines into interactive mind maps."));
+    },
+    get category() {
+      return m(msg("Diagrams", { $context: "application category" }));
+    },
+    url: "https://markmap.js.org/editor",
+    source: "https://github.com/markmap/markmap",
+  },
+  {
+    id: "opencut",
+    name: "OpenCut Classic",
+    get summary() {
+      return m(msg("Trim clips and arrange video, audio and titles on a timeline."));
+    },
+    get category() {
+      return m(msg("Video", { $context: "application category" }));
+    },
+    url: "https://opencut.app/projects",
+    source: "https://github.com/OpenCut-app/opencut-classic",
+  },
+  {
     id: "mermaid",
     name: "Mermaid Live Editor",
     get summary() {

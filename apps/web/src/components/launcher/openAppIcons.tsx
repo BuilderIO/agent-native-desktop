@@ -1,18 +1,20 @@
+import { guestIcon } from "@agent-native/shell/t3Guest";
 import artcraft from "./icons/hosted/artcraft.svg";
 import blender from "./icons/hosted/blender.svg";
 import craftAnything from "./icons/hosted/craft-anything.svg";
 import craftLauncher from "./icons/hosted/craft-launcher.svg";
-import excalidraw from "./icons/hosted/excalidraw.svg";
+import excalidraw from "./icons/hosted/excalidraw.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
+import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
 import notecraft from "./icons/hosted/notecraft.svg";
+import opencut from "./icons/hosted/opencut.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
 import svgedit from "./icons/hosted/svgedit.svg";
-import t3 from "./icons/hosted/t3.svg";
 
 const artwork = new Map([
   ["artcraft", artcraft],
@@ -23,13 +25,15 @@ const artwork = new Map([
   ["graphviz", graphviz],
   ["jsoncrack", jsoncrack],
   ["jspaint", jspaint],
+  ["markmap", markmap],
   ["mermaid", mermaid],
   ["notecraft", notecraft],
+  ["opencut", opencut],
   ["solidcraft", solidcraft],
   ["squoosh", squoosh],
   ["stackedit", stackedit],
   ["svgedit", svgedit],
-  ["t3", t3],
+  ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
 ]);
 
 export function hasOpenAppIcon(id: string) {
@@ -40,5 +44,11 @@ export function OpenAppIcon({ id, small }: { readonly id: string; readonly small
   const src = artwork.get(id);
   if (!src) return null;
 
-  return <img alt="" src={src} className={small ? "size-[22px] shrink-0" : "size-11 shrink-0"} />;
+  return (
+    <img
+      alt=""
+      src={src}
+      className={small ? "size-[22px] shrink-0 rounded-md" : "size-11 shrink-0 rounded-xl"}
+    />
+  );
 }

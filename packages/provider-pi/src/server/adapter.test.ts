@@ -6467,8 +6467,8 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect.each(["reasoning only", "answered", "tool result", "stopped"] as const)(
-    "settles a Pi turn with reasoning (%s)",
+  it.effect.each(["empty", "reasoning only", "answered", "tool result", "stopped"] as const)(
+    "settles a Pi assistant message (%s)",
     (outcome) =>
       Effect.gen(function* () {
         const fake = yield* makeFakePi;
@@ -6482,18 +6482,20 @@ describe("PiAdapterV2", () => {
         yield* fake.takeRequest("prompt");
         yield* fake.emit({ type: "agent_start" });
         yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
-        yield* fake.emit({
-          type: "message_update",
-          assistantMessageEvent: { type: "thinking_end", contentIndex: 0, thinking: "Drafting" },
-        });
-        yield* fake.emit({
-          type: "message_update",
-          assistantMessageEvent: {
-            type: "text_end",
-            contentIndex: 1,
-            content: outcome === "answered" ? "Four tasks" : "  ",
-          },
-        });
+        if (outcome !== "empty") {
+          yield* fake.emit({
+            type: "message_update",
+            assistantMessageEvent: { type: "thinking_end", contentIndex: 0, thinking: "Drafting" },
+          });
+          yield* fake.emit({
+            type: "message_update",
+            assistantMessageEvent: {
+              type: "text_end",
+              contentIndex: 1,
+              content: outcome === "answered" ? "Four tasks" : "  ",
+            },
+          });
+        }
         if (outcome === "tool result") {
           yield* fake.emit({
             type: "tool_execution_end",
@@ -6509,7 +6511,7 @@ describe("PiAdapterV2", () => {
         });
         yield* fake.emit({ type: "agent_settled", aborted: outcome === "stopped" });
         const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
-        if (outcome === "reasoning only") {
+        if (outcome === "empty" || outcome === "reasoning only") {
           assert.isTrue(
             terminal.type === "turn.terminal" &&
               terminal.status === "failed" &&

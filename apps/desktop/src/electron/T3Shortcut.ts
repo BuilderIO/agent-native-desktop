@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { guestIcon } from "@agent-native/shell/t3Guest";
 import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
 const flag = "--launcher-open-t3";
@@ -161,8 +162,40 @@ on run argv
   if not ok then error (why's localizedDescription() as text)
 end run`;
 
+function execFile(file: string, args: readonly string[]) {
+  return NodeUtil.promisify(NodeChildProcess.execFile)(file, args);
+}
+
+async function addGuestIcon(stage: string, applet: string) {
+  const iconset = NodePath.join(stage, "Code.iconset");
+  const svg = NodePath.join(stage, "Code.svg");
+  const contents = NodePath.join(applet, "Contents");
+  const plist = NodePath.join(contents, "Info.plist");
+  await NodeFSP.mkdir(iconset);
+  await NodeFSP.writeFile(svg, guestIcon(true));
+  await execFile("/usr/bin/sips", [
+    "-s",
+    "format",
+    "png",
+    svg,
+    "--out",
+    NodePath.join(iconset, "icon_512x512@2x.png"),
+  ]);
+  await execFile("/usr/bin/iconutil", [
+    "-c",
+    "icns",
+    iconset,
+    "-o",
+    NodePath.join(contents, "Resources", "Code.icns"),
+  ]);
+  // Newer macOS versions prefer the stock applet in Assets.car over CFBundleIconFile.
+  for (const key of ["CFBundleIconFile", "CFBundleIconName"]) {
+    await execFile("/usr/bin/plutil", ["-replace", key, "-string", "Code", plist]);
+  }
+  await execFile("/usr/bin/codesign", ["--force", "--sign", "-", applet]);
+}
+
 async function install(home: string) {
-  const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
   const applications = NodePath.join(home, "Applications");
   await NodeFSP.mkdir(applications, { recursive: true });
   if (!(await NodeFSP.lstat(applications)).isDirectory())
@@ -173,9 +206,9 @@ async function install(home: string) {
   const personal = NodePath.join(applications, "Agent-Native.app");
   const alternate = launcher === system ? personal : launcher === personal ? system : undefined;
   // -n passes argv even when Launcher is running. Its profile lock forwards the request.
-  const script = alternate ? installedScript(launcher, alternate) : fixedScript(launcher);
+  let script = alternate ? installedScript(launcher, alternate) : fixedScript(launcher);
   const target = NodePath.join(applications, name);
-  let repair: { original: string; inode: number } | undefined;
+  let repair: { original: string; inode: number; movedFrom?: string } | undefined;
   try {
     await NodeFSP.mkdir(target, { mode: 0o700 });
   } catch (error) {
@@ -186,10 +219,20 @@ async function install(home: string) {
         .then(() => execFile("/usr/bin/osadecompile", [target]))
         .catch(() => undefined);
       const previous = existing?.stdout.trim();
-      if (previous === script || previous === fixedScript(launcher)) return target;
-      if (alternate && (await missing(alternate))) {
-        if (previous === installedScript(alternate, launcher)) return target;
-        if (previous === fixedScript(alternate)) repair = { original: previous, inode: entry.ino };
+      const followsMove =
+        alternate &&
+        previous === installedScript(alternate, launcher) &&
+        (await missing(alternate));
+      if (previous && (previous === script || previous === fixedScript(launcher) || followsMove)) {
+        if (!(await missing(NodePath.join(target, "Contents/Resources/Code.icns")))) return target;
+        if (followsMove) script = previous;
+        repair = {
+          original: previous,
+          inode: entry.ino,
+          ...(followsMove && { movedFrom: alternate }),
+        };
+      } else if (alternate && previous === fixedScript(alternate) && (await missing(alternate))) {
+        repair = { original: previous, inode: entry.ino, movedFrom: alternate };
       }
     }
     if (!repair) throw new Error(`A different item already exists at ${target}.`, { cause: error });
@@ -199,8 +242,9 @@ async function install(home: string) {
     await using stage = await NodeFSP.mkdtempDisposable(NodePath.join(applications, ".t3-mods-"));
     const applet = NodePath.join(stage.path, name);
     await execFile("/usr/bin/osacompile", ["-o", applet, "-e", script]);
+    await addGuestIcon(stage.path, applet);
     await execFile("/usr/bin/codesign", ["--verify", "--strict", applet]);
-    if (repair && alternate) {
+    if (repair) {
       // Reproduce the old applet with the same filename. Even a signed applet
       // can contain someone else's notes or custom icon. Preserve it on any difference.
       const folder = NodePath.join(stage.path, "original");
@@ -210,7 +254,10 @@ async function install(home: string) {
       await execFile("/usr/bin/diff", ["-qr", "--no-dereference", original, target]).catch(() => {
         throw new Error(`A different item already exists at ${target}.`);
       });
-      if (!(await missing(alternate)) || (await NodeFSP.lstat(target)).ino !== repair.inode)
+      if (
+        (repair.movedFrom && !(await missing(repair.movedFrom))) ||
+        (await NodeFSP.lstat(target)).ino !== repair.inode
+      )
         throw new Error("The installation changed. Try again.");
       if (!currentPreference()?.enabled) throw new Error("App launcher is no longer enabled.");
       await execFile("/usr/bin/osascript", ["-e", replaceApplet, applet, target]);

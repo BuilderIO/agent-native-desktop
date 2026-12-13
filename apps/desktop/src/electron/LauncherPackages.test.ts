@@ -413,3 +413,49 @@ it("keeps the working version intact when a new update is incompatible, conflict
     packages.close();
   }
 });
+
+it("serves verified built source editions with matching MIME types and never falls back to stock index.html", async () => {
+  await using cache = await tempCache();
+  const stock = zip({ "index.html": "<body>stock</body>", "stock.wasm": "stock-wasm" });
+  const app = { id: "figcraft", web: pin(stock, "0.20.0") };
+  const editionDir = NodePath.join(cache.path, "built-edition");
+  await NodeFSP.mkdir(editionDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "index.html"),
+    `<body><canvas id="figcraft_canvas"></canvas>custom-build</body>`,
+  );
+  await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web.js"), "export const v = 1;");
+  await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web_bg.wasm"), "wasm-bytes");
+
+  let active: { dir: string; id: string } | undefined = { dir: editionDir, id: "edition-123456" };
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    resolveEdition: async (id) => (id === "figcraft" ? active : undefined),
+  });
+  using _download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(stock));
+  try {
+    const { url } = await packages.ensure("figcraft", "manual");
+    const html = await packages.serve(new Request(url));
+    expect(html.status).toBe(200);
+    expect(html.headers.get("Content-Type")).toContain("text/html");
+    const htmlText = await html.text();
+    expect(htmlText).toContain("custom-build");
+    expect(htmlText).toContain("<script>");
+    expect(htmlText).not.toContain("stock");
+
+    const js = await packages.serve(new Request(url + "figcraft-web.js"));
+    expect(js.headers.get("Content-Type")).toContain("javascript");
+    expect(await js.text()).toBe("export const v = 1;");
+
+    const wasm = await packages.serve(new Request(url + "figcraft-web_bg.wasm"));
+    expect(wasm.headers.get("Content-Type")).toBe("application/wasm");
+    expect(await wasm.text()).toBe("wasm-bytes");
+
+    expect((await packages.serve(new Request(url + "stock.wasm"))).status).toBe(404);
+    expect((await packages.serve(new Request(url + "../installed.json"))).status).toBe(404);
+
+    active = undefined;
+    expect(await (await packages.serve(new Request(url))).text()).toContain("stock");
+  } finally {
+    packages.close();
+  }
+});

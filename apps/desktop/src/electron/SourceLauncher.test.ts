@@ -511,3 +511,25 @@ it("reports the host's active fallback runtime version on open and updates", asy
     version: "0.1.16-nightly.20261212.6106",
   });
 });
+
+it("exposes editor source status for supported editors and rejects unknown editor ids", async () => {
+  await using app = await fixture();
+  await expect(app.handle({ action: "editorStatus", id: "figcraft" })).resolves.toMatchObject({
+    prepared: false,
+    saved: false,
+    canRollback: false,
+    previewing: false,
+    version: "0.20.0",
+  });
+  await expect(app.handle({ action: "editorStatus", id: "photocraft" })).resolves.toMatchObject({
+    prepared: false,
+    saved: false,
+    canRollback: false,
+    previewing: false,
+    version: "0.24.6",
+  });
+  await expect(app.handle({ action: "editorStatus", id: "unknown-app" })).rejects.toThrow(
+    "Source editing is not available",
+  );
+  await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
+});

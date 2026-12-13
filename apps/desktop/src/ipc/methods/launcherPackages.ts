@@ -21,7 +21,19 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   origin: string,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  let resolveEditorEdition:
+    | ((id: string) => Promise<{ readonly dir: string; readonly id: string } | undefined>)
+    | undefined;
+  let beforeEditorUpgrade:
+    | ((context: {
+        readonly id: string;
+        readonly from: { readonly version: string; readonly sha256: string };
+        readonly to: { readonly version: string; readonly sha256: string };
+      }) => Promise<void>)
+    | undefined;
   const packages = createLauncherPackages(directory, origin, artcraftCatalog, Date.now, {
+    resolveEdition: (id) => resolveEditorEdition?.(id) ?? Promise.resolve(undefined),
+    onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
     async verifyArchive({ id, readEntryText }) {
       const canvasId = expectedCanvasIds[id];
       if (!canvasId) return;
@@ -106,6 +118,8 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       packages.version,
       (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64",
     );
+    resolveEditorEdition = launcher.editorEdition;
+    beforeEditorUpgrade = launcher.beforeEditorUpgrade;
     yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({

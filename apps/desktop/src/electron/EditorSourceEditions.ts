@@ -1,0 +1,1119 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
+
+export type { EditorSetupPlan } from "./EditorBuildTools.ts";
+
+const commit = /^[a-f0-9]{40}$/;
+const maxPatch = 2 * 1024 * 1024;
+const allowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
+const blockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
+
+interface Edition {
+  id: string;
+  digest: string;
+  sourceDigest: string;
+}
+
+interface Checkout {
+  id: string;
+  revision: string;
+  basePatchDigest: string;
+}
+
+interface State {
+  active: Checkout;
+  skipAutomatic?: string | undefined;
+  prior?: Checkout | undefined;
+  saved?: Edition | undefined;
+  previous?: Edition | undefined;
+  preview?: Edition | undefined;
+}
+
+export interface EditorBuildSummary {
+  readonly outcome: "succeeded" | "failed";
+  readonly durationMs: number;
+  readonly message?: string;
+}
+
+export interface EditorSourceStatus {
+  readonly prepared: boolean;
+  readonly saved: boolean;
+  readonly canRollback: boolean;
+  readonly preview: boolean;
+  readonly previewing: boolean;
+  readonly building?: boolean;
+  readonly buildAction?: "prepare" | "preview" | "upgrade";
+  readonly buildStartedAt?: number;
+  readonly coldBuild?: boolean;
+  readonly lastBuild?: EditorBuildSummary;
+  readonly updatePending?: boolean;
+  readonly version: string;
+  readonly revision: string;
+}
+
+export interface EditorActiveDist {
+  readonly dir: string;
+  readonly id: string;
+  readonly preview: boolean;
+}
+
+export interface EditorSourceEditionsOptions {
+  readonly basePatchesDir?: (id: string) => string | undefined;
+  readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly now?: () => number;
+  readonly buildCommand?: (input: {
+    spec: EditorSourceSpec;
+    workspace: string;
+    webDir: string;
+    distDir: string;
+    fontsDir: string;
+    env: NodeJS.ProcessEnv;
+  }) => Promise<void>;
+}
+
+function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean {
+  if (!filePath || filePath.startsWith("/") || filePath.includes("\0") || filePath.includes("\\")) {
+    return false;
+  }
+  const parts = filePath.split("/");
+  if (
+    parts.some(
+      (part) =>
+        !part ||
+        part === "." ||
+        part === ".." ||
+        part.startsWith(".") ||
+        part === "node_modules" ||
+        part === "target",
+    )
+  ) {
+    return false;
+  }
+  const base = parts.at(-1)!;
+  if (blockedBasenames.has(base) || !allowedExtensions.test(base)) return false;
+  if (filePath.startsWith(`${spec.webDir}/`)) return true;
+  return /^crates\/[\w-]+\/src\//.test(filePath);
+}
+
+export function validEditorPatch(spec: EditorSourceSpec, patch: string): boolean {
+  if (!patch.endsWith("\n") || /(?![\t\n])\p{Cc}/u.test(patch) || patch.includes("\uFFFD")) {
+    return false;
+  }
+  const lines = patch.slice(0, -1).split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const file = /^diff --git a\/(.+) b\/\1$/.exec(lines[i++] ?? "")?.[1];
+    if (!file || !isEditableEditorPath(spec, file)) return false;
+    const added = lines[i] === "new file mode 100644";
+    const deleted = lines[i] === "deleted file mode 100644";
+    if (added || deleted) i++;
+    if (/^index [0-9a-f]+\.\.[0-9a-f]+(?: 100644)?$/.test(lines[i] ?? "")) i++;
+    if (
+      lines[i++] !== (added ? "--- /dev/null" : `--- a/${file}`) ||
+      lines[i++] !== (deleted ? "+++ /dev/null" : `+++ b/${file}`)
+    ) {
+      return false;
+    }
+    do {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: .*)?$/.exec(lines[i++] ?? "");
+      if (!hunk) return false;
+      let before = Number(hunk[1] ?? 1);
+      let after = Number(hunk[2] ?? 1);
+      if ((added && before) || (deleted && after)) return false;
+      let changed = false;
+      while (before || after) {
+        const prefix = lines[i++]?.[0];
+        if (prefix !== " " && prefix !== "+" && prefix !== "-") return false;
+        if (prefix !== " ") changed = true;
+        if (prefix !== "+") before--;
+        if (prefix !== "-") after--;
+        if (before < 0 || after < 0) return false;
+        if (lines[i] === "\\ No newline at end of file") i++;
+      }
+      if (!changed) return false;
+    } while (lines[i]?.startsWith("@@ "));
+  }
+  return true;
+}
+
+async function exists(path: string) {
+  return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
+
+async function checkDirectory(path: string) {
+  if (!(await exists(path))?.isDirectory()) {
+    throw new Error(`Expected a managed directory at ${path}.`);
+  }
+}
+
+async function fingerprint(path: string) {
+  const hash = NodeCrypto.createHash("sha256");
+  async function visit(dir: string) {
+    const files = await NodeFSP.readdir(dir, { withFileTypes: true });
+    for (const file of files.sort((a, b) => a.name.localeCompare(b.name))) {
+      const name = NodePath.join(dir, file.name);
+      if (file.isDirectory()) await visit(name);
+      else if (file.isFile()) {
+        hash
+          .update(NodePath.relative(path, name))
+          .update("\0")
+          .update(NodeCrypto.hash("sha256", await NodeFSP.readFile(name)));
+      } else {
+        throw new Error("A preview cannot contain links or special files.");
+      }
+    }
+  }
+  await checkDirectory(path);
+  await visit(path);
+  return hash.digest("hex");
+}
+
+function defaultBasePatchesDir(id: string): string | undefined {
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  if (resources) return NodePath.join(resources, "editor-mods", id);
+  return undefined;
+}
+
+async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
+  if (!dir || !(await exists(dir))?.isDirectory()) {
+    return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
+  }
+  const names = (await NodeFSP.readdir(dir))
+    .filter((name) => name.endsWith(".patch"))
+    .sort((a, b) => a.localeCompare(b));
+  const patches: string[] = [];
+  const hash = NodeCrypto.createHash("sha256");
+  for (const name of names) {
+    const file = NodePath.join(dir, name);
+    const info = await NodeFSP.lstat(file);
+    if (!info.isFile() || info.nlink !== 1 || info.size > maxPatch) {
+      throw new Error(`Invalid default mod patch ${name}.`);
+    }
+    const text = await NodeFSP.readFile(file, "utf8");
+    if (!text) continue;
+    if (!validEditorPatch(spec, text)) {
+      throw new Error(`Unsupported file in default mod patch ${name}.`);
+    }
+    patches.push(text);
+    hash.update(name).update("\0").update(text).update("\0");
+  }
+  return { patches, digest: hash.digest("hex") };
+}
+
+function workspaceGuide(spec: EditorSourceSpec) {
+  return [
+    `# ${spec.name} source mod workspace`,
+    "",
+    `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
+    "",
+    "You are editing real upstream Rust/WebAssembly + web source for this app.",
+    `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\` (regular text files only).`,
+    "- Do NOT edit `Cargo.toml`, `Cargo.lock`, `Trunk.toml`, `build.rs`, or files outside those paths.",
+    `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
+    "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    "",
+  ].join("\n");
+}
+
+export function createEditorSourceEditions(
+  root: string,
+  options: EditorSourceEditionsOptions = {},
+) {
+  const resolveSpec = options.resolveSpec ?? editorSourceById;
+  const now = options.now ?? Date.now;
+  const basePatchesDir = options.basePatchesDir ?? defaultBasePatchesDir;
+  const home = NodePath.join(root, "home");
+  const temp = NodePath.join(root, "tmp");
+  const cargoHome = NodePath.join(root, "cargo-home");
+  const fontsBase = NodePath.join(root, "fonts");
+  const previewing = new Set<string>();
+  const setupAllowed = new Set<string>();
+  const activeJobs = new Map<
+    string,
+    { action: "prepare" | "preview" | "upgrade"; startedAt: number; cold: boolean }
+  >();
+  const lastBuilds = new Map<string, EditorBuildSummary>();
+
+  const baseEnv: NodeJS.ProcessEnv = {
+    PATH: [
+      NodePath.join(NodeOS.homedir(), ".cargo/bin"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+      "/bin",
+      process.env.PATH,
+    ]
+      .filter(Boolean)
+      .join(NodePath.delimiter),
+    HOME: home,
+    TMPDIR: temp,
+    CARGO_HOME: cargoHome,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    CI: "1",
+    DO_NOT_TRACK: "1",
+    TRUNK_SKIP_VERSION_CHECK: "true",
+    TRUNK_BUILD_MINIFY: "false",
+    ...options.env,
+  };
+
+  const tools = createEditorBuildTools(root, baseEnv);
+
+  function requireSpec(id: string): EditorSourceSpec {
+    const spec = resolveSpec(id);
+    if (!spec || !commit.test(spec.revision) || !commit.test(spec.fontsRevision)) {
+      throw new Error(`Source editing is not configured for ${id}.`);
+    }
+    return spec;
+  }
+
+  async function initialize(appDir: string) {
+    for (const dir of [root, home, temp, cargoHome, fontsBase, appDir]) {
+      await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+      await checkDirectory(dir);
+    }
+  }
+
+  async function run(
+    spec: EditorSourceSpec,
+    cwd: string,
+    program: "git" | "trunk",
+    args: string[],
+    opts: {
+      input?: string | undefined;
+      gitIndex?: string | undefined;
+      env?: NodeJS.ProcessEnv | undefined;
+      timeout?: number | undefined;
+    } = {},
+  ) {
+    const command = await tools.command(spec, program);
+    const mergedEnv = {
+      ...command.env,
+      ...opts.env,
+      ...(opts.gitIndex ? { GIT_INDEX_FILE: opts.gitIndex } : {}),
+    };
+    return new Promise<string>((resolve, reject) => {
+      const child = NodeChildProcess.execFile(
+        command.program,
+        args,
+        {
+          cwd,
+          env: mergedEnv,
+          timeout: opts.timeout ?? 600_000,
+          maxBuffer: 24 * 1024 * 1024,
+          encoding: "utf8",
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            const message =
+              error.code === "ENOENT"
+                ? `Finish setting up ${spec.name} build tools and try again.`
+                : (stderr.trim() || stdout.trim() || error.message).slice(-2000);
+            reject(new Error(`${program} failed. ${message}`));
+          } else {
+            resolve(stdout);
+          }
+        },
+      );
+      child.stdin?.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") reject(err);
+      });
+      child.stdin?.end(opts.input);
+    });
+  }
+
+  function appPaths(id: string) {
+    const appDir = NodePath.join(root, id);
+    const stateFile = NodePath.join(appDir, "editions.json");
+    const targetDir = NodePath.join(appDir, "target");
+    const dir = (edition: Edition) => NodePath.join(appDir, edition.id);
+    const dist = (edition: Edition) => NodePath.join(dir(edition), "dist");
+    const changes = (edition: Edition) => NodePath.join(dir(edition), "changes.patch");
+    const delta = (edition: Edition) => NodePath.join(dir(edition), "latest.patch");
+    return { appDir, stateFile, targetDir, dir, dist, changes, delta };
+  }
+
+  function appManager(id: string) {
+    const spec = requireSpec(id);
+    const paths = appPaths(id);
+
+    async function verify(edition: Edition | undefined) {
+      if (edition && (await fingerprint(paths.dir(edition))) !== edition.digest) {
+        throw new Error(`The saved ${spec.name} edition has changed.`);
+      }
+    }
+
+    async function read(): Promise<State | undefined> {
+      if (!(await exists(paths.stateFile))) return undefined;
+      const state = JSON.parse(await NodeFSP.readFile(paths.stateFile, "utf8")) as State;
+      if (state.skipAutomatic !== undefined && !commit.test(state.skipAutomatic)) {
+        throw new Error(`Invalid ${spec.name} update preference.`);
+      }
+      for (const ref of [state.active, state.prior]) {
+        if (
+          ref !== undefined &&
+          (!/^workspace(?:-[a-zA-Z0-9]{6})?$/.test(ref.id) ||
+            !commit.test(ref.revision) ||
+            !/^[a-f0-9]{64}$/.test(ref.basePatchDigest))
+        ) {
+          throw new Error(`Invalid local ${spec.name} workspace.`);
+        }
+      }
+      for (const edition of [state.preview, state.saved, state.previous]) {
+        if (
+          edition !== undefined &&
+          (!/^edition-[a-zA-Z0-9]{6}$/.test(edition.id) ||
+            !/^[a-f0-9]{64}$/.test(edition.digest) ||
+            !/^[a-f0-9]{64}$/.test(edition.sourceDigest))
+        ) {
+          throw new Error(`Invalid local ${spec.name} edition.`);
+        }
+      }
+      return state;
+    }
+
+    async function unchanged(state: State | undefined) {
+      if (JSON.stringify(await read()) !== JSON.stringify(state)) {
+        throw new Error(`The ${spec.name} edition changed. Try again.`);
+      }
+    }
+
+    async function publish(old: State | undefined, next: State) {
+      const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
+      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+      try {
+        await unchanged(old);
+        await NodeFSP.rename(stage, paths.stateFile);
+      } catch (error) {
+        await NodeFSP.rm(stage, { force: true });
+        throw error;
+      }
+      if (old) {
+        for (const [ref, saved] of [
+          [old.active, old.saved],
+          [old.prior, old.previous],
+        ] as const) {
+          if (!ref || ref.id === next.active.id || ref.id === next.prior?.id) continue;
+          const retired = checkout(ref);
+          await retired
+            .assertClean(saved)
+            .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
+            .catch(() => undefined);
+        }
+        for (const item of [old.preview, old.saved, old.previous]) {
+          if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id)) {
+            await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
+              () => undefined,
+            );
+          }
+        }
+      }
+    }
+
+    async function fetchRepo(stage: string, sourceUrl: string, revision: string) {
+      const remote =
+        sourceUrl.startsWith("http") && !sourceUrl.endsWith(".git")
+          ? `${sourceUrl}.git`
+          : sourceUrl;
+      await run(spec, stage, "git", ["init", "--quiet"]);
+      await run(spec, stage, "git", [
+        "fetch",
+        "--quiet",
+        "--no-auto-maintenance",
+        "--no-tags",
+        "--depth=1",
+        remote,
+        revision,
+      ]);
+      await run(spec, stage, "git", ["checkout", "--quiet", "--detach", revision]);
+    }
+
+    async function ensureFonts(): Promise<string> {
+      const fontsDir = NodePath.join(fontsBase, spec.fontsRevision);
+      if ((await exists(NodePath.join(fontsDir, ".git")))?.isDirectory()) return fontsDir;
+      const stage = await NodeFSP.mkdtemp(NodePath.join(fontsBase, "fetch-"));
+      try {
+        await fetchRepo(stage, spec.fontsSource, spec.fontsRevision);
+        await NodeFSP.rm(fontsDir, { recursive: true, force: true });
+        await NodeFSP.rename(stage, fontsDir);
+        return fontsDir;
+      } finally {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+      }
+    }
+
+    async function writeExcludeAndGuide(workspace: string) {
+      const excludePath = NodePath.join(workspace, ".git/info/exclude");
+      await NodeFSP.mkdir(NodePath.dirname(excludePath), { recursive: true });
+      const lines = [
+        ".DS_Store",
+        "target/",
+        "dist/",
+        ".agent-native-mod-guide.md",
+        ".agent-native-base-patches/",
+      ];
+      await NodeFSP.writeFile(excludePath, lines.join("\n") + "\n");
+      await NodeFSP.writeFile(
+        NodePath.join(workspace, ".agent-native-mod-guide.md"),
+        workspaceGuide(spec),
+      );
+    }
+
+    function checkout(ref: Checkout) {
+      const workspace = NodePath.join(paths.appDir, ref.id);
+      const webDir = NodePath.join(workspace, spec.webDir);
+      const index = NodePath.join(workspace, ".git", "draft.index");
+      const basePatchCache = NodePath.join(workspace, ".agent-native-base-patches");
+
+      const git = (args: string[], input?: string) =>
+        run(spec, workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], { input });
+      const indexed = (args: string[], input?: string) =>
+        run(spec, workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], {
+          input,
+          gitIndex: index,
+        });
+
+      async function saveBasePatchesCopy(patches: readonly string[]) {
+        await NodeFSP.rm(basePatchCache, { recursive: true, force: true });
+        await NodeFSP.mkdir(basePatchCache, { recursive: true, mode: 0o700 });
+        for (const [idx, text] of patches.entries()) {
+          await NodeFSP.writeFile(
+            NodePath.join(basePatchCache, `${String(idx).padStart(3, "0")}.patch`),
+            text,
+          );
+        }
+      }
+
+      async function readBasePatchesCopy(): Promise<string[]> {
+        if (!(await exists(basePatchCache))?.isDirectory()) return [];
+        const names = (await NodeFSP.readdir(basePatchCache))
+          .filter((name) => name.endsWith(".patch"))
+          .sort((a, b) => a.localeCompare(b));
+        return Promise.all(
+          names.map((name) => NodeFSP.readFile(NodePath.join(basePatchCache, name), "utf8")),
+        );
+      }
+
+      async function checkWorkspace() {
+        for (const path of [
+          workspace,
+          NodePath.join(workspace, ".git"),
+          webDir,
+          NodePath.join(webDir, "index.html"),
+        ]) {
+          if (!(await exists(path))) {
+            throw new Error(`The managed ${spec.name} workspace is incomplete.`);
+          }
+        }
+        if ((await git(["rev-parse", "HEAD"])).trim() !== ref.revision) {
+          throw new Error(
+            `The managed ${spec.name} checkout no longer matches the pinned revision.`,
+          );
+        }
+        const changed = (await git(["diff", "--no-ext-diff", "--name-only", ref.revision]))
+          .split("\n")
+          .filter(Boolean);
+        const untracked = (await git(["ls-files", "--others", "--exclude-standard"]))
+          .split("\n")
+          .filter(Boolean);
+        for (const file of [...changed, ...untracked]) {
+          if (!isEditableEditorPath(spec, file)) {
+            throw new Error(
+              `Only regular source files in ${spec.webDir}/ and crates/*/src/ can be edited (${file} is not allowed).`,
+            );
+          }
+        }
+      }
+
+      async function tree() {
+        return (await indexed(["write-tree"])).trim();
+      }
+
+      async function baseTree(baseRevision = ref.revision) {
+        await indexed(["read-tree", baseRevision]);
+        const patches = await readBasePatchesCopy();
+        for (const text of patches) {
+          if (text) await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
+        }
+        return tree();
+      }
+
+      async function snapshot() {
+        await checkWorkspace();
+        await indexed(["read-tree", ref.revision]);
+        const addPaths = [...spec.editableRoots];
+        await indexed(["add", "--all", "--", ...addPaths]);
+        return tree();
+      }
+
+      async function patch(from: string, to: string) {
+        const text = await git([
+          "diff",
+          "--no-ext-diff",
+          "--no-renames",
+          "--no-textconv",
+          "--full-index",
+          from,
+          to,
+        ]);
+        if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
+          throw new Error(
+            `Only plain-text source edits in ${spec.webDir}/ and crates/*/src/ up to 2 MB are supported.`,
+          );
+        }
+        return text;
+      }
+
+      async function savedTree(saved?: Edition, baseRevision = ref.revision) {
+        const base = await baseTree(baseRevision);
+        if (!saved) return base;
+        await indexed(["read-tree", base]);
+        const text = await NodeFSP.readFile(paths.changes(saved), "utf8");
+        if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
+          throw new Error(`The stored ${spec.name} source patch is invalid.`);
+        }
+        if (text) await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
+        return tree();
+      }
+
+      async function replace(before: string, after: string, state?: State) {
+        const text = await patch(before, after);
+        if (state) {
+          if ((await snapshot()) !== before) {
+            throw new Error("The draft changed. Review it again.");
+          }
+          await unchanged(state);
+        }
+        if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
+      }
+
+      async function assertClean(saved?: Edition, restoring = false) {
+        if (!restoring || !saved?.sourceDigest) await verify(saved);
+        const draft = await snapshot();
+        const base = await baseTree();
+        const matches =
+          restoring && saved?.sourceDigest
+            ? NodeCrypto.hash("sha256", await patch(base, draft)) === saved.sourceDigest
+            : draft === (await savedTree(saved));
+        if (
+          !matches ||
+          (await git(["diff", "--no-ext-diff", "--cached", "--name-only", ref.revision])).trim()
+        ) {
+          throw new Error(
+            `Discard or keep your ${spec.name} draft and clear staged changes before continuing.`,
+          );
+        }
+        return draft;
+      }
+
+      async function replay(base: Checkout, saved: Edition, expected: string) {
+        await git([
+          "fetch",
+          "--quiet",
+          "--no-auto-maintenance",
+          "--no-tags",
+          "--depth=1",
+          "--upload-pack=git upload-pack",
+          NodePath.join(paths.appDir, base.id),
+          base.revision,
+        ]);
+        const priorRepo = checkout(base);
+        const priorBase = await priorRepo.baseTree();
+        const edited = await priorRepo.savedTree(saved);
+        if (edited !== expected) {
+          throw new Error(`The saved ${spec.name} edition changed during the update.`);
+        }
+        const userPatch = await priorRepo.patch(priorBase, edited);
+        const newBase = await baseTree();
+        if (!userPatch) return newBase;
+
+        async function side(treeId: string, parent: string) {
+          return (
+            await git([
+              "-c",
+              "user.name=Agent-Native",
+              "-c",
+              "user.email=editor@localhost",
+              "commit-tree",
+              treeId,
+              "-p",
+              parent,
+              "-m",
+              `Replay saved ${spec.name} changes`,
+            ])
+          ).trim();
+        }
+        // Apply user patch cleanly against the new base if possible, otherwise fall back to 3-way merge-tree.
+        await indexed(["read-tree", newBase]);
+        try {
+          await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], userPatch);
+          const direct = await tree();
+          await replace(newBase, direct);
+          return direct;
+        } catch {
+          const baseCommit = await side(priorBase, base.revision);
+          const upstream = await side(newBase, baseCommit);
+          const local = await side(edited, baseCommit);
+          const merged = await git(["merge-tree", "--write-tree", upstream, local]).catch(
+            (cause) => {
+              throw new Error(
+                `Could not merge saved ${spec.name} changes with the update. Check for conflicts.`,
+                { cause },
+              );
+            },
+          );
+          const result = merged.trim();
+          if (!commit.test(result)) throw new Error(`Invalid ${spec.name} merge result.`);
+          await replace(newBase, result);
+          return result;
+        }
+      }
+
+      async function build(before: string, latest?: string) {
+        const base = await baseTree();
+        const text = await patch(base, before);
+        const fontsDir = await ensureFonts();
+        const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
+        const candidate: Edition = {
+          id: NodePath.basename(stage),
+          digest: "",
+          sourceDigest: NodeCrypto.hash("sha256", text),
+        };
+        const outDir = paths.dist(candidate);
+        const buildEnv: NodeJS.ProcessEnv = {
+          CRAFT_FONTS_DIR: fontsDir,
+          CARGO_TARGET_DIR: paths.targetDir,
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+            "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+          // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+          CARGO_PROFILE_DEV_DEBUG: "0",
+          CARGO_PROFILE_DEV_INCREMENTAL: "true",
+          CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+          CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+          CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+          CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+          CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+          CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+          CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+          CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+        };
+        try {
+          if (options.buildCommand) {
+            await options.buildCommand({
+              spec,
+              workspace,
+              webDir,
+              distDir: outDir,
+              fontsDir,
+              env: { ...baseEnv, ...buildEnv },
+            });
+          } else {
+            await run(
+              spec,
+              webDir,
+              "trunk",
+              [
+                "build",
+                "--dist",
+                outDir,
+                "--public-url",
+                "./",
+                "--filehash=true",
+                "--no-sri=true",
+                "--locked",
+              ],
+              { env: buildEnv, timeout: 900_000 },
+            );
+          }
+          const indexHtmlPath = NodePath.join(outDir, "index.html");
+          if (!(await exists(indexHtmlPath))?.isFile()) {
+            throw new Error(`${spec.name} build did not produce index.html.`);
+          }
+          const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
+          if (!html.includes(`id="${spec.canvasId}"`)) {
+            throw new Error(
+              `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
+            );
+          }
+          if (before !== (await snapshot())) {
+            throw new Error("The draft changed during the build. Preview it again.");
+          }
+          await NodeFSP.writeFile(paths.changes(candidate), text, { flag: "wx" });
+          if (latest) await NodeFSP.writeFile(paths.delta(candidate), latest, { flag: "wx" });
+          candidate.digest = await fingerprint(stage);
+          return candidate;
+        } catch (error) {
+          await NodeFSP.rm(stage, { recursive: true, force: true });
+          throw error;
+        }
+      }
+
+      return {
+        workspace,
+        prepared: async () =>
+          !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
+          !!(await exists(NodePath.join(webDir, "index.html")))?.isFile(),
+        saveBasePatchesCopy,
+        checkWorkspace,
+        baseTree,
+        snapshot,
+        patch,
+        savedTree,
+        replace,
+        assertClean,
+        replay,
+        build,
+      };
+    }
+
+    async function ensureTools(confirm: (plan: EditorSetupPlan) => Promise<boolean>) {
+      setupAllowed.delete(id);
+      await initialize(paths.appDir);
+      const state = await read();
+      const needsCheckout = !state || !(await checkout(state.active).prepared());
+      await tools.ensure(spec, needsCheckout, confirm);
+      setupAllowed.add(id);
+    }
+
+    async function isColdBuild() {
+      return !(
+        await exists(NodePath.join(paths.targetDir, "wasm32-unknown-unknown"))
+      )?.isDirectory();
+    }
+
+    async function trackJob<T>(
+      action: "prepare" | "preview" | "upgrade",
+      work: () => Promise<T>,
+    ): Promise<T> {
+      const startedAt = now();
+      const cold = action === "prepare" ? true : await isColdBuild();
+      activeJobs.set(id, { action, startedAt, cold });
+      try {
+        const result = await work();
+        if (action !== "prepare") {
+          lastBuilds.set(id, { outcome: "succeeded", durationMs: now() - startedAt });
+        }
+        return result;
+      } catch (error) {
+        if (action !== "prepare") {
+          lastBuilds.set(id, {
+            outcome: "failed",
+            durationMs: now() - startedAt,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        throw error;
+      } finally {
+        activeJobs.delete(id);
+      }
+    }
+
+    async function prepare() {
+      await initialize(paths.appDir);
+      const state = await read();
+      if (state && (await checkout(state.active).prepared())) {
+        setupAllowed.delete(id);
+        return checkout(state.active).workspace;
+      }
+      if (!setupAllowed.has(id)) {
+        throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
+      }
+      setupAllowed.delete(id);
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      const ref: Checkout = {
+        id: "workspace",
+        revision: spec.revision,
+        basePatchDigest: base.digest,
+      };
+      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
+      try {
+        await fetchRepo(stage, spec.source, spec.revision);
+        await writeExcludeAndGuide(stage);
+        const dest = NodePath.join(paths.appDir, ref.id);
+        await NodeFSP.rm(dest, { recursive: true, force: true });
+        await NodeFSP.rename(stage, dest);
+        const repo = checkout(ref);
+        await repo.saveBasePatchesCopy(base.patches);
+        const rootTree = (
+          await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
+        ).trim();
+        const patchedBase = await repo.baseTree();
+        if (patchedBase !== rootTree) {
+          await repo.replace(rootTree, patchedBase);
+        }
+        await publish(state, { active: ref });
+        return repo.workspace;
+      } finally {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+      }
+    }
+
+    async function diff() {
+      const state = await read();
+      if (!state) return "";
+      const active = checkout(state.active);
+      if (!(await active.prepared())) return "";
+      const draft = await active.snapshot();
+      return active.patch(await active.savedTree(state.saved), draft);
+    }
+
+    async function preview(reviewedPatch: string) {
+      await prepare();
+      const state = await read();
+      if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
+      const active = checkout(state.active);
+      await verify(state.saved);
+      const clean: State = { ...state, preview: undefined };
+      await publish(state, clean);
+      previewing.delete(id);
+      const before = await active.snapshot();
+      const latest = await active.patch(await active.savedTree(state.saved), before);
+      if (reviewedPatch !== latest) {
+        throw new Error("The draft changed. Review it again before building.");
+      }
+      if (!latest) throw new Error("No source changes found to preview.");
+      const candidate = await trackJob("preview", () => active.build(before, latest));
+      try {
+        await publish(clean, { ...clean, preview: candidate });
+        previewing.add(id);
+        return { editionId: candidate.id, distDir: paths.dist(candidate) };
+      } catch (error) {
+        await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        throw error;
+      }
+    }
+
+    async function save() {
+      const state = await read();
+      const shown = state?.preview;
+      if (!state || !shown || !previewing.has(id)) {
+        throw new Error("Build and preview your changes before keeping them.");
+      }
+      const active = checkout(state.active);
+      const base = await active.baseTree();
+      if (
+        (await fingerprint(paths.dir(shown))) !== shown.digest ||
+        (await active.patch(base, await active.snapshot())) !==
+          (await NodeFSP.readFile(paths.changes(shown), "utf8"))
+      ) {
+        throw new Error("Draft or preview changed. Build preview again before keeping.");
+      }
+      await publish(state, {
+        active: state.active,
+        saved: shown,
+        previous: state.saved,
+        skipAutomatic: state.skipAutomatic,
+      });
+      previewing.delete(id);
+      return status();
+    }
+
+    async function discard(reviewedPatch?: string) {
+      const state = await read();
+      if (!state) return status();
+      const active = checkout(state.active);
+      await verify(state.saved);
+      const before = await active.snapshot();
+      const target = await active.savedTree(state.saved);
+      if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(target, before))) {
+        throw new Error("The draft changed. Review it again before discarding.");
+      }
+      await active.replace(before, target, state);
+      await publish(state, { ...state, preview: undefined });
+      previewing.delete(id);
+      return status();
+    }
+
+    async function rollback(failedUpgrade?: string) {
+      const state = await read();
+      if (!state?.saved) return status();
+      const { saved, previous, prior } = state;
+      if (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)) return status();
+      const active = checkout(state.active);
+      const before = await active.assertClean(saved, true);
+      if (prior) {
+        await checkout(prior).assertClean(previous);
+      } else {
+        await verify(previous);
+        await active.replace(before, await active.savedTree(previous), state);
+      }
+      await publish(state, {
+        active: prior ?? state.active,
+        saved: previous,
+        skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
+      });
+      previewing.delete(id);
+      return status();
+    }
+
+    async function upgrade(automatic = false) {
+      const state = await read();
+      if (!state) return;
+      const old = checkout(state.active);
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      const upToDate =
+        state.active.revision === spec.revision && state.active.basePatchDigest === base.digest;
+      if (
+        upToDate ||
+        (automatic && state.skipAutomatic === spec.revision) ||
+        !(await old.prepared())
+      ) {
+        return;
+      }
+      await initialize(paths.appDir);
+      const expected = await old.assertClean(state.saved);
+      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "workspace-"));
+      const nextRef: Checkout = {
+        id: NodePath.basename(stage),
+        revision: spec.revision,
+        basePatchDigest: base.digest,
+      };
+      let saved: Edition | undefined;
+      try {
+        await fetchRepo(stage, spec.source, spec.revision);
+        await writeExcludeAndGuide(stage);
+        const candidate = checkout(nextRef);
+        await candidate.saveBasePatchesCopy(base.patches);
+        const rootTree = (
+          await run(spec, stage, "git", ["rev-parse", `${nextRef.revision}^{tree}`])
+        ).trim();
+        const patchedBase = await candidate.baseTree();
+        if (patchedBase !== rootTree) {
+          await candidate.replace(rootTree, patchedBase);
+        }
+        await candidate.checkWorkspace();
+        const merged = state.saved
+          ? await candidate.replay(state.active, state.saved, expected)
+          : undefined;
+        if (merged) {
+          if ((await candidate.snapshot()) !== merged) {
+            throw new Error(`The ${spec.name} update changed during setup.`);
+          }
+          saved = await trackJob("upgrade", () => candidate.build(merged));
+        }
+        await candidate.assertClean(saved);
+        await old.assertClean(state.saved);
+        await publish(state, {
+          active: nextRef,
+          saved,
+          previous: state.saved,
+          prior: state.saved ? state.active : undefined,
+        });
+      } catch (error) {
+        if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
+        await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
+        throw error;
+      }
+    }
+
+    async function status(): Promise<EditorSourceStatus> {
+      const state = await read();
+      const prepared = !!state && (await checkout(state.active).prepared());
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      const updatePending =
+        prepared &&
+        (state.active.revision !== spec.revision || state.active.basePatchDigest !== base.digest);
+      const job = activeJobs.get(id);
+      const lastBuild = lastBuilds.get(id);
+      const coldBuild = job ? job.cold : await isColdBuild();
+      return {
+        prepared,
+        saved: !!state?.saved,
+        canRollback: !!state?.saved,
+        preview: !!state?.preview,
+        previewing: previewing.has(id) && !!state?.preview,
+        ...(job ? { building: true, buildAction: job.action, buildStartedAt: job.startedAt } : {}),
+        coldBuild,
+        ...(lastBuild ? { lastBuild } : {}),
+        ...(updatePending ? { updatePending: true } : {}),
+        version: spec.version,
+        revision: spec.revision,
+      };
+    }
+
+    async function activeDist(): Promise<EditorActiveDist | undefined> {
+      const state = await read().catch(() => undefined);
+      if (!state) return undefined;
+      if (previewing.has(id) && state.preview) {
+        const ok = await verify(state.preview).then(
+          () => true,
+          () => false,
+        );
+        if (ok) return { dir: paths.dist(state.preview), id: state.preview.id, preview: true };
+        previewing.delete(id);
+      }
+      for (const edition of [state.saved, state.previous]) {
+        if (!edition) continue;
+        const ok = await verify(edition).then(
+          () => true,
+          () => false,
+        );
+        if (ok) return { dir: paths.dist(edition), id: edition.id, preview: false };
+      }
+      return undefined;
+    }
+
+    return {
+      ensureTools,
+      reviewNeedsTools: async () => {
+        const state = await read();
+        return !!state && (await checkout(state.active).prepared()) && !(await tools.hasGit());
+      },
+      prepare,
+      diff,
+      preview,
+      save,
+      discard,
+      rollback,
+      upgrade,
+      status,
+      activeDist,
+    };
+  }
+
+  const queues = new Map<string, Promise<unknown>>();
+  function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = queues.get(id) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    queues.set(
+      id,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
+  }
+
+  return {
+    supported: (id: string) => !!resolveSpec(id),
+    ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
+      serial(id, () => appManager(id).ensureTools(confirm)),
+    reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
+    prepare: (id: string) => serial(id, () => appManager(id).prepare()),
+    diff: (id: string) => serial(id, () => appManager(id).diff()),
+    preview: (id: string, reviewedPatch: string) =>
+      serial(id, () => appManager(id).preview(reviewedPatch)),
+    save: (id: string) => serial(id, () => appManager(id).save()),
+    discard: (id: string, reviewedPatch?: string) =>
+      serial(id, () => appManager(id).discard(reviewedPatch)),
+    rollback: (id: string, failedUpgrade?: string) =>
+      serial(id, () => appManager(id).rollback(failedUpgrade)),
+    upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    status: (id: string) => appManager(id).status(),
+    activeDist: (id: string) => appManager(id).activeDist(),
+  };
+}

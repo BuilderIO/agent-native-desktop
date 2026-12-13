@@ -14,12 +14,12 @@ const t3Repository = "pingdotgg/t3code";
 const projects = [
   t3Repository,
   "excalidraw/excalidraw",
+  "blender/blender",
   "jgraph/drawio",
   "mermaid-js/mermaid-live-editor",
   "SVG-Edit/svgedit",
   "open-pencil/open-pencil",
   "wrong-nebula/sculta",
-  "openfilm/openfilm",
   "nexu-io/open-design",
   "doop-design/doop",
   "penpot/penpot",
