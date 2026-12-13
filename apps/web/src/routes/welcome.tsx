@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
+import { finishStoreOnboarding } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import {
   resolvePreferredModelSelectionForPlan,
@@ -69,7 +70,7 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
         updateEnvironmentSettings({ defaultModelSelection: preferredModel });
       }
     }
-    await navigate({ to: "/", replace: true });
+    await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
   };
 
   return <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />;

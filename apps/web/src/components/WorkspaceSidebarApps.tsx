@@ -20,6 +20,8 @@ import { IconDeviceLaptop, IconPlus, IconSettings, IconWorld } from "@tabler/ico
 import { useGT } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
+import { hasDesktopStore, setLauncherPreview } from "../lib/appLauncher";
+import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useClientSettings } from "../hooks/useSettings";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
 import { Badge } from "./ui/badge";
@@ -45,6 +47,25 @@ async function addLocalWorkspace(): Promise<"ok" | "cancelled" | "unavailable" |
   }
 }
 
+function OpenStoreItem() {
+  const gt = useGT();
+  const home = useNavigateToLauncher();
+  return (
+    <Menu.Item
+      className="menu-item"
+      onClick={() => {
+        setLauncherPreview(true);
+        void home("store");
+      }}
+    >
+      <span className="menu-item-leading">
+        <ShellIcon icon={IconPlus} />
+      </span>
+      <MenuItemText title={gt("Open App Store")} detail={gt("Browse apps or create your own")} />
+    </Menu.Item>
+  );
+}
+
 /** The Apps "+" menu (ENG-14728, ref/08): connect a hosted workspace, add a local one, or manage them. */
 function AddAppsMenu({
   workspaceConnectionsEnabled,
@@ -66,6 +87,7 @@ function AddAppsMenu({
       toastManager.add({ type: "error", title: gt("Could not connect the workspace.") });
   };
   const item = "menu-item";
+  const desktop = hasDesktopStore();
   return (
     <Menu.Root>
       {renderTooltip(
@@ -98,6 +120,7 @@ function AddAppsMenu({
               } as CSSProperties
             }
           >
+            {desktop ? <OpenStoreItem /> : null}
             {workspaceConnectionsEnabled ? (
               <>
                 <Menu.Group>
@@ -124,23 +147,25 @@ function AddAppsMenu({
                   </Menu.Item>
                 </Menu.Group>
                 <Menu.Separator className="menu-separator" />
-                <Menu.Item className={item} onClick={onOpenDesign} disabled={!onOpenDesign}>
-                  <span className="menu-item-leading text-muted-foreground">
-                    <ShellIcon icon={IconPlus} />
-                  </span>
-                  <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      <MenuItemText
-                        title={gt("Create new app")}
-                        detail={gt("Use Design for now")}
-                      />
+                {!desktop ? (
+                  <Menu.Item className={item} onClick={onOpenDesign} disabled={!onOpenDesign}>
+                    <span className="menu-item-leading text-muted-foreground">
+                      <ShellIcon icon={IconPlus} />
                     </span>
-                    <Badge size="sm" variant="secondary">
-                      {gt("Coming soon")}
-                    </Badge>
-                  </span>
-                </Menu.Item>
-                <Menu.Separator className="menu-separator" />
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        <MenuItemText
+                          title={gt("Create new app")}
+                          detail={gt("Use Design for now")}
+                        />
+                      </span>
+                      <Badge size="sm" variant="secondary">
+                        {gt("Coming soon")}
+                      </Badge>
+                    </span>
+                  </Menu.Item>
+                ) : null}
+                {!desktop ? <Menu.Separator className="menu-separator" /> : null}
                 <Menu.Item className={item} onClick={() => openWorkspaceSettings()}>
                   <span className="menu-item-leading">
                     <ShellIcon icon={IconSettings} />
@@ -151,7 +176,7 @@ function AddAppsMenu({
                   />
                 </Menu.Item>
               </>
-            ) : onOpenDesign ? (
+            ) : desktop ? null : onOpenDesign ? (
               <Menu.Group>
                 <Menu.GroupLabel className="menu-group-label flex items-center justify-between gap-2">
                   <span>{gt("Adding apps")}</span>
