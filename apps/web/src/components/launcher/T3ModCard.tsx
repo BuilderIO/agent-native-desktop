@@ -1,22 +1,48 @@
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
+
+import corners from "./icons/mods/corners.svg";
+import scrollbar from "./icons/mods/scrollbar.svg";
+import before from "./previews/compact-before.jpg";
+import after from "./previews/compact-after.jpg";
+import { ModComparison } from "./ModComparison";
 import { Button } from "../ui/button";
 import { ModIcon, ModListing } from "./ModListing";
 import type { SourceMod } from "./sourceClient";
 
-// Distinguish the bundled examples from same-named team mods.
-function artwork(mod: SourceMod) {
-  if (mod.name === "Compact rows" && mod.instructions.startsWith("Show each sidebar thread card"))
-    return "rows";
-  if (mod.name === "Duplicate titles" && mod.instructions.startsWith("Add the project name beside"))
-    return "titles";
-  if (mod.name === "Stay put" && mod.instructions.startsWith("Keep threads in the main list"))
-    return "stay";
-  return "custom";
+// Match the catalog's SHA-256(base + patch). Names and instructions are editable.
+type Artwork = "rows" | "titles" | "stay" | "corners" | "scrollbar" | "custom";
+const visuals = new Map<string, Artwork>([
+  ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
+  ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
+  ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
+  ["2b1921ff44da92ad4e17ca1b60476315ea655d80962b8a141e8cc604dae4a84d", "corners"],
+  ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
+]);
+
+export function modArtwork(mod: SourceMod) {
+  // All illustrated patches are under 4 KiB. Avoid hashing large imports while browsing.
+  if (mod.patch.length > 4096) return "custom";
+  return (
+    visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
+  );
 }
 
-export function T3ModArtwork({ mod }: { readonly mod: SourceMod }) {
-  const kind = artwork(mod);
+export function T3ModComparison({ name }: { name: string }) {
+  return <ModComparison name={name} before={before} after={after} viewBox="0 108 510 408" />;
+}
+
+export function T3ModArtwork({ kind }: { kind: Artwork }) {
+  if (kind === "corners" || kind === "scrollbar")
+    return (
+      <img
+        alt=""
+        className="size-11 shrink-0 rounded-xl shadow-xs"
+        src={kind === "corners" ? corners : scrollbar}
+      />
+    );
   if (kind === "stay") return <ModIcon id="stay" />;
   if (kind === "custom") {
     return (
@@ -90,25 +116,27 @@ export function InstalledMod() {
 export function T3ModCard({
   mod,
   installed,
+  showPreview = true,
   onSelect,
 }: {
   readonly mod: SourceMod;
   readonly installed: boolean;
+  readonly showPreview?: boolean;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
-  const kind = artwork(mod);
+  const kind = modArtwork(mod);
   const summary =
     kind === "rows"
       ? gt("Fit each thread on one line.")
       : kind === "titles"
         ? gt("Tell matching threads apart by project.")
         : mod.instructions;
-  return (
+  const listing = (
     <ModListing
       name={mod.name}
       summary={summary}
-      icon={<T3ModArtwork mod={mod} />}
+      icon={<T3ModArtwork kind={kind} />}
       onSelect={onSelect}
       action={
         installed ? (
@@ -126,6 +154,13 @@ export function T3ModCard({
         )
       }
     />
+  );
+  if (kind !== "rows" || !showPreview) return listing;
+  return (
+    <div className="col-span-full min-w-0 pb-3">
+      {listing}
+      <T3ModComparison name={mod.name} />
+    </div>
   );
 }
 

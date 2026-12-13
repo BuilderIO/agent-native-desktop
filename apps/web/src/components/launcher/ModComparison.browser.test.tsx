@@ -1,0 +1,54 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import { T3ModCard, T3ModComparison } from "./T3ModCard";
+
+it("lets the drawer compare the same threads with the keyboard and shows both at Store width", async () => {
+  const comparison = (width: number) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ width }}>
+        <T3ModComparison name="Compact rows" />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(comparison(320));
+  const before = screen.getByRole("button", { name: "Before" });
+  const after = screen.getByRole("button", { name: "After" });
+  await expect.element(after).toHaveAttribute("aria-pressed", "true");
+  await after.click();
+  await userEvent.keyboard("{ArrowLeft}{Enter}");
+  await expect.element(before).toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByRole("img", { name: "Compact rows · Before" })).toBeVisible();
+  await screen.rerender(comparison(680));
+  await expect.element(screen.getByRole("img", { name: "Compact rows · After" })).toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "Compact rows · Before" })).toBeVisible();
+  await expect.element(after).not.toBeInTheDocument();
+});
+
+it("never illustrates a different patch with a copied name and instructions", async () => {
+  const select = vi.fn();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <T3ModCard
+        installed={false}
+        onSelect={select}
+        mod={{
+          version: 1,
+          app: "t3",
+          base: "38bf07b48706076ac2138b0cb508312acc2feb15",
+          name: "Compact rows",
+          instructions: "Show each sidebar thread card on a single line.",
+          patch: "+different",
+        }}
+      />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByText("Show each sidebar thread card on a single line."))
+    .toBeVisible();
+  await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Get Compact rows" }).click();
+  expect(select).toHaveBeenCalledOnce();
+});
