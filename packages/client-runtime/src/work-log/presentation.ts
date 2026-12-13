@@ -236,6 +236,8 @@ export function proactiveFeedItemIdFromToolItem(item: {
 
 export function workEntryAppTool(entry: WorkLogPresentationEntry) {
   const item = entry.structuredPayload;
+  const type = item?.type ?? entry.itemType;
+  if (type === "approval_request" || type === "user_input_request") return null;
   return describeAppTool(
     item?.type === "dynamic_tool" ? (item.toolName ?? item.title) : workEntryToolName(entry),
     workEntryToolInput(entry),

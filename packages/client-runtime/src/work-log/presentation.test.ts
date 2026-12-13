@@ -33,6 +33,14 @@ describe("workspace app tool groups", () => {
     },
   });
 
+  it.each(["approval_request", "user_input_request"] as const)(
+    "keeps a %s with an app tool title out of app activity summaries",
+    (itemType) => {
+      const entry = appEntry("calendar", "t3-code_agent_native_app_call");
+      expect(workEntryAppTool({ ...entry, itemType })).toBeNull();
+    },
+  );
+
   it.each([
     ["calendar", "manage-event", "create", "Calendar · Created event"],
     ["calendar", "manage-event", "update", "Calendar · Updated event"],

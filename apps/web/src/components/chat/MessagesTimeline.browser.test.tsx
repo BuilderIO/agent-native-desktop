@@ -2384,6 +2384,8 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   const source = fixture.visibleTurnItems[4]!;
   if (source.item.type !== "dynamic_tool") throw new Error("Expected fixture tool");
   const sourceItem = source.item;
+  // A provider can title an approval with the app tool name, but it is not a tool call.
+  const { toolName: _toolName, input: _input, output: _output, ...approvalBase } = sourceItem;
   const commandRequest = RuntimeRequestId.make("command-approval");
   const appRequest = RuntimeRequestId.make("app-approval");
   const approvals: PendingApproval[] = [
@@ -2423,9 +2425,10 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
           position: source.position + index + 1,
           sourceItemId: TurnItemId.make(`approval-${index}`),
           item: {
-            ...sourceItem,
+            ...approvalBase,
             id: TurnItemId.make(`approval-${index}`),
             type: "approval_request" as const,
+            title: approval.requestId === appRequest ? "t3-code_agent_native_app_open" : null,
             status: completed ? ("completed" as const) : ("waiting" as const),
             requestId: approval.requestId,
             requestKind: approval.requestKind,
