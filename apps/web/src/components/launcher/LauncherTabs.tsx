@@ -72,6 +72,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
+  const supportsMods = current !== undefined && !isLocalApp(current);
   const drawer = panel === "mods";
   function toggleChat() {
     if (!current) return;
@@ -170,7 +171,7 @@ export function LauncherTabs() {
   return (
     <nav
       aria-label={gt("Open apps")}
-      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-3 wco:pr-(--workspace-native-controls-inset)"
+      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-(--workspace-controls-right)"
     >
       <Button
         size="icon-sm"
@@ -182,48 +183,29 @@ export function LauncherTabs() {
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
-      {current && !isLocalApp(current) ? (
-        <>
-          {current.id !== "t3" || sideChat ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant={chatVisible ? "secondary" : "ghost"}
-                    aria-expanded={chatVisible}
-                    aria-label={chatVisible ? gt("Hide chat") : gt("Chat")}
-                    onClick={toggleChat}
-                  />
-                }
-              >
-                <MessagesSquareIcon />
-              </TooltipTrigger>
-              <TooltipPopup>
-                {chatVisible
-                  ? gt("Hide chat")
-                  : gt("Chat alongside the editor. Canvas contents are not shared.")}
-              </TooltipPopup>
-            </Tooltip>
-          ) : null}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant={drawer ? "secondary" : "ghost"}
-                  aria-label={gt("Mods")}
-                  aria-expanded={drawer}
-                  onClick={toggleDrawer}
-                />
-              }
-            >
-              <PuzzleIcon />
-            </TooltipTrigger>
-            <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
-          </Tooltip>
-        </>
-      ) : (
+      {supportsMods && (current.id !== "t3" || sideChat) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={chatVisible ? "secondary" : "ghost"}
+                aria-expanded={chatVisible}
+                aria-label={chatVisible ? gt("Hide chat") : gt("Chat")}
+                onClick={toggleChat}
+              />
+            }
+          >
+            <MessagesSquareIcon />
+          </TooltipTrigger>
+          <TooltipPopup>
+            {chatVisible
+              ? gt("Hide chat")
+              : gt("Chat alongside the editor. Canvas contents are not shared.")}
+          </TooltipPopup>
+        </Tooltip>
+      )}
+      {!supportsMods && (
         <Button
           size="icon-sm"
           variant={atChats ? "secondary" : "ghost"}
@@ -259,6 +241,24 @@ export function LauncherTabs() {
         </Button>
       )}
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
+      {supportsMods && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={drawer ? "secondary" : "ghost"}
+                aria-label={gt("Mods")}
+                aria-expanded={drawer}
+                onClick={toggleDrawer}
+              />
+            }
+          >
+            <PuzzleIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
+        </Tooltip>
+      )}
     </nav>
   );
 }

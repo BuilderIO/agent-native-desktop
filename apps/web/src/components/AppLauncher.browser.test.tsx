@@ -128,7 +128,10 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const buttons = bar.element().querySelectorAll("button");
     expect(buttons[0]).toBe(screen.getByRole("button", { name: "Home", exact: true }).element());
     expect(buttons[1]).toBe(chat.element());
-    expect(buttons[2]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 1]).toBe(modsButton.element());
+    const rightEdge = bar.element().getBoundingClientRect().right;
+    const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
+    expect(modsButton.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
     expect(chat.element().textContent).toBe("");
     expect(modsButton.element().textContent).toBe("");
     await modsButton.click();
