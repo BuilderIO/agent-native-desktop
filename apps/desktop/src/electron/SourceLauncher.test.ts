@@ -252,7 +252,7 @@ it("saves a public proposal, then opens the contributor's own GitHub upload", as
   await using app = await fixture(opened);
   const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
   const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx") };
-  const upload = `https://github.com/BuilderIO/agent-native-mods/upload/main/reviewed/t3/${mod.base}`;
+  const upload = `https://github.com/BuilderIO/agent-native/upload/main/community-mods/t3/${mod.base}`;
   desktop.proposalOnly = true;
   desktop.submit.mockResolvedValueOnce(upload);
   try {

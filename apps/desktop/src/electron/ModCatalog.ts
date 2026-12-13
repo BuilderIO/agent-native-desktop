@@ -14,7 +14,9 @@ import {
 } from "./SourceModStore.ts";
 
 // Public by default: contributors never need access to the private review queue.
-const publicRepo = "BuilderIO/agent-native-mods";
+const publicRepo = "BuilderIO/agent-native";
+// Scoped to one directory of the existing public repo, so merges go through its normal review.
+const publicDirectory = "community-mods/t3";
 const privateRepo = "BuilderIO/mod-anything";
 const privateOptIn = "AGENT_NATIVE_PRIVATE_MOD_CATALOG";
 const directory = "reviewed/t3";
@@ -24,6 +26,8 @@ const maxItems = 32;
 type Direction = "next" | "previous";
 type Page = Array<[id: string, size: number]>;
 const cacheName = "reviewed-t3-v1.json";
+// Public listings never share the private catalog cache, so an older private cache is never listed to public users.
+const publicCacheName = "community-t3-v1.json";
 const sha = /^[a-f0-9]{40}$/;
 const access = "Sign in with gh auth login and check your access to the private team catalog.";
 const unpublished = "The public mod catalog is not published yet.";
@@ -107,11 +111,14 @@ export function createModCatalog(
   const privateMode = gh !== undefined || process.env[privateOptIn] === "1";
   const repo = privateMode ? privateRepo : publicRepo;
   const proposalOnly = !local && !privateMode;
+  const root = proposalOnly ? publicDirectory : directory;
   const runGh = gh ?? run;
   const paths = new Map<string, string>();
   const cacheFile =
     gitDir === undefined
-      ? cacheName
+      ? proposalOnly
+        ? publicCacheName
+        : cacheName
       : "reviewed-t3-" + NodeCrypto.createHash("sha256").update(gitDir).digest("hex") + ".json";
   async function fetchPublic(url: string, size = 2 * maxFile) {
     if (process.argv.includes("--agent-native-desktop-smoke"))
@@ -155,7 +162,10 @@ export function createModCatalog(
   }
 
   async function tree(revision: string) {
-    const result = await api(`/git/trees/${revision}?recursive=1`);
+    // The public repo is large: read only the mod directory, with paths relative to it.
+    const result = await api(
+      `/git/trees/${proposalOnly ? `${revision}:${encodeURIComponent(publicDirectory)}` : revision}?recursive=1`,
+    );
     if (!Array.isArray(result?.tree) || result.truncated !== false)
       throw new Error("Could not read the complete team catalog.");
     return result;
@@ -171,7 +181,7 @@ export function createModCatalog(
     if (local) return local.submit(branch, path, content);
     // The contributor sends the exported file from their own GitHub account as a pull request.
     // Nothing is published from here: the mod is listed only if a reviewer merges that pull request.
-    if (proposalOnly) return `https://github.com/${repo}/upload/main/${directory}/${mod.base}`;
+    if (proposalOnly) return `https://github.com/${repo}/upload/main/${root}/${mod.base}`;
     await requireCatalog();
     const unconfirmed = new Error(
       `Could not confirm a pull request. Check branch ${branch} and existing submissions in ${repo}.`,
@@ -335,10 +345,11 @@ export function createModCatalog(
         file.size > maxFile
       )
         continue;
-      const match = /^reviewed\/t3\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(file.path);
-      if (!match || (match[1] && match[1] !== t3Guest.revision)) continue;
+      const full = proposalOnly ? `${root}/${file.path}` : file.path;
+      const match = /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full);
+      if (!match || !full.startsWith(`${root}/`) || (match[1] && match[1] !== t3Guest.revision)) continue;
       (match[1] ? current : legacy).set(objectId(file.sha), file.size);
-      paths.set(file.sha, file.path);
+      paths.set(file.sha, full);
     }
 
     // Prefer versioned entries. A large archive of unversioned mods must not hide new ones.
