@@ -6,6 +6,8 @@ export interface NativeOpenAppDeps {
   /** A settings or other modal route is covering the app host, so it must be dismissed. */
   readonly modalOpen: boolean;
   readonly dismissModal: () => void;
+  /** Releases the launcher editor tab and its side chat so the app that opens is not shown beside them. */
+  readonly releaseEditor: () => void;
   readonly openApp: (entry: ShellAppEntry) => void;
   readonly openAppSettings: (entry: ShellAppEntry) => void;
   readonly closeApp: () => void;
@@ -28,17 +30,20 @@ export function handleNativeOpenApp(appId: string, deps: NativeOpenAppDeps): voi
   if (appId === "voice-settings") {
     const voiceEntry = findEntry(deps, "voice");
     if (!voiceEntry) return;
+    deps.releaseEditor();
     deps.openAppSettings(voiceEntry);
     if (deps.modalOpen) deps.dismissModal();
     return;
   }
   if (appId === "chat") {
+    deps.releaseEditor();
     deps.closeApp();
     deps.dismissModal();
     return;
   }
   const entry = findEntry(deps, appId);
   if (!entry) return;
+  deps.releaseEditor();
   deps.openApp(entry);
   if (deps.modalOpen) deps.dismissModal();
 }

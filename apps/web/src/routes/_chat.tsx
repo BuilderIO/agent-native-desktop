@@ -41,6 +41,7 @@ import { m } from "~/i18n/messages";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { setEditor } from "~/components/launcher/library";
 import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
+import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
 import {
@@ -293,38 +294,32 @@ function ChatRouteLayout() {
     async (request: { requestId: string; appKey: string | null }) => {
       const bridge = window.desktopBridge?.appShortcuts;
       if (!bridge) return;
-      let opened = false;
-      try {
-        const entry = workspaceAppLinkEntries().find(
-          (candidate) => shellAppKey(candidate) === request.appKey,
-        );
-        if (request.appKey === null) await closeWorkspaceApp();
-        else if (entry) {
-          // A launcher editor tab keeps its side chat and panel unless it is released, as a tab click does.
-          setEditor(null);
-          await openWorkspaceApp(entry);
-        }
-        opened = selectedWorkspaceAppKey() === request.appKey;
-        if (opened && modalOpen) {
+      await handleAppShortcutOpen(request, {
+        entries: workspaceAppLinkEntries(),
+        appKeyOf: shellAppKey,
+        releaseEditor: () => setEditor(null),
+        openApp: openWorkspaceApp,
+        closeApp: closeWorkspaceApp,
+        selectedAppKey: selectedWorkspaceAppKey,
+        modalOpen,
+        leaveModal: () => {
           if (shownTarget?.kind === "server")
-            await navigate({
+            return navigate({
               to: "/$environmentId/$threadId",
               params: {
                 environmentId: shownTarget.threadRef.environmentId,
                 threadId: shownTarget.threadRef.threadId,
               },
             });
-          else if (shownTarget?.kind === "draft")
-            await navigate({
+          if (shownTarget?.kind === "draft")
+            return navigate({
               to: "/draft/$draftId",
               params: { draftId: shownTarget.draftId },
             });
-          else await navigate({ to: "/" });
-        }
-      } catch {
-        opened = false;
-      }
-      await bridge.acknowledgeOpen({ ...request, opened }).catch(() => {});
+          return navigate({ to: "/" });
+        },
+        acknowledge: (ack) => bridge.acknowledgeOpen(ack),
+      });
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the main-owned shortcut request subscription until route unmount.
@@ -344,6 +339,7 @@ function ChatRouteLayout() {
             (entry) => entry.workspaceId === LABS_WORKSPACE_ID,
           ),
           modalOpen,
+          releaseEditor: () => setEditor(null),
           // The app host is hidden behind a modal route, so showing an app means leaving it.
           dismissModal: () => {
             if (shownTarget?.kind === "server")
