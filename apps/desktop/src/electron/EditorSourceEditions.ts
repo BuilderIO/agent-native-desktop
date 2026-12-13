@@ -673,7 +673,7 @@ export function createEditorSourceEditions(
           const merged = await git(["merge-tree", "--write-tree", upstream, local]).catch(
             (cause) => {
               throw new Error(
-                `Could not merge saved ${spec.name} changes with the update. Check for conflicts.`,
+                `Could not merge saved ${spec.name} changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.`,
                 { cause },
               );
             },
