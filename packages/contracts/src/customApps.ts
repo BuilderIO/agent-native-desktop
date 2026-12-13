@@ -146,6 +146,32 @@ export const CustomAppSaveModResult = Schema.Union([
   Schema.TaggedStruct("Saved", { record: CustomAppRecord }),
 ]);
 export type CustomAppSaveModResult = typeof CustomAppSaveModResult.Type;
+export const CUSTOM_APP_MOD_MAX_BYTES = 512 * 1024;
+const ModContents = Schema.String.check(Schema.isMaxLength(CUSTOM_APP_MOD_MAX_BYTES));
+export const CustomAppTransferModInput = Schema.Union([
+  Schema.TaggedStruct("Export", {
+    appId: CustomAppId,
+    commitSha: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  }),
+  Schema.TaggedStruct("Import", {
+    appId: CustomAppId,
+    contents: ModContents,
+    confirm: Schema.optionalKey(Schema.Struct({ revision: ModReviewRevision })),
+  }),
+]);
+export type CustomAppTransferModInput = typeof CustomAppTransferModInput.Type;
+const modPreview = {
+  name: CustomAppSummary,
+  patch: ModContents,
+  files: Schema.Array(Schema.String),
+  version: ModReviewRevision,
+};
+export const CustomAppTransferModResult = Schema.Union([
+  Schema.TaggedStruct("Exported", { ...modPreview, contents: ModContents }),
+  Schema.TaggedStruct("Review", { ...modPreview, revision: ModReviewRevision }),
+  Schema.TaggedStruct("Installed", { record: CustomAppRecord }),
+]);
+export type CustomAppTransferModResult = typeof CustomAppTransferModResult.Type;
 export const CustomAppSelectInput = Schema.Struct({
   appId: CustomAppId,
   mode: CustomAppMode,
@@ -251,6 +277,7 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsRevert: "customApps.revert",
   customAppsPublish: "customApps.publish",
   customAppsSaveMod: "customApps.saveMod",
+  customAppsTransferMod: "customApps.transferMod",
   customAppsListMods: "customApps.listMods",
   customAppsRevertMod: "customApps.revertMod",
   customAppsGithubAuth: "customApps.githubAuth",

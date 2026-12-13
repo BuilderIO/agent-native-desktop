@@ -350,7 +350,11 @@ const makeLabs = Effect.fn("CustomAppsTest.makeLabs")(function* (base: string, r
   };
 });
 // makeLabs with the app, a mod and the catalog script, cloned blobless where the service keeps it.
-const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string, root: string) {
+const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (
+  base: string,
+  root: string,
+  additionalFiles: Readonly<Record<string, string>> = {},
+) {
   const labs = yield* makeLabs(base, root);
   yield* labs.write("templates/mail-2/app.tsx", "export const app = 1;\n");
   yield* labs.write(
@@ -360,6 +364,7 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (base: string,
   yield* labs.write("mods/mail-triage-lanes/MOD.md", "# mail-triage-lanes\n");
   yield* labs.write("scripts/sync-starter-catalog.ts", "export {};\n");
   yield* labs.write("setups/index.json", "[]\n");
+  for (const [file, content] of Object.entries(additionalFiles)) yield* labs.write(file, content);
   yield* labs.commit("Add mail, a mod and the catalog script");
   yield* labs.git(base, "clone", "--filter=blob:none", "--no-checkout", labs.url, labs.clone);
   yield* labs.git(labs.clone, "config", "--local", "user.name", "Fixture User");
@@ -1024,6 +1029,208 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         );
         expect(fixture.calls.some((c) => c.args[0] === "push")).toBe(false);
       }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("keeps changes outside existing app UI files local to the author", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true });
+      const appId = "mail-2";
+      const file = "templates/mail-2/server/index.ts";
+      const labs = yield* cloneLabs(fixture.base, fixture.root, {
+        [file]: "export const n = 1;\n",
+      });
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare(appId);
+        yield* fixture.fs.writeFileString(
+          fixture.join(fixture.path, file),
+          "export const n = 2;\n",
+        );
+        const review = yield* apps.saveMod({ appId });
+        if (review._tag !== "Review") return yield* Effect.die("Missing review");
+        const saved = yield* apps.saveMod({
+          appId,
+          confirm: { revision: review.revision, summary: "Local server change" },
+        });
+        if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
+        const commitSha = saved.record.build.sha;
+        const result = yield* apps
+          .transferMod({ _tag: "Export", appId, commitSha })
+          .pipe(Effect.flip);
+        expect(result.reason).toBe("mod_scope");
+        expect(yield* labs.git(fixture.path, "rev-parse", "HEAD")).toBe(commitSha);
+        expect(yield* labs.git(fixture.path, "status", "--porcelain")).toBe("");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("transfers a personal mod by review between independent prepared apps", () =>
+    Effect.gen(function* () {
+      const sender = yield* setup({ realGit: true });
+      const recipient = yield* setup({ realGit: true });
+      const { fs, join } = sender;
+      const appId = "mail-2";
+      const name = "Compact inbox";
+      const inbox = "app/components/mail/InboxList.tsx";
+      const file = `templates/${appId}/${inbox}`;
+      const unrelated = `templates/${appId}/app.tsx`;
+      const stock = "export const compactInbox = false;\n";
+      const compact = "export const compactInbox = true;\n";
+      const recipientApp = "export const app = 2;\n";
+      const calendar = "templates/calendar-2/app.tsx";
+      const calendarApp = "export const calendar = 1;\n";
+      const sourceLabs = yield* cloneLabs(sender.base, sender.root, { [file]: stock });
+      const targetLabs = yield* cloneLabs(recipient.base, recipient.root, {
+        [file]: stock,
+        [calendar]: calendarApp,
+      });
+      yield* targetLabs.write(unrelated, recipientApp);
+      yield* targetLabs.commit("Update recipient app independently");
+      const sourceGit = (...args: string[]) => sourceLabs.git(sender.path, ...args);
+      const targetGit = (...args: string[]) => targetLabs.git(recipient.path, ...args);
+      const senderFile = join(sender.path, file);
+      const recipientFile = join(recipient.path, file);
+      const recipientUnrelated = join(recipient.path, unrelated);
+
+      const { bundle, sourceSha } = yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare(appId);
+        yield* fs.writeFileString(senderFile, compact);
+        const review = yield* apps.saveMod({ appId });
+        if (review._tag !== "Review") return yield* Effect.die("Missing save review");
+        const saved = yield* apps.saveMod({
+          appId,
+          confirm: { revision: review.revision, summary: name },
+        });
+        if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
+        const sourceSha = saved.record.build.sha;
+        const bundle = yield* apps.transferMod({ _tag: "Export", appId, commitSha: sourceSha });
+        if (bundle._tag !== "Exported") return yield* Effect.die("Missing export");
+        expect(bundle).toMatchObject({ name, files: [inbox] });
+        expect(bundle.patch).toContain(`-${stock.trim()}`);
+        expect(bundle.patch).toContain(`+${compact.trim()}`);
+        expect(bundle.version).not.toBe("");
+        return { bundle, sourceSha };
+      }).pipe(Effect.provide(sender.layer));
+
+      const input = { _tag: "Import" as const, appId, contents: bundle.contents };
+      const installedSha = yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.prepare(appId);
+        const otherApp = yield* apps.prepare("calendar-2");
+        const before = yield* targetGit("rev-parse", "HEAD");
+        const review = yield* apps.transferMod(input);
+        if (review._tag !== "Review") return yield* Effect.die("Missing import review");
+        expect(review).toMatchObject({
+          name,
+          patch: bundle.patch,
+          files: [inbox],
+          version: bundle.version,
+        });
+        const confirm = { revision: review.revision };
+        expect(
+          (yield* apps
+            .transferMod({ ...input, confirm: { revision: "0".repeat(review.revision.length) } })
+            .pipe(Effect.flip)).reason,
+        ).toBe("mod_changed");
+        expect(
+          (yield* apps.transferMod({ ...input, appId: "calendar-2" }).pipe(Effect.flip)).reason,
+        ).toBe("wrong_app");
+        const tampered = bundle.contents.replace(
+          compact.trim(),
+          "export const compactInbox = null;",
+        );
+        expect(tampered).not.toBe(bundle.contents);
+        expect(
+          (yield* apps.transferMod({ ...input, contents: tampered }).pipe(Effect.flip)).reason,
+        ).toBe("invalid_input");
+        expect(yield* fs.readFileString(join(otherApp.path, calendar))).toBe(calendarApp);
+        expect((yield* apps.status()).apps[appId]?.installedMods ?? []).toEqual([]);
+        expect(yield* fs.readFileString(recipientFile)).toBe(stock);
+        expect(yield* targetGit("rev-parse", "HEAD")).toBe(before);
+        expect(yield* targetGit("status", "--porcelain")).toBe("");
+
+        yield* fs.writeFileString(recipientUnrelated, "staged recipient edit\n");
+        yield* targetGit("add", "--", unrelated);
+        const stagedTree = yield* targetGit("write-tree");
+        yield* fs.writeFileString(recipientUnrelated, "unstaged recipient edit\n");
+        expect((yield* apps.transferMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "dirty",
+        );
+        expect(yield* targetGit("write-tree")).toBe(stagedTree);
+        expect(yield* fs.readFileString(recipientUnrelated)).toBe("unstaged recipient edit\n");
+        expect(yield* fs.readFileString(recipientFile)).toBe(stock);
+        expect(yield* targetGit("rev-parse", "HEAD")).toBe(before);
+        yield* targetGit("restore", "--source=HEAD", "--staged", "--worktree", "--", unrelated);
+
+        const hooks = join(recipient.base, "recipient-hooks");
+        yield* fs.makeDirectory(hooks);
+        yield* targetGit("config", "--local", "core.hooksPath", hooks);
+        const hook = join(hooks, "pre-commit");
+        yield* fs.writeFileString(hook, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+        expect((yield* apps.transferMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "command",
+        );
+        expect(yield* targetGit("status", "--porcelain")).toBe("");
+        expect(yield* fs.readFileString(recipientFile)).toBe(stock);
+        expect(yield* targetGit("rev-parse", "HEAD")).toBe(before);
+        yield* fs.remove(hook);
+        yield* targetGit("commit", "--allow-empty", "-m", "Independent change");
+        const nextHead = yield* targetGit("rev-parse", "HEAD");
+        expect((yield* apps.transferMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
+          "mod_changed",
+        );
+        const renewed = yield* apps.transferMod(input);
+        if (renewed._tag !== "Review") return yield* Effect.die("Missing new import review");
+        expect(renewed.version).toBe(bundle.version);
+        expect(renewed.revision).not.toBe(confirm.revision);
+        const installed = yield* apps.transferMod({
+          ...input,
+          confirm: { revision: renewed.revision },
+        });
+        if (installed._tag !== "Installed") return yield* Effect.die("Missing installation");
+        const installedSha = installed.record.build.sha;
+        expect(installedSha).not.toBe(sourceSha);
+        expect(installed.record.installedMods).toEqual([
+          expect.objectContaining({
+            id: expect.stringMatching(/^personal\//),
+            commitSha: installedSha,
+          }),
+        ]);
+        expect(yield* targetGit("rev-parse", "HEAD^")).toBe(nextHead);
+        const copy = yield* apps.transferMod({ _tag: "Export", appId, commitSha: installedSha });
+        if (copy._tag !== "Exported") return yield* Effect.die("Missing recipient export");
+        expect(copy.contents).toBe(bundle.contents);
+        expect(yield* fs.readFileString(recipientFile)).toBe(compact);
+        expect(yield* fs.readFileString(recipientUnrelated)).toBe(recipientApp);
+        expect(yield* targetGit("status", "--porcelain")).toBe("");
+        return installedSha;
+      }).pipe(Effect.provide(recipient.layer));
+
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        expect((yield* apps.status()).apps[appId]?.installedMods?.[0]?.commitSha).toBe(
+          installedSha,
+        );
+        yield* apps.prepare(appId);
+        expect((yield* apps.transferMod(input).pipe(Effect.flip)).reason).toBe("invalid_input");
+        expect(yield* targetGit("rev-parse", "HEAD")).toBe(installedSha);
+        yield* apps.revertMod(appId, installedSha);
+        expect((yield* apps.status()).apps[appId]?.installedMods ?? []).toEqual([]);
+        expect(yield* fs.readFileString(recipientFile)).toBe(stock);
+        expect(yield* fs.readFileString(recipientUnrelated)).toBe(recipientApp);
+        expect(yield* targetGit("status", "--porcelain")).toBe("");
+        expect(
+          (yield* apps
+            .transferMod({ _tag: "Export", appId, commitSha: installedSha })
+            .pipe(Effect.flip)).reason,
+        ).toBe("invalid_input");
+      }).pipe(Effect.provide(recipient.layer));
+
+      expect(yield* sourceGit("rev-parse", "HEAD")).toBe(sourceSha);
+      expect(yield* fs.readFileString(senderFile)).toBe(compact);
+      expect(yield* sourceGit("status", "--porcelain")).toBe("");
     }),
   );
 

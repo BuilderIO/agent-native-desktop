@@ -64,6 +64,7 @@ import {
   revertCustomApp,
   revertCustomAppMod,
 } from "./customAppsState";
+import { ModTransferItem } from "./ModTransfer";
 import { SaveAsModItem } from "./SaveAsModItem";
 
 function DisabledReason({ reason, children }: { reason: string | null; children: ReactNode }) {
@@ -197,6 +198,7 @@ export function CustomAppMenu({
     entry &&
     appId ? (
     <CustomAppVersionSubmenu
+      key={`${environmentId}:${appId}`}
       environmentId={environmentId}
       appId={appId}
       appName={entry.displayName}
@@ -237,6 +239,7 @@ function CustomAppVersionSubmenu({
   const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
   const [accessUnreadable, setAccessUnreadable] = useState(false);
   const hasLabsAccess = github?.labsAccess === "allowed";
+  const canTransferMods = saveAsModAvailable(appId, record, hasLabsAccess);
   const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);
   const awaitingSignIn = open && deviceCode !== null && github?.signedIn !== true;
   const refreshGithub = useEffectEvent(async () => {
@@ -453,14 +456,22 @@ function CustomAppVersionSubmenu({
             onBusy={setBusy}
           />
         ) : null}
-        {saveAsModAvailable(appId, record, hasLabsAccess) ? (
-          <SaveAsModItem
-            key={appId}
-            environmentId={environmentId}
-            appId={appId}
-            disabled={unavailable}
-            appName={appName}
-          />
+        {canTransferMods ? (
+          <>
+            <SaveAsModItem
+              key={appId}
+              environmentId={environmentId}
+              appId={appId}
+              disabled={unavailable}
+              appName={appName}
+            />
+            <ModTransferItem
+              environmentId={environmentId}
+              appId={appId}
+              appName={appName}
+              disabled={unavailable}
+            />
+          </>
         ) : null}
         {hasLabsAccess && record ? (
           <>
@@ -487,22 +498,47 @@ function CustomAppVersionSubmenu({
             <MenuGroupLabel>
               <T>Installed plugins</T>
             </MenuGroupLabel>
-            {record.installedMods.map((mod) => (
-              <MenuItem
-                key={mod.commitSha}
-                disabled={unavailable || !canRevertMod}
-                onClick={() => void removeMod(installedModLabel(appId, mod), mod.commitSha)}
-              >
-                <span className="flex w-full items-center justify-between gap-3">
-                  <span className={cn("truncate text-xs", !isPersonalMod(mod) && "font-mono")}>
-                    {installedModLabel(appId, mod)}
+            {record.installedMods.map((mod) => {
+              const label = installedModLabel(appId, mod);
+              const remove = () => void removeMod(label, mod.commitSha);
+              if (canTransferMods && isPersonalMod(mod)) {
+                return (
+                  <MenuSub key={mod.commitSha}>
+                    <MenuSubTrigger disabled={unavailable}>
+                      <span className="truncate text-xs">{label}</span>
+                    </MenuSubTrigger>
+                    <MenuSubPopup>
+                      <ModTransferItem
+                        environmentId={environmentId}
+                        appId={appId}
+                        appName={appName}
+                        commitSha={mod.commitSha}
+                        disabled={unavailable}
+                      />
+                      <MenuItem disabled={unavailable || !canRevertMod} onClick={remove}>
+                        <T>Remove</T>
+                      </MenuItem>
+                    </MenuSubPopup>
+                  </MenuSub>
+                );
+              }
+              return (
+                <MenuItem
+                  key={mod.commitSha}
+                  disabled={unavailable || !canRevertMod}
+                  onClick={remove}
+                >
+                  <span className="flex w-full items-center justify-between gap-3">
+                    <span className={cn("truncate text-xs", !isPersonalMod(mod) && "font-mono")}>
+                      {label}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      <T>Remove</T>
+                    </span>
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    <T>Remove</T>
-                  </span>
-                </span>
-              </MenuItem>
-            ))}
+                </MenuItem>
+              );
+            })}
           </MenuGroup>
         ) : null}
         {hasLabsAccess && menu.conflicts.length > 0 ? (

@@ -12,6 +12,8 @@ import {
   CustomAppPublishInput,
   CustomAppSaveModInput,
   CustomAppSaveModResult,
+  CustomAppTransferModInput,
+  CustomAppTransferModResult,
   CustomAppPrepareInput,
   CustomAppPrepareResult,
   CustomAppRecord,
@@ -66,6 +68,11 @@ export const customAppsRpcs = [
   Rpc.make(methods.customAppsSaveMod, {
     payload: CustomAppSaveModInput,
     success: CustomAppSaveModResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsTransferMod, {
+    payload: CustomAppTransferModInput,
+    success: CustomAppTransferModResult,
     error,
   }),
   Rpc.make(methods.customAppsListMods, {
