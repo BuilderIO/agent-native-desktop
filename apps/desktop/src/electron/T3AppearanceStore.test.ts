@@ -12,6 +12,7 @@ import {
   t3Appearance,
 } from "./T3Appearance.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
+import { readDrafts, saveDrafts, t3Drafts } from "./T3Drafts.ts";
 
 it("restores the independent guest theme on pop-out, including a change made while docked", () => {
   const values = new Map([
@@ -71,6 +72,14 @@ function guest(port: number) {
     save(text: string, frame = contents.mainFrame) {
       contents.ipc.emit(saveAppearance, { senderFrame: frame }, text);
     },
+    readDrafts(frame = contents.mainFrame) {
+      const event = { senderFrame: frame, returnValue: undefined };
+      contents.ipc.emit(readDrafts, event);
+      return event.returnValue;
+    },
+    saveDrafts(text: string, frame = contents.mainFrame) {
+      contents.ipc.emit(saveDrafts, { senderFrame: frame }, text);
+    },
   };
 }
 
@@ -119,6 +128,144 @@ it("keeps completed setup through preview, server replacement and cold restart",
   const other = guest(6000);
   await other.bind(createT3AppearanceStore(separate));
   expect(other.read()).toBeNull();
+});
+
+it("recovers only unsent text in the original T3 profile and forgets a cleared draft", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-view-"));
+  const profile = NodePath.join(temp.path, "profile");
+  await NodeFSP.mkdir(profile);
+  const store = createT3AppearanceStore(temp.path);
+  const first = guest(4100);
+  await first.bind(store);
+  const id = "d12d33e1-75c7-4318-b0f5-7aa6daccedac";
+  const route = "/draft/" + id;
+  const thread = {
+    threadId: "scratch-thread",
+    environmentId: "local",
+    projectId: "p1",
+    logicalProjectKey: "local:p1",
+    createdAt: "2026-12-11T00:00:00.000Z",
+    envMode: "local",
+    runtimeMode: "full-access",
+    promotedTo: null,
+  };
+  const saved = (prompt: string) =>
+    JSON.stringify({
+      path: route,
+      store: {
+        version: 9,
+        state: {
+          draftsByThreadKey: {
+            [id]: {
+              prompt,
+              attachments: [{ id: "excluded" }],
+              files: [{ name: "excluded" }],
+              activeProvider: "excluded",
+            },
+            "queued-edit:local:existing:run": { prompt: "excluded" },
+            "local:existing": {
+              prompt: "Existing conversation",
+              attachments: [],
+              interactionMode: "plan",
+            },
+            "local:sent": { prompt: "", attachments: [] },
+          },
+          draftThreadsByThreadKey: { [id]: thread },
+          logicalProjectDraftThreadKeyByLogicalProjectKey: { "local:p1": id },
+          stickyActiveProvider: "excluded",
+        },
+      },
+    });
+  first.saveDrafts(saved("Keep this thought"));
+  first.saveDrafts(saved("wrong frame"), { ...first.contents.mainFrame });
+  const second = guest(4101);
+  await second.bind(store);
+  expect(second.readDrafts()).toEqual(expect.stringContaining("Keep this thought"));
+  first.saveDrafts(saved("old port"));
+  expect(first.readDrafts()).toBeNull();
+  second.saveDrafts("invalid");
+  second.saveDrafts(JSON.stringify({ store: { version: 10, state: { draftsByThreadKey: {} } } }));
+  second.saveDrafts(" ".repeat(1_048_577));
+  await store.drain();
+  const freshStore = createT3AppearanceStore(temp.path);
+  const cold = guest(4102);
+  await cold.bind(freshStore);
+  const raw = cold.readDrafts();
+  expect(raw).toEqual(second.readDrafts());
+  expect(raw).not.toContain("excluded");
+  expect(raw).not.toContain("full-access");
+  const data = JSON.parse(String(raw));
+  expect(data.path).toBe(route);
+  expect(data.store.state.draftThreadsByThreadKey[id]).toMatchObject({
+    projectId: "p1",
+    environmentSelection: "manual",
+    runtimeMode: "approval-required",
+  });
+  expect(data.store.state.logicalProjectDraftThreadKeyByLogicalProjectKey).toEqual({
+    "local:p1": id,
+  });
+  expect(data.store.state.draftsByThreadKey[id]).toEqual({
+    prompt: "Keep this thought",
+    runtimeMode: "approval-required",
+    attachments: [],
+  });
+  expect(data.store.state.draftsByThreadKey["local:existing"]).toMatchObject({
+    prompt: "Existing conversation",
+    interactionMode: "plan",
+  });
+  expect(data.store.state.draftsByThreadKey["local:sent"]).toBeUndefined();
+  const file = NodePath.join(profile, "launcher-drafts.json");
+  expect((await NodeFSP.stat(file)).mode & 0o077).toBe(0);
+  const other = guest(4102);
+  await other.bind(
+    createT3AppearanceStore(await NodeFSP.mkdtemp(NodePath.join(temp.path, "other-"))),
+  );
+  expect(other.readDrafts()).toBeNull();
+  cold.saveDrafts(
+    JSON.stringify({ path: route, store: { version: 9, state: { draftsByThreadKey: {} } } }),
+  );
+  await freshStore.drain();
+  expect(await NodeFSP.readdir(profile)).toEqual([]);
+  const reopened = guest(4103);
+  await reopened.bind(createT3AppearanceStore(temp.path));
+  expect(reopened.readDrafts()).toBeNull();
+});
+
+it("restores a route only for the matching local draft without reviving a checkout or a sent draft", () => {
+  const id = "c6515d10-a916-429a-936e-aabff397ad36";
+  const thread = {
+    threadId: "t1",
+    environmentId: "local",
+    projectId: "p1",
+    logicalProjectKey: "local:p1",
+    createdAt: "2026-12-11T00:00:00.000Z",
+    envMode: "local",
+  };
+  function restore(metadata: unknown, path = "/draft/" + id) {
+    return t3Drafts({
+      path,
+      store: {
+        version: 9,
+        state: {
+          draftsByThreadKey: { [id]: { prompt: "My next message" } },
+          draftThreadsByThreadKey: { [id]: metadata },
+        },
+      },
+    });
+  }
+  for (const route of ["/settings", "/draft/" + id + "?q=1", "/draft/other"]) {
+    expect(JSON.parse(String(restore(thread, route))).path).toBeNull();
+  }
+  expect(restore(undefined)).toBeNull();
+  for (const extra of [
+    { promotedTo: { threadId: "existing" } },
+    { envMode: "worktree" },
+    { worktreePath: "other" },
+    { checkoutPullRequest: 42 },
+    { worktreeRepositories: ["other"] },
+  ]) {
+    expect(restore({ ...thread, ...extra })).toBeNull();
+  }
 });
 
 it("ignores unreadable settings and creates a fresh file only after a valid update", async () => {

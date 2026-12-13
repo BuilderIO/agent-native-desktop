@@ -3,7 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { createT3View } from "./T3View.ts";
 import { hostAppearance } from "./T3Appearance.ts";
 
-const mocks = vi.hoisted(() => {
+const mocks = await vi.hoisted(async () => {
+  const { EventEmitter } = await import("node:events");
   const report = vi.fn();
   class Window {
     static fromWebContents = () => owner;
@@ -38,17 +39,19 @@ const mocks = vi.hoisted(() => {
     setBounds(rect: Electron.Rectangle) {
       this.bounds = rect;
     }
-    webContents = {
-      on: vi.fn(),
+    private readonly events = new EventEmitter();
+    webContents = Object.assign(this.events, {
       send: vi.fn(),
       setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
       session: { fetch },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(),
       focus: vi.fn(),
-      close: vi.fn(),
+      close: vi.fn((): void => {
+        this.events.emit("destroyed");
+      }),
       isDestroyed: () => false,
-    };
+    });
   }
   const electron = {
     BrowserWindow: Window,
@@ -160,12 +163,34 @@ it("keeps one live guest across standalone activation, zoomed embedding and moda
   expect(view?.webContents.loadURL.mock.calls).toEqual([["http://127.0.0.1:4000"]]);
 });
 
+it("lets the previous T3 document finish its draft write before binding the next edition", async () => {
+  const bind = vi.fn(async () => {});
+  const t3 = createT3View({ bind });
+  t3.bounds(owner, rect);
+  await t3.load(url);
+  const [old] = mocks.owner.contentView.children;
+  old!.webContents.close.mockImplementationOnce(() => {});
+  const next = t3.load(url.replace("4000", "4001"));
+  const boundBeforeClose = bind.mock.calls.length;
+  old!.webContents.emit("destroyed");
+  await next;
+  await t3.dispose();
+  expect(old!.webContents.close).toHaveBeenCalledWith({ waitForBeforeUnload: true });
+  expect(boundBeforeClose).toBe(1);
+  expect(bind).toHaveBeenCalledTimes(2);
+});
+
 it("keeps the new guest when an older pairing fails and hides credentials in failures", async () => {
   using t3 = setup();
   const pending = Promise.withResolvers<Response>();
-  mocks.fetch.mockReturnValueOnce(pending.promise);
+  const started = Promise.withResolvers<void>();
+  mocks.fetch.mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  });
   t3.bounds(owner, rect);
   const original = t3.load(url);
+  await started.promise;
   await t3.load(url.replace("4000", "4001"));
   pending.reject(new Error(url));
   await expect(original).rejects.toThrow(/^Unable to open local T3\.$/);
@@ -173,6 +198,19 @@ it("keeps the new guest when an older pairing fails and hides credentials in fai
   expect(view?.webContents.loadURL.mock.calls).toEqual([["http://127.0.0.1:4001"]]);
   t3.dispose();
   expect(mocks.owner.contentView.children.size).toBe(0);
+});
+
+it("keeps the current document available if it cannot finish closing for a replacement", async () => {
+  using t3 = setup();
+  t3.bounds(owner, rect);
+  await t3.load(url);
+  const [old] = mocks.owner.contentView.children;
+  old!.webContents.close.mockImplementationOnce(() => {
+    old!.webContents.emit("will-prevent-unload");
+  });
+  await expect(t3.load(url.replace("4000", "4001"))).rejects.toThrow();
+  expect([...mocks.owner.contentView.children]).toEqual([old]);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
 it("rejects untrusted pairing targets and prevents non-web popup launches", async () => {
