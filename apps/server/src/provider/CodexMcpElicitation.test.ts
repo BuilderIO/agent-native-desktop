@@ -69,6 +69,46 @@ describe("Codex MCP elicitation approvals", () => {
     });
   });
 
+  it("shows the workspace action without copying its arguments or changing approval options", () => {
+    const tool = {
+      ...request,
+      serverName: "t3-code",
+      message: 'Allow the t3-code MCP server to run tool "agent_native_app_call"?',
+      requestedSchema: { type: "object", properties: {} },
+      _meta: {
+        codex_approval_kind: "mcp_tool_call",
+        tool_name: "agent_native_app_call",
+        tool_params: {
+          app: "calendar",
+          tool: "list-calendar-events",
+          arguments: { query: "private meeting" },
+        },
+        persist: ["session", "always"],
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    const other = describeMcpElicitation({ ...tool, serverName: "other" });
+    NodeAssert.equal(other.appName, "calendar");
+    NodeAssert.ok(!("reason" in other));
+    NodeAssert.deepStrictEqual(describeMcpElicitation(tool), {
+      ...other,
+      reason: "list-calendar-events",
+    });
+    NodeAssert.deepStrictEqual(toMcpElicitationResponse(tool, "accept"), {
+      action: "accept",
+      content: {},
+    });
+    for (const meta of [
+      { ...tool._meta, tool_name: "some_other_tool" },
+      { ...tool._meta, codex_approval_kind: "unrelated" },
+      ...["", "send\nApprove", "a".repeat(129), { nested: "private" }].map((action) => ({
+        ...tool._meta,
+        tool_params: { app: "calendar", tool: action },
+      })),
+    ]) {
+      NodeAssert.deepStrictEqual(describeMcpElicitation({ ...tool, _meta: meta }), other);
+    }
+  });
+
   it("supports boolean permanent-approval fields", () => {
     const booleanRequest = {
       ...request,

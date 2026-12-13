@@ -53,6 +53,13 @@ const McpElicitationForm = Schema.Struct({
   required: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 });
 const isMcpElicitationMetadata = Schema.is(McpElicitationMetadata);
+const isWorkspaceCall = Schema.is(
+  Schema.Struct({
+    codex_approval_kind: Schema.Literal("mcp_tool_call"),
+    tool_name: Schema.Literal("agent_native_app_call"),
+    tool_params: Schema.Struct({ tool: Schema.String }),
+  }),
+);
 const isMcpElicitationForm = Schema.is(McpElicitationForm);
 
 type McpElicitationPersistenceDecision = Extract<
@@ -114,7 +121,11 @@ function isMcpElicitationPersistenceField(
 
 export function describeMcpElicitation(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
-): { readonly appName: string; readonly options: ReadonlyArray<ProviderApprovalOption> } {
+): {
+  readonly appName: string;
+  readonly reason?: string;
+  readonly options: ReadonlyArray<ProviderApprovalOption>;
+} {
   const metadata = isMcpElicitationMetadata(payload._meta) ? payload._meta : undefined;
   const appName =
     metadata?.app_name ??
@@ -149,8 +160,14 @@ export function describeMcpElicitation(
     }
   }
 
+  // The generic tool name hides the requested action. Keep its arguments out of approval history.
+  const action =
+    payload.mode === "form" && payload.serverName === "t3-code" && isWorkspaceCall(payload._meta)
+      ? payload._meta.tool_params.tool
+      : undefined;
   return {
     appName,
+    ...(action && /^[a-zA-Z0-9_-]{1,128}$/.test(action) ? { reason: action } : {}),
     options: [
       { decision: "cancel", label: "Cancel" },
       { decision: "decline", label: "Decline" },
