@@ -44,7 +44,7 @@ import {
   type LocalApp,
   localPackage,
   packageTab,
-  previousPackage,
+  packageHistory,
   restorePackage,
   preferences,
   recordLaunch,
@@ -168,29 +168,53 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   const gt = useGT();
   const { busy, tabs } = useLibrary();
   const running = !!packageTab(tabs, app.id);
-  const [previous, setPrevious] = useState<string | null>();
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof packageHistory>> | null>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the retained archive from desktop after an install, update or restore.
   useEffect(() => {
-    if (previous !== undefined) return;
+    if (history !== undefined) return;
     let current = true;
-    void previousPackage(app).then(
-      (version) => {
-        if (current) setPrevious(version);
+    void packageHistory(app).then(
+      (result) => {
+        if (current) setHistory(result);
       },
       () => {
-        if (current) setPrevious(null);
+        if (current) setHistory(null);
       },
     );
     return () => {
       current = false;
     };
-  }, [app, previous]);
-  if (previous === null)
+  }, [app, history]);
+  if (history === null)
     return (
-      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setPrevious(undefined)}>
+      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setHistory(undefined)}>
         {gt("Retry version history")}
       </Button>
     );
+  if (history?.mismatch || history?.rollbackBlockedReason) {
+    return (
+      <div role="status" className="flex w-full items-start gap-2 text-xs text-muted-foreground">
+        <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+        <div className="space-y-1">
+          {history.mismatch && history.sourceVersion ? (
+            <p>
+              {!running && history.sourceVersion === app.web?.version
+                ? gt(
+                    "Package {version} and custom build {sourceVersion} differ. Use Check now to reactivate your custom build or review your edits in Mods.",
+                    { version: history.version, sourceVersion: history.sourceVersion },
+                  )
+                : gt(
+                    "Package {version} and custom build {sourceVersion} differ. Your custom build is inactive. Open Mods to review your edits.",
+                    { version: history.version, sourceVersion: history.sourceVersion },
+                  )}
+            </p>
+          ) : null}
+          {history.rollbackBlockedReason ? <p>{history.rollbackBlockedReason}</p> : null}
+        </div>
+      </div>
+    );
+  }
+  const previous = history?.previousVersion;
   if (!previous) return null;
   if (running)
     return (
@@ -201,15 +225,20 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   async function confirm(version: string) {
     if (
       await requestConfirmDialog(
-        gt(
-          "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
-          { name: app.name, version },
-        ),
+        history?.sourceVersion
+          ? gt(
+              "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
+              { name: app.name, version },
+            )
+          : gt(
+              "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
+              { name: app.name, version },
+            ),
         { variant: "default" },
       )
     ) {
-      await restorePackage(app, version);
-      setPrevious(undefined);
+      await restorePackage(app, version, history?.sourceVersion);
+      setHistory(undefined);
     }
   }
   return (
@@ -343,7 +372,10 @@ function Updates() {
             {isT3 ? (
               <SourceUpdate />
             ) : (
-              <PackageRestore key={saved.version + ":" + saved.checkedAt} app={app} />
+              <PackageRestore
+                key={saved.version + ":" + saved.checkedAt + ":" + !!running}
+                app={app}
+              />
             )}
           </section>
         );

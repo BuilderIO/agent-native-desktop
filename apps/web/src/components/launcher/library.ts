@@ -15,6 +15,8 @@ type Runtime = {
     previousVersion?: string;
     canRollback: boolean;
     skippedSha256?: string;
+    sourceVersion?: string;
+    rollbackBlockedReason?: string;
   }>;
   rollback?(id: string): Promise<Edition>;
   remove(id: string): Promise<void>;
@@ -411,11 +413,18 @@ export function packageTab(tabs: readonly Tab[], id: string) {
   return tabs.find((tab) => tab.app.id === id || (id === "photocraft" && tab.photo));
 }
 
-export async function previousPackage(app: ArtcraftApp) {
+export async function packageHistory(app: ArtcraftApp) {
   if (!app.web || !runtime?.status || !runtime.rollback) return;
   const { id } = app;
   const before = session.library.installed[id];
-  const { version, previousVersion, canRollback, skippedSha256 } = await runtime.status(id);
+  const {
+    version,
+    previousVersion,
+    canRollback,
+    skippedSha256,
+    sourceVersion,
+    rollbackBlockedReason,
+  } = await runtime.status(id);
   const { library } = session;
   const saved = library.installed[id];
   if (
@@ -435,11 +444,23 @@ export async function previousPackage(app: ArtcraftApp) {
     }
     return;
   }
-  if (!canRollback || !previousVersion?.trim() || previousVersion.trim() === version) return;
-  return previousVersion;
+  const mismatch = !!sourceVersion && sourceVersion !== version;
+  const restorable =
+    canRollback &&
+    !rollbackBlockedReason &&
+    !mismatch &&
+    previousVersion?.trim() &&
+    previousVersion.trim() !== version;
+  return {
+    version,
+    sourceVersion,
+    mismatch,
+    rollbackBlockedReason,
+    previousVersion: restorable ? previousVersion : undefined,
+  };
 }
 
-export async function restorePackage(app: ArtcraftApp, version: string) {
+export async function restorePackage(app: ArtcraftApp, version: string, sourceVersion?: string) {
   const { id } = app;
   if (
     !version ||
@@ -453,7 +474,17 @@ export async function restorePackage(app: ArtcraftApp, version: string) {
   patch({ busy: id, error: "" });
   try {
     // A check can finish while the confirmation dialog is open.
-    if ((await previousPackage(app)) !== version || packageTab(session.tabs, id)) {
+    const history = await packageHistory(app);
+    if (history?.rollbackBlockedReason || history?.mismatch) {
+      // The confirmation closes and Updates refreshes the inline recovery instructions.
+      patch({ busy: null });
+      return;
+    }
+    if (
+      history?.previousVersion !== version ||
+      history.sourceVersion !== sourceVersion ||
+      packageTab(session.tabs, id)
+    ) {
       patch({ busy: null, error: m(msg("The available version changed. Check Updates again.")) });
       return;
     }
