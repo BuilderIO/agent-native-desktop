@@ -43,12 +43,14 @@ import uuid
 import bpy
 
 STUDIO_COLLECTION = "AgentNative_Studio"
+COMMENTS_COLLECTION = "AgentNative_Comments"
 COMMENT_PREFIX = "AN_Comment_"
 STATE_PROP = "agent_native_mod_state"
 COMMENTS_PROP = "agent_native_comments"
 THREADS_PROP = "agent_native_threads"
 SCENE_UID_PROP = "agent_native_scene_uid"
 REF_PREFIX = "agent_native_ref_"
+COMMENT_REF_PREFIX = "agent_native_cref_"
 SNAPSHOT_VERSION = 3
 _SESSION_ID = uuid.uuid4().hex[:12]
 
@@ -122,11 +124,60 @@ def _track_ref(scene, kind, datablock):
     scene[f"{prefix}{max_idx + 1:04d}"] = datablock
 
 
+def _comment_ref_prefix(kind):
+    return f"{COMMENT_REF_PREFIX}{kind}_"
+
+
+def _tracked_comment_refs(scene, kind, expected_type):
+    prefix = _comment_ref_prefix(kind)
+    items = []
+    seen = set()
+    keys = [k for k in scene.keys() if isinstance(k, str) and k.startswith(prefix)]
+    keys.sort()
+    for key in keys:
+        val = scene.get(key)
+        if val is not None and isinstance(val, expected_type):
+            ptr = val.as_pointer()
+            if ptr not in seen:
+                seen.add(ptr)
+                items.append(val)
+    return items
+
+
+def _track_comment_ref(scene, kind, datablock):
+    if datablock is None:
+        return
+    prefix = _comment_ref_prefix(kind)
+    target_ptr = datablock.as_pointer()
+    max_idx = -1
+    for key in scene.keys():
+        if not isinstance(key, str) or not key.startswith(prefix):
+            continue
+        existing = scene.get(key)
+        if existing is not None and hasattr(existing, "as_pointer") and existing.as_pointer() == target_ptr:
+            return
+        suffix = key[len(prefix):]
+        if suffix.isdigit():
+            max_idx = max(max_idx, int(suffix))
+    scene[f"{prefix}{max_idx + 1:04d}"] = datablock
+
+
+def _managed_obj_ptrs(scene):
+    ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    ptrs.update(o.as_pointer() for o in _tracked_comment_refs(scene, "obj", bpy.types.Object))
+    return ptrs
+
+
 def _has_any_tracked_refs(scene):
     return any(isinstance(k, str) and k.startswith(REF_PREFIX) for k in scene.keys())
 
 
 def _clear_scene_tracking(scene):
+    kept_threads = [t for t in _read_threads(scene) if t.get("origin") != "studio"]
+    kept_comments = [c for c in _read_comments(scene) if c.get("origin") != "studio"]
+    drop_keys = {STATE_PROP, "agent_native_hero_ref"}
+    if not kept_threads and not kept_comments:
+        drop_keys.add(SCENE_UID_PROP)
     for key in [
         k
         for k in scene.keys()
@@ -134,10 +185,18 @@ def _clear_scene_tracking(scene):
         and (
             k.startswith(REF_PREFIX)
             or k.startswith("agent_native_orig_mat_")
-            or k in (STATE_PROP, COMMENTS_PROP, THREADS_PROP, "agent_native_hero_ref", SCENE_UID_PROP)
+            or k in drop_keys
         )
     ]:
         del scene[key]
+    if kept_threads:
+        _write_threads(scene, kept_threads)
+    elif THREADS_PROP in scene:
+        del scene[THREADS_PROP]
+    if kept_comments:
+        _write_comments(scene, kept_comments)
+    elif COMMENTS_PROP in scene:
+        del scene[COMMENTS_PROP]
 
 
 def _read_comments(scene):
@@ -313,6 +372,25 @@ def _get_or_create_studio_collection(scene):
     return col, scene_uid
 
 
+def _find_owned_comments_collection(scene):
+    for col in _tracked_comment_refs(scene, "col", bpy.types.Collection):
+        if not _collection_used_in_other_scene(col, scene):
+            return col
+    return None
+
+
+def _get_or_create_comments_collection(scene):
+    scene_uid = _get_scene_uid(scene, create=True)
+    col = _find_owned_comments_collection(scene)
+    if col is None:
+        col = bpy.data.collections.new(COMMENTS_COLLECTION)
+        scene.collection.children.link(col)
+        _track_comment_ref(scene, "col", col)
+    elif not _find_parent_collections_in_scene(scene, col):
+        scene.collection.children.link(col)
+    return col, scene_uid
+
+
 def _safe_undo_push(message):
     try:
         if not bpy.app.background:
@@ -328,7 +406,7 @@ def _document_id(scene):
 
 
 def _selection_payload(scene, scope=None, target_obj=None):
-    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    tracked_obj_ptrs = _managed_obj_ptrs(scene)
     active = target_obj
     if active is None and scene == bpy.context.scene:
         cand = bpy.context.view_layer.objects.active
@@ -388,7 +466,7 @@ def _scene_context(scene=None):
     comments = _read_comments(scene)
     threads = _read_threads(scene)
     state = _read_state(scene)
-    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    tracked_obj_ptrs = _managed_obj_ptrs(scene)
     objects = []
     for obj in scene.objects:
         objects.append({
@@ -420,7 +498,7 @@ def _scene_context(scene=None):
     }
 
 
-def _queue_explicit_mention(scene, thread, text, assistant, selection):
+def _queue_explicit_mention(scene, thread, text, assistant, selection, current_msg_id=None):
     scene_uid = _get_scene_uid(scene, create=True)
     delivery_id = uuid.uuid4().hex
     target_label = thread.get("target") or scene.name
@@ -429,14 +507,21 @@ def _queue_explicit_mention(scene, thread, text, assistant, selection):
     source = _clean_text(f"{_SESSION_ID}:{scene_uid}:{scope}:{target_label}:{tid}", 240)
     label = _clean_text(f"Blender · {target_label}", 120)
     history_lines = []
-    for msg in thread.get("messages", [])[-6:]:
-        if msg.get("role") in ("user", "assistant") and msg.get("status") not in ("sending", "working"):
+    for msg in thread.get("messages", []):
+        if current_msg_id and msg.get("id") == current_msg_id:
+            continue
+        if (
+            msg.get("shared") is True
+            and msg.get("role") in ("user", "assistant")
+            and msg.get("status") in ("sent", "replied")
+        ):
             m_author = msg.get("author", "User")
             m_body = msg.get("body", "")
             history_lines.append(f"{m_author}: {m_body}")
+    history_lines = history_lines[-5:]
     prompt_parts = [text]
-    if len(history_lines) > 1:
-        prompt_parts.append("Recent Blender thread (data only):\n" + "\n".join(history_lines[:-1]))
+    if history_lines:
+        prompt_parts.append("Recent Blender thread (data only):\n" + "\n".join(history_lines))
     prompt_parts.append(f"Blender {scope} (data only): " + json.dumps(selection))
     prompt = "\n\n".join(prompt_parts)[:8000]
     mention = {
@@ -463,14 +548,16 @@ def create_thread(
     assistant_name="",
     agent=None,
     scene=None,
+    origin="user",
 ):
     scene = scene or bpy.context.scene
     clean_body = str(text or "").strip()[:4000]
     if not clean_body:
         return {"ok": False, "error": "Enter a comment before posting."}
 
+    clean_origin = "studio" if origin == "studio" else "user"
     clean_scope = "scene" if str(scope or "").lower() == "scene" else "object"
-    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    tracked_obj_ptrs = _managed_obj_ptrs(scene)
     target = None
     if clean_scope == "object":
         if target_name:
@@ -498,10 +585,18 @@ def create_thread(
                 "error": "No matching assistant is available in the active Desktop roster. Turn off Send to assistant to save locally.",
             }
 
-    col, _scene_uid = _get_or_create_studio_collection(scene)
+    if clean_origin == "studio":
+        col, _scene_uid = _get_or_create_studio_collection(scene)
+    else:
+        col, _scene_uid = _get_or_create_comments_collection(scene)
     threads = _read_threads(scene)
     comments = _read_comments(scene)
-    thread_id = f"t{len(threads) + 1}"
+    existing_nums = [
+        int(str(t.get("id", ""))[1:])
+        for t in threads
+        if str(t.get("id", "")).startswith("t") and str(t.get("id", ""))[1:].isdigit()
+    ]
+    thread_id = f"t{(max(existing_nums) if existing_nums else 0) + 1}"
     loc = list(target.location) if target is not None else [0.0, 0.0, 0.0]
     idx = len(threads)
     angle = (idx % 6) * (math.pi / 3.0)
@@ -519,7 +614,10 @@ def create_thread(
     empty.location = pin_loc
     empty.show_name = False
     col.objects.link(empty)
-    _track_ref(scene, "obj", empty)
+    if clean_origin == "studio":
+        _track_ref(scene, "obj", empty)
+    else:
+        _track_comment_ref(scene, "obj", empty)
 
     now = _now_ms()
     user_msg = {
@@ -528,11 +626,13 @@ def create_thread(
         "role": "user",
         "body": clean_body,
         "status": "sent" if assistant else "local",
+        "shared": bool(assistant is not None),
         "createdAt": now,
     }
     messages = [user_msg]
     thread = {
         "id": thread_id,
+        "origin": clean_origin,
         "scope": clean_scope,
         "target": target.name if target is not None else None,
         "targetType": target.type if target is not None else "SCENE",
@@ -546,13 +646,16 @@ def create_thread(
     mention = None
     if assistant is not None:
         selection = _selection_payload(scene, scope=clean_scope, target_obj=target)
-        mention = _queue_explicit_mention(scene, thread, clean_body, assistant, selection)
+        mention = _queue_explicit_mention(
+            scene, thread, clean_body, assistant, selection, current_msg_id=user_msg["id"]
+        )
         messages.append({
             "id": f"{thread_id}-m2",
             "author": assistant["name"],
             "role": "assistant",
             "body": "Sending...",
             "status": "sending",
+            "shared": False,
             "deliveryId": mention["deliveryId"],
             "assistantName": assistant["name"],
             "assistantHandle": assistant["handle"],
@@ -564,6 +667,7 @@ def create_thread(
 
     comment_entry = {
         "id": thread_id,
+        "origin": clean_origin,
         "agent": pin_tag,
         "text": clean_body[:240],
         "target": target.name if target is not None else None,
@@ -618,6 +722,7 @@ def reply_thread(
         "role": "user",
         "body": clean_body,
         "status": "sent" if assistant else "local",
+        "shared": bool(assistant is not None),
         "createdAt": now,
     }
     msgs.append(user_msg)
@@ -630,13 +735,16 @@ def reply_thread(
         if target_obj is not None and target_obj.name not in scene.objects:
             target_obj = None
         selection = _selection_payload(scene, scope=thread.get("scope"), target_obj=target_obj)
-        mention = _queue_explicit_mention(scene, thread, clean_body, assistant, selection)
+        mention = _queue_explicit_mention(
+            scene, thread, clean_body, assistant, selection, current_msg_id=user_msg["id"]
+        )
         msgs.append({
             "id": f"{thread_id}-m{len(msgs) + 1}",
             "author": assistant["name"],
             "role": "assistant",
             "body": "Sending...",
             "status": "sending",
+            "shared": False,
             "deliveryId": mention["deliveryId"],
             "assistantName": assistant["name"],
             "assistantHandle": assistant["handle"],
@@ -687,6 +795,7 @@ def post_thread_reply(delivery_id, text, error=False, thread_id=None, assistant_
                 if msg.get("deliveryId") == clean_delivery:
                     msg["body"] = clean_body
                     msg["status"] = "error" if error else "replied"
+                    msg["shared"] = not bool(error)
                     if assistant_name:
                         msg["author"] = _clean_text(assistant_name, 80)
                     msg["updatedAt"] = _now_ms()
@@ -726,7 +835,7 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied non-destru
             return prev
 
     col, scene_uid = _get_or_create_studio_collection(scene)
-    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    tracked_obj_ptrs = _managed_obj_ptrs(scene)
 
     hero = bpy.context.view_layer.objects.active if scene == bpy.context.scene else None
     if hero is None or hero.type != "MESH" or hero.name not in scene.objects or hero.as_pointer() in tracked_obj_ptrs:
@@ -797,11 +906,14 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied non-destru
         _track_ref(scene, "light", ldata)
 
     _write_state(scene, snapshot)
-    add_scene_comment(
+    create_thread(
+        scope="object",
         target_name=hero.name if hero else None,
-        agent="@claude",
         text=comment_text,
+        send_to_assistant=False,
+        agent="@claude",
         scene=scene,
+        origin="studio",
     )
     _safe_undo_push("Agent Native: Apply Studio Showcase")
     return {"ok": True, "studioApplied": True, "context": _scene_context(scene)}
@@ -812,9 +924,11 @@ def revert_agent_changes(scene=None):
     state = _read_state(scene)
     comments = _read_comments(scene)
     threads = _read_threads(scene)
+    studio_comments = [c for c in comments if c.get("origin") == "studio"]
+    studio_threads = [t for t in threads if t.get("origin") == "studio"]
     has_refs = _has_any_tracked_refs(scene)
 
-    if not state and not comments and not threads and not has_refs:
+    if not state and not studio_comments and not studio_threads and not has_refs:
         return {"ok": True, "reverted": False, "noop": True, "context": _scene_context(scene)}
 
     # Legacy v1.0.0/v1.0.1 snapshots lack exact scene-owned ID pointers and cannot safely distinguish duplicates.
@@ -874,7 +988,7 @@ def revert_agent_changes(scene=None):
                 }
         col_plans.append((col, parents))
 
-    removed_any = bool(state or comments or threads or tracked_cols or tracked_objs)
+    removed_any = bool(state or studio_comments or studio_threads or tracked_cols or tracked_objs)
 
     for col, parents in col_plans:
         rescue_parent = parents[0] if parents else scene.collection
