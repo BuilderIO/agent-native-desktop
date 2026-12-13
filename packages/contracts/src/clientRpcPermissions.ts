@@ -27,6 +27,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.customAppsRevert]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsPublish]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsSaveMod]: AuthSourceControlWriteScope,
+  [WS_METHODS.customAppsTransferMod]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsRevertMod]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsGithubSignIn]: AuthSourceControlWriteScope,
   [WS_METHODS.workspaceAppHostSubscribe]: AuthPreviewOperateScope,

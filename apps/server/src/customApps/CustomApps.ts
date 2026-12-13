@@ -1,4 +1,5 @@
 import {
+  CUSTOM_APP_MOD_MAX_BYTES,
   CuratedModRecipe,
   CustomAppError,
   CustomAppId,
@@ -8,6 +9,7 @@ import {
   CustomAppRecord,
   CustomAppRevertModInput,
   CustomAppSaveModInput,
+  CustomAppTransferModInput,
   type CustomAppForkResult,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
@@ -21,6 +23,7 @@ import {
   type CustomAppSaveModResult,
   type CustomAppShareModResult,
   type CustomAppStatusResult,
+  type CustomAppTransferModResult,
   type InstalledMod,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -66,6 +69,35 @@ const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
 const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeSaveMod = Schema.decodeEffect(CustomAppSaveModInput);
+const decodeTransfer = Schema.decodeEffect(CustomAppTransferModInput);
+const PersonalMod = Schema.Struct({
+  format: Schema.Literal("workspace-mod-v1"),
+  appId: CustomAppId,
+  id: Schema.String.check(
+    Schema.isPattern(/^personal\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/),
+  ),
+  name: CustomAppPublishInput.fields.summary,
+  patch: Schema.String,
+  version: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+});
+const decodePersonalMod = Schema.decodeEffect(Schema.fromJsonString(PersonalMod), {
+  onExcessProperty: "error",
+});
+const encodePersonalMod = Schema.encodeEffect(Schema.fromJsonString(PersonalMod));
+// Review exactly the patch Git computes, including full pre- and post-image IDs.
+// No local diff drivers, rename heuristics or colour escapes in a portable file.
+const patchArgs = [
+  "diff",
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-renames",
+  "--full-index",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+  "--diff-algorithm=myers",
+  "--unified=3",
+];
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
 const decodeInstallMod = Schema.decodeEffect(CustomAppInstallModInput);
 const CuratedModManifest = Schema.Struct({
@@ -135,6 +167,9 @@ export class CustomApps extends Context.Service<
     readonly saveMod: (
       input: CustomAppSaveModInput,
     ) => Effect.Effect<CustomAppSaveModResult, CustomAppError>;
+    readonly transferMod: (
+      input: CustomAppTransferModInput,
+    ) => Effect.Effect<CustomAppTransferModResult, CustomAppError>;
     readonly listMods: (appId?: string) => Effect.Effect<CustomAppModsListResult, CustomAppError>;
     readonly installMod: (
       appId: string,
@@ -922,6 +957,161 @@ const make = Effect.gen(function* () {
     Effect.scoped,
     lock.withPermit,
   );
+  // Only a normal, already tracked UI file is portable. Inspect the resulting
+  // Git tree, not path strings claimed by a package or parsed out of patch text.
+  const describeChanges = Effect.fn("CustomApps.describeChanges")(function* (
+    appId: string,
+    base: string,
+    target: string,
+  ) {
+    const operation = "inspect mod";
+    const invalid = () => new CustomAppError({ operation, reason: "mod_scope" });
+    const path = worktree(appId);
+    const raw = yield* git(
+      ["diff", "--raw", "--no-renames", "-z", base, target, "--"],
+      path,
+      operation,
+    );
+    if (raw.stdoutTruncated || raw.stdoutInvalidUtf8 || !raw.stdout) return yield* invalid();
+    const fields = raw.stdout.split("\0");
+    const files: string[] = [];
+    const prefix = "templates/" + appId + "/";
+    for (let i = 0; i < fields.length - 1; i += 2) {
+      const file = fields[i + 1];
+      if (
+        !/^:100644 100644 [a-f0-9]+ [a-f0-9]+ M$/.test(fields[i]!) ||
+        !file?.startsWith(prefix + "app/") ||
+        !/^app\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:tsx?|css)$/.test(
+          file.slice(prefix.length),
+        )
+      )
+        return yield* invalid();
+      files.push(file.slice(prefix.length));
+    }
+    const diff = yield* git([...patchArgs, base, target, "--"], path, operation);
+    if (
+      diff.stdoutInvalidUtf8 ||
+      diff.stdoutTruncated ||
+      !diff.stdout ||
+      /^Binary files /m.test(diff.stdout) ||
+      /[^\P{Cc}\t\n]|\p{Bidi_Control}/u.test(diff.stdout)
+    )
+      return yield* invalid();
+    return { files, patch: diff.stdout };
+  });
+  const transferMod = Effect.fn("CustomApps.transferMod")(
+    function* (input: CustomAppTransferModInput) {
+      const operation = "transfer mod";
+      const invalid = () => new CustomAppError({ operation, reason: "invalid_input" });
+      const changed = () => new CustomAppError({ operation, reason: "mod_changed" });
+      const request = yield* decodeTransfer(input).pipe(Effect.mapError(invalid));
+      const { appId } = request;
+      const record = yield* requireRecord(appId);
+      if (!previews.running().has(appId))
+        return yield* new CustomAppError({ operation, reason: "build_not_ready" });
+      yield* requireLabsAccess(operation);
+      yield* checkBranch(appId, record.branch);
+      const path = worktree(appId);
+      const mods = yield* refreshInstalledMods(appId);
+      if (!mods) return yield* changed();
+      const bytes = (text: string) => new TextEncoder().encode(text);
+      const fingerprint = (...parts: string[]) =>
+        io(
+          operation,
+          digest.digest(Digest.sha256, bytes(parts.join("\0"))).pipe(Effect.map(Hex.encode)),
+        );
+      if (request._tag === "Export") {
+        const { commitSha } = request;
+        const mod = mods.find((entry) => entry.commitSha === commitSha);
+        const prefix = "custom(" + appId + "): ";
+        if (!mod?.subject.startsWith(prefix)) return yield* invalid();
+        const parents = (yield* git(
+          ["log", "-1", "--format=%P", commitSha],
+          path,
+          operation,
+        )).stdout.trim();
+        if (!/^[a-f0-9]{40}$/.test(parents)) return yield* invalid();
+        const name = mod.subject.slice(prefix.length);
+        const { files, patch } = yield* describeChanges(appId, parents, commitSha);
+        const version = yield* fingerprint(appId, mod.id, name, patch);
+        const contents = yield* encodePersonalMod({
+          format: "workspace-mod-v1",
+          appId,
+          id: mod.id,
+          name,
+          patch,
+          version,
+        }).pipe(Effect.mapError(invalid));
+        if (bytes(contents).byteLength > CUSTOM_APP_MOD_MAX_BYTES) return yield* invalid();
+        return { _tag: "Exported" as const, contents, name, patch, files, version };
+      }
+      const { contents, confirm } = request;
+      if (bytes(contents).byteLength > CUSTOM_APP_MOD_MAX_BYTES) return yield* invalid();
+      const pkg = yield* decodePersonalMod(contents).pipe(Effect.mapError(invalid));
+      if (pkg.appId !== appId) return yield* new CustomAppError({ operation, reason: "wrong_app" });
+      const { id, name, version, patch } = pkg;
+      if (
+        (yield* fingerprint(appId, id, name, patch)) !== version ||
+        mods.some((entry) => entry.id === id)
+      )
+        return yield* invalid();
+      const head = (yield* git(["rev-parse", "HEAD"], path, operation)).stdout.trim();
+      const verifyTarget = Effect.fnUntraced(function* () {
+        yield* checkBranch(appId, record.branch);
+        if ((yield* git(["rev-parse", "HEAD"], path, operation)).stdout.trim() !== head)
+          return yield* changed();
+        const status = yield* git(
+          ["status", "--porcelain=v1", "--untracked-files=all", "-z"],
+          path,
+          operation,
+        );
+        if (status.stdout || status.stdoutInvalidUtf8 || status.stdoutTruncated)
+          return yield* new CustomAppError({ operation, reason: "dirty" });
+        for (const ref of ["MERGE_HEAD", "REVERT_HEAD", "CHERRY_PICK_HEAD"]) {
+          if (
+            (yield* git(["rev-parse", "--verify", "--quiet", ref], path, operation, [0, 1]))
+              .code === 0
+          )
+            return yield* new CustomAppError({ operation, reason: "dirty" });
+        }
+      });
+      yield* verifyTarget();
+      const temp = yield* io(operation, fs.makeTempDirectoryScoped({ prefix: "mod-import-" }));
+      const patchFile = join(temp, "change.patch");
+      const stage = (args: readonly string[]) =>
+        run("git", args, path, operation, [0], join(temp, "index"));
+      yield* io(operation, fs.writeFileString(patchFile, patch));
+      yield* stage(["read-tree", head]);
+      yield* stage(["apply", "--cached", "--whitespace=nowarn", "--", patchFile]).pipe(
+        Effect.mapError(changed),
+      );
+      const tree = (yield* stage(["write-tree"])).stdout.trim();
+      const preview = yield* describeChanges(appId, head, tree);
+      if (preview.patch !== patch) return yield* changed();
+      const revision = yield* fingerprint(path, appId, record.branch, head, tree, version);
+      if (!confirm) return { _tag: "Review" as const, name, version, ...preview, revision };
+      if (revision !== confirm.revision) return yield* changed();
+      // A failed hook must not apply the patch to the running app. Commit only
+      // the reviewed index, then carry that change into a still-clean checkout.
+      const instance = yield* random.uuidV4();
+      yield* verifyTarget();
+      yield* stage([
+        "commit",
+        "-m",
+        buildCustomCommitMessage(appId, name, id),
+        "--trailer",
+        "Mod-Instance: " + instance,
+      ]);
+      const committed = yield* git(["log", "-1", "--format=%T %P"], path, operation);
+      if (committed.stdout.trim() !== tree + " " + head) return yield* changed();
+      yield* git(["read-tree", "-m", "-u", head, tree], path, operation);
+      const installed = yield* refreshInstalledMods(appId);
+      if (installed?.[0]?.id !== id) return yield* changed();
+      return { _tag: "Installed" as const, record: yield* saveLocalCommit(appId, record) };
+    },
+    Effect.scoped,
+    lock.withPermit,
+  );
   const publish = Effect.fn("CustomApps.publish")(function* (
     appId: string,
     summary: string,
@@ -1478,6 +1668,7 @@ const make = Effect.gen(function* () {
     stop,
     publish: withEditing(publish),
     saveMod: withEditing(saveMod),
+    transferMod: withEditing(transferMod),
     listMods,
     installMod: withEditing(installMod),
     revertMod: withEditing(revertMod),

@@ -21,6 +21,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.customAppsRevert]: "customApps",
   [WS_METHODS.customAppsPublish]: "customApps",
   [WS_METHODS.customAppsSaveMod]: "customApps",
+  [WS_METHODS.customAppsTransferMod]: "customApps",
   [WS_METHODS.customAppsListMods]: "customApps",
   [WS_METHODS.customAppsRevertMod]: "customApps",
   [WS_METHODS.customAppsGithubAuth]: "customApps",
