@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and mock bridges to verify containment and v1.0.1 safety.
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and mock bridges to verify containment and v1.0.2 safety.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -99,7 +99,7 @@ describe("BlenderApp production default-off containment", () => {
     await NodeFSP.mkdir(launcherDir, { recursive: true });
     await NodeFSP.writeFile(
       NodePath.join(launcherDir, "state.json"),
-      JSON.stringify({ modEnabled: true, source: "system", version: "5.3.1" }),
+      JSON.stringify({ modEnabled: true, modVersion: "1.0.1", source: "system", version: "5.3.1" }),
     );
     const legacyScript = activeModScriptPath(launcherDir);
     await NodeFSP.mkdir(NodePath.dirname(legacyScript), { recursive: true });
@@ -214,14 +214,14 @@ describe("BlenderApp production default-off containment", () => {
   });
 });
 
-describe("BlenderApp opt-in v1.0.1 safe repair preview", () => {
+describe("BlenderApp opt-in v1.0.2 safe repair preview", () => {
   it("stays default off on legacy state.json, cleans stale bridges, and rejects previously running legacy 1.0.0 instances", async () => {
     const root = await makeTempDir();
     const launcherDir = NodePath.join(root, "launcher-blender");
     const systemApp = NodePath.join(root, "SystemApps", "Blender.app");
     await createFakeBlenderBundle(systemApp, "5.3.1");
 
-    // Legacy 0.2.862 state.json without modVersion must NOT auto-enable v1.0.1.
+    // Legacy 0.2.862 state.json without modVersion must NOT auto-enable v1.0.2.
     await NodeFSP.mkdir(NodePath.join(launcherDir, "runtime"), { recursive: true });
     await NodeFSP.writeFile(
       NodePath.join(launcherDir, "state.json"),
@@ -278,7 +278,7 @@ describe("BlenderApp opt-in v1.0.1 safe repair preview", () => {
         }),
       );
       expect((await blender.status()).running).toBe(false);
-      await expect(blender.action("revert_changes")).rejects.toThrow(/verified v1\.0\.1/);
+      await expect(blender.action("revert_changes")).rejects.toThrow(/verified v1\.0\.2/);
       expect(legacyBridge.received).toHaveLength(0);
 
       // Even if bridge.json claims 1.0.1, a live /health reporting 1.0.0 blocks /action completely.
@@ -292,14 +292,14 @@ describe("BlenderApp opt-in v1.0.1 safe repair preview", () => {
         }),
       );
       expect((await blender.status()).running).toBe(false);
-      await expect(blender.action("apply_studio_showcase")).rejects.toThrow(/verified v1\.0\.1/);
+      await expect(blender.action("apply_studio_showcase")).rejects.toThrow(/verified v1\.0\.2/);
       expect(legacyBridge.received.every((entry) => entry.url === "/health")).toBe(true);
     } finally {
       await legacyBridge.close();
     }
   });
 
-  it("writes bytecode-safe v1.0.1 script on opt-in, sends only unregister_only on disable, and never contacts bridge on remove", async () => {
+  it("writes bytecode-safe v1.0.2 script on opt-in, sends only unregister_only on disable, and never contacts bridge on remove", async () => {
     const root = await makeTempDir();
     const launcherDir = NodePath.join(root, "launcher-blender");
     const systemApp = NodePath.join(root, "SystemApps", "Blender.app");
@@ -340,8 +340,9 @@ describe("BlenderApp opt-in v1.0.1 safe repair preview", () => {
         writtenScript.indexOf("import http.server"),
       );
       expect(writtenScript).not.toContain("revert_and_unregister");
+      expect(writtenScript).not.toContain("agent_native_managed");
 
-      // Wire live verified v1.0.1 bridge and test actions + non-mutating disable.
+      // Wire live verified v1.0.2 bridge and test actions + non-mutating disable.
       await NodeFSP.mkdir(NodePath.join(launcherDir, "runtime"), { recursive: true });
       const bridgeFile = NodePath.join(launcherDir, "runtime", "bridge.json");
       await NodeFSP.writeFile(
