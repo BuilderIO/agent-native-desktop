@@ -48,7 +48,8 @@ export function hasWorkspaceGuests(owner?: BrowserWindow): boolean {
   return ownedGuests(owner).length > 0;
 }
 
-function closeGuest(guest: WebContents): Promise<boolean> {
+/** For native owners of an individual guest. Renderer requests must go through closeWorkspaceGuest. */
+export function closeGuest(guest: WebContents): Promise<boolean> {
   const existing = pending.get(guest);
   if (existing) return existing;
   const owner = guests.get(guest);

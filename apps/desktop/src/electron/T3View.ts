@@ -5,6 +5,7 @@ import * as Electron from "electron";
 
 import { LAUNCHER_T3_WINDOW_CHANNEL } from "../ipc/channels.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
+import { closeGuest as closeGuestContents } from "../window/WorkspaceAppClose.ts";
 import { parseWebExternalUrl } from "./ElectronShell.ts";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
 import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
@@ -144,23 +145,34 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     if (guest.view.webContents.getZoomFactor() !== zoom) guest.view.webContents.setZoomFactor(zoom);
   }
 
-  function closeGuest() {
+  async function closeGuest() {
+    const previous = guest;
+    if (!previous) return true;
     detach();
-    if (guest && !guest.view.webContents.isDestroyed()) guest.view.webContents.close();
-    guest = undefined;
+    const contents = previous.view.webContents;
+    // T3 commits its debounced composer in beforeunload. Keep its binding
+    // through pagehide so the final update reaches the profile before a swap.
+    if (!contents.isDestroyed() && !(await closeGuestContents(contents))) {
+      if (!disposed && guest === previous) layout();
+      return false;
+    }
+    if (guest === previous) guest = undefined;
+    return true;
   }
 
   return {
     async load(url: string): Promise<void> {
       if (disposed) throw new Error("T3 view is closed.");
-      if (guest?.url === url && !guest.view.webContents.isDestroyed()) return guest.ready;
       const origin = localAppOrigin(url);
       const parsed = URL.parse(url);
       const credential = new URLSearchParams(parsed?.hash.slice(1)).get("token");
       if (!origin || parsed?.pathname !== "/pair" || !credential)
         throw new Error("Invalid local T3 pairing URL.");
 
-      closeGuest();
+      while (guest) {
+        if (guest.url === url && !guest.view.webContents.isDestroyed()) return guest.ready;
+        if (!(await closeGuest()) || disposed) throw new Error("Unable to close local T3.");
+      }
       const view = createGuest(origin);
       // Chromium resets the guest's zoom when the first document commits.
       function loaded() {
@@ -173,11 +185,11 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       const ready = appearance
         .bind(view.webContents, origin)
         .then(() => {
-          if (view.webContents.isDestroyed()) return;
+          if (guest?.view !== view || view.webContents.isDestroyed()) return;
           return pair(view.webContents, origin, credential);
         })
-        .catch(() => {
-          if (guest?.view === view) closeGuest();
+        .catch(async () => {
+          if (guest?.view === view) await closeGuest();
           throw new Error("Unable to open local T3.");
         });
       guest = { url, view, ready, loaded: false, theme: null };
@@ -229,11 +241,12 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         guest.view.webContents.focus();
       }
     },
-    dispose(): void {
+    dispose() {
       disposed = true;
-      closeGuest();
+      const closing = closeGuest();
       embedded = undefined;
       popup?.destroy();
+      return closing;
     },
   };
 }

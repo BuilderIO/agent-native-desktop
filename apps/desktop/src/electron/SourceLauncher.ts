@@ -147,10 +147,11 @@ export function createSourceLauncher(
   let closeRequested = false;
   async function close() {
     loaded = false;
-    view?.dispose();
+    const closing = view?.dispose();
     view = undefined;
     previewing = false;
-    await Promise.all([host.stop(), appearance.drain()]);
+    await Promise.all([host.stop(), closing]);
+    await appearance.drain();
   }
   async function load(path?: string) {
     if (closeRequested) return;
@@ -329,8 +330,9 @@ export function createSourceLauncher(
     if (action === "catalog") return catalog(mod);
     if (busy && action === "close") {
       closeRequested = true;
-      view?.dispose();
+      const closing = view?.dispose();
       view = undefined;
+      await closing;
       return {};
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
