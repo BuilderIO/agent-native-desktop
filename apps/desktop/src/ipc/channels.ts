@@ -203,3 +203,4 @@ export const HOSTED_WORKSPACES_SYNC_CHANNEL = "desktop:hosted-workspaces-sync";
 export const LAUNCHER_ENSURE_CHANNEL = "desktop:launcher-ensure";
 export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
 export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";
+export const LAUNCHER_T3_WINDOW_CHANNEL = "desktop:launcher-t3-window";

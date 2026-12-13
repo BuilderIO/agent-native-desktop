@@ -88,6 +88,13 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     source: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
+    onT3WindowChange: (listener: (separate: boolean) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, separate: unknown) => {
+        if (launcherOptIn() && typeof separate === "boolean") listener(separate);
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
+    },
     ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
       invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),

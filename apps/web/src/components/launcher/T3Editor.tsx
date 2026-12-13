@@ -20,12 +20,47 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { hasT3Shortcut, source, type SourceMod, type SourceStatus } from "./sourceClient";
-import { selectSourceMod, setEditor, toggleDrawer, useLibrary } from "./library";
+import {
+  hasT3Shortcut,
+  source,
+  subscribeToT3Window,
+  type SourceMod,
+  type SourceStatus,
+} from "./sourceClient";
+import { selectSourceMod, setEditor, t3App, toggleDrawer, useLibrary } from "./library";
+import { AppTile } from "./StoreArt";
 import { InstalledMod, ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { useSourceChat } from "./useSourceChat";
+
+function SeparateWindow() {
+  const gt = useGT();
+  const [failed, setFailed] = useState(false);
+  function move(action: "pop" | "dock") {
+    setFailed(false);
+    void source({ action }).catch(() => setFailed(true));
+  }
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-6 text-center">
+      <AppTile app={t3App} />
+      <h2 className="text-base font-semibold tracking-tight">
+        {gt("{name} is open in another window", { name: t3App.name })}
+      </h2>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="outline" onClick={() => move("pop")}>
+          {gt("Show window")}
+        </Button>
+        <Button onClick={() => move("dock")}>{gt("Move to this tab")}</Button>
+      </div>
+      {failed ? (
+        <p role="alert" className="text-sm text-destructive">
+          {gt("Could not display T3.")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function T3Editor({
   visible,
@@ -38,6 +73,7 @@ export function T3Editor({
 }) {
   const gt = useGT();
   const slot = useRef<HTMLDivElement>(null);
+  const [separate, setSeparate] = useState(false);
   const { requestedMod: selected, sideChat } = useLibrary();
   const chat = useSourceChat();
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
@@ -87,6 +123,7 @@ export function T3Editor({
         setError(gt("Could not display T3.")),
       );
     };
+    const unsubscribe = subscribeToT3Window(setSeparate);
     const stopResize = observeResize(node, layout);
     const overlays = new MutationObserver(layout);
     overlays.observe(document.body, {
@@ -97,6 +134,7 @@ export function T3Editor({
     });
     layout();
     return () => {
+      unsubscribe?.();
       stopResize();
       overlays.disconnect();
       void source({ action: "bounds", rect: null }).catch(() => {});
@@ -337,7 +375,9 @@ export function T3Editor({
   );
   return (
     <div className="absolute inset-0 flex">
-      <div ref={slot} data-t3-slot="" className="min-w-0 flex-1" />
+      <div ref={slot} data-t3-slot="" className="min-w-0 flex-1 overflow-auto">
+        {visible && separate ? <SeparateWindow /> : null}
+      </div>
       {visible && drawer ? (
         <aside className="w-(--launcher-pane) max-w-full shrink-0 overflow-y-auto border-l bg-background text-sm">
           <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-3">
@@ -618,18 +658,20 @@ export function T3Editor({
                             {gt("Import file")}
                           </Button>
                         ) : null}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            void run(gt("Opening window…"), async () => {
-                              await source({ action: "pop" });
-                            })
-                          }
-                        >
-                          <SquareArrowOutUpRightIcon />
-                          {gt("Open in separate window")}
-                        </Button>
+                        {!separate ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              void run(gt("Opening window…"), async () => {
+                                await source({ action: "pop" });
+                              })
+                            }
+                          >
+                            <SquareArrowOutUpRightIcon />
+                            {gt("Open in separate window")}
+                          </Button>
+                        ) : null}
                         {hasT3Shortcut ? (
                           <Button
                             size="sm"
