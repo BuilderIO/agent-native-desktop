@@ -204,9 +204,9 @@ async function install(home: string) {
   const personal = NodePath.join(applications, "Agent-Native.app");
   const alternate = launcher === system ? personal : launcher === personal ? system : undefined;
   // -n passes argv even when Launcher is running. Its profile lock forwards the request.
-  const script = alternate ? installedScript(launcher, alternate) : fixedScript(launcher);
+  let script = alternate ? installedScript(launcher, alternate) : fixedScript(launcher);
   const target = NodePath.join(applications, name);
-  let repair: { original: string; inode: number } | undefined;
+  let repair: { original: string; inode: number; movedFrom?: string } | undefined;
   try {
     await NodeFSP.mkdir(target, { mode: 0o700 });
   } catch (error) {
@@ -217,12 +217,20 @@ async function install(home: string) {
         .then(() => execFile("/usr/bin/osadecompile", [target]))
         .catch(() => undefined);
       const previous = existing?.stdout.trim();
-      if (previous === script || previous === fixedScript(launcher)) {
+      const followsMove =
+        alternate &&
+        previous === installedScript(alternate, launcher) &&
+        (await missing(alternate));
+      if (previous && (previous === script || previous === fixedScript(launcher) || followsMove)) {
         if (!(await missing(NodePath.join(target, "Contents/Resources/Code.icns")))) return target;
-        repair = { original: previous, inode: entry.ino };
-      } else if (alternate && (await missing(alternate))) {
-        if (previous === installedScript(alternate, launcher)) return target;
-        if (previous === fixedScript(alternate)) repair = { original: previous, inode: entry.ino };
+        if (followsMove) script = previous;
+        repair = {
+          original: previous,
+          inode: entry.ino,
+          ...(followsMove && { movedFrom: alternate }),
+        };
+      } else if (alternate && previous === fixedScript(alternate) && (await missing(alternate))) {
+        repair = { original: previous, inode: entry.ino, movedFrom: alternate };
       }
     }
     if (!repair) throw new Error(`A different item already exists at ${target}.`, { cause: error });
@@ -245,7 +253,7 @@ async function install(home: string) {
         throw new Error(`A different item already exists at ${target}.`);
       });
       if (
-        (alternate && repair.original === fixedScript(alternate) && !(await missing(alternate))) ||
+        (repair.movedFrom && !(await missing(repair.movedFrom))) ||
         (await NodeFSP.lstat(target)).ino !== repair.inode
       )
         throw new Error("The installation changed. Try again.");

@@ -341,6 +341,10 @@ it.runIf(process.platform === "darwin")(
     await expect(second.installT3Shortcut()).rejects.toThrow("different item");
     await NodeFSP.rmdir(original);
     expect(await second.installT3Shortcut()).toBe(target);
+    await NodeFSP.rm(target, { recursive: true });
+    await execFile("/usr/bin/osacompile", ["-o", target, "-e", script.stdout.trim()]);
+    expect(await second.installT3Shortcut()).toBe(target);
+    await NodeFSP.access(NodePath.join(target, "Contents/Resources/Code.icns"));
     expect((await execFile("/usr/bin/osadecompile", [target])).stdout).toBe(script.stdout);
     expect(open).not.toHaveBeenCalled();
   },
