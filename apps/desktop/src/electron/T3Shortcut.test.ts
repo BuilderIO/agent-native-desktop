@@ -325,7 +325,11 @@ it.runIf(process.platform === "darwin")(
     expect(script.stdout).toContain(JSON.stringify(NodePath.join(local, "Agent-Native.app")));
     expect(script.stdout).toContain('"/Applications/Agent-Native.app"');
     expect(script.stdout).toContain("/usr/bin/codesign --verify --strict");
+    await NodeFSP.rm(target, { recursive: true });
+    await execFile("/usr/bin/osacompile", ["-o", target, "-e", script.stdout.trim()]);
     expect(await first.installT3Shortcut()).toBe(target);
+    await execFile("/usr/bin/codesign", ["--verify", "--strict", target]);
+    await NodeFSP.access(NodePath.join(target, "Contents/Resources/Code.icns"));
     const second = await installed(root, [flag]);
     const moved = mainWindow();
     const open = vi.fn();
@@ -337,6 +341,10 @@ it.runIf(process.platform === "darwin")(
     await expect(second.installT3Shortcut()).rejects.toThrow("different item");
     await NodeFSP.rmdir(original);
     expect(await second.installT3Shortcut()).toBe(target);
+    await NodeFSP.rm(target, { recursive: true });
+    await execFile("/usr/bin/osacompile", ["-o", target, "-e", script.stdout.trim()]);
+    expect(await second.installT3Shortcut()).toBe(target);
+    await NodeFSP.access(NodePath.join(target, "Contents/Resources/Code.icns"));
     expect((await execFile("/usr/bin/osadecompile", [target])).stdout).toBe(script.stdout);
     expect(open).not.toHaveBeenCalled();
   },
@@ -444,6 +452,13 @@ it.runIf(process.platform === "darwin")(
     expect(concurrent).toBe(target);
     expect(target).toBe(NodePath.join(root, "Applications", "T3 (Agent Native).app"));
     const plist = NodePath.join(target, "Contents/Info.plist");
+    const icon = NodePath.join(target, "Contents/Resources/Code.icns");
+    expect((await NodeFSP.readFile(icon)).subarray(0, 4).toString()).toBe("icns");
+    for (const key of ["CFBundleIconFile", "CFBundleIconName"]) {
+      expect(
+        (await execFile("/usr/bin/plutil", ["-extract", key, "raw", plist])).stdout.trim(),
+      ).toBe("Code");
+    }
     const before = await NodeFSP.stat(plist);
     expect(await installT3Shortcut()).toBe(target);
     expect((await NodeFSP.stat(plist)).ino).toBe(before.ino);

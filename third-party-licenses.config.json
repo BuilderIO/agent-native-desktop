@@ -1,7 +1,7 @@
 {
   "customNotices": [
     {
-      "name": "ArtCraft application icons",
+      "name": "Store artwork (ArtCraft, Excalidraw, Markmap and OpenCut)",
       "bundles": ["desktop", "web"],
       "license": "MIT",
       "sourceUrl": "https://github.com/storytold/craft-launcher/blob/main/ATTRIBUTION.md",
