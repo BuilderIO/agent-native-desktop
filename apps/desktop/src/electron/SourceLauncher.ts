@@ -134,7 +134,8 @@ export function createSourceLauncher(
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const store = createSourceModStore();
-  const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"));
+  const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
+  const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"), gitDir);
   const base = store.list()[0]!.base;
   let reviewed: SourceMod[] | undefined;
   let updating = false;
