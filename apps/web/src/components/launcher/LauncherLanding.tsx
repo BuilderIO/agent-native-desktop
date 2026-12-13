@@ -7,7 +7,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 
-import { useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -20,6 +20,7 @@ export function LauncherLanding() {
   const activeApp = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
   const router = useRouter();
+  const hash = useLocation({ select: (location) => location.hash });
   const gt = useGT();
 
   if (activeApp && mode === "panel") return <NoProjectsHero />;
@@ -40,6 +41,8 @@ export function LauncherLanding() {
     >
       <div className="min-h-0 min-w-0 flex-1">
         <LauncherHome
+          key={hash}
+          {...(hash === "store" || hash === "mods" ? { initialPage: hash } : {})}
           entries={entries}
           onOpenApp={open}
           onOpenMods={() => void router.navigate({ to: "/mods" })}

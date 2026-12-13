@@ -171,3 +171,26 @@ it("persists the replay retry before a slow build starts and clears it on succes
   await test.restart().onOpen(retry);
   expect(retry).not.toHaveBeenCalled();
 });
+
+it("ignores prerelease nightlies when pinned to a stable T3 release", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-stable-"));
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  try {
+    const stable = createT3Updates(root.path, () => now, "0.1.16");
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.17-nightly.20261213.6171"), release("0.1.16")]),
+    );
+    expect(await stable.check()).toEqual({
+      checkedAt: now,
+      available: null,
+      schedule: "weekly",
+    });
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.18-nightly.20261214.1"), release("0.1.17"), release("0.1.16")]),
+    );
+    expect((await stable.check()).available).toBe("0.1.17");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

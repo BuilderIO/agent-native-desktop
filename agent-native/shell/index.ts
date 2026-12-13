@@ -19,6 +19,7 @@ export { BrandWordmark } from "./BrandWordmark";
 export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAppSync.logic";
 export {
+  DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
   type DispatchStarterSetupChange,

@@ -138,3 +138,40 @@ it("never offers legacy canvas overlays to a catalog editor or imported photo", 
   for (const editor of editors) expect(supportsCanvasRecipes(editor.id)).toBe(false);
   expect(supportsCanvasRecipes("photo-copy-1")).toBe(false);
 });
+
+it("never restores an open, changed, missing or failed archive over saved state", async () => {
+  const { ensure, remove, saved } = setup();
+  const status = vi.fn(async () => ({ canRollback: true, previousVersion: "0.19.0" }));
+  const rollback = vi.fn().mockRejectedValue(new Error("Corrupt archive"));
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "figcraft")!;
+  await library.acquire(app, "get", "alignment-grid");
+  const before = saved();
+  await library.restorePackage(app, "0.19.0");
+  library.closeEditor(app.id);
+  await library.restorePackage(app, "0.18.0");
+  status.mockResolvedValueOnce({ canRollback: false, previousVersion: "0.19.0" });
+  await library.restorePackage(app, "0.19.0");
+  expect(rollback).not.toHaveBeenCalled();
+  await library.restorePackage(app, "0.19.0");
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(saved()).toEqual(before);
+  await library.acquire(app, "open");
+  expect(library.activeEditor()).toBe(app.id);
+});
+
+it("protects an open PhotoCraft copy and supports older desktops without rollback", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "photocraft")!;
+  const copy = {
+    app: { ...app, id: "photo-copy-3" },
+    version: "0.24.6",
+    url: "t3code://photocraft.artcraft.invalid/",
+    photo: new File(["a"], "a.png"),
+  };
+  expect(library.packageTab([copy], app.id)).toBe(copy);
+  expect(library.packageTab([copy], "figcraft")).toBeUndefined();
+  expect(await library.previousPackage(app)).toBeUndefined();
+});

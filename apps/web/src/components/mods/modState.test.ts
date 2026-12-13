@@ -1,6 +1,12 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { activeStarterModsByApp, changeModStatus, discoverMods, modStatus } from "./modState";
+import {
+  activeStarterModsByApp,
+  changeModStatus,
+  discoverMods,
+  allowsRemoteActivation,
+  modStatus,
+} from "./modState";
 
 vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
@@ -55,4 +61,21 @@ it("sends each app its own enabled mods and clears paused mods", () => {
     "content-2": ["content-undo-one-change"],
     "mail-2": [],
   });
+});
+
+it("routes Assistant Mentions to Docs and Team Chat only after local opt-in, and clears both on pause", () => {
+  const id = "local-assistant-mentions";
+  const catalog = [{ ...discoverMods("all")[0]!, id, appCatalogId: "dispatch" }];
+  const empty = { enabledStarterMods: [], pausedStarterMods: [] };
+  expect(allowsRemoteActivation(empty, id)).toBe(false);
+  expect(allowsRemoteActivation(empty, "mail-priority-inbox")).toBe(true);
+  const installed = changeModStatus(empty, id, "installed");
+  expect(allowsRemoteActivation(installed, id)).toBe(true);
+  expect(activeStarterModsByApp(installed, catalog)).toEqual({
+    "content-2": [id],
+    "slack-2": [id],
+  });
+  const paused = changeModStatus(installed, id, "paused");
+  expect(allowsRemoteActivation(paused, id)).toBe(false);
+  expect(activeStarterModsByApp(paused, catalog)).toEqual({ "content-2": [], "slack-2": [] });
 });

@@ -16,7 +16,9 @@ import { selectLauncherPage, useLibrary } from "./library";
 export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEvent) => void }) {
   const gt = useGT();
   const home = useNavigateToLauncher();
-  const { page, active } = useLibrary();
+  const { page: chosenPage, active } = useLibrary();
+  const hash = useLocation({ select: (location) => location.hash });
+  const page = hash === "store" || hash === "mods" ? hash : chosenPage;
   const index = useLocation({ select: isLauncherIndex });
   const { isMobile, setOpenMobile } = useSidebar();
   const destinations = [

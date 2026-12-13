@@ -1,4 +1,9 @@
-import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
+import { DISPATCH_STARTER_SETUP_APPS, isDispatchStarterSetupId } from "@agent-native/shell";
+import {
+  ASSISTANT_MENTIONS_MOD,
+  STARTER_MODS,
+  type StarterModOption,
+} from "../onboarding/starterCatalog";
 
 export interface ModState {
   readonly enabledStarterMods: readonly string[];
@@ -22,17 +27,28 @@ export function changeModStatus(
   return { enabledStarterMods: active, pausedStarterMods: paused };
 }
 
+// A team setting cannot enable delivery to a local assistant on this device by itself.
+export function allowsRemoteActivation(state: ModState, id: string) {
+  return id !== ASSISTANT_MENTIONS_MOD || modStatus(state, id) === "installed";
+}
+
 export function discoverMods(appId: string, catalog = STARTER_MODS): readonly StarterModOption[] {
   return catalog.filter((mod) => appId === "all" || mod.appCatalogId === appId);
 }
 
 export function activeStarterModsByApp(
   state: ModState,
+  catalog = STARTER_MODS,
 ): Readonly<Record<string, readonly string[]>> {
   const byApp: Record<string, string[]> = {};
-  for (const mod of STARTER_MODS) {
-    const active = (byApp[mod.appCatalogId] ??= []);
-    if (modStatus(state, mod.id) === "installed") active.push(mod.id);
+  for (const mod of catalog) {
+    const targets = isDispatchStarterSetupId(mod.id)
+      ? DISPATCH_STARTER_SETUP_APPS[mod.id]
+      : [mod.appCatalogId];
+    for (const target of targets) {
+      const active = (byApp[target] ??= []);
+      if (modStatus(state, mod.id) === "installed") active.push(mod.id);
+    }
   }
   return byApp;
 }

@@ -37,6 +37,9 @@ import {
   startLocalApp,
   type LocalApp,
   localPackage,
+  packageTab,
+  previousPackage,
+  restorePackage,
   preferences,
   recordLaunch,
   removeEditor,
@@ -81,6 +84,7 @@ function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
 }
 
 type Props = {
+  readonly initialPage?: import("./library").LauncherPage;
   readonly entries: readonly ShellAppEntry[];
   readonly onOpenApp: (app: ShellAppEntry) => void;
   readonly onOpenMods: () => void;
@@ -130,19 +134,75 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
         <ExternalLinkIcon className="size-3" />
       </a>
     );
-  const action = installed ? gt("Open") : gt("Get");
+  const open = !!installed || (!localPackage(app) && !isNativeApp(app) && app.id !== t3App.id);
+  const action = open ? gt("Open") : gt("Get");
   return (
     <Button
       size="sm-pill"
       variant={installed ? "outline" : "default"}
       disabled={!!busy}
       aria-label={gt("{action} {name}", { action, name: app.name })}
-      onClick={() => void acquire(app, installed ? "open" : "get")}
+      onClick={() => void acquire(app, open ? "open" : "get")}
     >
       {busy === app.id ? gt("Preparing…") : action}
     </Button>
   );
 }
+function PackageRestore({ app }: { app: ArtcraftApp }) {
+  const gt = useGT();
+  const { busy, tabs } = useLibrary();
+  const running = !!packageTab(tabs, app.id);
+  const [previous, setPrevious] = useState<string | null>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the retained archive from desktop after an install, update or restore.
+  useEffect(() => {
+    if (previous !== undefined) return;
+    let current = true;
+    void previousPackage(app).then(
+      (version) => {
+        if (current) setPrevious(version);
+      },
+      () => {
+        if (current) setPrevious(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [app, previous]);
+  if (previous === null)
+    return (
+      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setPrevious(undefined)}>
+        {gt("Retry version history")}
+      </Button>
+    );
+  if (!previous) return null;
+  if (running)
+    return (
+      <span className="text-xs text-muted-foreground">
+        {gt("Close {name} to restore {version}.", { name: app.name, version: previous })}
+      </span>
+    );
+  async function confirm(version: string) {
+    if (
+      await requestConfirmDialog(
+        gt(
+          "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
+          { name: app.name, version },
+        ),
+        { variant: "default" },
+      )
+    ) {
+      await restorePackage(app, version);
+      setPrevious(undefined);
+    }
+  }
+  return (
+    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void confirm(previous)}>
+      {gt("Restore {version}", { version: previous })}
+    </Button>
+  );
+}
+
 function Updates() {
   const { library, busy, tabs } = useLibrary();
   const gt = useGT();
@@ -197,7 +257,7 @@ function Updates() {
         const saved = library.installed[app.id]!;
         const scheduleValue = isT3 ? (upstream.schedule ?? "weekly") : saved.schedule;
         const checkedAt = isT3 ? upstream.checkedAt : saved.checkedAt;
-        const running = tabs.find((t) => t.app.id === app.id);
+        const running = packageTab(tabs, app.id);
         return (
           <section key={app.id} className="flex flex-wrap items-center gap-3 border-b pb-5">
             <AppTile app={app} />
@@ -230,6 +290,7 @@ function Updates() {
             >
               <SelectTrigger
                 size="sm"
+                className="w-auto"
                 aria-label={gt("Check for {name} updates", { name: app.name })}
               >
                 <SelectValue>
@@ -263,7 +324,11 @@ function Updates() {
             >
               {busy === app.id || (isT3 && checking) ? <T>Checking…</T> : <T>Check now</T>}
             </Button>
-            {isT3 ? <SourceUpdate /> : null}
+            {isT3 ? (
+              <SourceUpdate />
+            ) : (
+              <PackageRestore key={saved.version + ":" + saved.checkedAt} app={app} />
+            )}
           </section>
         );
       })}
@@ -274,7 +339,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const { busy, library, tabs } = useLibrary();
   const gt = useGT();
   const installed = library.installed[app.id];
-  const running = tabs.some((t) => t.app.id === app.id);
+  const running = !!packageTab(tabs, app.id);
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
@@ -373,9 +438,9 @@ export function LauncherHome(props: Props) {
   const { visit } = useLibrary();
   return <LauncherPageContent key={visit} {...props} />;
 }
-function LauncherPageContent({ entries, onOpenApp, onOpenMods }: Props) {
+function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
-  const { library, busy, error, active } = useLibrary();
+  const { library, busy, error, active, retry } = useLibrary();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
@@ -415,7 +480,9 @@ function LauncherPageContent({ entries, onOpenApp, onOpenMods }: Props) {
     }
     setCreating(false);
   }
-  const { page } = useLibrary();
+  const preparing = [...editors, ...localApps].find((app) => app.id === busy);
+  const { page: chosenPage } = useLibrary();
+  const page = initialPage ?? chosenPage;
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
@@ -617,6 +684,11 @@ function LauncherPageContent({ entries, onOpenApp, onOpenMods }: Props) {
             >
               <CircleAlertIcon className="size-4 shrink-0" />
               <span className="flex-1">{error}</span>
+              {retry ? (
+                <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
+                  {gt("Retry")}
+                </Button>
+              ) : null}
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -629,9 +701,29 @@ function LauncherPageContent({ entries, onOpenApp, onOpenMods }: Props) {
           ) : null}
           {busy ? (
             <div role="status" className="rounded-lg bg-muted px-4 py-2 text-sm">
-              {gt("Preparing {app}…", {
-                app: [...editors, ...localApps].find((a) => a.id === busy)?.name ?? busy,
-              })}
+              {preparing?.web ? (
+                <details>
+                  <summary className="cursor-pointer">
+                    {gt("Preparing {app}…", { app: preparing.name })}
+                  </summary>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {gt(
+                      "Agent Native checks the download against the pinned release before opening it.",
+                    )}
+                  </p>
+                  <a
+                    href={preparing.source}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs underline"
+                  >
+                    {repo(preparing)} · {preparing.web.version}
+                  </a>
+                  <code className="block break-all text-xs">SHA-256 {preparing.web.sha256}</code>
+                </details>
+              ) : (
+                gt("Preparing {app}…", { app: preparing?.name ?? busy })
+              )}
             </div>
           ) : null}
           {detail ? (

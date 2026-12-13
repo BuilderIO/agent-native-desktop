@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
-// @effect-diagnostics globalDate:off -- Imperative Electron process launch polls local readiness.
-// @effect-diagnostics globalTimers:off -- Imperative Electron process launch polls local readiness.
+// @effect-diagnostics globalDate:off -- Imperative Electron process launch records install timestamps.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -9,12 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
-import {
-  BLENDER_MOD,
-  activeModScriptsRoot,
-  hasActiveBlenderMod,
-  syncBlenderModFiles,
-} from "./BlenderMod.ts";
+import { BLENDER_MOD, purgeBlenderModFiles } from "./BlenderMod.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -32,27 +26,8 @@ export const BLENDER_RELEASE = {
 } as const;
 
 const maxDownloadBytes = 600 * 1024 * 1024;
-
-export interface BlenderBridgeContext {
-  readonly ok: boolean;
-  readonly blenderVersion?: string;
-  readonly modId?: string;
-  readonly modVersion?: string;
-  readonly scene?: string;
-  readonly renderEngine?: string;
-  readonly activeObject?: string | null;
-  readonly selectedObjects?: readonly string[];
-  readonly objectCount?: number;
-  readonly studioApplied?: boolean;
-  readonly commentCount?: number;
-  readonly comments?: ReadonlyArray<{
-    readonly id: string;
-    readonly agent: string;
-    readonly text: string;
-    readonly target?: string | null;
-    readonly markerObject?: string;
-  }>;
-}
+const MOD_DISABLED_MESSAGE =
+  "Blender native mod actions are temporarily disabled while safety verification completes.";
 
 export interface BlenderStatus {
   readonly supported: boolean;
@@ -66,7 +41,7 @@ export interface BlenderStatus {
   readonly modId: string;
   readonly modName: string;
   readonly running: boolean;
-  readonly bridge: BlenderBridgeContext | null;
+  readonly bridge: null;
 }
 
 interface StoredState {
@@ -74,14 +49,6 @@ interface StoredState {
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
-}
-
-interface BridgeDescriptor {
-  readonly pid: number;
-  readonly port: number;
-  readonly token: string;
-  readonly blenderVersion?: string;
-  readonly startedAt?: number;
 }
 
 export interface BlenderRunner {
@@ -160,16 +127,6 @@ async function sha256File(filePath: string) {
   return hash.digest("hex");
 }
 
-function isProcessAlive(pid: number) {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function createBlenderApp(
   root: string,
   supported: boolean,
@@ -200,21 +157,30 @@ export function createBlenderApp(
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
-        modEnabled: parsed.modEnabled !== false,
+        modEnabled: false,
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
       };
     } catch {
-      return { modEnabled: true };
+      return { modEnabled: false };
     }
   }
 
   async function writeState(next: StoredState) {
     await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
     const temp = NodePath.join(base, `.state-${NodeCrypto.randomUUID()}.tmp`);
-    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+    await NodeFSP.writeFile(temp, JSON.stringify({ ...next, modEnabled: false }), {
+      flag: "wx",
+      mode: 0o600,
+    });
     await NodeFSP.rename(temp, statePath);
+  }
+
+  // Purge any previously installed add-on scripts and legacy bridge metadata without contacting Blender.
+  async function containInstalledMod() {
+    await purgeBlenderModFiles(base);
+    await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
   }
 
   async function verifyCached(appPath: string, mtimeMs: number) {
@@ -249,63 +215,9 @@ export function createBlenderApp(
     return null;
   }
 
-  async function readBridgeDescriptor(): Promise<BridgeDescriptor | null> {
-    try {
-      const parsed = JSON.parse(
-        await NodeFSP.readFile(bridgeFilePath, "utf8"),
-      ) as Partial<BridgeDescriptor>;
-      if (
-        typeof parsed.pid !== "number" ||
-        typeof parsed.port !== "number" ||
-        typeof parsed.token !== "string" ||
-        !parsed.token ||
-        parsed.port < 1024 ||
-        parsed.port > 65535
-      ) {
-        return null;
-      }
-      if (!isProcessAlive(parsed.pid)) {
-        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
-        return null;
-      }
-      return parsed as BridgeDescriptor;
-    } catch {
-      return null;
-    }
-  }
-
-  async function queryBridge(
-    method: "GET" | "POST",
-    path: "/health" | "/context" | "/action",
-    body?: Record<string, unknown>,
-    timeoutMs = 1500,
-  ) {
-    const desc = await readBridgeDescriptor();
-    if (!desc) return null;
-    try {
-      const response = await runner.fetchImpl(`http://127.0.0.1:${desc.port}${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${desc.token}`,
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!response.ok) return null;
-      return (await response.json()) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-
   async function status(): Promise<BlenderStatus> {
-    const [detected, state, bridgeHealth] = await Promise.all([
-      supported ? detectInstall() : Promise.resolve(null),
-      readState(),
-      supported ? queryBridge("GET", "/health", undefined, 900) : Promise.resolve(null),
-    ]);
-    const running = Boolean(bridgeHealth?.ok);
+    await containInstalledMod();
+    const detected = supported ? await detectInstall() : null;
     return {
       supported,
       installed: Boolean(detected),
@@ -314,11 +226,11 @@ export function createBlenderApp(
       version: detected?.version ?? null,
       verified: detected?.verified ?? false,
       teamId: detected?.teamId ?? null,
-      modEnabled: state.modEnabled,
+      modEnabled: false,
       modId: BLENDER_MOD.id,
       modName: BLENDER_MOD.name,
-      running,
-      bridge: running ? (bridgeHealth as unknown as BlenderBridgeContext) : null,
+      running: false,
+      bridge: null,
     };
   }
 
@@ -366,12 +278,13 @@ export function createBlenderApp(
   async function install(): Promise<BlenderStatus> {
     if (!supported) throw new Error("Blender desktop installation requires an Apple silicon Mac.");
     return serialize(async () => {
+      await containInstalledMod();
       const existing = await detectInstall();
       const state = await readState();
       if (existing) {
-        await syncBlenderModFiles(base, state.modEnabled);
         await writeState({
           ...state,
+          modEnabled: false,
           source: existing.source,
           version: existing.version ?? BLENDER_RELEASE.version,
           installedAt: state.installedAt ?? Date.now(),
@@ -424,9 +337,9 @@ export function createBlenderApp(
         if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
 
         signatureCache.delete(managedAppPath);
-        await syncBlenderModFiles(base, state.modEnabled);
+        await containInstalledMod();
         await writeState({
-          modEnabled: state.modEnabled,
+          modEnabled: false,
           source: "managed",
           version: BLENDER_RELEASE.version,
           installedAt: Date.now(),
@@ -443,88 +356,54 @@ export function createBlenderApp(
     });
   }
 
-  async function setMod(enabled: boolean): Promise<BlenderStatus> {
+  async function setMod(_enabled: boolean): Promise<BlenderStatus> {
     if (!supported) throw new Error("Blender desktop mods require an Apple silicon Mac.");
     return serialize(async () => {
+      await containInstalledMod();
       const state = await readState();
-      await writeState({ ...state, modEnabled: enabled });
-      await syncBlenderModFiles(base, enabled);
-      if (!enabled) {
-        await queryBridge("POST", "/action", { action: "revert_and_unregister" }, 5000);
-        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
-      }
-      return status();
+      await writeState({ ...state, modEnabled: false });
+      throw new Error(MOD_DISABLED_MESSAGE);
     });
   }
 
-  async function launch(options?: { readonly modEnabled?: boolean }): Promise<BlenderStatus> {
+  async function launch(_options?: { readonly modEnabled?: boolean }): Promise<BlenderStatus> {
     if (!supported) throw new Error("Blender requires an Apple silicon Mac.");
     return serialize(async () => {
+      await containInstalledMod();
       const detected = await detectInstall();
       if (!detected) throw new Error("Install Blender before launching it.");
 
-      const state = await readState();
-      const modEnabled = options?.modEnabled ?? state.modEnabled;
-      if (modEnabled !== state.modEnabled) {
-        await writeState({ ...state, modEnabled });
-      }
-      await syncBlenderModFiles(base, modEnabled);
-
-      const live = await queryBridge("GET", "/health", undefined, 800);
-      if (live?.ok && modEnabled) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
-        return status();
-      }
-
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
-      await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        // Prevent embedded Python from writing .pyc files into the verified Blender.app bundle.
+        PYTHONDONTWRITEBYTECODE: "1",
+        PYTHONPYCACHEPREFIX: NodePath.join(runtimeDir, "pycache"),
+      };
+      delete env.BLENDER_USER_SCRIPTS;
+      delete env.AGENT_NATIVE_BLENDER_TOKEN;
+      delete env.AGENT_NATIVE_BLENDER_BRIDGE_FILE;
 
-      const env: NodeJS.ProcessEnv = { ...process.env };
-      if (modEnabled && (await hasActiveBlenderMod(base))) {
-        env.BLENDER_USER_SCRIPTS = activeModScriptsRoot(base);
-        env.AGENT_NATIVE_BLENDER_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
-        env.AGENT_NATIVE_BLENDER_BRIDGE_FILE = bridgeFilePath;
-      } else {
-        delete env.BLENDER_USER_SCRIPTS;
-        delete env.AGENT_NATIVE_BLENDER_TOKEN;
-        delete env.AGENT_NATIVE_BLENDER_BRIDGE_FILE;
-      }
-
-      runner.spawn(detected.execPath, [], env);
-
-      if (modEnabled) {
-        const deadline = Date.now() + 20_000;
-        while (Date.now() < deadline) {
-          const ready = await queryBridge("GET", "/health", undefined, 500);
-          if (ready?.ok) break;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-      }
+      runner.spawn(
+        detected.execPath,
+        ["--python-expr", "import sys; sys.dont_write_bytecode = True"],
+        env,
+      );
       return status();
     });
   }
 
   async function action(
-    name: string,
-    params?: Record<string, unknown>,
+    _name: string,
+    _params?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    if (!supported) throw new Error("Blender requires an Apple silicon Mac.");
-    const reply = await queryBridge("POST", "/action", { action: name, ...params }, 45_000);
-    if (!reply) {
-      throw new Error(
-        "Blender bridge is not connected. Launch Blender with the Agent Native mod enabled first.",
-      );
-    }
-    if (reply.ok === false) {
-      throw new Error(typeof reply.error === "string" ? reply.error : "Blender mod action failed.");
-    }
-    return reply;
+    await containInstalledMod();
+    throw new Error(MOD_DISABLED_MESSAGE);
   }
 
   async function remove(): Promise<BlenderStatus> {
     return serialize(async () => {
-      await queryBridge("POST", "/action", { action: "revert_and_unregister" }, 3000);
-      await syncBlenderModFiles(base, false);
+      await containInstalledMod();
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       // Never delete a system-installed /Applications/Blender.app; remove only the managed copy.
       await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});

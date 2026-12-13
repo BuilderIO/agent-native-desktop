@@ -23,7 +23,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { toastManager } from "../ui/toast";
-import { changeModStatus, modStatus, type ModState } from "./modState";
+import { changeModStatus, allowsRemoteActivation, modStatus, type ModState } from "./modState";
 
 type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
@@ -92,12 +92,16 @@ function currentMods(local: ModState, remote: RemoteState): ModState {
       ...local.enabledStarterMods.filter((id) => !isDispatchStarterSetupId(id)),
       ...DISPATCH_STARTER_SETUP_IDS.filter(
         (id) =>
-          remote.overrides[id] ??
-          (remote.resolved && STARTER_MODS.some((mod) => mod.id === id && mod.defaultEnabled)),
+          allowsRemoteActivation(local, id) &&
+          (remote.overrides[id] ??
+            (remote.resolved && STARTER_MODS.some((mod) => mod.id === id && mod.defaultEnabled))),
       ),
     ],
     pausedStarterMods: local.pausedStarterMods.filter(
-      (id) => !isDispatchStarterSetupId(id) || remote.overrides[id] === false,
+      (id) =>
+        !isDispatchStarterSetupId(id) ||
+        !allowsRemoteActivation(local, id) ||
+        remote.overrides[id] === false,
     ),
   };
 }

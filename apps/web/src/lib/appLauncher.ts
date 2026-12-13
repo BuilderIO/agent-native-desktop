@@ -21,6 +21,23 @@ export function readLauncherPreview() {
   return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
 }
 
+export function hasDesktopStore() {
+  return (
+    typeof (globalThis as typeof globalThis & { launcherPackages?: { ensure?: unknown } })
+      .launcherPackages?.ensure === "function"
+  );
+}
+
+export function finishStoreOnboarding() {
+  if (!hasDesktopStore()) return false;
+  try {
+    if (globalThis.localStorage.getItem(key) === null) setLauncherPreview(true);
+    return readLauncherPreview();
+  } catch {
+    return false;
+  }
+}
+
 function subscribe(listener: () => void) {
   return subscribeLocalStorageKey(key, listener);
 }
