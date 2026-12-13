@@ -1,0 +1,225 @@
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import "~/index.css";
+import { EditorSourceMod } from "./EditorSourceMod";
+
+const mocks = vi.hoisted(() => ({
+  source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
+  chat: vi.fn(async (_path: string, _prompt: string) => {}),
+  editor: vi.fn(),
+  confirm: vi.fn(async (_message: string) => true),
+  toastAdd: vi.fn(),
+}));
+
+vi.mock("./sourceClient", () => ({ source: mocks.source }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
+vi.mock("./library", () => ({ setEditor: mocks.editor }));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
+vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toastAdd } }));
+
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const samplePatch = [
+  "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+  "--- a/crates/ui-egui/src/menus.rs",
+  "+++ b/crates/ui-egui/src/menus.rs",
+  "@@ -1 +1 @@",
+  '-const LABEL: &str = "Old";',
+  '+const LABEL: &str = "New";',
+  "",
+].join("\n");
+
+function Surface({
+  appId = "figcraft",
+  name = "FigCraft",
+  visible,
+  mounted = true,
+  onEditionChange,
+}: {
+  appId?: string;
+  name?: string;
+  visible: boolean;
+  mounted?: boolean;
+  onEditionChange: () => void;
+}) {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      {mounted ? (
+        <EditorSourceMod
+          appId={appId}
+          name={name}
+          version="0.20.0"
+          visible={visible}
+          onEditionChange={onEditionChange}
+        />
+      ) : null}
+      {visible ? <aside data-style-controls={appId} /> : null}
+    </GTProvider>
+  );
+}
+
+it("prepares source workspace, reviews diff, builds preview, keeps, and rolls back", async () => {
+  vi.clearAllMocks();
+  const state = {
+    prepared: false,
+    saved: false,
+    canRollback: false,
+    preview: false,
+    previewing: false,
+    coldBuild: true,
+  };
+  let currentPatch = "";
+
+  mocks.source.mockImplementation(async (request) => {
+    switch (request.action) {
+      case "editorStatus":
+        return { ...state };
+      case "editorPrepare":
+        state.prepared = true;
+        return { workspace: "/local/editor-source/figcraft/workspace" };
+      case "editorReview":
+        return { patch: currentPatch };
+      case "editorPreview":
+        state.preview = true;
+        state.previewing = true;
+        state.coldBuild = false;
+        return { ...state, editionId: "edition-abc123" };
+      case "editorSave":
+        state.saved = true;
+        state.canRollback = true;
+        state.preview = false;
+        state.previewing = false;
+        currentPatch = "";
+        return { ...state };
+      case "editorRollback":
+        state.saved = false;
+        state.canRollback = false;
+        return { ...state };
+      default:
+        return { ...state };
+    }
+  });
+
+  const onEditionChange = vi.fn();
+  await using screen = await render(<Surface visible onEditionChange={onEditionChange} />);
+
+  await button("Make your own mod").click();
+  await vi.waitFor(() =>
+    expect(mocks.editor).toHaveBeenCalledWith(
+      "figcraft",
+      true,
+      "/local/editor-source/figcraft/workspace",
+    ),
+  );
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/local/editor-source/figcraft/workspace", "");
+
+  currentPatch = samplePatch;
+  await button("Review changes").click();
+  await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
+  await expect.element(screen.getByText(/2 to 5 minutes/)).toBeVisible();
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  expect(onEditionChange).toHaveBeenCalledTimes(1);
+
+  await button("Keep").click();
+  await expect.element(button("Roll back")).toBeVisible();
+  expect(onEditionChange).toHaveBeenCalledTimes(2);
+
+  await button("Roll back").click();
+  expect(mocks.confirm).toHaveBeenCalledOnce();
+  await expect.element(button("Roll back")).not.toBeInTheDocument();
+  expect(onEditionChange).toHaveBeenCalledTimes(3);
+});
+
+it("explains cold-build duration and preserves in-flight build progress and result across navigation", async () => {
+  vi.clearAllMocks();
+  const buildGate = Promise.withResolvers<Record<string, unknown>>();
+  const state = {
+    prepared: true,
+    saved: false,
+    canRollback: false,
+    preview: false,
+    previewing: false,
+    building: false,
+    coldBuild: true,
+  };
+
+  mocks.source.mockImplementation(async (request) => {
+    switch (request.action) {
+      case "editorStatus":
+        return { ...state };
+      case "editorReview":
+        return { patch: samplePatch };
+      case "editorPreview":
+        state.building = true;
+        return await buildGate.promise;
+      default:
+        return { ...state };
+    }
+  });
+
+  const onEditionChange = vi.fn();
+  await using screen = await render(
+    <Surface appId="photocraft" name="PhotoCraft" visible onEditionChange={onEditionChange} />,
+  );
+
+  await button("Review changes").click();
+  await button("Build preview").click();
+  await expect.element(screen.getByText(/First build compiles from source/)).toBeVisible();
+  await expect.element(screen.getByText(/keep working and return here anytime/)).toBeVisible();
+
+  // Simulate closing the drawer and switching away to another tab/chat mid-build.
+  await screen.rerender(
+    <Surface
+      appId="photocraft"
+      name="PhotoCraft"
+      visible={false}
+      mounted={false}
+      onEditionChange={onEditionChange}
+    />,
+  );
+
+  // Returning while still building preserves the live build indicator.
+  await screen.rerender(
+    <Surface
+      appId="photocraft"
+      name="PhotoCraft"
+      visible
+      mounted
+      onEditionChange={onEditionChange}
+    />,
+  );
+  await expect.element(screen.getByText(/Building PhotoCraft preview/)).toBeVisible();
+
+  // Navigate away again and finish the build while away.
+  await screen.rerender(
+    <Surface
+      appId="photocraft"
+      name="PhotoCraft"
+      visible={false}
+      mounted={false}
+      onEditionChange={onEditionChange}
+    />,
+  );
+  state.building = false;
+  state.preview = true;
+  state.previewing = true;
+  state.coldBuild = false;
+  buildGate.resolve({ ...state, editionId: "edition-nav123" });
+
+  await vi.waitFor(() => expect(mocks.toastAdd).toHaveBeenCalledOnce());
+
+  // Returning after completion shows Keep/Discard immediately without losing the build.
+  await screen.rerender(
+    <Surface
+      appId="photocraft"
+      name="PhotoCraft"
+      visible
+      mounted
+      onEditionChange={onEditionChange}
+    />,
+  );
+  await expect.element(button("Keep")).toBeVisible();
+  await expect.element(button("Discard")).toBeVisible();
+});

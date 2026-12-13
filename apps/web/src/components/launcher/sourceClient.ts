@@ -15,6 +15,15 @@ export type SourceStatus = {
   canRollback: boolean;
   preview: boolean;
   previewing: boolean;
+  building?: boolean;
+  buildAction?: "prepare" | "preview" | "upgrade";
+  buildStartedAt?: number;
+  coldBuild?: boolean;
+  lastBuild?: {
+    outcome: "succeeded" | "failed";
+    durationMs: number;
+    message?: string;
+  };
   updatePending?: boolean;
   updating?: boolean;
   updateError?: string;
@@ -37,6 +46,14 @@ type Request = {
     | "styleSave"
     | "styleDiscard"
     | "styleEnable"
+    | "editorStatus"
+    | "editorPrepare"
+    | "editorReview"
+    | "editorPreview"
+    | "editorSave"
+    | "editorDiscard"
+    | "editorRollback"
+    | "editorUpgrade"
     | "upgrade"
     | "create"
     | "open"
@@ -70,6 +87,8 @@ type Request = {
   reviewedUrl?: string;
   id?: string;
   version?: string;
+  revision?: string;
+  editionId?: string;
   enabled?: boolean;
   reviewedCss?: string;
   reviewedDigest?: string;

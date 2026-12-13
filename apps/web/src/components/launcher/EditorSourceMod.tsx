@@ -1,0 +1,495 @@
+import { useGT } from "gt-react";
+import {
+  CheckIcon,
+  LoaderCircleIcon,
+  MessageSquareIcon,
+  PlusIcon,
+  RotateCcwIcon,
+} from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+import { ModIcon } from "./ModListing";
+import { ModCode } from "./T3ModCard";
+import { setEditor } from "./library";
+import { source, type SourceStatus } from "./sourceClient";
+import { useSourceChat } from "./useSourceChat";
+
+type Props = {
+  appId: string;
+  name: string;
+  version: string;
+  visible: boolean;
+  onEditionChange: () => void;
+};
+
+type SessionState = {
+  status: Partial<SourceStatus> | null;
+  reviewPatch: string | null;
+  previewPatch: string;
+  busy: string;
+  busyKind: "prepare" | "build" | "other" | null;
+  busyStartedAt: number | null;
+  error: string;
+  note: string;
+};
+
+const emptyState: SessionState = {
+  status: null,
+  reviewPatch: null,
+  previewPatch: "",
+  busy: "",
+  busyKind: null,
+  busyStartedAt: null,
+  error: "",
+  note: "",
+};
+
+// Keep in-flight build state outside React component lifecycles so closing the drawer or switching tabs never drops a long build.
+const sessions = new Map<string, SessionState>();
+const listeners = new Map<string, Set<() => void>>();
+const editionCallbacks = new Map<string, () => void>();
+
+function readSession(appId: string): SessionState {
+  return sessions.get(appId) ?? emptyState;
+}
+
+function updateSession(appId: string, patch: Partial<SessionState>) {
+  const next = { ...readSession(appId), ...patch };
+  sessions.set(appId, next);
+  const subs = listeners.get(appId);
+  if (subs) {
+    for (const fn of subs) fn();
+  }
+  return next;
+}
+
+function subscribeSession(appId: string, listener: () => void) {
+  let subs = listeners.get(appId);
+  if (!subs) {
+    subs = new Set();
+    listeners.set(appId, subs);
+  }
+  subs.add(listener);
+  return () => {
+    subs?.delete(listener);
+  };
+}
+
+function formatElapsed(startedAt: number, now: number) {
+  const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
+}
+
+const subscribeEmpty = () => () => {};
+
+export function EditorSourceMod(props: Props) {
+  return <SourceSession key={props.appId + ":" + props.version} {...props} />;
+}
+
+function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "version">) {
+  const gt = useGT();
+  const chat = useSourceChat();
+  const state = useSyncExternalStore(
+    (cb) => subscribeSession(appId, cb),
+    () => readSession(appId),
+  );
+  const [now, setNow] = useState(() => Date.now());
+  const target = useSyncExternalStore(subscribeEmpty, () =>
+    visible ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`) : null,
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep latest reload callback registered so background build completion refreshes the editor frame.
+  useEffect(() => {
+    editionCallbacks.set(appId, onEditionChange);
+    return () => {
+      if (editionCallbacks.get(appId) === onEditionChange) {
+        editionCallbacks.delete(appId);
+      }
+    };
+  }, [appId, onEditionChange]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sync managed source status (including any active background build) whenever the drawer opens.
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    void source({ action: "editorStatus", id: appId })
+      .then((reply) => {
+        if (!active) return;
+        const current = readSession(appId);
+        const remoteBuilding = reply.building === true;
+        updateSession(appId, {
+          status: reply,
+          ...(remoteBuilding && !current.busy
+            ? {
+                busy: gt("Building {name} preview…", { name }),
+                busyKind: "build",
+                busyStartedAt: reply.buildStartedAt ?? Date.now(),
+              }
+            : {}),
+        });
+      })
+      .catch(() => {
+        if (active) updateSession(appId, { error: gt("Could not read source status. Try again.") });
+      });
+    return () => {
+      active = false;
+    };
+  }, [appId, name, visible, gt]);
+
+  const isRunningBuild = Boolean(state.busy || state.status?.building);
+  const startedAt = state.busyStartedAt ?? state.status?.buildStartedAt ?? null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Tick elapsed duration while an active build is visible in the drawer.
+  useEffect(() => {
+    if (!visible || !isRunningBuild || startedAt === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [visible, isRunningBuild, startedAt]);
+
+  if (!target) return null;
+
+  const { status, reviewPatch, busy, busyKind, error, note } = state;
+  const coldBuild = status?.coldBuild !== false;
+  const working = Boolean(
+    status?.prepared ||
+    status?.saved ||
+    status?.previewing ||
+    status?.building ||
+    reviewPatch !== null ||
+    busy,
+  );
+
+  function setupInterrupted(reply: Partial<SourceStatus>) {
+    if (reply.setupIssue === "failed") {
+      updateSession(appId, {
+        error: gt(
+          "Could not set up {name} source. Check your connection and free space, then try again.",
+          { name },
+        ),
+      });
+    }
+    return !!reply.setupIssue;
+  }
+
+  async function run(
+    label: string,
+    kind: "prepare" | "build" | "other",
+    work: () => Promise<void>,
+    failure?: string,
+  ) {
+    if (readSession(appId).busy) return;
+    updateSession(appId, {
+      error: "",
+      note: "",
+      busy: label,
+      busyKind: kind,
+      busyStartedAt: Date.now(),
+    });
+    try {
+      await work();
+    } catch {
+      const message = failure ?? gt("Couldn’t finish this step. Try again or review your changes.");
+      updateSession(appId, { error: message });
+      if (kind === "build") {
+        toastManager.add({
+          type: "error",
+          title: gt("{name} preview build failed", { name }),
+          description: message,
+        });
+      }
+    }
+    updateSession(appId, { busy: "", busyKind: null, busyStartedAt: null });
+  }
+
+  function edit() {
+    void run(
+      gt("Preparing {name} source…", { name }),
+      "prepare",
+      async () => {
+        const reply = await source({ action: "editorPrepare", id: appId });
+        if (setupInterrupted(reply)) return;
+        if (!reply.workspace) {
+          updateSession(appId, {
+            error: gt("Could not prepare {name} source. Try again.", { name }),
+          });
+          return;
+        }
+        await chat(reply.workspace, "");
+        updateSession(appId, {
+          reviewPatch: null,
+          status: { ...readSession(appId).status, prepared: true },
+        });
+        setEditor(appId, true, reply.workspace);
+      },
+      gt("Could not open the mod chat. Check your local server and try again."),
+    );
+  }
+
+  function inspect() {
+    void run(
+      gt("Reading changes…"),
+      "other",
+      async () => {
+        const reply = await source({ action: "editorReview", id: appId });
+        if (setupInterrupted(reply)) return;
+        const patch = reply.patch ?? "";
+        updateSession(appId, {
+          reviewPatch: patch || null,
+          note: patch ? "" : gt("No source changes found."),
+        });
+      },
+      gt("Could not read changes. Keep edits inside the editor web and crate source folders."),
+    );
+  }
+
+  function build() {
+    void run(
+      gt("Building {name} preview…", { name }),
+      "build",
+      async () => {
+        const current = await source({ action: "editorReview", id: appId });
+        if (setupInterrupted(current)) return;
+        const patch = current.patch ?? "";
+        if (!patch) {
+          updateSession(appId, { reviewPatch: null, note: gt("No source changes found.") });
+          return;
+        }
+        const expected = readSession(appId).reviewPatch;
+        if (expected !== null && patch !== expected) {
+          updateSession(appId, {
+            reviewPatch: patch,
+            note: gt("Your edits changed. Review them again before building."),
+          });
+          return;
+        }
+        const result = await source({ action: "editorPreview", id: appId, reviewedPatch: patch });
+        if (setupInterrupted(result)) return;
+        updateSession(appId, {
+          status: result,
+          previewPatch: patch,
+          reviewPatch: null,
+        });
+        editionCallbacks.get(appId)?.();
+        toastManager.add({
+          type: "success",
+          title: gt("{name} preview is ready", { name }),
+          description: gt("Return to Mods to keep or discard this build."),
+        });
+      },
+      gt("Could not build this preview. Ask your agent to fix any compiler errors and try again."),
+    );
+  }
+
+  function change(action: "editorSave" | "editorDiscard" | "editorRollback" | "editorUpgrade") {
+    void run(
+      gt("Updating {name}…", { name }),
+      action === "editorUpgrade" ? "build" : "other",
+      async () => {
+        const snapshot = readSession(appId);
+        let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
+        if (action === "editorDiscard") {
+          if (
+            !(await requestConfirmDialog(
+              gt("Discard all unsaved source changes to {name}?", { name }),
+              {
+                variant: "destructive",
+              },
+            ))
+          ) {
+            return;
+          }
+          const current = await source({ action: "editorReview", id: appId });
+          if (setupInterrupted(current)) return;
+          const patch = current.patch ?? "";
+          if (!patch && snapshot.status?.previewing) reviewedPatch = "";
+          if (patch !== reviewedPatch) {
+            updateSession(appId, {
+              reviewPatch: patch || null,
+              note: gt("Your edits changed. Review them again before discarding."),
+            });
+            return;
+          }
+        }
+        if (action === "editorRollback") {
+          const current = await source({ action: "editorReview", id: appId });
+          if (setupInterrupted(current)) return;
+          if (current.patch) {
+            updateSession(appId, {
+              reviewPatch: current.patch,
+              note: gt("Discard or keep your unsaved edits before rolling back."),
+            });
+            return;
+          }
+          if (
+            !(await requestConfirmDialog(gt("Restore the previous version of {name}?", { name })))
+          ) {
+            return;
+          }
+        }
+        const reply = await source(
+          action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
+        );
+        if (setupInterrupted(reply)) return;
+        updateSession(appId, {
+          status: reply,
+          reviewPatch: null,
+          previewPatch: "",
+          note: action === "editorSave" ? gt("Saved version") : "",
+        });
+        editionCallbacks.get(appId)?.();
+      },
+      action === "editorSave"
+        ? gt("Could not keep this preview. Review changes and build again.")
+        : undefined,
+    );
+  }
+
+  const elapsed = startedAt !== null ? formatElapsed(startedAt, now) : "";
+
+  return createPortal(
+    <section
+      data-style-edit={working || undefined}
+      className="space-y-3 text-sm"
+      aria-busy={isRunningBuild}
+    >
+      {working ? (
+        <div className="flex items-center gap-3 pb-1">
+          <ModIcon id="custom" />
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
+            {status?.saved && !status.previewing && !isRunningBuild ? (
+              <p className="text-xs text-muted-foreground">{gt("Running your saved build")}</p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {isRunningBuild ? (
+        <div role="status" className="space-y-1.5 rounded-lg bg-muted p-3 text-xs">
+          <p className="flex items-center gap-2 font-medium">
+            <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
+            <span className="min-w-0 flex-1">
+              {busy || gt("Building {name} preview…", { name })}
+            </span>
+            {elapsed ? <span className="tabular-nums text-muted-foreground">{elapsed}</span> : null}
+          </p>
+          {busyKind === "build" || status?.building ? (
+            <p className="leading-relaxed text-muted-foreground">
+              {coldBuild
+                ? gt(
+                    "First build compiles from source and typically takes 2 to 5 minutes. Later edits rebuild in about 10 to 20 seconds. You can keep working and return here anytime.",
+                  )
+                : gt(
+                    "Rebuilding from your local cache (typically 10 to 20 seconds). You can keep working and return here anytime.",
+                  )}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      {note ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      ) : null}
+
+      <fieldset disabled={isRunningBuild} className="min-w-0 space-y-2.5 disabled:opacity-60">
+        {status?.updatePending && !status.previewing ? (
+          <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+            <p className="text-xs text-muted-foreground">
+              {gt("A newer {name} release is available. Replay your source edits onto it.", {
+                name,
+              })}
+            </p>
+            <Button size="compact" variant="outline" onClick={() => change("editorUpgrade")}>
+              {gt("Update and replay")}
+            </Button>
+          </div>
+        ) : null}
+
+        {reviewPatch ? (
+          <>
+            {isRunningBuild ? null : <ModCode patch={reviewPatch} expanded />}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {coldBuild
+                ? gt(
+                    "Preview builds and runs this code locally. First build typically takes 2 to 5 minutes; later edits take 10 to 20 seconds. Only build changes you trust.",
+                  )
+                : gt("Preview builds and runs this code locally. Only build changes you trust.")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="compact" className="flex-1" onClick={build}>
+                {gt("Build preview")}
+              </Button>
+              <Button size="compact" variant="outline" onClick={() => change("editorDiscard")}>
+                {gt("Discard")}
+              </Button>
+            </div>
+            {error ? (
+              <Button size="compact" variant="outline" className="w-full" onClick={edit}>
+                <MessageSquareIcon />
+                {gt("Edit with agent")}
+              </Button>
+            ) : null}
+          </>
+        ) : status?.previewing ? (
+          <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <p className="font-medium">{gt("Preview")}</p>
+              <Button size="compact" variant="ghost-muted" onClick={inspect}>
+                {gt("Review changes")}
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
+                <CheckIcon />
+                {gt("Keep")}
+              </Button>
+              <Button
+                size="compact"
+                className="flex-1"
+                variant="outline"
+                onClick={() => change("editorDiscard")}
+              >
+                {gt("Discard")}
+              </Button>
+            </div>
+          </div>
+        ) : !working ? (
+          <Button className="w-full" variant="outline" onClick={edit}>
+            <PlusIcon />
+            {gt("Make your own mod")}
+          </Button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="compact" variant="outline" onClick={edit}>
+              <MessageSquareIcon />
+              {gt("Edit with agent")}
+            </Button>
+            <Button size="compact" variant="outline" onClick={inspect}>
+              {gt("Review changes")}
+            </Button>
+            {status?.canRollback ? (
+              <Button size="compact" variant="ghost-muted" onClick={() => change("editorRollback")}>
+                <RotateCcwIcon />
+                {gt("Roll back")}
+              </Button>
+            ) : null}
+          </div>
+        )}
+      </fieldset>
+    </section>,
+    target,
+  );
+}
