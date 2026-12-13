@@ -423,8 +423,12 @@ export function packageTab(tabs: readonly Tab[], id: string) {
 
 export async function previousPackage(app: ArtcraftApp) {
   if (!app.web || !runtime?.status || !runtime.rollback) return;
-  const status = await runtime.status(app.id);
-  return status.canRollback ? status.previousVersion : undefined;
+  const { version, previousVersion, canRollback } = await runtime.status(app.id);
+  // After recovery, the saved archive history can still describe the failed release.
+  const installed = session.library.installed[app.id]?.version;
+  if (!canRollback || !installed || version !== installed) return;
+  if (!previousVersion?.trim() || previousVersion.trim() === installed) return;
+  return previousVersion;
 }
 
 export async function restorePackage(app: ArtcraftApp, version: string) {

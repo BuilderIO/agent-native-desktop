@@ -141,7 +141,11 @@ it("never offers legacy canvas overlays to a catalog editor or imported photo", 
 
 it("never restores an open, changed, missing or failed archive over saved state", async () => {
   const { ensure, remove, saved } = setup();
-  const status = vi.fn(async () => ({ canRollback: true, previousVersion: "0.19.0" }));
+  const status = vi.fn(async () => ({
+    version: "1",
+    canRollback: true,
+    previousVersion: "0.19.0",
+  }));
   const rollback = vi.fn().mockRejectedValue(new Error("Corrupt archive"));
   vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
   const library = await import("./library");
@@ -151,7 +155,7 @@ it("never restores an open, changed, missing or failed archive over saved state"
   await library.restorePackage(app, "0.19.0");
   library.closeEditor(app.id);
   await library.restorePackage(app, "0.18.0");
-  status.mockResolvedValueOnce({ canRollback: false, previousVersion: "0.19.0" });
+  status.mockResolvedValueOnce({ version: "1", canRollback: false, previousVersion: "0.19.0" });
   await library.restorePackage(app, "0.19.0");
   expect(rollback).not.toHaveBeenCalled();
   await library.restorePackage(app, "0.19.0");
@@ -174,4 +178,36 @@ it("protects an open PhotoCraft copy and supports older desktops without rollbac
   expect(library.packageTab([copy], app.id)).toBe(copy);
   expect(library.packageTab([copy], "figcraft")).toBeUndefined();
   expect(await library.previousPackage(app)).toBeUndefined();
+});
+
+it("rejects stale or self-referential package history, including when confirming a previously valid restore", async () => {
+  const { ensure, remove, saved } = setup();
+  const status = vi.fn();
+  const rollback = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
+  const library = await import("./library");
+  const app = library.editors.find((editor) => editor.id === "photocraft")!;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://photocraft.artcraft.invalid/",
+    version: "0.24.5",
+    checkedAt: 1000,
+  });
+  await library.acquire(app, "open");
+  library.closeEditor(app.id);
+  const before = saved();
+  status.mockResolvedValue({ version: "0.24.5", canRollback: true, previousVersion: "0.24.4" });
+  expect(await library.previousPackage(app)).toBe("0.24.4");
+  for (const history of [
+    { version: "0.24.6", previousVersion: "0.24.5" },
+    { version: "0.24.5", previousVersion: "0.24.5" },
+    { version: "0.24.6", previousVersion: "0.24.4" },
+    { previousVersion: "0.24.4" },
+    { version: "0.24.5", previousVersion: " " },
+  ]) {
+    status.mockResolvedValue({ ...history, canRollback: true });
+    expect(await library.previousPackage(app)).toBeUndefined();
+    await library.restorePackage(app, history.previousVersion);
+  }
+  expect(rollback).not.toHaveBeenCalled();
+  expect(saved()).toEqual(before);
 });

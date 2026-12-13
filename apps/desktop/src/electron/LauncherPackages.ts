@@ -57,13 +57,28 @@ function parsePinRef(value: unknown): PinnedRef | undefined {
   const candidate = value as { version?: unknown; sha256?: unknown };
   if (
     typeof candidate.version === "string" &&
-    candidate.version.length > 0 &&
+    candidate.version.trim().length > 0 &&
     typeof candidate.sha256 === "string" &&
     digest.test(candidate.sha256)
   ) {
     return { version: candidate.version, sha256: candidate.sha256 };
   }
   return undefined;
+}
+
+function validPrevious(
+  active: { readonly version: string; readonly sha256: string },
+  previous: PinnedRef | undefined,
+): PinnedRef | undefined {
+  if (
+    !previous ||
+    previous.version.trim().length === 0 ||
+    previous.sha256 === active.sha256 ||
+    previous.version === active.version
+  ) {
+    return undefined;
+  }
+  return previous;
 }
 
 async function readMetadata(directory: string): Promise<InstalledMetadata | undefined> {
@@ -81,9 +96,13 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
       typeof raw.sha256 === "string" &&
       digest.test(raw.sha256) &&
       typeof raw.version === "string" &&
+      raw.version.trim().length > 0 &&
       Number.isSafeInteger(raw.checkedAt)
     ) {
-      const previous = parsePinRef(raw.previous);
+      const previous = validPrevious(
+        { version: raw.version, sha256: raw.sha256 },
+        parsePinRef(raw.previous),
+      );
       const skippedSha256 =
         typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
           ? raw.skippedSha256
@@ -92,7 +111,7 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
         version: raw.version,
         sha256: raw.sha256,
         checkedAt: raw.checkedAt as number,
-        ...(previous && previous.sha256 !== raw.sha256 ? { previous } : {}),
+        ...(previous ? { previous } : {}),
         ...(skippedSha256 ? { skippedSha256 } : {}),
       };
     }
@@ -215,7 +234,7 @@ async function fromDisk(
 
 async function cached(
   directory: string,
-  release: Release,
+  release: Release | undefined,
   id: string,
   verifyArchive?: LauncherPackageHooks["verifyArchive"],
 ): Promise<Mounted | undefined> {
@@ -237,20 +256,30 @@ async function cached(
       };
     }
   }
-  const pinned = await fromDisk(directory, release.sha256, {
-    id,
-    version: release.version,
-    verifyArchive,
-  });
-  if (pinned) {
-    return {
-      ...pinned,
+  const pinned = release
+    ? await fromDisk(directory, release.sha256, {
+        id,
+        version: release.version,
+        verifyArchive,
+      })
+    : undefined;
+  if (pinned && release) {
+    const previous = validPrevious(release, metadata?.previous);
+    const repaired: InstalledMetadata = {
       version: release.version,
       sha256: release.sha256,
       checkedAt: 0,
-      ...(metadata?.previous && metadata.previous.sha256 !== release.sha256
-        ? { previous: metadata.previous }
-        : {}),
+      ...(previous ? { previous } : {}),
+    };
+    await writeMetadata(directory, repaired).catch(() => {});
+    if (metadata && metadata.sha256 !== release.sha256) {
+      await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
+        force: true,
+      }).catch(() => {});
+    }
+    return {
+      ...pinned,
+      ...repaired,
     };
   }
   if (metadata?.previous) {
@@ -260,12 +289,20 @@ async function cached(
       verifyArchive,
     });
     if (fallback) {
-      return {
-        ...fallback,
+      const repaired: InstalledMetadata = {
         version: metadata.previous.version,
         sha256: metadata.previous.sha256,
         checkedAt: metadata.checkedAt,
         skippedSha256: metadata.sha256,
+      };
+      // Persist the verified fallback so cold restarts and unmounted status() never trust stale metadata.
+      await writeMetadata(directory, repaired).catch(() => {});
+      await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
+        force: true,
+      }).catch(() => {});
+      return {
+        ...fallback,
+        ...repaired,
       };
     }
   }
@@ -378,6 +415,16 @@ export function createLauncherPackages(
     "sandbox allow-scripts allow-same-origin allow-downloads",
   ].join("; ");
 
+  async function enqueue<T>(id: string, work: () => Promise<T>) {
+    const task = (pending.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
+    pending.set(id, task);
+    try {
+      return await task;
+    } finally {
+      if (pending.get(id) === task) pending.delete(id);
+    }
+  }
+
   async function serialize<T>(
     id: string,
     work: (directory: string, release: Release) => Promise<T>,
@@ -390,50 +437,59 @@ export function createLauncherPackages(
       !release.url.startsWith("https://")
     )
       throw new Error("Unknown launcher package");
-    const task = (pending.get(id) ?? Promise.resolve())
-      .catch(() => {})
-      .then(() => work(NodePath.join(base, id), release));
-    pending.set(id, task);
-    try {
-      return await task;
-    } finally {
-      if (pending.get(id) === task) pending.delete(id);
-    }
+    return enqueue(id, () => work(NodePath.join(base, id), release));
+  }
+
+  async function hasVerifiedPrevious(
+    directory: string,
+    id: string,
+    active: { readonly version: string; readonly sha256: string; readonly previous?: PinnedRef },
+  ): Promise<PinnedRef | undefined> {
+    const previous = validPrevious(active, active.previous);
+    if (!previous) return undefined;
+    const verified = await fromDisk(directory, previous.sha256, {
+      id,
+      version: previous.version,
+      verifyArchive: hooks?.verifyArchive,
+    });
+    if (!verified) return undefined;
+    verified.zip.close();
+    return previous;
   }
 
   return {
     version(id: string) {
       return mounted.get(id)?.version;
     },
-    async status(id: string) {
+    status(id: string) {
       if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
-      const active = mounted.get(id);
-      if (active) {
-        const canRollback = active.previous
-          ? await NodeFSP.stat(NodePath.join(base, id, active.previous.sha256 + ".zip"))
-              .then((info) => info.isFile())
-              .catch(() => false)
-          : false;
-        return {
-          version: active.version,
-          ...(canRollback && active.previous ? { previousVersion: active.previous.version } : {}),
-          canRollback,
-          ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
-        };
-      }
-      const metadata = await readMetadata(NodePath.join(base, id));
-      if (!metadata) return { canRollback: false };
-      const canRollback = metadata.previous
-        ? await NodeFSP.stat(NodePath.join(base, id, metadata.previous.sha256 + ".zip"))
-            .then((info) => info.isFile())
-            .catch(() => false)
-        : false;
-      return {
-        version: metadata.version,
-        ...(canRollback && metadata.previous ? { previousVersion: metadata.previous.version } : {}),
-        canRollback,
-        ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
-      };
+      return enqueue(id, async () => {
+        const directory = NodePath.join(base, id);
+        const active = mounted.get(id);
+        if (active) {
+          const previous = await hasVerifiedPrevious(directory, id, active);
+          return {
+            version: active.version,
+            ...(previous ? { previousVersion: previous.version } : {}),
+            canRollback: Boolean(previous),
+            ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
+          };
+        }
+        const release = catalog.find((app) => app.id === id)?.web;
+        const recovered = await cached(directory, release, id, hooks?.verifyArchive);
+        if (!recovered) return { canRollback: false };
+        try {
+          const previous = await hasVerifiedPrevious(directory, id, recovered);
+          return {
+            version: recovered.version,
+            ...(previous ? { previousVersion: previous.version } : {}),
+            canRollback: Boolean(previous),
+            ...(recovered.skippedSha256 ? { skippedSha256: recovered.skippedSha256 } : {}),
+          };
+        } finally {
+          recovered.zip.close();
+        }
+      });
     },
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
@@ -506,12 +562,12 @@ export function createLauncherPackages(
             throw error;
           }
         }
-        const previous =
+        const previous = validPrevious(
+          { version, sha256 },
           upgrading && current
             ? { version: current.version, sha256: current.sha256 }
-            : current?.previous && current.previous.sha256 !== sha256
-              ? current.previous
-              : undefined;
+            : current?.previous,
+        );
 
         try {
           await writeMetadata(directory, {
@@ -548,17 +604,23 @@ export function createLauncherPackages(
         job?.controller.abort();
         await job?.done;
         const url = `${scheme}//${id}.artcraft.invalid/`;
+        const wasMounted = mounted.has(id);
         const current =
           mounted.get(id) ?? (await cached(directory, release, id, hooks?.verifyArchive));
-        if (!current?.previous)
+        const target = current ? validPrevious(current, current.previous) : undefined;
+        if (!current || !target) {
+          if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
-        const target = current.previous;
+        }
         const restored = await fromDisk(directory, target.sha256, {
           id,
           version: target.version,
           verifyArchive: hooks?.verifyArchive,
         });
-        if (!restored) throw new Error("Previous package archive is missing or corrupted.");
+        if (!restored) {
+          if (!wasMounted) current.zip.close();
+          throw new Error("Previous package archive is missing or corrupted.");
+        }
         const skippedSha256 = current.sha256;
         try {
           await writeMetadata(directory, {
@@ -569,6 +631,7 @@ export function createLauncherPackages(
           });
         } catch (error) {
           restored.zip.close();
+          if (!wasMounted) current.zip.close();
           throw error;
         }
         mounted.set(id, {
