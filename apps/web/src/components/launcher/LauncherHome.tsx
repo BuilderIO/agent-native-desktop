@@ -43,6 +43,9 @@ import {
   startLocalApp,
   type LocalApp,
   localPackage,
+  packageTab,
+  previousPackage,
+  restorePackage,
   preferences,
   recordLaunch,
   removeEditor,
@@ -159,6 +162,61 @@ function AppAction({
     </Button>
   );
 }
+function PackageRestore({ app }: { app: ArtcraftApp }) {
+  const gt = useGT();
+  const { busy, tabs } = useLibrary();
+  const running = !!packageTab(tabs, app.id);
+  const [previous, setPrevious] = useState<string | null>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the retained archive from desktop after an install, update or restore.
+  useEffect(() => {
+    if (previous !== undefined) return;
+    let current = true;
+    void previousPackage(app).then(
+      (version) => {
+        if (current) setPrevious(version);
+      },
+      () => {
+        if (current) setPrevious(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [app, previous]);
+  if (previous === null)
+    return (
+      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setPrevious(undefined)}>
+        {gt("Retry version history")}
+      </Button>
+    );
+  if (!previous) return null;
+  if (running)
+    return (
+      <span className="text-xs text-muted-foreground">
+        {gt("Close {name} to restore {version}.", { name: app.name, version: previous })}
+      </span>
+    );
+  async function confirm(version: string) {
+    if (
+      await requestConfirmDialog(
+        gt(
+          "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
+          { name: app.name, version },
+        ),
+        { variant: "default" },
+      )
+    ) {
+      await restorePackage(app, version);
+      setPrevious(undefined);
+    }
+  }
+  return (
+    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void confirm(previous)}>
+      {gt("Restore {version}", { version: previous })}
+    </Button>
+  );
+}
+
 function Updates() {
   const { library, busy, tabs } = useLibrary();
   const gt = useGT();
@@ -213,7 +271,7 @@ function Updates() {
         const saved = library.installed[app.id]!;
         const scheduleValue = isT3 ? (upstream.schedule ?? "weekly") : saved.schedule;
         const checkedAt = isT3 ? upstream.checkedAt : saved.checkedAt;
-        const running = tabs.find((t) => t.app.id === app.id);
+        const running = packageTab(tabs, app.id);
         return (
           <section key={app.id} className="flex flex-wrap items-center gap-3 border-b pb-5">
             <AppTile app={app} />
@@ -246,6 +304,7 @@ function Updates() {
             >
               <SelectTrigger
                 size="sm"
+                className="w-auto"
                 aria-label={gt("Check for {name} updates", { name: app.name })}
               >
                 <SelectValue>
@@ -279,7 +338,11 @@ function Updates() {
             >
               {busy === app.id || (isT3 && checking) ? <T>Checking…</T> : <T>Check now</T>}
             </Button>
-            {isT3 ? <SourceUpdate /> : null}
+            {isT3 ? (
+              <SourceUpdate />
+            ) : (
+              <PackageRestore key={saved.version + ":" + saved.checkedAt} app={app} />
+            )}
           </section>
         );
       })}
@@ -290,7 +353,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const { busy, library, tabs } = useLibrary();
   const gt = useGT();
   const installed = library.installed[app.id];
-  const running = tabs.some((t) => t.app.id === app.id);
+  const running = !!packageTab(tabs, app.id);
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
