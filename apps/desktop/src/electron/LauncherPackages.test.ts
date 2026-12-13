@@ -459,3 +459,164 @@ it("serves verified built source editions with matching MIME types and never fal
     packages.close();
   }
 });
+
+it("persists fallback metadata after active archive truncation or removal so cold unmounted status never offers a duplicate restore", async () => {
+  await using cache = await tempCache();
+  const fig19 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>fig-0.19.0' });
+  const fig20 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>fig-0.20.0' });
+  const photo245 = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>photo-0.24.5' });
+  const photo246 = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>photo-0.24.6' });
+
+  const figApp = { id: "figcraft", web: pin(fig19, "0.19.0") };
+  const photoApp = { id: "photocraft", web: pin(photo245, "0.24.5") };
+  const byUrl = new Map<string, Uint8Array<ArrayBuffer>>([
+    [figApp.web.url, fig19],
+    [photoApp.web.url, photo245],
+  ]);
+  let now = day;
+  const packages = createLauncherPackages(cache.path, origin, [figApp, photoApp], () => now);
+  using _download = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const body = byUrl.get(String(input));
+    if (!body) throw new Error(`Unexpected url: ${String(input)}`);
+    return new Response(body);
+  });
+
+  try {
+    // 1. Install 0.19.0 and 0.24.5, then update closed apps via Check now to 0.20.0 and 0.24.6.
+    await packages.ensure("figcraft", "manual");
+    await packages.ensure("photocraft", "manual");
+    figApp.web = pin(fig20, "0.20.0");
+    photoApp.web = pin(photo246, "0.24.6");
+    byUrl.set(figApp.web.url, fig20);
+    byUrl.set(photoApp.web.url, photo246);
+    now += 1_000;
+    expect((await packages.ensure("figcraft", "now")).version).toBe("0.20.0");
+    expect((await packages.ensure("photocraft", "now")).version).toBe("0.24.6");
+
+    // 2. Quit, truncate active FigCraft zip and move active PhotoCraft zip away.
+    packages.close();
+    const figActiveZip = NodePath.join(cache.path, "figcraft", figApp.web.sha256 + ".zip");
+    const photoActiveZip = NodePath.join(cache.path, "photocraft", photoApp.web.sha256 + ".zip");
+    await NodeFSP.truncate(figActiveZip, 0);
+    await NodeFSP.rename(photoActiveZip, photoActiveZip + ".moved");
+
+    // 3. Reopening both launches the previous verified versions AND persists repaired installed.json.
+    const figRecovered = await packages.ensure("figcraft", "manual");
+    const photoRecovered = await packages.ensure("photocraft", "manual");
+    expect(figRecovered.version).toBe("0.19.0");
+    expect(photoRecovered.version).toBe("0.24.5");
+    expect(await (await packages.serve(new Request(figRecovered.url))).text()).toContain(
+      "fig-0.19.0",
+    );
+    expect(await (await packages.serve(new Request(photoRecovered.url))).text()).toContain(
+      "photo-0.24.5",
+    );
+
+    const figMeta = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(cache.path, "figcraft", "installed.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(figMeta).toMatchObject({
+      version: "0.19.0",
+      sha256: pin(fig19, "0.19.0").sha256,
+      skippedSha256: figApp.web.sha256,
+    });
+    expect(figMeta.previous).toBeUndefined();
+    await expect(NodeFSP.stat(figActiveZip)).rejects.toThrow();
+
+    // 4. Quit again and visit Updates BEFORE reopening editors: unmounted status() reports no duplicate restore.
+    packages.close();
+    expect(packages.version("figcraft")).toBeUndefined();
+    expect(packages.version("photocraft")).toBeUndefined();
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+      skippedSha256: figApp.web.sha256,
+    });
+    expect(await packages.status("photocraft")).toEqual({
+      version: "0.24.5",
+      canRollback: false,
+      skippedSha256: photoApp.web.sha256,
+    });
+    await expect(packages.rollback("figcraft")).rejects.toThrow("No previous package version");
+    await expect(packages.rollback("photocraft")).rejects.toThrow("No previous package version");
+
+    // 5. Check now repairs both byte-for-byte and re-enables valid rollback to 0.19.0 / 0.24.5.
+    now += 1_000;
+    expect((await packages.ensure("figcraft", "now")).version).toBe("0.20.0");
+    expect((await packages.ensure("photocraft", "now")).version).toBe("0.24.6");
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: true,
+    });
+    expect(await packages.status("photocraft")).toEqual({
+      version: "0.24.6",
+      previousVersion: "0.24.5",
+      canRollback: true,
+    });
+    expect((await packages.rollback("figcraft")).version).toBe("0.19.0");
+    expect((await packages.rollback("photocraft")).version).toBe("0.24.5");
+  } finally {
+    packages.close();
+  }
+});
+
+it("reconciles unmounted status against disk corruption before editors reopen and declines invalid restores", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>v1' });
+  const v2 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>v2' });
+  const app = { id: "figcraft", web: pin(v1, "0.19.0") };
+  let now = day;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now);
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2));
+
+  try {
+    await packages.ensure("figcraft", "manual");
+    app.web = pin(v2, "0.20.0");
+    now += 1_000;
+    await packages.ensure("figcraft", "now");
+    expect(download).toHaveBeenCalledTimes(2);
+
+    // 1. Corrupt previous archive while active stays intact: status() verifies bytes and disables rollback.
+    const v1Zip = NodePath.join(cache.path, "figcraft", pin(v1, "0.19.0").sha256 + ".zip");
+    await NodeFSP.truncate(v1Zip, 0);
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.20.0",
+      canRollback: false,
+    });
+    await expect(packages.rollback("figcraft")).rejects.toThrow("missing or corrupted");
+
+    // Restore valid v1 archive, then corrupt active v2 and call unmounted status() BEFORE reopening editor.
+    await NodeFSP.writeFile(v1Zip, v1);
+    packages.close();
+    const v2Zip = NodePath.join(cache.path, "figcraft", app.web.sha256 + ".zip");
+    await NodeFSP.truncate(v2Zip, 0);
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+      skippedSha256: app.web.sha256,
+    });
+    expect(packages.version("figcraft")).toBeUndefined();
+
+    // 2. Self-referential previous version in installed.json is rejected by readMetadata/status/rollback.
+    await NodeFSP.writeFile(
+      NodePath.join(cache.path, "figcraft", "installed.json"),
+      JSON.stringify({
+        version: "0.19.0",
+        sha256: pin(v1, "0.19.0").sha256,
+        checkedAt: now,
+        previous: { version: "0.19.0", sha256: app.web.sha256 },
+      }),
+    );
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+    });
+    await expect(packages.rollback("figcraft")).rejects.toThrow("No previous package version");
+  } finally {
+    packages.close();
+  }
+});
