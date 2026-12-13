@@ -1,3 +1,4 @@
+import { hideWorkspaceApp, selectedWorkspaceAppKey } from "@agent-native/shell";
 import type {
   AssetCreateUrlResult,
   AssetResource,
@@ -67,6 +68,7 @@ export async function openUrlInPreview<E>(input: {
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   // Read before any await: a side chat pane that unmounts meanwhile drops its host mapping.
   const threadRef = rightPanelHostRef(input.threadRef);
+  const appAtClick = selectedWorkspaceAppKey();
   const defaults = await resolveBrowserDefaults().catch(
     (cause: unknown) => new BrowserSettingsReadError({ cause }),
   );
@@ -106,6 +108,7 @@ export async function openUrlInPreview<E>(input: {
       }
       return;
     }
+    if (appAtClick !== null && selectedWorkspaceAppKey() === appAtClick) hideWorkspaceApp();
     applyPreviewServerSnapshot(threadRef, snapshot);
     useRightPanelStore.getState().openBrowser(threadRef, snapshot.tabId);
   });

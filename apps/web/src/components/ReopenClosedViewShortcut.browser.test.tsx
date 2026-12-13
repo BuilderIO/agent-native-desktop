@@ -27,6 +27,10 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@agent-native/shell", () => ({
   useWorkspaceApp: () => (state.appSelected ? { appId: "mail" } : null),
+  selectedWorkspaceAppKey: () => (state.appSelected ? "mail" : null),
+  hideWorkspaceApp: () => {
+    state.appSelected = false;
+  },
 }));
 
 vi.mock(import("./preview/openPreviewSession"), async (original) => ({
