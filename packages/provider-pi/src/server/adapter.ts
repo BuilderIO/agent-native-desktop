@@ -2117,7 +2117,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           turn.failure === null &&
           !turn.adoptedWake &&
           turn.toolStartedAt.size === 0 &&
-          turn.streamItems.size > 0 &&
+          (turn.messageOrdinal > 0 || turn.streamItems.size > 0) &&
           !Array.from(turn.streamItems.values()).some(
             (item) => item.kind === "assistant_message" && item.text.trim().length > 0,
           )
