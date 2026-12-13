@@ -1,7 +1,9 @@
 import type { AppActionApprovalSummary } from "@t3tools/contracts";
+import { describeAppActionApproval as describeApproval } from "@t3tools/shared/appActionApproval";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export {
-  describeAppActionApproval,
   describeAppTool,
   hasUnzonedEventTime,
   hidesCallText,
@@ -13,6 +15,27 @@ export {
   visibleText,
   type MailNotice,
 } from "@t3tools/shared/appActionApproval";
+
+export function describeAppActionApproval(
+  request: Parameters<typeof describeApproval>[0],
+  resolve: MFunctionType = mFallback,
+) {
+  return describeApproval(request, (count, undo) => ({
+    headline: undo
+      ? resolve(
+          msg(
+            "{count, plural, one {Undo sending {count} reply} other {Undo sending {count} replies}}",
+            { count },
+          ),
+        )
+      : resolve(
+          msg("{count, plural, one {Send {count} reply} other {Send {count} replies}}", { count }),
+        ),
+    to: resolve(msg("To", { $context: "destination of a chat reply" })),
+    answering: resolve(msg("Answering", { $context: "message being replied to" })),
+    message: resolve(msg("Message", { $context: "body of a chat reply" })),
+  }));
+}
 
 interface DecidedAppCall {
   readonly app: string;

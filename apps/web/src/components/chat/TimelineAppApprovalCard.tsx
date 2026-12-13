@@ -173,7 +173,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
     request.app,
   );
   if (preCleared) return null;
-  const described = describeAppActionApproval(request);
+  const described = describeAppActionApproval(request, m);
   const mailSend = isMailSend(request);
   const schedule = mailSend ? mailSendSchedule(request) : null;
   const review = held.review?.status === "pending" ? held.review : null;

@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, one {Desfazer o envio de {count} resposta} other {Desfazer o envio de {count} respostas}}",
+  "9971672ad8eb54b3": "{count, plural, one {Enviar {count} resposta} other {Enviar {count} respostas}}",
+  "5eab71314aec4467": "Para",
+  "27952e294c84580b": "Em resposta a",
+  "4ffb1ab9efe97b94": "Mensagem",
   "4bcfa3b976a421cf": "Chat paralelo",
   "23be753133ae6950": "Thread",
   "0001ae5846061bb6": "Thread em {machine}",

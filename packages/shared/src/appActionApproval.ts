@@ -204,9 +204,52 @@ function approvalHeadline(tool: string, appName: string, fields: Map<string, unk
   return fallback;
 }
 
+// send-drafts carries one destination and message per reply. Flattening the arguments
+// would silently pair the first fields and leave the rest of the batch out of the review.
+function teamChatBatch(request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">) {
+  if (request.tool !== "send-drafts" || !/(?:^|:)(?:team-chat|slack-2|slack)$/.test(request.app))
+    return null;
+  const args = new Map(argumentEntries(request.arguments));
+  const operation = args.get("operation");
+  if (operation !== "send" && operation !== "undo") return null;
+  const items = args.get(operation === "send" ? "drafts" : "draftIds");
+  if (!Array.isArray(items) || !items.length) return null;
+  const count = items.length;
+  const verb = operation === "send" ? "Send" : "Undo sending";
+  return {
+    headline: `${verb} ${count} ${count === 1 ? "reply" : "replies"}`,
+    count,
+    undo: operation === "undo",
+    drafts: operation === "send" ? items : [],
+  };
+}
+
+function teamChatDetails(
+  drafts: readonly unknown[],
+  labels = { to: "To", answering: "Answering", message: "Message" },
+) {
+  const details: { label: string; value: string }[] = [];
+  for (const [index, draft] of drafts.entries()) {
+    const fields = new Map(argumentEntries(draft));
+    const to = fields.get("to");
+    const text = fields.get("text");
+    if (typeof to !== "string" || !to.trim() || typeof text !== "string" || !text.trim())
+      return null;
+    const prefix = drafts.length > 1 ? `${index + 1}. ` : "";
+    details.push({ label: prefix + labels.to, value: visibleAddresses(to) });
+    const answering = fields.get("answering");
+    if (typeof answering === "string" && answering)
+      details.push({ label: prefix + labels.answering, value: visibleText(answering) });
+    details.push({ label: prefix + labels.message, value: visibleText(text) });
+  }
+  return details;
+}
+
 export function appActionApprovalHeadline(
   request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">,
 ) {
+  const batch = teamChatBatch(request);
+  if (batch) return batch.headline;
   const appName =
     readableApprovalId(request.app).replace(/\b\w/g, (letter) => letter.toUpperCase()) || "App";
   // Only call-level fields and the operation envelope may contribute to a broadcast headline.
@@ -222,9 +265,22 @@ export function appActionApprovalHeadline(
 
 export function describeAppActionApproval(
   request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments" | "kind">,
+  replyCopy?: (
+    count: number,
+    undo: boolean,
+  ) => { headline: string; to: string; answering: string; message: string },
 ) {
   const appName =
     readableApprovalId(request.app).replace(/\b\w/g, (letter) => letter.toUpperCase()) || "App";
+  const batch = teamChatBatch(request);
+  if (batch) {
+    const copy = replyCopy?.(batch.count, batch.undo);
+    return {
+      appName,
+      headline: copy?.headline ?? batch.headline,
+      details: teamChatDetails(batch.drafts, copy) ?? [],
+    };
+  }
   const fields = approvalFields(request.arguments);
   const details: { label: string; value: string }[] = [];
   const add = (label: string, value: string) => {
@@ -327,7 +383,11 @@ const changesSavedEvents = (
 /** Whether the call's arguments cannot tell a person what it does, so only the app's notice can. */
 export const needsReviewNotice = (
   request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments">,
-) => isMailSend(request) || changesSavedEvents(request);
+) => {
+  if (isMailSend(request) || changesSavedEvents(request)) return true;
+  const batch = teamChatBatch(request);
+  return batch !== null && teamChatDetails(batch.drafts) === null;
+};
 
 /** Calendar may read a time given without an offset in another zone than the one its notice shows. */
 export function hasUnzonedEventTime(
@@ -578,10 +638,11 @@ export function describeAppTool(
     const tool = appToolText(appToolField(input, "tool"));
     const words = approvalWords(tool);
     const past = appToolReadVerbs.get(words[0] ?? "");
+    const args = appToolField(input, "arguments");
     const headline = past
       ? [past, ...words.slice(1)].join(" ")
-      : approvalHeadline(tool, appName, approvalFields(appToolField(input, "arguments")));
-    const args = appToolField(input, "arguments");
+      : (teamChatBatch({ app, tool, arguments: args })?.headline ??
+        approvalHeadline(tool, appName, approvalFields(args)));
     const verb = appToolField(args, "operation");
     const writePast = new Map([
       ["create", "Created"],
