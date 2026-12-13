@@ -37,11 +37,27 @@ export const t3App: ArtcraftApp = {
   url: "",
   source: t3Guest.source,
 };
+const blenderApp: ArtcraftApp = {
+  id: "blender",
+  name: "Blender",
+  get summary() {
+    return m(msg("Create 3D scenes, animation and renders with native agent mods."));
+  },
+  get category() {
+    return m(msg("3D", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/blender/blender",
+};
+export function isNativeApp(app: ArtcraftApp) {
+  return app.id === blenderApp.id;
+}
 export const editors = [
   artcraftCatalog[0]!,
   artcraftCatalog[1]!,
   excalidraw,
   t3App,
+  blenderApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -68,7 +84,7 @@ export const designMods = [
   },
 ] as const;
 export function canLaunch(app: ArtcraftApp) {
-  if (app.id === t3App.id) return hasT3;
+  if (app.id === t3App.id || app.id === blenderApp.id) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -338,11 +354,21 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
   try {
     const old = session.library.installed[app.id];
     const t3 = app.id === t3App.id ? await source({ action: "open" }) : null;
+    const nativeBlender =
+      app.id === blenderApp.id
+        ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
+        : null;
     const result = t3
       ? { url: "", version: t3.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : app.web && runtime
-        ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-        : { url: app.url, version: "web", checkedAt: Date.now() };
+      : nativeBlender
+        ? {
+            url: "",
+            version: nativeBlender.blender?.version ?? "5.3.1",
+            checkedAt: Date.now(),
+          }
+        : app.web && runtime
+          ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
+          : { url: app.url, version: "web", checkedAt: Date.now() };
     const library = session.library;
     const latest = library.installed[app.id];
     const saved: Install = {
@@ -356,7 +382,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       busy: null,
     });
     if (modId) toggleMod(app.id, modId, true);
-    const openAfterGet = action === "get" && localPackage(app);
+    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app));
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
       recordLaunch(app.id);
       patch({
@@ -378,7 +404,8 @@ export async function removeEditor(app: ArtcraftApp) {
   if (session.busy || session.tabs.some((tab) => tab.app.id === app.id)) return;
   patch({ busy: app.id, error: "" });
   try {
-    if (app.web && runtime) await runtime.remove(app.id);
+    if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };
     delete installed[app.id];

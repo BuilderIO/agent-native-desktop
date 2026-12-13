@@ -100,7 +100,7 @@ export function SourceMods({ query }: { readonly query: string }) {
       ) : null}
       {offline ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {gt("Could not refresh team mods. Check your GitHub connection and team access.")}
+          {gt("Could not refresh team mods. Check your connection and try again.")}
         </p>
       ) : null}
       {catalog === "error" ? (

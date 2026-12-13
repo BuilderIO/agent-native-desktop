@@ -737,32 +737,8 @@ const make = Effect.gen(function* () {
       !item.autoHandled &&
       !isWorkflowSuggestion(item.card.dedupeKey)
     ) {
-      const memory = yield* assistantHome.memoryReadFor(item.botId);
-      if (memory.state === "available") {
-        const preferences = memory.documents.find((document) => document.target === "memory");
-        if (preferences !== undefined) {
-          const note = `- Dismissed ${item.card.kind}: ${item.card.title}`;
-          const lines = preferences.text.split("\n");
-          const sectionIndex = lines.indexOf("## Preferences");
-          const before = sectionIndex < 0 ? lines : lines.slice(0, sectionIndex);
-          const learned = (sectionIndex < 0 ? [] : lines.slice(sectionIndex + 1)).filter(
-            (line) => !line.startsWith("- Dismissed "),
-          );
-          const next = [
-            ...before.filter((line) => line.trim() !== ""),
-            "## Preferences",
-            ...learned.slice(-3),
-            note,
-          ].join("\n");
-          if (next.length <= preferences.charLimit) {
-            yield* assistantHome.memoryEditFor(item.botId, {
-              target: "memory",
-              revision: preferences.revision,
-              text: next,
-            });
-          }
-        }
-      }
+      // Dismissal is already committed, even if a concurrent edit wins the memory revision.
+      yield* assistantHome.rememberDismissal(item.botId, item.card).pipe(Effect.ignore);
     }
     return { changed };
   });

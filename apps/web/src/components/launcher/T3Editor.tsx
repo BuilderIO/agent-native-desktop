@@ -298,7 +298,7 @@ export function T3Editor({
   function share(action: "submit" | "export") {
     if (!review?.saved || !canShare) return;
     const { patch, base } = review;
-    const failure = gt("Could not submit. Check your GitHub connection and team access.");
+    const failure = gt("Could not submit this mod. Try again.");
     return run(
       action === "submit" ? gt("Submitting…") : gt("Saving mod…"),
       async () => {
@@ -319,7 +319,11 @@ export function T3Editor({
             return;
           }
           setReview(null);
-          setNote(gt("Submitted for review"));
+          setNote(
+            result.proposal
+              ? gt("Saved. Upload the file on the GitHub page that opened to send it for review.")
+              : gt("Submitted for review"),
+          );
         }
       },
       action === "submit" ? failure : undefined,

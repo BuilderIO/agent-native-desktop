@@ -29,6 +29,7 @@ import {
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
+  isNativeApp,
   setEditor,
   toggleDrawer,
   toggleEditorChat,
@@ -76,7 +77,7 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsChat = current !== undefined && !isLocalApp(current);
+  const supportsChat = current !== undefined && !isLocalApp(current) && !isNativeApp(current);
   const supportsMods =
     supportsChat &&
     activeTab &&

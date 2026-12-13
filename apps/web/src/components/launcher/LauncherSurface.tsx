@@ -4,7 +4,14 @@ import { useGT } from "gt-react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { supportsCanvasRecipes, canMatchTheme, isLocalApp, useLibrary } from "./library";
+import {
+  supportsCanvasRecipes,
+  canMatchTheme,
+  isLocalApp,
+  isNativeApp,
+  useLibrary,
+} from "./library";
+import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { EditorStyles } from "./EditorStyles";
 import { hasSource } from "./sourceClient";
@@ -67,6 +74,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     url={url}
                     chatVisible={active === app.id && panel === "chat"}
                   />
+                ) : isNativeApp(app) ? (
+                  <BlenderSurface />
                 ) : app.id === "t3" ? (
                   <T3Editor
                     visible={show && active === app.id}
@@ -117,7 +126,12 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               </div>
             ))}
           </div>
-          {drawer && show && tab && !isLocalApp(tab.app) && tab.app.id !== "t3" ? (
+          {drawer &&
+          show &&
+          tab &&
+          !isLocalApp(tab.app) &&
+          !isNativeApp(tab.app) &&
+          tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
         </div>
