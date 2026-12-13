@@ -1,8 +1,8 @@
-import { OpenAppIcon } from "./openAppIcons";
-import { openApps } from "./openApps";
-import { AppMark, type ShellAppEntry } from "@agent-native/shell";
+import { hasOpenAppIcon, OpenAppIcon } from "./openAppIcons";
+import { WorkspaceIcon } from "./WorkspaceIcon";
+import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { BoxesIcon, PencilLineIcon } from "lucide-react";
+import { BoxesIcon } from "lucide-react";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
 import t3Icon from "../../../../../assets/prod/t3-black-web-icon-192x192.png";
@@ -19,12 +19,11 @@ export function AppTile({
   readonly app: ArtcraftApp | ShellAppEntry;
   readonly small?: boolean;
 }) {
-  if ("appId" in app) return <AppMark entry={app} size={small ? 22 : 44} />;
+  if ("appId" in app) return <WorkspaceIcon entry={app} small={small} />;
   // T3 Tools, Inc. reserves its app icon. Keep it in the private preview only (TRADEMARK.md).
   const previewT3 = app.id === "t3" && import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
-  if (!previewT3 && (app.id === "t3" || openApps.some((item) => item.id === app.id)))
-    return <OpenAppIcon id={app.id} small={small} />;
   const image = previewT3 ? t3Icon : artcraftIcons[app.id];
+  if (!image && hasOpenAppIcon(app.id)) return <OpenAppIcon id={app.id} small={small} />;
   return image ? (
     <img
       alt=""
@@ -35,15 +34,11 @@ export function AppTile({
     <span
       className={cn(
         "grid shrink-0 place-items-center text-white shadow-xs",
-        app.id === "excalidraw" ? styles.sketchIcon : styles.editorIcon,
+        styles.editorIcon,
         small ? "size-[22px] rounded-md" : "size-11 rounded-xl",
       )}
     >
-      {app.id === "excalidraw" ? (
-        <PencilLineIcon className={small ? "size-3" : "size-6"} />
-      ) : (
-        <BoxesIcon className={small ? "size-3" : "size-6"} />
-      )}
+      <BoxesIcon className={small ? "size-3" : "size-6"} />
     </span>
   );
 }

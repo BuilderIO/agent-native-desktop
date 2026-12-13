@@ -1,11 +1,11 @@
 import { useGT } from "gt-react";
-import { CheckIcon, MessageSquareIcon } from "lucide-react";
+import { CheckIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { ModAction, ModIcon } from "./ModListing";
 import { setEditor } from "./library";
 import { source } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
@@ -18,6 +18,7 @@ type Styles = {
   needsReview: boolean;
   preview?: string | undefined;
   rejectedDraft?: boolean;
+  draft?: boolean;
 };
 
 function readStyles(reply: Awaited<ReturnType<typeof source>>): Styles {
@@ -29,7 +30,7 @@ function readStyles(reply: Awaited<ReturnType<typeof source>>): Styles {
     typeof needsReview !== "boolean"
   )
     throw new Error("Invalid style status");
-  return { css, saved, enabled, needsReview };
+  return { css, saved, enabled, needsReview, draft: reply.styleDraft === true };
 }
 
 function connectStyles(appId: string, css: string, report: (ok: boolean | null) => void) {
@@ -106,6 +107,7 @@ function StyleSession({ appId, version, visible }: Props) {
   const [styles, setStyles] = useState<Styles | null>(null);
   const [result, setResult] = useState<{ styles: Styles; ok: boolean } | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const target = useSyncExternalStore(subscribe, () =>
@@ -142,6 +144,8 @@ function StyleSession({ appId, version, visible }: Props) {
   if (!target) return null;
   const preview = styles?.preview;
   const applied = result?.styles === styles ? result.ok : null;
+  const working =
+    editing || styles?.saved || styles?.draft || preview !== undefined || styles?.rejectedDraft;
   const failed = loadFailed || applied === false;
   const scope = { id: appId, version };
 
@@ -169,6 +173,7 @@ function StyleSession({ appId, version, visible }: Props) {
         if (!draftDigest) throw new Error("Missing style draft");
         if (!(await requestConfirmDialog(gt("Discard unsaved style changes?")))) return;
         setStyles(readStyles(await source({ ...scope, action, reviewedDigest: draftDigest })));
+        setEditing(false);
         return;
       }
       if (action === "styleSave" && !applied) return;
@@ -178,6 +183,7 @@ function StyleSession({ appId, version, visible }: Props) {
       )
         return;
       setStyles(readStyles(await source({ ...scope, action, reviewedCss: preview })));
+      setEditing(false);
     }, gt("Couldn’t finish this step. Try again or review your changes."));
   }
   function tryPreview() {
@@ -195,18 +201,26 @@ function StyleSession({ appId, version, visible }: Props) {
   }
 
   return createPortal(
-    <section className="space-y-2 text-sm" aria-busy={busy || (!failed && applied === null)}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-medium">{gt("Custom styles")}</h3>
-        {styles?.saved && !styles.needsReview && preview === undefined ? (
-          <Switch
-            aria-label={gt("Custom styles")}
-            checked={styles.enabled}
-            disabled={busy}
-            onCheckedChange={(enabled) => void change("styleEnable", enabled)}
-          />
-        ) : null}
-      </div>
+    <section
+      data-style-edit={working || undefined}
+      className="space-y-2 text-sm"
+      aria-busy={busy || (!failed && applied === null)}
+    >
+      {working ? (
+        <div className="flex items-center gap-3 pb-1">
+          <ModIcon id="custom" />
+          <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{gt("Custom styles")}</h3>
+          {styles?.saved && !styles.needsReview && preview === undefined ? (
+            <ModAction
+              name={gt("Custom styles")}
+              installed={styles.enabled}
+              disabled={busy}
+              onChange={(enable) => void change("styleEnable", enable)}
+              pause
+            />
+          ) : null}
+        </div>
+      ) : null}
       {styles?.needsReview && preview === undefined ? (
         <p className="text-xs text-muted-foreground">
           {gt("This app was updated. Preview your styles again before keeping them.")}
@@ -235,9 +249,16 @@ function StyleSession({ appId, version, visible }: Props) {
           </Button>
         ) : null}
         {styles && (preview === undefined || error || failed) ? (
-          <StyleChat appId={appId} version={version} busy={busy} run={run} />
+          <StyleChat
+            appId={appId}
+            version={version}
+            busy={busy}
+            run={run}
+            editing={!!working}
+            onEdit={() => setEditing(true)}
+          />
         ) : null}
-        {styles && !failed ? (
+        {styles && working && !failed ? (
           <Button size="compact" variant="outline" disabled={busy} onClick={tryPreview}>
             {gt("Preview")}
           </Button>
@@ -267,6 +288,8 @@ function StyleSession({ appId, version, visible }: Props) {
 }
 
 function StyleChat({
+  onEdit,
+  editing,
   appId,
   version,
   busy,
@@ -275,6 +298,8 @@ function StyleChat({
   appId: string;
   version: string;
   busy: boolean;
+  onEdit: () => void;
+  editing: boolean;
   run: (work: () => Promise<void>, failure: string) => Promise<void>;
 }) {
   const gt = useGT();
@@ -284,9 +309,17 @@ function StyleChat({
       const { workspace } = await source({ action: "styleWorkspace", id: appId, version });
       if (!workspace) throw new Error("Missing style workspace");
       await chat(workspace, "");
-      setEditor(appId, true);
+      onEdit();
+      setEditor(appId, true, workspace);
     }, gt("Could not open the style workspace."));
   }
+  if (!editing)
+    return (
+      <Button className="w-full" variant="outline" disabled={busy} onClick={edit}>
+        <PlusIcon />
+        {gt("Make your own mod")}
+      </Button>
+    );
   return (
     <Button size="compact" variant="outline" disabled={busy} onClick={edit}>
       <MessageSquareIcon />

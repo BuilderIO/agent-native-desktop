@@ -24,6 +24,7 @@ function installTabs(origin: string) {
   if (window === window.parent) return;
   const channel = "figcraft:tabs";
   let enabled = false;
+  let visible = true;
   let pending = Promise.resolve();
   let timer: number | undefined;
   let last = "";
@@ -38,7 +39,7 @@ function installTabs(origin: string) {
   }
 
   async function update(action: string, id?: number) {
-    if (!enabled) return;
+    if (!enabled || (!visible && action === "sync")) return;
     const api = (window as Window & { figcraft?: Figcraft }).figcraft;
     if (!api || document.getElementById("figcraft_stopped")) {
       publish(null);
@@ -81,7 +82,12 @@ function installTabs(origin: string) {
   }
 
   function enqueue(action: string, id?: number) {
-    pending = pending.then(() => update(action, id)).catch(() => publish(null));
+    pending = pending
+      .then(() => update(action, id))
+      .catch(() => {
+        // The WASM engine pauses while hidden. Its timeout says nothing about the open files.
+        if (visible) publish(null);
+      });
   }
 
   window.addEventListener("message", (event) => {
@@ -105,8 +111,15 @@ function installTabs(origin: string) {
     }
   });
 
+  new IntersectionObserver(([entry]) => {
+    if (!entry || visible === entry.isIntersecting) return;
+    visible = entry.isIntersecting;
+    window.clearTimeout(timer);
+    if (visible && enabled) enqueue("sync");
+  }).observe(document.documentElement);
+
   function refresh() {
-    if (!enabled) return;
+    if (!enabled || !visible) return;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => enqueue("sync"), 100);
   }

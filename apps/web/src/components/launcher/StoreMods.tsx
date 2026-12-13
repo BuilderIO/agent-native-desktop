@@ -3,7 +3,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { ModAction } from "./ModListing";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { modStatus } from "../mods/modState";
@@ -29,17 +29,17 @@ export function EditorMods({ app }: { readonly app: ArtcraftApp }) {
   return (
     <div className="grid gap-5 @md:grid-cols-2 @3xl:grid-cols-3">
       {designMods.map((mod) => {
-        const checked = install?.mods.includes(mod.id) ?? false;
+        const installed = install?.mods.includes(mod.id) ?? false;
         return (
           <article key={mod.id} className="space-y-2">
             <ModArt id={mod.id} />
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-semibold">{m(mod.name)}</h3>
-              <Switch
-                aria-label={m(mod.name)}
+              <ModAction
+                name={m(mod.name)}
                 disabled={!!busy || !canLaunch(app)}
-                checked={checked}
-                onCheckedChange={(v) => {
+                installed={installed}
+                onChange={(v) => {
                   if (!install) void acquire(app, "get", mod.id);
                   else toggleMod(app.id, mod.id, v);
                 }}
@@ -235,13 +235,14 @@ function BuiltInMods({
                 <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
                 <h3 className="font-semibold">{m(mod.title)}</h3>
               </div>
-              <Switch
-                aria-label={m(mod.title)}
-                checked={modStatus(mods.state, mod.id) === "installed"}
+              <ModAction
+                name={m(mod.title)}
+                pause={modStatus(mods.state, mod.id) !== "available"}
+                installed={modStatus(mods.state, mod.id) === "installed"}
                 disabled={
                   !mods.ready || !mods.resolved || mods.saving || mods.checking || !!mods.error
                 }
-                onCheckedChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
+                onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
               />
             </div>
             <p className="text-sm text-muted-foreground">{m(mod.tagline)}</p>
@@ -309,7 +310,7 @@ export function StoreMods({
           </div>
           {!installed ? (
             <p className="text-sm text-muted-foreground">
-              {gt("Turning on a mod also adds {name} to My Apps.", { name: app.name })}
+              {gt("Installing a mod also adds {name} to My Apps.", { name: app.name })}
             </p>
           ) : null}
           <EditorMods app={app} />

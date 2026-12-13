@@ -1,41 +1,42 @@
-import {
-  BracesIcon,
-  TerminalIcon,
-  FilePenLineIcon,
-  ImageDownIcon,
-  NetworkIcon,
-  PaletteIcon,
-  PenToolIcon,
-  WorkflowIcon,
-  type LucideIcon,
-} from "lucide-react";
-import { cn } from "~/lib/utils";
+import artcraft from "./icons/hosted/artcraft.svg";
+import craftAnything from "./icons/hosted/craft-anything.svg";
+import craftLauncher from "./icons/hosted/craft-launcher.svg";
+import excalidraw from "./icons/hosted/excalidraw.svg";
+import graphviz from "./icons/hosted/graphviz.svg";
+import jsoncrack from "./icons/hosted/jsoncrack.svg";
+import jspaint from "./icons/hosted/jspaint.svg";
+import mermaid from "./icons/hosted/mermaid.svg";
+import notecraft from "./icons/hosted/notecraft.svg";
+import solidcraft from "./icons/hosted/solidcraft.svg";
+import squoosh from "./icons/hosted/squoosh.svg";
+import stackedit from "./icons/hosted/stackedit.svg";
+import svgedit from "./icons/hosted/svgedit.svg";
+import t3 from "./icons/hosted/t3.svg";
 
-const artwork: Readonly<Record<string, readonly [LucideIcon, string]>> = {
-  t3: [TerminalIcon, "from-indigo-500 to-violet-700"],
-  mermaid: [WorkflowIcon, "from-pink-400 to-rose-600"],
-  squoosh: [ImageDownIcon, "from-fuchsia-500 to-pink-600"],
-  jsoncrack: [BracesIcon, "from-sky-500 to-blue-700"],
-  stackedit: [FilePenLineIcon, "from-slate-500 to-slate-800"],
-  svgedit: [PenToolIcon, "from-amber-400 to-orange-600"],
-  jspaint: [PaletteIcon, "from-teal-400 to-emerald-700"],
-  graphviz: [NetworkIcon, "from-indigo-400 to-violet-700"],
-};
+const artwork = new Map([
+  ["artcraft", artcraft],
+  ["craft-anything", craftAnything],
+  ["craft-launcher", craftLauncher],
+  ["excalidraw", excalidraw],
+  ["graphviz", graphviz],
+  ["jsoncrack", jsoncrack],
+  ["jspaint", jspaint],
+  ["mermaid", mermaid],
+  ["notecraft", notecraft],
+  ["solidcraft", solidcraft],
+  ["squoosh", squoosh],
+  ["stackedit", stackedit],
+  ["svgedit", svgedit],
+  ["t3", t3],
+]);
+
+export function hasOpenAppIcon(id: string) {
+  return artwork.has(id);
+}
 
 export function OpenAppIcon({ id, small }: { readonly id: string; readonly small: boolean }) {
-  const art = artwork[id];
-  if (!art) return null;
-  const [Icon, color] = art;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "grid shrink-0 place-items-center bg-linear-to-br text-white shadow-xs",
-        color,
-        small ? "size-[22px] rounded-md" : "size-11 rounded-xl",
-      )}
-    >
-      <Icon className={small ? "size-3.5" : "size-6"} />
-    </span>
-  );
+  const src = artwork.get(id);
+  if (!src) return null;
+
+  return <img alt="" src={src} className={small ? "size-[22px] shrink-0" : "size-11 shrink-0"} />;
 }

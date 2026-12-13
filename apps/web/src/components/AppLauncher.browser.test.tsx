@@ -122,8 +122,31 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     draft.value = "Unsaved sketch";
     document.body.append(draft);
 
-    await screen.getByRole("button", { name: "Mods" }).click();
-    await screen.getByRole("switch", { name: "Alignment grid" }).click();
+    const bar = screen.getByRole("navigation", { name: "Open apps" });
+    const chat = screen.getByRole("button", { name: "Chat", exact: true });
+    const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
+    const buttons = bar.element().querySelectorAll("button");
+    expect(buttons[0]).toBe(screen.getByRole("button", { name: "Home", exact: true }).element());
+    expect(buttons[1]).toBe(chat.element());
+    expect(buttons[buttons.length - 1]).toBe(modsButton.element());
+    const rightEdge = bar.element().getBoundingClientRect().right;
+    const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
+    expect(modsButton.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
+    expect(chat.element().textContent).toBe("");
+    expect(modsButton.element().textContent).toBe("");
+    await modsButton.click();
+    const mods = screen.getByRole("complementary", { name: "Sketch fixture mods" });
+    await expect.element(mods).toBeVisible();
+    expect(mods.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      frame!.getBoundingClientRect().right,
+    );
+    expect(mods.element().querySelector('[role="switch"]')).toBeNull();
+    await screen.getByRole("button", { name: "Alignment grid", exact: true }).click();
+    await screen.getByRole("button", { name: "Get Alignment grid" }).click();
+    await screen.getByRole("button", { name: "Back to mods" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Remove Alignment grid" }))
+      .toBeVisible();
     const tools = screen.getByRole("group", { name: "Design tools" });
     await expect.element(tools).toBeVisible();
     await act(() => setLauncherPreview(false));
@@ -135,12 +158,40 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const hide = screen.getByRole("button", { name: "Hide chat" });
     await expect.element(hide).toBeVisible();
     await expect.element(screen.getByText("Docked")).toBeVisible();
-    const controls = screen.getByRole("button", { name: "Thread controls" });
+    const controls = screen.getByText("Thread controls");
     expect(controls.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       frame!.getBoundingClientRect().left,
     );
-    await hide.click();
+    await expect.element(mods).not.toBeInTheDocument();
+    const original = screen.router?.state.location.href;
+    await screen.getByRole("button", { name: "Mods", exact: true }).click();
+    await expect.element(mods).toBeVisible();
+    await expect.element(controls).not.toBeVisible();
+    await screen.getByRole("button", { name: "Remove Alignment grid" }).click();
+    await expect.element(tools).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Get Alignment grid" }).click();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect.element(controls).toBeVisible();
+    expect(screen.router?.state.location.href).toBe(original);
+    expect(frame!.contentDocument).toBe(document);
+    await expect.element(hide).toHaveAttribute("aria-expanded", "true");
+    await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
+    await modsButton.click();
+    await expect.element(modsButton).toHaveAttribute("aria-expanded", "true");
+    await expect.element(chat).toHaveAttribute("aria-expanded", "false");
+    await modsButton.click();
+    await expect.element(mods).not.toBeInTheDocument();
+    await expect.element(controls).not.toBeVisible();
+    await expect.element(chat).toHaveAttribute("aria-expanded", "false");
+    await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
+    await chat.click();
+    await expect.element(controls).toBeVisible();
+    await hide.click();
+    await expect.element(controls).not.toBeVisible();
+    await expect.element(mods).not.toBeInTheDocument();
+    await chat.click();
+    expect(screen.router?.state.location.href).toBe(original);
+    expect(frame!.contentDocument).toBe(document);
     await screen.getByRole("button", { name: "Home", exact: true }).click();
     await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Full")).toBeVisible();
@@ -191,7 +242,7 @@ it("applies a completed chat recipe only after the user chooses Apply", async ()
   try {
     await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
-        <EditorSuggestions target={target} last={reply} onPick={() => {}} />
+        <EditorSuggestions workspaceRoot={null} target={target} last={reply} onPick={() => {}} />
       </GTProvider>,
     );
     expect(localStorage.getItem(key)).toBeNull();
@@ -204,5 +255,58 @@ it("applies a completed chat recipe only after the user chooses Apply", async ()
     closeEditor(app.id);
     await removeEditor(app);
     localStorage.removeItem(key);
+  }
+});
+
+it("offers visual changes only in the matching style workspace and returns to Mods after a reply", async () => {
+  using _enabled = enableLauncher();
+  const app = {
+    id: "style-test",
+    name: "Draw",
+    summary: "",
+    category: "Drawing",
+    source: "",
+    url: "about:blank",
+  };
+  const scope = "/qa/editor-styles/style-test";
+  const target = DraftId.make("draft-style");
+  const onPick = vi.fn();
+  const reply = {
+    id: MessageId.make("styles-reply"),
+    role: "assistant" as const,
+    text: "Ready to preview.",
+    streaming: false,
+    runId: null,
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  };
+  function surface(workspaceRoot: string, done = false) {
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <EditorSuggestions
+          workspaceRoot={workspaceRoot}
+          target={target}
+          last={done ? reply : undefined}
+          onPick={onPick}
+        />
+      </GTProvider>
+    );
+  }
+  await acquire(app, "open");
+  try {
+    setEditor(app.id, true, scope);
+    await using screen = await render(surface("/qa/other"));
+    await expect.element(screen.getByText("Start a project")).toBeVisible();
+    await screen.rerender(surface(scope));
+    await screen.getByRole("button", { name: "Increase canvas contrast" }).click();
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("Increase canvas contrast");
+    await screen.rerender(surface(scope, true));
+    await screen.getByRole("button", { name: "Review in Mods" }).click();
+    expect(onPick).toHaveBeenCalledTimes(1);
+    await screen.rerender(surface("/qa/other", true));
+    await expect.element(screen.getByText("Review in Mods")).not.toBeInTheDocument();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
   }
 });

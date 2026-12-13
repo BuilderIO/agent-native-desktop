@@ -87,13 +87,28 @@ function declined() {
   });
 }
 
-export function FigcraftFrame({ url, unified }: { url: string; unified: boolean }) {
+type FrameProps = {
+  name: string;
+  url: string;
+  unified: boolean;
+  appearance: "light" | "dark" | null | undefined;
+};
+
+export function EditorFrame({ name, url, unified, appearance }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [load, setLoad] = useState(0);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
   const local = url === origin + "/";
   const tabs = useFigcraftTabs();
   const clipped = unified && local && !!tabs;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
+  useLayoutEffect(() => {
+    if (!load || appearance === undefined) return;
+    frame.current?.contentWindow?.postMessage(
+      { channel: "artcraft:appearance", theme: appearance },
+      url.slice(0, -1),
+    );
+  }, [appearance, load, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the adapter to the loaded iframe and detach it without reloading the editor
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
@@ -105,7 +120,7 @@ export function FigcraftFrame({ url, unified }: { url: string; unified: boolean 
     <div className="absolute inset-0 overflow-hidden">
       <iframe
         ref={frame}
-        title={"FigCraft"}
+        title={name}
         data-figcraft-tabs={clipped ? "unified" : undefined}
         className={
           clipped
@@ -115,7 +130,7 @@ export function FigcraftFrame({ url, unified }: { url: string; unified: boolean 
         // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
         sandbox="allow-scripts allow-same-origin allow-downloads"
         referrerPolicy="no-referrer"
-        src={local ? url + "?control" : url}
+        src={local || appearance !== undefined ? url + "?control" : url}
         onLoad={() => setLoad((n) => n + 1)}
       />
     </div>

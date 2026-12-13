@@ -43,7 +43,12 @@ import {
   workspaceCatalogReadScript,
   type ShellAppEntry,
 } from "./appProfile";
-import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import {
+  chatPaneWidth,
+  chatPaneWidthKey,
+  CHAT_PANE_DEFAULT_WIDTH,
+  CHAT_PANE_MIN_WIDTH,
+} from "./chatPaneWidth";
 import { appPinKey, getPinnedAppKeys } from "./connectedWorkspaces";
 import { FIRST_PAINT_SCRIPT } from "./firstPaint";
 import {
@@ -3724,7 +3729,13 @@ export function WorkspaceAppHost({
   );
 }
 
-export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
+export function WorkspaceAppLayout({
+  children,
+  compactChat = false,
+}: {
+  children: ReactNode;
+  compactChat?: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
   const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
@@ -3747,7 +3758,8 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const width = chatPaneWidth(preferredWidth, available);
+  const defaultWidth = compactChat ? CHAT_PANE_MIN_WIDTH : CHAT_PANE_DEFAULT_WIDTH;
+  const width = chatPaneWidth(preferredWidth ?? defaultWidth, available);
   const save = (next: number | null) => {
     setPreferredWidth(next);
     try {
@@ -3812,7 +3824,7 @@ export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
                   : event.key === "End"
                     ? Number.MAX_SAFE_INTEGER
                     : event.key === "Enter"
-                      ? CHAT_PANE_DEFAULT_WIDTH
+                      ? defaultWidth
                       : null;
           if (next === null) return;
           event.preventDefault();

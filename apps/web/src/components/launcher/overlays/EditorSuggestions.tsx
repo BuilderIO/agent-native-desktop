@@ -1,6 +1,9 @@
 import { useGT } from "gt-react";
 import {
   Grid2X2Icon,
+  ContrastIcon,
+  SquareIcon,
+  PuzzleIcon,
   LightbulbIcon,
   PaletteIcon,
   BookOpenIcon,
@@ -18,7 +21,7 @@ import {
 } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
-import { isLocalApp, toggleMod, useLibrary } from "../library";
+import { isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
 import { usePreferences } from "./DesignMods";
 import { applyRecipe, recipeFromReply, type Recipe } from "./designRecipes";
 
@@ -59,41 +62,58 @@ function ProposedRecipe({ appId, recipe }: { appId: string; recipe: Recipe }) {
 }
 
 export function EditorSuggestions({
+  workspaceRoot,
   target,
   last,
   onPick,
 }: {
+  workspaceRoot: string | null;
   target: ComposerThreadTarget;
   last: ChatMessage | undefined;
   onPick: (text: string) => void;
 }) {
   const gt = useGT();
-  const { active, tabs } = useLibrary();
+  const { active, tabs, styleWorkspace } = useLibrary();
   const app = tabs.find((t) => t.app.id === active)?.app;
   const hasDraft = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
   if (hasDraft) return null;
-  if (!app || app.id === "t3" || isLocalApp(app)) {
+  const styling = !!app && !!styleWorkspace && styleWorkspace === workspaceRoot;
+  if ((styling || app?.id === "t3") && last?.role === "assistant" && !last.streaming) {
+    return (
+      <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
+        <PuzzleIcon />
+        {gt("Review in Mods")}
+      </Button>
+    );
+  }
+  if (styling || !app || app.id === "t3" || isLocalApp(app)) {
     if (last) return null;
     const editing = app && isLocalApp(app) && app.saved;
-    const prompts = editing
+    const prompts = styling
       ? [
-          { Icon: PaletteIcon, label: gt("Add a dark theme") },
-          { Icon: Rows3Icon, label: gt("Make the layout more compact") },
-          { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
+          { Icon: ContrastIcon, label: gt("Increase canvas contrast") },
+          { Icon: PaletteIcon, label: gt("Show the canvas in grayscale") },
+          { Icon: SquareIcon, label: gt("Add a blue outline to the canvas") },
         ]
-      : app?.id === "t3"
+      : editing
         ? [
-            { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
-            { Icon: PinIcon, label: gt("Pin favorite projects") },
-            { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+            { Icon: PaletteIcon, label: gt("Add a dark theme") },
+            { Icon: Rows3Icon, label: gt("Make the layout more compact") },
+            { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
           ]
-        : [
-            { Icon: BookOpenIcon, label: gt("Build a reading list") },
-            { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
-            { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
-          ];
+        : app?.id === "t3"
+          ? [
+              { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
+              { Icon: PinIcon, label: gt("Pin favorite projects") },
+              { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+            ]
+          : [
+              { Icon: BookOpenIcon, label: gt("Build a reading list") },
+              { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
+              { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
+            ];
     return (
       <div
         className="mb-3 flex flex-col items-start gap-2"
@@ -102,11 +122,13 @@ export function EditorSuggestions({
         aria-label={gt("Suggested prompts")}
       >
         <p className="mb-1 text-sm font-medium">
-          {editing
-            ? gt("What would you change in {name}?", { name: app.name })
-            : app?.id === "t3"
-              ? gt("What would you change in T3?")
-              : gt("What would you like to build?")}
+          {styling
+            ? gt("How should the canvas look?")
+            : editing
+              ? gt("What would you change in {name}?", { name: app.name })
+              : app?.id === "t3"
+                ? gt("What would you change in T3?")
+                : gt("What would you like to build?")}
         </p>
         {prompts.map(({ Icon, label }) => (
           <Button

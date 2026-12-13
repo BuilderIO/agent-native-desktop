@@ -23,6 +23,9 @@ async function setup(root: string) {
 it("promotes only reviewed bytes and keeps the saved app independent of ongoing edits", async () => {
   await using root = await temp();
   const { apps, id, workspace, index, metadata } = await setup(root.path);
+  expect(await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8")).toContain(
+    "prefers-color-scheme: dark",
+  );
   const script = join(workspace, "public/app.js");
   await NodeFSP.writeFile(script, "first()");
   const preview = await apps.preview(id);
