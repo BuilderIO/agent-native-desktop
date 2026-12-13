@@ -131,3 +131,10 @@ it("separates websites, downloads and source links, and does no work on a dorman
   expect(ensure).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });
+
+it("never offers legacy canvas overlays to a catalog editor or imported photo", async () => {
+  setup();
+  const { editors, supportsCanvasRecipes } = await import("./library");
+  for (const editor of editors) expect(supportsCanvasRecipes(editor.id)).toBe(false);
+  expect(supportsCanvasRecipes("photo-copy-1")).toBe(false);
+});

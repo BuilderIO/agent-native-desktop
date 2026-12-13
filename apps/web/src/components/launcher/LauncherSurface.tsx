@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { canMatchTheme, isLocalApp, useLibrary } from "./library";
+import { supportsCanvasRecipes, canMatchTheme, isLocalApp, useLibrary } from "./library";
 import { EditorModStore } from "./EditorModStore";
 import { EditorStyles } from "./EditorStyles";
 import { hasSource } from "./sourceClient";
@@ -97,9 +97,14 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                           : undefined
                       }
                     />
-                    <Suspense fallback={null}>
-                      <DesignMods appId={app.id} enabled={library.installed[app.id]?.mods ?? []} />
-                    </Suspense>
+                    {supportsCanvasRecipes(app.id) && (
+                      <Suspense fallback={null}>
+                        <DesignMods
+                          appId={app.id}
+                          enabled={library.installed[app.id]?.mods ?? []}
+                        />
+                      </Suspense>
+                    )}
                   </>
                 )}
                 {!photo && app.web && hasSource ? (

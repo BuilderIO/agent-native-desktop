@@ -192,7 +192,8 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await chat.click();
     expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
-    await screen.getByRole("button", { name: "Home", exact: true }).click();
+    await screen.getByRole("button", { name: "New tab", exact: true }).click();
+    expect(frame!.contentDocument).toBe(document);
     await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Full")).toBeVisible();
     const second = { ...app, id: "second", name: "Sketch two" };

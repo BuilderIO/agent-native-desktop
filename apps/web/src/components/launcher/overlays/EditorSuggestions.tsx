@@ -21,7 +21,7 @@ import {
 } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
-import { isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
+import { supportsCanvasRecipes, isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
 import { usePreferences } from "./DesignMods";
 import { applyRecipe, recipeFromReply, type Recipe } from "./designRecipes";
 
@@ -79,8 +79,7 @@ export function EditorSuggestions({
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
   if (hasDraft) return null;
-  if (app?.id === "figcraft" || app?.id === "photocraft" || app?.id.startsWith("photo-copy-"))
-    return null;
+  if (app && app.id !== "t3" && !supportsCanvasRecipes(app.id)) return null;
   const styling = !!app && !!styleWorkspace && styleWorkspace === workspaceRoot;
   if ((styling || app?.id === "t3") && last?.role === "assistant" && !last.streaming) {
     return (
@@ -158,24 +157,8 @@ export function EditorSuggestions({
     const recipe = last.role === "assistant" && !last.streaming ? recipeFromReply(last.text) : null;
     return recipe ? <ProposedRecipe key={app.id + last.id} appId={app.id} recipe={recipe} /> : null;
   }
-  const first =
-    app.id === "figcraft"
-      ? gt("Plan a mobile layout")
-      : app.id === "photocraft"
-        ? gt("Retouch a portrait")
-        : app.id === "wordcraft"
-          ? gt("Outline a document")
-          : app.id === "deckcraft"
-            ? gt("Outline a presentation")
-            : app.id === "excalidraw"
-              ? gt("Sketch a user flow")
-              : gt("Start a project");
-  const second =
-    app.id === "figcraft"
-      ? gt("Suggest a color palette")
-      : app.id === "photocraft"
-        ? gt("Choose export settings")
-        : gt("Show useful shortcuts");
+  const first = gt("Start a project");
+  const second = gt("Show useful shortcuts");
   const example = JSON.stringify({ version: 1, name: "Grid", mod: "alignment-grid", spacing: 8 });
   const ideas = [
     { Icon: LightbulbIcon, label: first, prompt: first + " · " + app.name },

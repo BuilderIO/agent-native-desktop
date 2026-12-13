@@ -45,6 +45,11 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
+// Old custom surfaces can still open saved recipes. A catalog install never inherits
+// host-drawn grids, guides or device frames from the legacy overlay gallery.
+export function supportsCanvasRecipes(id: string) {
+  return !id.startsWith("photo-copy-") && !editors.some((editor) => editor.id === id);
+}
 export const designMods = [
   {
     id: "alignment-grid",

@@ -32,8 +32,3 @@
     font-size: 32px;
   }
 }
-@media (hover: hover) {
-  .appCard:hover {
-    border-color: oklch(67.3% 0.182 276.935);
-  }
-}

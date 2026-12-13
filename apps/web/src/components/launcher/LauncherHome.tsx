@@ -29,7 +29,7 @@ import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AppTile, FeatureArt } from "./StoreArt";
 import { SourceUpdate } from "./SourceUpdate";
-import { EditorMods, SourceMods, StoreMods } from "./StoreMods";
+import { SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -354,19 +354,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
-      {sourceApp && canLaunch(app) ? (
-        <SourceMods query="" />
-      ) : canLaunch(app) ? (
-        <section className="space-y-4">
-          <Title>{gt("Mods for {name}", { name: app.name })}</Title>
-          {!installed ? (
-            <p className="text-sm text-muted-foreground">
-              <T>Choose a mod to install the app with it enabled.</T>
-            </p>
-          ) : null}
-          <EditorMods app={app} />
-        </section>
-      ) : null}
+      {sourceApp && canLaunch(app) ? <SourceMods query="" /> : null}
       {installed && !sourceApp ? (
         running ? (
           <p className="text-sm text-muted-foreground">
@@ -438,6 +426,17 @@ export function LauncherHome({
   const [page, setPage] = useState<Page>("home");
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- New tab can reveal a still-mounted store behind an editor.
+  useEffect(() => {
+    const reset = () => {
+      setPage("home");
+      setDetail(null);
+      setSearch("");
+      clearError();
+    };
+    window.addEventListener("agentNative.launcherHome", reset);
+    return () => window.removeEventListener("agentNative.launcherHome", reset);
+  }, []);
   const [sort, setSort] = useState<"stars" | "name">("stars");
   const available = editors.filter(canLaunch).sort((a, b) => {
     const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
@@ -451,8 +450,7 @@ export function LauncherHome({
   const installed = editors.filter((a) => library.installed[a.id]);
   const mine: App[] = [...localApps, ...installed, ...builtin];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
-  const recent = library.recent.flatMap((id) => mine.filter((a) => key(a) === id));
-  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))].slice(0, 8);
+  const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
   const pages = {
     home: gt("My Apps"),
     store: gt("App Store"),
@@ -711,62 +709,30 @@ export function LauncherHome({
           ) : page === "home" ? (
             <>
               {mainApps.length ? (
-                <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
                   {mainApps.map((app) => (
                     <button
                       key={key(app)}
-                      className={cn(
-                        "flex min-w-0 flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card px-3 py-5 shadow-xs transition-colors hover:bg-accent/40",
-                        styles.appCard,
-                      )}
+                      className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => open(app)}
                     >
-                      <AppTile app={app} />
-                      <span className="flex max-w-full items-center gap-1 truncate text-sm font-medium">
-                        {library.pins.includes(key(app)) ? <PinIcon className="size-3" /> : null}
+                      <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                        <AppTile app={app} />
+                      </span>
+                      <span className="max-w-full truncate text-center text-sm leading-5">
                         {label(app)}
                       </span>
                     </button>
                   ))}
                 </div>
-              ) : null}
-              {!library.installed[t3App.id] ? sourceCard : null}
-              {recent.length ? (
-                <section>
-                  <Title>
-                    <T>Recently opened</T>
-                  </Title>
-                  {list(recent.slice(0, 6))}
-                </section>
-              ) : null}
-              {mine.length > mainApps.length ? (
-                <section>
-                  <Title>
-                    <T>More apps</T>
-                  </Title>
-                  {list(mine.filter((a) => !mainApps.includes(a)))}
-                </section>
-              ) : null}
-              {!library.installed.figcraft ? hero : null}
-              <section>
-                <Title
-                  action={
-                    <Button variant="link" size="sm" onClick={() => go("store")}>
-                      <T>See all</T>
-                      <ChevronRightIcon />
-                    </Button>
-                  }
-                >
-                  <T>Explore apps</T>
-                </Title>
-                {list(
-                  available
-                    .filter(
-                      (a) => !library.installed[a.id] && a.id !== t3App.id && a.id !== "figcraft",
-                    )
-                    .slice(0, 6),
-                )}
-              </section>
+              ) : (
+                <div className="flex justify-center py-12">
+                  <Button variant="outline" onClick={() => go("store")}>
+                    {pages.store}
+                    <ChevronRightIcon />
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
             <>

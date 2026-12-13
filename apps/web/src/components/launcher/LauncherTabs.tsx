@@ -11,7 +11,7 @@ import {
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { FilePlus2Icon, MessagesSquareIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -26,12 +26,15 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
+  supportsCanvasRecipes,
+  canMatchTheme,
   isLocalApp,
   setEditor,
   toggleDrawer,
   toggleEditorChat,
   useLibrary,
 } from "./library";
+import { hasSource } from "./sourceClient";
 import { AppTile } from "./StoreArt";
 
 const brand = "Agent Native";
@@ -44,8 +47,9 @@ export function LauncherTabs() {
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
   const { setOpen, isMobile, setOpenMobile } = useSidebar();
-  const current =
-    !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active)?.app : undefined;
+  const activeTab =
+    !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active) : undefined;
+  const current = activeTab?.app;
   const atHome = index && !current && !selected;
   const atChats = !index && !current && !selected;
   const selectedKey = selected ? shellAppKey(selected) : current?.id;
@@ -72,7 +76,17 @@ export function LauncherTabs() {
     else dispatchMenuAction("chat.new");
   }
   const chatVisible = panel === "chat";
-  const supportsMods = current !== undefined && !isLocalApp(current);
+  const supportsChat = current !== undefined && !isLocalApp(current);
+  const supportsMods =
+    supportsChat &&
+    activeTab &&
+    !activeTab.photo &&
+    (current.id === "t3" ||
+      supportsCanvasRecipes(current.id) ||
+      canMatchTheme(activeTab) ||
+      (current.web &&
+        (hasSource || current.id === "figcraft") &&
+        activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
   const drawer = panel === "mods";
   function toggleChat() {
     if (!current) return;
@@ -171,7 +185,7 @@ export function LauncherTabs() {
   return (
     <nav
       aria-label={gt("Open apps")}
-      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-(--workspace-controls-right)"
+      className="group/launcher-tabs drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-(--workspace-controls-right)"
     >
       <Button
         size="icon-sm"
@@ -183,7 +197,7 @@ export function LauncherTabs() {
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
-      {supportsMods && (current.id !== "t3" || sideChat) && (
+      {supportsChat && (current.id !== "t3" || sideChat) && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -205,7 +219,7 @@ export function LauncherTabs() {
           </TooltipPopup>
         </Tooltip>
       )}
-      {!supportsMods && (
+      {!supportsChat && (
         <Button
           size="icon-sm"
           variant={atChats ? "secondary" : "ghost"}
@@ -237,9 +251,29 @@ export function LauncherTabs() {
           aria-label={gt("New file")}
           onClick={() => figcraft.send({ action: "new" })}
         >
-          <PlusIcon />
+          <FilePlus2Icon />
         </Button>
       )}
+      <span className="shrink-0 transition-opacity pointer-fine:opacity-0 group-hover/launcher-tabs:opacity-100 group-focus-within/launcher-tabs:opacity-100 motion-reduce:transition-none">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("New tab")}
+                onClick={() => {
+                  window.dispatchEvent(new Event("agentNative.launcherHome"));
+                  void home();
+                }}
+              />
+            }
+          >
+            <PlusIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{gt("New tab")}</TooltipPopup>
+        </Tooltip>
+      </span>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       {supportsMods && (
         <Tooltip>

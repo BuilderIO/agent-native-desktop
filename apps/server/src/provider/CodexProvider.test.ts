@@ -267,6 +267,23 @@ it("uses standard routing when the catalog has no default service tier", () => {
   ]);
 });
 
+it("prefers GPT-6.2 Sol over the previous default when both are available", () => {
+  const models = applyPreferredCodexDefaultModel([
+    {
+      slug: "gpt-6.1-terra",
+      name: "GPT-6.1 Terra",
+      isCustom: false,
+      isDefault: true,
+      capabilities: null,
+    },
+    { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", isCustom: false, capabilities: null },
+  ]);
+  assert.deepStrictEqual(
+    models.filter((model) => model.isDefault).map((model) => model.slug),
+    ["gpt-6.2-sol"],
+  );
+});
+
 it("marks the most preferred available model as default", () => {
   const models = applyPreferredCodexDefaultModel([
     { slug: "gpt-5.6-terra", name: "GPT-5.6-Terra", isCustom: false, capabilities: null },
