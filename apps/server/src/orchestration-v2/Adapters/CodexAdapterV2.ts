@@ -6711,6 +6711,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               nativeRequestId,
               requestKind: "mcp-elicitation",
               prompt: payload.message,
+              reason: described.reason,
               appName: described.appName,
               options: described.options,
             });
