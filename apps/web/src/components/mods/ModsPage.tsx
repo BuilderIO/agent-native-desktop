@@ -108,12 +108,7 @@ export function ModsStore({
     setDetail(mod);
     setDetailOpen(true);
   };
-  const uninstall = async (mod: StarterModOption) => {
-    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: m(mod.title) }), {
-      variant: "destructive",
-    });
-    if (confirmed) change(mod.id, "available");
-  };
+  const uninstall = useModUninstall(change);
 
   return (
     <main className="flex h-dvh min-h-0 min-w-0 flex-col bg-background">
@@ -437,7 +432,18 @@ function DiscoverGrid({
   );
 }
 
-function ModDetail({
+export function useModUninstall(change: (id: string, status: Status) => void) {
+  const gt = useGT();
+  const m = useMessages();
+  return async (mod: StarterModOption) => {
+    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: m(mod.title) }), {
+      variant: "destructive",
+    });
+    if (confirmed) change(mod.id, "available");
+  };
+}
+
+export function ModDetail({
   mod,
   status,
   readOnly,
