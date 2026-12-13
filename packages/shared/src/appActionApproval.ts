@@ -264,7 +264,7 @@ export function appActionApprovalHeadline(
 }
 
 export function describeAppActionApproval(
-  request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments" | "kind">,
+  request: Pick<PendingAppActionApproval, "app" | "tool" | "arguments" | "kind" | "accountEmail">,
   replyCopy?: (
     count: number,
     undo: boolean,
@@ -288,6 +288,19 @@ export function describeAppActionApproval(
   };
   const field = (...names: string[]) => firstField(fields, names);
   const text = (value: unknown) => (typeof value === "string" ? shortText(value) : "");
+  if (
+    request.kind === "desktop_action" &&
+    request.app === "calendar" &&
+    request.tool === "list-events" &&
+    request.accountEmail
+  ) {
+    const range = new Map(argumentEntries(request.arguments));
+    add("Account", request.accountEmail);
+    add("From", text(range.get("from")));
+    add("Until", text(range.get("to")));
+    add("Format", text(range.get("format")));
+    return { appName, headline: "List Calendar events", details };
+  }
   add("To", approvalPeople(field("to", "recipients")).detail);
   add("Cc", approvalPeople(field("cc")).detail);
   add("Bcc", approvalPeople(field("bcc")).detail);

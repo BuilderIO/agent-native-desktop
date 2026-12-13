@@ -754,7 +754,12 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
       const pane = yield* broker.invoke<PaneResult>({
         scope: { ...invocation, thread: invocation.thread },
         operation: "workspaceApp",
-        input: { app: entry.app, baseUrl: entry.url, operation: "readContext" },
+        input: {
+          app: entry.app,
+          baseUrl: entry.url,
+          operation: "readContext",
+          ...(toolArguments?.tool === "list-events" ? { selectedCalendarOnly: true } : {}),
+        },
         updateCurrentTab: false,
         timeoutMs: 3500,
       });

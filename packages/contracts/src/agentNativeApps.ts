@@ -156,6 +156,8 @@ export const AppActionApprovalListInput = Schema.Struct({ threadId: ThreadId });
 export type AppActionApprovalListInput = typeof AppActionApprovalListInput.Type;
 
 const approvalFields = {
+  /** Display only. The server retains the resolved connection in its one-use approval key. */
+  accountEmail: Schema.optionalKey(Schema.String),
   id: AppActionApprovalId,
   app: TrimmedNonEmptyString,
   tool: TrimmedNonEmptyString,
@@ -219,6 +221,7 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
+  selectedCalendarOnly: Schema.optionalKey(Schema.Boolean),
   operation: Schema.optional(
     Schema.Literals(["mintTurnGrant", "readContext", "claimTab", "approveDevice"]),
   ),
@@ -264,6 +267,7 @@ export const WorkspaceAppTabClaimResult = Schema.Union([
 export type WorkspaceAppTabClaimResult = typeof WorkspaceAppTabClaimResult.Type;
 
 export const WorkspaceAppPaneContext = Schema.Struct({
+  connectionId: Schema.optionalKey(Schema.String),
   calendarId: Schema.optionalKey(Schema.String),
   accountEmail: Schema.optionalKey(Schema.String),
   timeZone: Schema.optionalKey(Schema.String),

@@ -1,14 +1,23 @@
 // @effect-diagnostics globalTimers:off -- Serialized guest code has no Effect runtime.
 // Read rendered identifiers only; never fetch app data to prepare a model turn.
-export function workspaceAppContext() {
+export function workspaceAppContext(selectedCalendarOnly = false) {
   const timeZone =
     document
       .querySelector('[data-time-zone-role="primary"][data-time-zone-track]')
       ?.getAttribute("data-time-zone-track") ?? undefined;
-  for (const element of document.querySelectorAll('[id^="calendar-agenda-toggle-"]')) {
-    const calendarId = decodeURIComponent(element.id.slice("calendar-agenda-toggle-".length));
-    if (!calendarId.startsWith("gcal_calendar_")) continue;
+  const calendars = [...document.querySelectorAll('[id^="calendar-agenda-toggle-"]')];
+  const candidates = selectedCalendarOnly
+    ? calendars.filter((element) =>
+        element
+          .closest(".calendar-list-row")
+          ?.querySelector('.calendar-color-dot[data-active="true"]'),
+      )
+    : calendars;
+  if (selectedCalendarOnly && candidates.length !== 1) return {};
+  for (const element of candidates) {
     try {
+      const calendarId = decodeURIComponent(element.id.slice("calendar-agenda-toggle-".length));
+      if (!calendarId.startsWith("gcal_calendar_")) continue;
       const encoded = calendarId
         .slice("gcal_calendar_".length)
         .replace(/-/g, "+")
@@ -23,11 +32,26 @@ export function workspaceAppContext() {
         identity.accountId !== identity.calendarId
       )
         continue;
+      if (selectedCalendarOnly) {
+        if (
+          !("connectionId" in identity) ||
+          typeof identity.connectionId !== "string" ||
+          !identity.connectionId.trim() ||
+          identity.connectionId !== identity.connectionId.trim()
+        )
+          return {};
+        return {
+          calendarId,
+          accountEmail: identity.accountId,
+          connectionId: identity.connectionId,
+        };
+      }
       return { calendarId, accountEmail: identity.accountId, ...(timeZone ? { timeZone } : {}) };
     } catch {
       continue;
     }
   }
+  if (selectedCalendarOnly) return {};
   const teams = [...document.querySelectorAll<HTMLElement>("[data-team-id]")].filter((element) =>
     element.querySelector('button[aria-controls^="team-sidebar-"][aria-expanded="true"]'),
   );
@@ -58,7 +82,7 @@ export function waitForWorkspaceAppContext(
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["id"],
+      attributeFilter: ["id", "data-active"],
     });
     finish();
   });
