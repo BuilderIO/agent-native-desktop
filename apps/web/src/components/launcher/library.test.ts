@@ -232,3 +232,39 @@ it("ignores a delayed recovery after a manual check reinstalls the same release"
   expect(await history).toBeUndefined();
   expect(saved().installed.figcraft).toMatchObject({ version: "1", checkedAt: 2000 });
 });
+
+it("strips known launcher IPC and package wrappers while preserving details and fallbacks", async () => {
+  setup();
+  const { formatLauncherError } = await import("./library");
+  const fallback = "Could not open this app. Try again.";
+
+  expect(
+    formatLauncherError(
+      new Error(
+        "Error invoking remote method 'desktop:launcher-ensure': LauncherPackageError: Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+      ),
+      fallback,
+    ),
+  ).toBe(
+    "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+  );
+
+  expect(
+    formatLauncherError(
+      new Error(
+        "Error invoking remote method 'desktop:launcher-ensure': Error: Download timed out",
+      ),
+      fallback,
+    ),
+  ).toBe("Download timed out");
+
+  expect(
+    formatLauncherError(
+      new Error("Error invoking remote method 'desktop:other-channel': Internal detail"),
+      fallback,
+    ),
+  ).toBe("Error invoking remote method 'desktop:other-channel': Internal detail");
+
+  expect(formatLauncherError(new Error("   "), fallback)).toBe(fallback);
+  expect(formatLauncherError("unexpected", fallback)).toBe(fallback);
+});

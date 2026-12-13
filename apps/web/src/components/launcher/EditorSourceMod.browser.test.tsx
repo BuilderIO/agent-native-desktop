@@ -223,3 +223,49 @@ it("explains cold-build duration and preserves in-flight build progress and resu
   await expect.element(button("Keep")).toBeVisible();
   await expect.element(button("Discard")).toBeVisible();
 });
+
+it("shows actionable conflict advice instead of preview build failure when Update and replay conflicts", async () => {
+  mocks.source.mockImplementation(async (request: Record<string, unknown>) => {
+    if (request.action === "editorStatus") {
+      return {
+        prepared: true,
+        saved: true,
+        canRollback: true,
+        preview: false,
+        previewing: false,
+        coldBuild: false,
+        updatePending: true,
+      };
+    }
+    if (request.action === "editorUpgrade") {
+      throw new Error(
+        "Error invoking remote method 'desktop:launcher-source': Error: Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+      );
+    }
+    return {};
+  });
+
+  const screen = await render(
+    <Surface appId="figcraft" name="FigCraft" visible mounted onEditionChange={vi.fn()} />,
+  );
+
+  await screen.getByRole("button", { name: "Update and replay" }).click();
+  await expect
+    .element(
+      screen.getByText(
+        "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+      ),
+    )
+    .toBeVisible();
+  expect(mocks.toastAdd).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "error",
+      title: "FigCraft update stopped",
+      description:
+        "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+    }),
+  );
+  expect(mocks.toastAdd).not.toHaveBeenCalledWith(
+    expect.objectContaining({ title: "FigCraft preview build failed" }),
+  );
+});

@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ModIcon } from "./ModListing";
 import { ModCode } from "./T3ModCard";
+import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
 import { source, type SourceStatus } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
@@ -30,7 +31,7 @@ type SessionState = {
   reviewPatch: string | null;
   previewPatch: string;
   busy: string;
-  busyKind: "prepare" | "build" | "other" | null;
+  busyKind: "prepare" | "build" | "upgrade" | "other" | null;
   busyStartedAt: number | null;
   error: string;
   note: string;
@@ -126,8 +127,11 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
           status: reply,
           ...(remoteBuilding && !current.busy
             ? {
-                busy: gt("Building {name} preview…", { name }),
-                busyKind: "build",
+                busy:
+                  reply.buildAction === "upgrade"
+                    ? gt("Updating {name}…", { name })
+                    : gt("Building {name} preview…", { name }),
+                busyKind: reply.buildAction === "upgrade" ? "upgrade" : "build",
                 busyStartedAt: reply.buildStartedAt ?? Date.now(),
               }
             : {}),
@@ -178,7 +182,7 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
 
   async function run(
     label: string,
-    kind: "prepare" | "build" | "other",
+    kind: "prepare" | "build" | "upgrade" | "other",
     work: () => Promise<void>,
     failure?: string,
   ) {
@@ -192,13 +196,27 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
     });
     try {
       await work();
-    } catch {
-      const message = failure ?? gt("Couldn’t finish this step. Try again or review your changes.");
+    } catch (error) {
+      const detail = formatLauncherError(error, "");
+      const upgradeDetail =
+        kind === "upgrade" &&
+        /^(?:Could not merge saved |Keep or discard |Discard or keep |Source editing is pinned |The saved |The .* changed)/i.test(
+          detail,
+        )
+          ? detail
+          : "";
+      const message =
+        upgradeDetail ||
+        failure ||
+        gt("Couldn’t finish this step. Try again or review your changes.");
       updateSession(appId, { error: message });
-      if (kind === "build") {
+      if (kind === "build" || kind === "upgrade") {
         toastManager.add({
           type: "error",
-          title: gt("{name} preview build failed", { name }),
+          title:
+            kind === "upgrade"
+              ? gt("{name} update stopped", { name })
+              : gt("{name} preview build failed", { name }),
           description: message,
         });
       }
@@ -288,7 +306,7 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
   function change(action: "editorSave" | "editorDiscard" | "editorRollback" | "editorUpgrade") {
     void run(
       gt("Updating {name}…", { name }),
-      action === "editorUpgrade" ? "build" : "other",
+      action === "editorUpgrade" ? "upgrade" : "other",
       async () => {
         const snapshot = readSession(appId);
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
@@ -345,7 +363,12 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
       },
       action === "editorSave"
         ? gt("Could not keep this preview. Review changes and build again.")
-        : undefined,
+        : action === "editorUpgrade"
+          ? gt(
+              "Could not update {name} with your saved edits. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+              { name },
+            )
+          : undefined,
     );
   }
 
@@ -378,7 +401,7 @@ function SourceSession({ appId, name, visible, onEditionChange }: Omit<Props, "v
             </span>
             {elapsed ? <span className="tabular-nums text-muted-foreground">{elapsed}</span> : null}
           </p>
-          {busyKind === "build" || status?.building ? (
+          {busyKind === "build" || busyKind === "upgrade" || status?.building ? (
             <p className="leading-relaxed text-muted-foreground">
               {coldBuild
                 ? gt(
