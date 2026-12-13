@@ -11,7 +11,7 @@ import solidcraft from "./icons/hosted/solidcraft.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
 import svgedit from "./icons/hosted/svgedit.svg";
-import t3 from "./icons/hosted/t3.svg";
+import { guestIcon } from "@agent-native/shell/t3Guest";
 
 const artwork = new Map([
   ["artcraft", artcraft],
@@ -27,7 +27,7 @@ const artwork = new Map([
   ["squoosh", squoosh],
   ["stackedit", stackedit],
   ["svgedit", svgedit],
-  ["t3", t3],
+  ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
 ]);
 
 export function hasOpenAppIcon(id: string) {
