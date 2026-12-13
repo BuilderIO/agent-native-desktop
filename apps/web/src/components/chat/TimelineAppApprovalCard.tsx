@@ -27,12 +27,13 @@ import {
 } from "@agent-native/shell";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ShieldIcon } from "lucide-react";
-import { memo, use, useEffect, useState } from "react";
+import { memo, type ReactNode, use, useEffect, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalActionButton } from "./ComposerPendingApprovalActions";
+import { DocsChecklistPreview } from "./DocsChecklistPreview";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { ScrollArea } from "../ui/scroll-area";
 import { toastManager } from "../ui/toast";
@@ -264,7 +265,11 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         <TimelineApprovalSecondary>
           {app?.displayName ?? described.appName}
         </TimelineApprovalSecondary>
-        {details.length > 0 ? <DetailRows rows={details} /> : null}
+        {details.length > 0 ? (
+          <DetailRows rows={details}>
+            {reviewId && review ? <DocsChecklistPreview request={request} review={review} /> : null}
+          </DetailRows>
+        ) : null}
         {email ? (
           <MailPreview email={email} schedule={schedule} />
         ) : notice ? (
@@ -306,12 +311,15 @@ const formatReviewTime = (at: number) =>
 
 function DetailRows({
   rows,
+  children,
 }: {
   rows: ReadonlyArray<{ readonly label: string; readonly value: string | null }>;
+  children?: ReactNode;
 }) {
   const gt = useGT();
   return (
     <ScrollArea scrollFade viewportTabIndex={0} className="h-auto max-h-64">
+      {children}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
         {rows.map(({ label, value }, index) => (
           // An app may give two fields one label.
