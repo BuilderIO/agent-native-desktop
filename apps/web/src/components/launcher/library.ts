@@ -10,9 +10,12 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
-  status?(
-    id: string,
-  ): Promise<{ version?: string; previousVersion?: string; canRollback: boolean }>;
+  status?(id: string): Promise<{
+    version?: string;
+    previousVersion?: string;
+    canRollback: boolean;
+    skippedSha256?: string;
+  }>;
   rollback?(id: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
@@ -410,11 +413,29 @@ export function packageTab(tabs: readonly Tab[], id: string) {
 
 export async function previousPackage(app: ArtcraftApp) {
   if (!app.web || !runtime?.status || !runtime.rollback) return;
-  const { version, previousVersion, canRollback } = await runtime.status(app.id);
-  // After recovery, the saved archive history can still describe the failed release.
-  const installed = session.library.installed[app.id]?.version;
-  if (!canRollback || !installed || version !== installed) return;
-  if (!previousVersion?.trim() || previousVersion.trim() === installed) return;
+  const { id } = app;
+  const before = session.library.installed[id];
+  const { version, previousVersion, canRollback, skippedSha256 } = await runtime.status(id);
+  const { library } = session;
+  const saved = library.installed[id];
+  if (
+    !saved ||
+    !version?.trim() ||
+    saved.version !== before?.version ||
+    saved.checkedAt !== before.checkedAt
+  )
+    return;
+  if (version !== saved.version) {
+    // A verified fallback records the failed archive as skipped. Older desktops may
+    // instead report stale history for the failed version, which must not replace it.
+    if (skippedSha256 && !canRollback && !packageTab(session.tabs, id)) {
+      patch({
+        library: { ...library, installed: { ...library.installed, [id]: { ...saved, version } } },
+      });
+    }
+    return;
+  }
+  if (!canRollback || !previousVersion?.trim() || previousVersion.trim() === version) return;
   return previousVersion;
 }
 

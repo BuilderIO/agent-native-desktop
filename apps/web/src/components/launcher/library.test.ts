@@ -204,3 +204,31 @@ it("rejects stale or self-referential package history, including when confirming
   expect(rollback).not.toHaveBeenCalled();
   expect(saved()).toEqual(before);
 });
+
+it("ignores a delayed recovery after a manual check reinstalls the same release", async () => {
+  const { ensure, remove, saved } = setup();
+  const pending = Promise.withResolvers<{
+    version: string;
+    canRollback: boolean;
+    skippedSha256: string;
+  }>();
+  vi.stubGlobal("launcherPackages", {
+    ensure,
+    remove,
+    status: () => pending.promise,
+    rollback: vi.fn(),
+  });
+  const library = await import("./library");
+  const app = library.editors.find(({ id }) => id === "figcraft")!;
+  await library.acquire(app, "check");
+  const history = library.previousPackage(app);
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: "1",
+    checkedAt: 2000,
+  });
+  await library.acquire(app, "check");
+  pending.resolve({ version: "0.19.0", canRollback: false, skippedSha256: "a".repeat(64) });
+  expect(await history).toBeUndefined();
+  expect(saved().installed.figcraft).toMatchObject({ version: "1", checkedAt: 2000 });
+});
