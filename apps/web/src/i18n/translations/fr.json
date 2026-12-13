@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, one {Annuler l’envoi de {count} réponse} other {Annuler l’envoi de {count} réponses}}",
+  "9971672ad8eb54b3": "{count, plural, one {Envoyer {count} réponse} other {Envoyer {count} réponses}}",
+  "5eab71314aec4467": "À",
+  "27952e294c84580b": "En réponse à",
+  "4ffb1ab9efe97b94": "Message",
   "4bcfa3b976a421cf": "Discussion annexe",
   "23be753133ae6950": "Fil",
   "0001ae5846061bb6": "Fil sur {machine}",

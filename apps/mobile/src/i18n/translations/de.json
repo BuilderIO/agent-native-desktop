@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, one {Senden von {count} Antwort rückgängig machen} other {Senden von {count} Antworten rückgängig machen}}",
+  "9971672ad8eb54b3": "{count, plural, one {{count} Antwort senden} other {{count} Antworten senden}}",
+  "5eab71314aec4467": "An",
+  "27952e294c84580b": "Antwort auf",
+  "4ffb1ab9efe97b94": "Nachricht",
   "4bcfa3b976a421cf": "Nebenchat",
   "23be753133ae6950": "Thread",
   "0001ae5846061bb6": "Thread auf {machine}",

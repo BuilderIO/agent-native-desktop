@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, other {{count} 件の返信の送信を取り消す}}",
+  "9971672ad8eb54b3": "{count, plural, other {{count} 件の返信を送信}}",
+  "5eab71314aec4467": "送信先",
+  "27952e294c84580b": "返信先",
+  "4ffb1ab9efe97b94": "メッセージ",
   "4bcfa3b976a421cf": "サイドチャット",
   "23be753133ae6950": "スレッド",
   "0001ae5846061bb6": "{machine} 上のスレッド",
