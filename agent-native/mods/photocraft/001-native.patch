@@ -221,10 +221,10 @@ index 1c18b12..5cbc3de 100644
  #[cfg(test)]
 diff --git a/crates/ui-egui/src/panels/comments.rs b/crates/ui-egui/src/panels/comments.rs
 new file mode 100644
-index 0000000..1082977
+index 0000000..d45d0a9
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/comments.rs
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +//! The selected layer owns the conversation and draft, independently of Photoshop Notes.
 +use super::PhotocraftApp;
 +use craft::behavior::DocKey;
@@ -248,7 +248,7 @@ index 0000000..1082977
 +    let names: Vec<String> = serde_json::from_str(&names()).unwrap_or_default();
 +    let state: serde_json::Value = serde_json::from_str(&read(&doc, &thread)).unwrap_or_default();
 +    let messages = state["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
-+    let busy = state["busy"].as_bool().unwrap_or_default();
++    let mut busy = state["busy"].as_bool().unwrap_or_default();
 +    let draft_key = egui::Id::unique(("comment-draft", &doc, &thread));
 +    let mut text = ui.ctx().data_mut(|d| d.get_temp::<String>(draft_key)).unwrap_or_default();
 +    ui.add(egui::Label::new(RichText::new(&layer.name).strong()).truncate());
@@ -274,6 +274,7 @@ index 0000000..1082977
 +        TextField::new(Label::from("Comment"), Bind::bound(&mut text))
 +            .doc_key(COMPOSER)
 +            .lines(3)
++            .width_chars(34)
 +            .limit(3000usize)
 +            .wraps()
 +            .placeholder(Label::from(if messages.is_empty() { "Add a comment…" } else { "Reply…" }))
@@ -305,6 +306,7 @@ index 0000000..1082977
 +            let label = if messages.is_empty() { "Comment" } else { "Reply" };
 +            if ui.add_enabled(valid && !busy, egui::Button::new(label)).clicked() {
 +                send(name, &doc, &thread, text.trim());
++                busy = true;
 +                text.clear();
 +                ui.ctx().request_repaint();
 +            }
@@ -333,15 +335,32 @@ index 6f91bdb..e0457e1 100644
      let Some(st) = app.session.active_tracked() else {
          layers_tree::no_model(app);
          static TREE: LazyLock<Tracked<EmptyLayers>> = LazyLock::new(|| Tracked::new(EmptyLayers));
+diff --git a/crates/ui-egui/src/panels/region_versions.rs b/crates/ui-egui/src/panels/region_versions.rs
+index b2ed7cb..c60820b 100644
+--- a/crates/ui-egui/src/panels/region_versions.rs
++++ b/crates/ui-egui/src/panels/region_versions.rs
+@@ -33,6 +33,12 @@ struct PanelBody<'a> {
+
+ /// Panel `id`'s body, replaying while [`panel`]'s version holds.
+ pub(crate) fn show_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
++    // Replies arrive outside the document revision and undo history.
++    // Only this panel must read the live inbox on an otherwise idle frame.
++    if id == "layerComments" {
++        super::panel_docking::body(app, ui, id);
++        return;
++    }
+     let version = panel(app, id);
+     let body = PanelBody { id, version, app };
+     let _ =
 diff --git a/crates/ui-egui/src/panels/registry.rs b/crates/ui-egui/src/panels/registry.rs
-index 8671b37..8287979 100644
+index 8671b37..1d31b2d 100644
 --- a/crates/ui-egui/src/panels/registry.rs
 +++ b/crates/ui-egui/src/panels/registry.rs
 @@ -237,6 +237,7 @@ pub(crate) static PANELS: &[PanelEntry] = &[
      floating("modifierKeys", || tl!("Modifier Keys").to_string(), "keyboard", [240.0, 140.0], |app, ui| scrolled(app, ui, crate::modifier_keys::panel)),
      floating("gradientEditor", || tl!("Gradient Editor").to_string(), "blend", [520.0, 440.0], |app, ui| scrolled(app, ui, crate::gradient_ui::editor::show)),
      floating("measurementLog", || tl!("Measurement Log").to_string(), "ruler", [620.0, 320.0], crate::tools::analysis::log_panel::body),
-+    floating("layerComments", || "Comments".to_owned(), "layers", [306.0, 344.0], super::comments::body),
++    floating("layerComments", || "Comments".to_owned(), "layers", [306.0, 452.0], super::comments::body),
      floating("notes", || tl!("Notes").to_string(), "square_plus", [260.0, 300.0], |app, ui| scrolled(app, ui, crate::tools::analysis::notes_panel::body)),
  ];
 
