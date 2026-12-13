@@ -11,8 +11,8 @@ export function prepareLauncherHome() {
 
 export function useNavigateToLauncher() {
   const navigate = useNavigate();
-  return () => {
+  return (hash: "store" | "mods" | "" = "") => {
     prepareLauncherHome();
-    return navigate({ to: "/", search: {} });
+    return navigate({ to: "/", search: {}, hash });
   };
 }

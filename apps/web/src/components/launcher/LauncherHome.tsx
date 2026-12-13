@@ -90,6 +90,7 @@ function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
 }
 
 type Props = {
+  readonly initialPage?: Page;
   readonly entries: readonly ShellAppEntry[];
   readonly onOpenApp: (app: ShellAppEntry) => void;
   readonly onOpenMods: () => void;
@@ -149,14 +150,15 @@ function AppAction({
         <ExternalLinkIcon className="size-3" />
       </a>
     );
-  const action = installed ? gt("Open") : gt("Get");
+  const open = !!installed || (!localPackage(app) && !isNativeApp(app) && app.id !== t3App.id);
+  const action = open ? gt("Open") : gt("Get");
   return (
     <Button
       size={featured ? "lg" : "sm-pill"}
       variant={featured ? "secondary" : installed ? "outline" : "default"}
       disabled={!!busy}
       aria-label={gt("{action} {name}", { action, name: app.name })}
-      onClick={() => void acquire(app, installed ? "open" : "get")}
+      onClick={() => void acquire(app, open ? "open" : "get")}
     >
       {busy === app.id ? gt("Preparing…") : action}
     </Button>
@@ -459,6 +461,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   );
 }
 export function LauncherHome({
+  initialPage = "home",
   entries,
   onOpenApp,
   onOpenMods,
@@ -467,7 +470,7 @@ export function LauncherHome({
   onOpenSettings,
 }: Props) {
   const gt = useGT();
-  const { library, busy, error, active } = useLibrary();
+  const { library, busy, error, active, retry } = useLibrary();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
@@ -507,7 +510,8 @@ export function LauncherHome({
     }
     setCreating(false);
   }
-  const [page, setPage] = useState<Page>("home");
+  const preparing = [...editors, ...localApps].find((app) => app.id === busy);
+  const [page, setPage] = useState<Page>(initialPage);
   const [detail, setDetail] = useState<ArtcraftApp | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
@@ -748,6 +752,11 @@ export function LauncherHome({
             >
               <CircleAlertIcon className="size-4 shrink-0" />
               <span className="flex-1">{error}</span>
+              {retry ? (
+                <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
+                  {gt("Retry")}
+                </Button>
+              ) : null}
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -760,9 +769,29 @@ export function LauncherHome({
           ) : null}
           {busy ? (
             <div role="status" className="rounded-lg bg-muted px-4 py-2 text-sm">
-              {gt("Preparing {app}…", {
-                app: [...editors, ...localApps].find((a) => a.id === busy)?.name ?? busy,
-              })}
+              {preparing?.web ? (
+                <details>
+                  <summary className="cursor-pointer">
+                    {gt("Preparing {app}…", { app: preparing.name })}
+                  </summary>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {gt(
+                      "Agent Native checks the download against the pinned release before opening it.",
+                    )}
+                  </p>
+                  <a
+                    href={preparing.source}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs underline"
+                  >
+                    {repo(preparing)} · {preparing.web.version}
+                  </a>
+                  <code className="block break-all text-xs">SHA-256 {preparing.web.sha256}</code>
+                </details>
+              ) : (
+                gt("Preparing {app}…", { app: preparing?.name ?? busy })
+              )}
             </div>
           ) : null}
           {detail ? (
@@ -842,8 +871,8 @@ export function LauncherHome({
             </>
           ) : (
             <>
-              {sourceCard}
               {hero}
+              {sourceCard}
               <section>
                 <Title
                   action={
