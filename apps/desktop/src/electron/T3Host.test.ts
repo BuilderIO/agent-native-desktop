@@ -1,10 +1,59 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Validate atomic staging and cancellation with a real temporary install directory.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
-import { createT3Host, configureFirstLaunch } from "./T3Host.ts";
+import { createT3Host, configureFirstLaunch, type T3RuntimeSpec } from "./T3Host.ts";
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+async function makeRuntimeTarball(
+  dir: string,
+  version: string,
+  options?: { crashOnBoot?: boolean },
+): Promise<{ tarball: Buffer; spec: T3RuntimeSpec }> {
+  const pkgDir = NodePath.join(dir, `t3-${version}`);
+  await NodeFSP.mkdir(NodePath.join(pkgDir, "client"), { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(pkgDir, "node_modules"), { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(pkgDir, "resource-monitor"), { recursive: true });
+  const script = options?.crashOnBoot
+    ? "#!/bin/sh\necho 'boom' >&2\nexit 1\n"
+    : [
+        "#!/bin/sh",
+        'PORT=""',
+        'while [ "$#" -gt 0 ]; do',
+        '  if [ "$1" = "--port" ]; then PORT="$2"; shift 2; continue; fi',
+        "  shift",
+        "done",
+        `printf 'Pairing URL: http://127.0.0.1:%s/pair#token=${version}\\n' "$PORT"`,
+        "trap 'exit 0' TERM INT",
+        "while true; do sleep 1; done",
+        "",
+      ].join("\n");
+  const execPath = NodePath.join(pkgDir, "t3");
+  const clientPath = NodePath.join(pkgDir, "client", "index.html");
+  await NodeFSP.writeFile(execPath, script, { mode: 0o755 });
+  await NodeFSP.writeFile(clientPath, `<!doctype html><title>${version}</title>`);
+  const tarPath = NodePath.join(dir, `t3-${version}.tar.gz`);
+  await execFile("/usr/bin/tar", ["-czf", tarPath, "-C", dir, `t3-${version}`]);
+  const tarball = await NodeFSP.readFile(tarPath);
+  return {
+    tarball,
+    spec: {
+      version,
+      archive: `https://example.org/t3-${version}-darwin-arm64.tar.gz`,
+      archiveHash: NodeCrypto.createHash("sha256").update(tarball).digest("hex"),
+      executableHash: NodeCrypto.createHash("sha256").update(script).digest("hex"),
+      clientHash: NodeCrypto.createHash("sha256")
+        .update(`<!doctype html><title>${version}</title>`)
+        .digest("hex"),
+    },
+  };
+}
 
 async function fixture() {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-host-test-"));
@@ -81,4 +130,72 @@ it("offers Mac agents only on first use, without rewriting existing T3 settings"
   await configureFirstLaunch(root.path, choose, account);
   expect(choose).not.toHaveBeenCalled();
   expect(await NodeFSP.readFile(settings, "utf8")).toBe(bytes);
+});
+
+it("upgrades cleanly while preserving user data and falls back to the verified prior runtime on broken or crashing updates", async () => {
+  await using work = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-upgrade-"));
+  const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const architecture = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
+  const download = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", download);
+  const root = NodePath.join(work.path, "host");
+  const tarDir = NodePath.join(work.path, "tarballs");
+  await NodeFSP.mkdir(tarDir, { recursive: true });
+  const v1 = await makeRuntimeTarball(tarDir, "0.1.15");
+  const v2 = await makeRuntimeTarball(tarDir, "0.1.16");
+  const v3Broken = await makeRuntimeTarball(tarDir, "0.1.17", { crashOnBoot: true });
+  const host1 = createT3Host(root, v1.spec);
+  const host2 = createT3Host(root, v2.spec);
+  const host3Offline = createT3Host(root, v3Broken.spec);
+  const host3Crash = createT3Host(root, v3Broken.spec);
+  try {
+    // 1. Install and boot v1, then seed user profile & workspace data.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(v1.tarball)));
+    const url1 = await host1.open();
+    expect(url1).toContain("#token=0.1.15");
+    expect(host1.activeVersion()).toBe("0.1.15");
+    const userSettings = NodePath.join(root, "profile", "userdata", "settings.json");
+    const userNote = NodePath.join(root, "Workspace", "my-project.txt");
+    await NodeFSP.mkdir(NodePath.dirname(userSettings), { recursive: true });
+    await NodeFSP.writeFile(userSettings, '{"theme":"dark"}');
+    await NodeFSP.writeFile(userNote, "important user work");
+    await host1.stop();
+
+    // 2. Clean upgrade v1 -> v2 preserves profile & workspace data and keeps v1 as fallback.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(v2.tarball)));
+    const url2 = await host2.open();
+    expect(url2).toContain("#token=0.1.16");
+    expect(host2.activeVersion()).toBe("0.1.16");
+    expect(await NodeFSP.readFile(userSettings, "utf8")).toBe('{"theme":"dark"}');
+    expect(await NodeFSP.readFile(userNote, "utf8")).toBe("important user work");
+    const installedMeta = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(root, "runtime", "installed.json"), "utf8"),
+    );
+    expect(installedMeta.active.version).toBe("0.1.16");
+    expect(installedMeta.previous.version).toBe("0.1.15");
+    await host2.stop();
+
+    // 3. Broken download (503 / corrupt) for v3 falls back to verified v2 without losing data.
+    download.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const fallbackUrl1 = await host3Offline.open();
+    expect(fallbackUrl1).toContain("#token=0.1.16");
+    expect(host3Offline.activeVersion()).toBe("0.1.16");
+    await host3Offline.stop();
+
+    // 4. Validly hashed v3 that crashes on boot cleans up broken runtime and falls back to v2.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(v3Broken.tarball)));
+    const fallbackUrl2 = await host3Crash.open();
+    expect(fallbackUrl2).toContain("#token=0.1.16");
+    expect(host3Crash.activeVersion()).toBe("0.1.16");
+    expect(await NodeFSP.readFile(userSettings, "utf8")).toBe('{"theme":"dark"}');
+    expect(await NodeFSP.readFile(userNote, "utf8")).toBe("important user work");
+    await expect(NodeFSP.lstat(NodePath.join(root, "runtime", "0.1.17"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  } finally {
+    await Promise.all([host1.stop(), host2.stop(), host3Offline.stop(), host3Crash.stop()]);
+    vi.unstubAllGlobals();
+    platform.mockRestore();
+    architecture.mockRestore();
+  }
 });
