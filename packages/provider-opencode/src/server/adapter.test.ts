@@ -9,6 +9,7 @@ import type { OpencodeClient, ToolPart } from "@opencode-ai/sdk/v2";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
   CheckpointId,
+  EnvironmentId,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -193,6 +194,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
   host: Partial<ProviderHost.ProviderHost["Service"]> = {},
   turnSettings: {
     readonly model?: string;
+    readonly cwd?: string;
     readonly exitCode?: Effect.Effect<number>;
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
@@ -207,7 +209,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     options: turnSettings.options ?? [],
   };
   const policy = runtimePolicy("full-access", {
-    cwd: "/workspace",
+    cwd: turnSettings.cwd ?? "/workspace",
     interactionMode: turnSettings.interactionMode ?? "default",
   });
   const adapter = yield* makeOpenCodeAdapterV2({
@@ -226,7 +228,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
       createOpenCodeSdkClient: () => client,
     } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
     Effect.provideService(ProviderHost.ProviderHost, {
-      paths: { cwd: "/workspace" },
+      paths: { cwd: "/workspace", stateDir: "/state" },
       resolveAttachmentPath: () => null,
       compatibility: () => Effect.undefined,
       ...host,
@@ -308,6 +310,76 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
 });
 
 describe("OpenCodeAdapterV2", () => {
+  it.effect.each([
+    {
+      model: "ollama/qwen3:8b",
+      cwd: "/state/launcher-packages/projects/app-1/workspace",
+      deferred: true,
+    },
+    {
+      model: "ollama/qwen3:8b",
+      cwd: "/state/launcher-packages/t3-source/workspace",
+      deferred: true,
+    },
+    {
+      model: "ollama/qwen3:8b",
+      cwd: "/workspace/launcher-packages/t3-source/workspace",
+      deferred: false,
+    },
+    {
+      model: "anthropic/claude-sonnet",
+      cwd: "/state/launcher-packages/t3-source/workspace",
+      deferred: false,
+    },
+  ])("sets T3 tool deferral to $deferred for $model in $cwd", ({ model, cwd, deferred }) =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make("thread-opencode-tools"),
+        providerSessionId: "session-opencode-tools",
+        providerInstanceId: ProviderInstanceId.make("opencode-tools"),
+        endpoint: "http://test.invalid/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: false,
+      });
+      const registrations: unknown[] = [];
+      yield* makeOpenCodeRuntimeHarness(
+        "tools",
+        "ses_tools",
+        {
+          mcp: {
+            add: async (input: unknown) => {
+              registrations.push(input);
+              return { data: true };
+            },
+          },
+          event: { subscribe: async () => ({ stream: asyncEventStream().stream }) },
+          session: {
+            create: async () => ({ data: { id: "ses_tools", time: { created: 1, updated: 1 } } }),
+            children: async () => ({ data: [] }),
+          },
+        },
+        {},
+        { model, cwd, exitCode: Effect.never },
+      );
+      assert.deepEqual(registrations, [
+        {
+          name: "t3-code",
+          config: {
+            type: "remote",
+            url: "http://test.invalid/mcp",
+            oauth: false,
+            headers: {
+              Authorization: "Bearer test",
+              ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
+            },
+          },
+        },
+      ]);
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("cleans abandoned native descendants before registering their root thread", () =>
     Effect.gen(function* () {
       const aborted: string[] = [];
