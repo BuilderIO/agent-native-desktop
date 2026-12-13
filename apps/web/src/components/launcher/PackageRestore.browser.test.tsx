@@ -101,3 +101,42 @@ it("hides the recovered version until Check now installs a different release", a
     await removeEditor(app);
   }
 });
+
+it("shows both recovered versions in Updates before either editor opens", async () => {
+  const apps = editors.filter(({ id }) => id === "figcraft" || id === "photocraft");
+  const releases = { figcraft: ["0.20.0", "0.19.0"], photocraft: ["0.24.6", "0.24.5"] } as const;
+  runtime.ensure.mockImplementation(async (id: keyof typeof releases) => ({
+    url: `t3code://${id}.artcraft.invalid/`,
+    version: releases[id][0],
+    checkedAt: 123,
+  }));
+  runtime.status.mockImplementation(async (id: keyof typeof releases) => ({
+    version: releases[id][1],
+    skippedSha256: "a".repeat(64),
+    canRollback: false,
+  }));
+  for (const app of apps) {
+    await acquire(app, "check");
+    preferences(app.id, { schedule: "manual", mods: ["alignment-grid"] });
+  }
+  const calls = runtime.ensure.mock.calls.length;
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    for (const [id, [, version]] of Object.entries(releases)) {
+      await expect.element(screen.getByText(version, { exact: true })).toBeVisible();
+      expect(
+        JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed[id],
+      ).toEqual({
+        version,
+        checkedAt: 123,
+        schedule: "manual",
+        mods: ["alignment-grid"],
+      });
+    }
+    expect(screen.getByRole("button", { name: /^Restore / }).query()).toBeNull();
+    expect(runtime.ensure).toHaveBeenCalledTimes(calls);
+  } finally {
+    for (const app of apps) await removeEditor(app);
+  }
+});
