@@ -503,15 +503,21 @@ def create_thread(
     comments = _read_comments(scene)
     thread_id = f"t{len(threads) + 1}"
     loc = list(target.location) if target is not None else [0.0, 0.0, 0.0]
-    pin_loc = (loc[0], loc[1], loc[2] + 1.6 + 0.35 * len(threads))
+    idx = len(threads)
+    angle = (idx % 6) * (math.pi / 3.0)
+    radius = 0.55 if idx > 0 else 0.0
+    pin_loc = (
+        loc[0] + math.cos(angle) * radius,
+        loc[1] + math.sin(angle) * radius,
+        loc[2] + 1.35 + (idx // 6) * 0.3,
+    )
 
     pin_tag = ("@" + assistant["name"]) if assistant else (_clean_text(agent, 40) or "Note")
-    label = f"[{pin_tag}] {_clean_text(clean_body, 48)}"
-    empty = bpy.data.objects.new(f"{COMMENT_PREFIX}{thread_id}: {label}", None)
+    empty = bpy.data.objects.new(f"AN_Pin_{thread_id}", None)
     empty.empty_display_type = "SPHERE"
-    empty.empty_display_size = 0.22
+    empty.empty_display_size = 0.14
     empty.location = pin_loc
-    empty.show_name = True
+    empty.show_name = False
     col.objects.link(empty)
     _track_ref(scene, "obj", empty)
 
@@ -1427,8 +1433,8 @@ class VIEW3D_PT_agent_native(bpy.types.Panel):
         header = layout.box()
         sel_label = sel["kind"].capitalize() + ": " + sel["title"]
         header.label(text=sel_label, icon="OBJECT_DATA" if sel["kind"] == "object" else "SCENE_DATA")
-        port = _bridge_info.get("port")
-        header.label(text=f"Bridge 127.0.0.1:{port}" if port else "Local panel", icon="LINKED")
+        connected = bool(_bridge_info.get("port"))
+        header.label(text="Connected" if connected else "Local", icon="LINKED" if connected else "UNLINKED")
 
         # Compact new comment composer with minimal Send to assistant toggle
         cbox = layout.box()
@@ -1473,7 +1479,7 @@ class VIEW3D_PT_agent_native(bpy.types.Panel):
                     for msg in thread.get("messages", [])[-6:]:
                         prefix = msg.get("author", "User")
                         body = str(msg.get("body", ""))
-                        lines = textwrap.wrap(f"{prefix}: {body}", width=34) or [f"{prefix}:"]
+                        lines = textwrap.wrap(f"{prefix}: {body}", width=30) or [f"{prefix}:"]
                         for line in lines[:4]:
                             tbox.label(text=line)
                     tbox.prop(props, "reply_text", text="")
