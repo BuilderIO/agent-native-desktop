@@ -312,7 +312,7 @@ if (isolated) {
     throw new Error("Proof home must be the dedicated non-symlink path");
   for (const key of Object.keys(process.env)) {
     const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
-    if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY");
+    if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY", "AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
     if (!allowed.includes(key)) delete process.env[key];
   }
   Object.assign(process.env, {

@@ -67,6 +67,14 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 - `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.
 - Typechecking uses `effect-tsgo tsrs --noEmit` (`@effect/tsgo`), not `typescript` (except `apps/marketing` for Astro). On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
 
+## Test a T3 mod with an isolated catalog
+
+For Apple silicon launcher QA, start two clean profiles with `AGENT_NATIVE_MOD_CATALOG_GIT_DIR` set to the same absolute path to a trusted, private bare Git repository. Use a dedicated local repository without symlinks. The launcher needs Git and a main branch with an initial commit. Enable the catalog explicitly with `git --git-dir="$AGENT_NATIVE_MOD_CATALOG_GIT_DIR" config agentnative.modCatalog true`. Keep write access limited to trusted operators. Anyone with direct access to the repository can change main.
+
+In the author profile, keep the preview and choose **Share mod → Submit for review**. The launcher creates a single proposal branch under `mods/t3-…`. In a separate checkout, compare it with main, inspect the patch and instructions for sensitive data, and test it against the declared revision. Merge only the reviewed commit into main. In the other profile, use **Mod Store → Refresh T3 mods** and review the code before building the preview.
+
+A configured local catalog uses its own offline cache and never falls back to GitHub on failure. Remove the variable and restart to return to the private GitHub catalog.
+
 ## Desktop artifacts
 
 Unsigned local builds write to `release/`:
