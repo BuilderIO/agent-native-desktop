@@ -23,6 +23,24 @@ function setup() {
   return { ensure, remove, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("retires Craft Anything from the Store without dropping local preferences on the next save", async () => {
+  const { saved, remove, ensure } = setup();
+  const id = "craft-anything";
+  const previous = { version: "0.7.0", checkedAt: 123, mods: ["grid"], schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { [id]: previous }, pins: [id], recent: [id] }),
+  );
+  const { editors, togglePin } = await import("./library");
+  expect(editors.map((app) => app.id)).not.toContain(id);
+  togglePin("figcraft");
+  expect(saved().installed[id]).toEqual(previous);
+  expect(saved().pins).toContain(id);
+  expect(saved().recent).toEqual([id]);
+  expect(remove).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+});
+
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
   const { saved } = setup();
   vi.stubGlobal("window", { location: { protocol: "t3code:" } });

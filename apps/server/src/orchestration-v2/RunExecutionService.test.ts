@@ -1,3 +1,4 @@
+import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -917,7 +918,7 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
   }).pipe(Effect.provide(layerRunExecutionTest)),
 );
 
-it.effect("passes the thread's MCP app context to the provider under a safe key", () =>
+const appContextTurn = (text: string, cwd = process.cwd()) =>
   Effect.gen(function* () {
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
@@ -956,20 +957,16 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
       providerTurnOrdinal: 1,
       message: {
         messageId: MessageId.make("message:run-execution-app-context"),
-        text: "What is on my list?",
+        text,
         attachments: [],
         createdBy: "user",
         creationSource: "web",
       },
       modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: process.cwd() },
+      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd },
     });
 
-    const input = yield* Deferred.await(started);
-    assert.equal(input.workspaceApps, "connected app guide");
-    assert.deepEqual(input.appContext, [
-      { key: "mcp_app_turn-item_provider_codex_native-item_call-1", text: "2 overdue" },
-    ]);
+    return yield* Deferred.await(started);
   }).pipe(
     Effect.provide(
       RunExecutionService.layer.pipe(
@@ -1016,7 +1013,77 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
         ),
       ),
     ),
-  ),
+  );
+
+it.effect("passes the thread's MCP app context to the provider under a safe key", () =>
+  Effect.gen(function* () {
+    const input = yield* appContextTurn("What is on my list?");
+    assert.equal(input.workspaceApps, "connected app guide");
+    assert.deepEqual(input.appContext, [
+      { key: "mcp_app_turn-item_provider_codex_native-item_call-1", text: "2 overdue" },
+    ]);
+  }),
+);
+
+const localAppWorkspace =
+  "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
+
+it.effect.each([
+  "Please build me a replica of Linear",
+  "Create a Notion clone",
+  "Make an app that’s a replica of Figma",
+  "Recreate this app from my screenshots",
+  "Build an app like Slack",
+  "Make a Trello-like app",
+  "Create a replica of Notion with a local database",
+])("includes the replica skill in the provider context for %s", (text) =>
+  Effect.gen(function* () {
+    const input = yield* appContextTurn(text, localAppWorkspace);
+    assert.equal(input.message.text, text);
+    const context = buildCodexAdditionalContext(
+      { model: "test", workspaceApps: input.workspaceApps },
+      false,
+    );
+    const guide = context.t3_code_workspace_apps?.value;
+    assert.isString(guide);
+    assert.include(guide, "connected app guide");
+    assert.include(guide, "Craft Anything");
+    assert.include(guide, "visible");
+    assert.include(guide, "public or user-supplied source");
+    assert.include(guide, "unverified");
+    assert.notInclude(guide, "craft-anything-cli");
+  }),
+);
+it.effect.each([
+  "Build a recipe app",
+  "Make the sidebar narrower",
+  "Add dark mode to this Notion clone",
+  "How do I create a replica app?",
+  "Don't make a clone of this app",
+  "Make a copy of this note",
+  "Clone the Git repository for this app",
+  "Create a database replica",
+  "Create a clone button",
+  "Clone the selected card",
+  "Clone https://github.com/acme/app",
+  "Make the clone button blue",
+  "Make a list of replica apps",
+  "Recreate the crash in this app",
+])("leaves ordinary provider context untouched for %s", (text) =>
+  Effect.gen(function* () {
+    const input = yield* appContextTurn(text, localAppWorkspace);
+    assert.equal(input.message.text, text);
+    assert.equal(input.workspaceApps, "connected app guide");
+  }),
+);
+
+it.effect("requires an explicit app target outside the launcher", () =>
+  Effect.gen(function* () {
+    const ordinary = yield* appContextTurn("Create a replica of the model");
+    assert.equal(ordinary.workspaceApps, "connected app guide");
+    const app = yield* appContextTurn("Make a replica of this app");
+    assert.include(app.workspaceApps, "Craft Anything");
+  }),
 );
 
 it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>

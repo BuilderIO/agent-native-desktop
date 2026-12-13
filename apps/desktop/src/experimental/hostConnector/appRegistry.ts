@@ -50,7 +50,13 @@ export async function discoverInstalledApps(
   // Discover installed packaged web editors (e.g. FigCraft, PhotoCraft) under launcherRoot/<id>/installed.json
   const entries = await NodeFSP.readdir(launcherRoot, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name === "blender" || entry.name === "projects") continue;
+    if (
+      !entry.isDirectory() ||
+      entry.name === "blender" ||
+      entry.name === "projects" ||
+      entry.name === "craft-anything"
+    )
+      continue;
     const manifestPath = NodePath.join(launcherRoot, entry.name, "installed.json");
     const raw = await NodeFSP.readFile(manifestPath, "utf8").catch(() => null);
     if (!raw) continue;
