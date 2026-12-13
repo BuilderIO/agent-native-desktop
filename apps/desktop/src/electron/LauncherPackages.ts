@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
+import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
 interface Release {
@@ -289,7 +290,8 @@ export function createLauncherPackages(
         name === "index.html" &&
         editorStylesScript(origin) +
           editorThemeScript(url, app, origin) +
-          (figcraftTabsScript(url, app, origin) ?? "");
+          (figcraftTabsScript(url, app, origin) ?? "") +
+          photoImportScript(url, app, origin);
       const content = script
         ? (await new Response(body).text()).replace(/<\/body>/i, () => script + "</body>")
         : body;

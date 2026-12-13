@@ -103,7 +103,7 @@ export async function readLocalApps() {
   return apps.map((app) => localApp(app.id, app.name, !app.draft, app.canRollback));
 }
 
-type Tab = { app: ArtcraftApp; url: string; version: string };
+type Tab = { photo?: File; app: ArtcraftApp; url: string; version: string };
 export function canMatchTheme({ app, version, url }: Tab) {
   return (
     !!app.web?.matchTheme &&
@@ -391,4 +391,21 @@ export async function removeEditor(app: ArtcraftApp) {
       error: error instanceof Error ? error.message : m(msg("Could not remove this app.")),
     });
   }
+}
+
+export async function openPhotoCopy(file: File) {
+  const app = editors.find((a) => a.id === "photocraft");
+  if (!runtime || !app || app.web?.version !== "0.24.6" || session.active !== "figcraft")
+    throw Error();
+  const started = selection;
+  const { url, version } = await runtime.ensure(app.id, "weekly");
+  if (
+    started !== selection ||
+    url !== window.location.protocol + "//photocraft.artcraft.invalid/" ||
+    version !== app.web.version
+  )
+    throw Error();
+  const copy = { ...app, id: "photo-copy-" + started, name: file.name };
+  patch({ tabs: [...session.tabs, { app: copy, url, version, photo: file }] });
+  setEditor(copy.id, true);
 }
