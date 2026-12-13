@@ -327,6 +327,7 @@ jobs:
             fi
           fi
           dmg=$(ls release/*.dmg | head -1)
+          node .github/scripts/finalize-team-dmg.mjs "$dmg"
           cp "$dmg" "$RUNNER_TEMP/Agent-Native-arm64.dmg"
           notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
           if gh release view team-latest >/dev/null 2>&1; then
