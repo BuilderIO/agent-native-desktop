@@ -8,7 +8,6 @@ import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
-const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 function launcherHome() {
   if (
@@ -163,6 +162,7 @@ on run argv
 end run`;
 
 async function install(home: string) {
+  const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
   const applications = NodePath.join(home, "Applications");
   await NodeFSP.mkdir(applications, { recursive: true });
   if (!(await NodeFSP.lstat(applications)).isDirectory())
