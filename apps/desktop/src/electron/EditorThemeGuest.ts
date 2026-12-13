@@ -5,7 +5,11 @@ type Editor = {
   uiInspect(): Promise<{
     ui: { theme?: string; brightness?: string; dark?: boolean; systemTheme?: boolean };
   }>;
-  request(command: "ui.prefs", args: object): Promise<{ theme?: string }>;
+  request(
+    command: "ui.prefs" | "ui.state" | "ui.set",
+    args: object,
+  ): Promise<{ theme?: string; theme_preference?: string }>;
+  command(command: "view.appearance", params: string): Promise<string>;
   execute(command: string, args: object): Promise<unknown>;
 };
 
@@ -14,11 +18,37 @@ function installTheme(origin: string, id: string) {
   if (window.parent === window) return;
   const globals = window as unknown as Record<string, Editor | undefined>;
   const preference = "agent-native:editor-appearance:v1";
-  const modes = ["light", "dark", "system", "auto", "mediumLight", "mediumDark"];
+  const modes =
+    id === "lightcraft"
+      ? ["light", "dark", "auto"]
+      : id === "pdfcraft"
+        ? ["light", "dark", "system"]
+        : ["light", "dark", "system", "auto", "mediumLight", "mediumDark"];
   const prefsKey = "appearance.appearanceMode";
+
+  async function pdfTheme(api: Editor, mode?: string) {
+    const response = mode
+      ? api.request("ui.set", { key: "theme", value: mode })
+      : api.request("ui.state", {});
+    // PdfCraft drains requests on repaint, after choosing that frame's colors.
+    // Wake its idle canvas to process the request and again to draw a change.
+    const repaint = () => window.dispatchEvent(new Event("pageshow"));
+    repaint();
+    const result = await response;
+    if (mode) repaint();
+    return result;
+  }
 
   async function original(api: Editor) {
     if (id === "figcraft") return "system";
+    if (id === "pdfcraft") return (await pdfTheme(api)).theme_preference?.toLowerCase();
+    if (id === "lightcraft") {
+      // LightCraft 0.22 has no getter. Queue the full Auto → Light → Dark cycle
+      // together. It drains the queue before drawing or saving the next frame.
+      const step = () => api.command("view.appearance", "{}");
+      const [, , current] = await Promise.all([step(), step(), step()]);
+      return (JSON.parse(current) as { mode?: string } | null)?.mode;
+    }
     if (id === "filmcraft" || id === "effectcraft")
       return api.execute("prefs.get", { key: prefsKey });
     if (id === "solidcraft") return (await api.request("ui.prefs", {})).theme;
@@ -32,6 +62,10 @@ function installTheme(origin: string, id: string) {
 
   function apply(api: Editor, mode: string) {
     switch (id) {
+      case "pdfcraft":
+        return pdfTheme(api, mode);
+      case "lightcraft":
+        return api.command("view.appearance", JSON.stringify({ mode }));
       case "figcraft":
         return api.execute(
           mode === "light"
@@ -81,7 +115,8 @@ function installTheme(origin: string, id: string) {
     const target = requested;
     if (busy || !visible || target === undefined || target === applied) return;
     const api = globals[id];
-    if (!api?.execute || document.getElementById(id + "_loading")) {
+    const method = id === "lightcraft" ? "command" : id === "pdfcraft" ? "request" : "execute";
+    if (!api?.[method] || document.getElementById(id + "_loading")) {
       retry();
       return;
     }

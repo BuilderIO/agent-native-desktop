@@ -83,6 +83,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.22.0",
       url: "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip",
       sha256: "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28",
+      matchTheme: true,
     },
   },
   {
@@ -96,6 +97,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.23.2",
       url: "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
       sha256: "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+      matchTheme: true,
     },
   },
   {
