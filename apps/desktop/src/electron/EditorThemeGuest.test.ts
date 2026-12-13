@@ -25,7 +25,12 @@ it("limits appearance commands to reviewed, packaged entry points", () => {
   expect(editorThemeScript(entry("designcraft"), pin("designcraft"), origin)).toBe("");
 });
 
-function open(id: string, api: object, storage = new Map<string, string>()) {
+function open(
+  id: string,
+  api: object,
+  storage = new Map<string, string>(),
+  dispatchEvent?: (event: Event) => void,
+) {
   const parent = {};
   let receive!: (event: object) => void;
   let observe!: (entries: { isIntersecting: boolean }[]) => void;
@@ -33,6 +38,7 @@ function open(id: string, api: object, storage = new Map<string, string>()) {
   const win = {
     parent,
     [id]: api,
+    dispatchEvent,
     addEventListener(type: string, fn: typeof receive) {
       if (type === "message") receive = fn;
     },
@@ -48,6 +54,7 @@ function open(id: string, api: object, storage = new Map<string, string>()) {
   expect(code).toMatch(/^<script>/);
   NodeVM.runInNewContext(code.slice(8, -9), {
     window: win,
+    Event,
     document: { documentElement: {}, getElementById: () => null },
     localStorage: {
       getItem: (k: string) => storage.get(k) ?? null,
@@ -137,6 +144,96 @@ it("restores the independent native preference even after a cold restart", async
   await settled();
   expect(choice).toBe("system");
   expect(storage.size).toBe(0);
+});
+
+it.each(["auto", "light", "dark"])(
+  "preserves LightCraft's %s choice through cancellation and restart",
+  async (initial) => {
+    const storage = new Map<string, string>();
+    const cycle = ["auto", "light", "dark"];
+    let mode = initial;
+    const frame = Promise.withResolvers<void>();
+    const api = {
+      async command(name: string, params: string) {
+        if (name !== "view.appearance") throw new Error("Unknown command");
+        const input = JSON.parse(params);
+        mode = input.mode ?? cycle[(cycle.indexOf(mode) + 1) % cycle.length]!;
+        const reply = JSON.stringify({ mode });
+        await frame.promise;
+        return reply;
+      },
+    };
+    const first = open("lightcraft", api, storage);
+    first.visible(true);
+    first.send("dark");
+    // The entire cycle must finish in a single engine frame, before any reply.
+    expect(mode).toBe(initial);
+    first.send(null);
+    frame.resolve();
+    await settled();
+    expect(mode).toBe(initial);
+    expect(storage.size).toBe(0);
+    first.send("light");
+    await settled();
+    expect(mode).toBe("light");
+    first.send("dark");
+    await settled();
+    expect(mode).toBe("dark");
+    const reopened = open("lightcraft", api, storage);
+    reopened.visible(true);
+    reopened.send(null);
+    await settled();
+    expect(mode).toBe(initial);
+    expect(storage.size).toBe(0);
+  },
+);
+
+it("wakes idle PdfCraft to read and restore its preference, including System", async () => {
+  let preference = "System";
+  let rendered = preference;
+  const changes: string[] = [];
+  let paint: (() => void) | undefined;
+  const api = {
+    request(name: string, args: { key?: string; value?: string }) {
+      return new Promise((resolve) => {
+        paint = () => {
+          if (name === "ui.state") resolve({ theme_preference: preference, theme: "Light" });
+          if (name === "ui.set" && args.key === "theme" && args.value) {
+            changes.push(args.value);
+            preference = args.value;
+            resolve({ value: preference });
+          }
+        };
+      });
+    },
+  };
+  const f = open("pdfcraft", api, undefined, (event) => {
+    if (event.type !== "pageshow") return;
+    // The command is processed after PdfCraft has chosen this frame's colors.
+    rendered = preference;
+    const next = paint;
+    paint = undefined;
+    next?.();
+  });
+  f.visible(true);
+  f.send("dark");
+  await settled();
+  expect(rendered).toBe("dark");
+  f.visible(false);
+  f.send("light");
+  await settled();
+  expect(changes).toEqual(["dark"]);
+  f.visible(true);
+  await settled();
+  f.send(null);
+  await settled();
+  expect(changes).toEqual(["dark", "light", "system"]);
+  expect(rendered).toBe("system");
+  // "Auto" means System in LightCraft, but cannot be restored in PdfCraft.
+  preference = "Auto";
+  f.send("dark");
+  await settled();
+  expect(preference).toBe("Auto");
 });
 
 it("serializes slow commands and makes the latest choice win", async () => {
