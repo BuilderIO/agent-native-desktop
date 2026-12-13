@@ -8,7 +8,7 @@ export const BLENDER_MOD = {
   name: "Agent Native Bridge & Scene Comments",
   version: "1.0.2",
   summary:
-    "Adds a native Agent Native panel inside Blender with live selection sharing, @agent 3D scene comments, one-click studio lighting staging, and safe Undo/Revert.",
+    "Adds a native Agent Native panel inside Blender with live selection sharing, @agent 3D scene comments, non-destructive studio lighting staging, and safe Undo/Revert.",
 } as const;
 
 const BLENDER_BRIDGE_SCRIPT_NAME = "agent_native_bridge.py";
@@ -19,7 +19,7 @@ const BLENDER_ADDON_PYTHON = `bl_info = {
     "version": (1, 0, 2),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Agent Native",
-    "description": "Native Agent Native viewport panel, @agent 3D comments, reversible studio staging, and authenticated local bridge.",
+    "description": "Native Agent Native viewport panel, @agent 3D comments, non-destructive studio staging, and authenticated local bridge.",
     "category": "3D View",
 }
 
@@ -45,8 +45,6 @@ COMMENT_PREFIX = "AN_Comment_"
 STATE_PROP = "agent_native_mod_state"
 COMMENTS_PROP = "agent_native_comments"
 SCENE_UID_PROP = "agent_native_scene_uid"
-HERO_REF_PROP = "agent_native_hero_ref"
-ORIG_MAT_PREFIX = "agent_native_orig_mat_"
 REF_PREFIX = "agent_native_ref_"
 SNAPSHOT_VERSION = 3
 
@@ -121,15 +119,10 @@ def _clear_scene_tracking(scene):
         if isinstance(k, str)
         and (
             k.startswith(REF_PREFIX)
-            or k.startswith(ORIG_MAT_PREFIX)
-            or k in (STATE_PROP, COMMENTS_PROP, HERO_REF_PROP, SCENE_UID_PROP)
+            or k.startswith("agent_native_orig_mat_")
+            or k in (STATE_PROP, COMMENTS_PROP, "agent_native_hero_ref", SCENE_UID_PROP)
         )
     ]:
-        del scene[key]
-
-
-def _clear_scene_orig_mat_props(scene):
-    for key in [k for k in scene.keys() if isinstance(k, str) and k.startswith(ORIG_MAT_PREFIX)]:
         del scene[key]
 
 
@@ -197,37 +190,6 @@ def _find_parent_collections_in_scene(scene, target_col):
 
     _walk(scene.collection)
     return parents
-
-
-def _other_scene_applying_hero(scene, hero):
-    if hero is None:
-        return False
-    hero_ptr = hero.as_pointer()
-    for other in bpy.data.scenes:
-        if other == scene:
-            continue
-        other_state = _read_state(other)
-        if not other_state or not other_state.get("studioApplied"):
-            continue
-        other_hero = other.get(HERO_REF_PROP)
-        if other_hero is not None and isinstance(other_hero, bpy.types.Object) and other_hero.as_pointer() == hero_ptr:
-            return True
-    return False
-
-
-def _other_scene_applying_world(scene, world):
-    if world is None:
-        return False
-    world_ptr = world.as_pointer()
-    for other in bpy.data.scenes:
-        if other == scene:
-            continue
-        other_state = _read_state(other)
-        if not other_state or not other_state.get("studioApplied"):
-            continue
-        if other.world is not None and other.world.as_pointer() == world_ptr:
-            return True
-    return False
 
 
 def _find_owned_studio_collection(scene):
@@ -335,46 +297,7 @@ def add_scene_comment(target_name=None, agent="@claude", text="Review lighting a
     return {"ok": True, "comment": entry, "context": _scene_context(scene)}
 
 
-def _restore_hero_materials(scene, state, tracked_mats):
-    hero = scene.get(HERO_REF_PROP)
-    if hero is not None and not isinstance(hero, bpy.types.Object):
-        hero = None
-    if hero is not None and hero.type == "MESH" and state and not _other_scene_applying_hero(scene, hero):
-        tracked_mat_ptrs = {m.as_pointer() for m in tracked_mats}
-        slot_mode = state.get("heroSlotMode")
-        if slot_mode == "appended_empty":
-            if len(hero.material_slots) == 1:
-                slot_mat = hero.material_slots[0].material
-                if slot_mat is not None and slot_mat.as_pointer() in tracked_mat_ptrs:
-                    hero.data.materials.clear()
-            elif len(hero.material_slots) > 1:
-                slot_mat = hero.material_slots[0].material
-                if slot_mat is not None and slot_mat.as_pointer() in tracked_mat_ptrs:
-                    hero.material_slots[0].material = None
-        elif slot_mode == "swapped_slots":
-            links = state.get("heroSlotLinks") or []
-            slot_count = min(len(hero.material_slots), len(links))
-            for idx in range(slot_count):
-                slot = hero.material_slots[idx]
-                # Preserve any user modification made to this slot after Apply.
-                if slot.material is None or slot.material.as_pointer() not in tracked_mat_ptrs:
-                    continue
-                link_mode = links[idx]
-                if link_mode in ("DATA", "OBJECT") and slot.link != link_mode:
-                    slot.link = link_mode
-                none_key = f"{ORIG_MAT_PREFIX}{idx}_none"
-                ref_key = f"{ORIG_MAT_PREFIX}{idx}"
-                if scene.get(none_key) is True:
-                    slot.material = None
-                elif ref_key in scene:
-                    saved_mat = scene[ref_key]
-                    slot.material = saved_mat if isinstance(saved_mat, bpy.types.Material) else None
-    _clear_scene_orig_mat_props(scene)
-    if HERO_REF_PROP in scene:
-        del scene[HERO_REF_PROP]
-
-
-def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied 3-point studio lighting + metallic accent", scene=None):
+def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied non-destructive 3-point studio lighting + floor backdrop", scene=None):
     scene = scene or bpy.context.scene
     existing = _read_state(scene)
     if existing and existing.get("studioApplied"):
@@ -390,17 +313,24 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied 3-point st
             None,
         )
 
+    hex_clean = str(accent_hex or "#2563EB").lstrip("#")
+    if len(hex_clean) == 6:
+        r = int(hex_clean[0:2], 16) / 255.0
+        g = int(hex_clean[2:4], 16) / 255.0
+        b = int(hex_clean[4:6], 16) / 255.0
+    else:
+        r, g, b = (0.15, 0.39, 0.92)
+
     snapshot = {
         "snapshotVersion": SNAPSHOT_VERSION,
         "studioApplied": True,
         "sceneUid": scene_uid,
         "appliedAt": _now_ms(),
         "heroName": hero.name if hero else None,
-        "heroSlotMode": None,
-        "heroSlotLinks": [],
-        "worldColor": list(scene.world.color) if scene.world else None,
+        "nonDestructive": True,
     }
 
+    # Purely additive staging: never mutate user meshes, material slots, or scene world.
     floor_mesh = bpy.data.meshes.new("AN_Studio_Floor_Mesh")
     floor_mesh.from_pydata(
         [(-8.0, -8.0, -1.01), (8.0, -8.0, -1.01), (8.0, 8.0, -1.01), (-8.0, 8.0, -1.01)],
@@ -413,8 +343,14 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied 3-point st
     floor_mat.use_nodes = True
     bsdf = floor_mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = (0.09, 0.11, 0.14, 1.0)
-        bsdf.inputs["Roughness"].default_value = 0.35
+        bsdf.inputs["Base Color"].default_value = (
+            0.06 + r * 0.14,
+            0.07 + g * 0.14,
+            0.09 + b * 0.16,
+            1.0,
+        )
+        bsdf.inputs["Metallic"].default_value = 0.25
+        bsdf.inputs["Roughness"].default_value = 0.32
     floor_obj.data.materials.append(floor_mat)
     col.objects.link(floor_obj)
     _track_ref(scene, "obj", floor_obj)
@@ -424,7 +360,7 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied 3-point st
     light_specs = [
         ("AN_Key_Light", (4.5, -4.0, 5.2), (math.radians(52), 0.0, math.radians(42)), 520.0, (1.0, 0.96, 0.90), 3.0),
         ("AN_Fill_Light", (-5.0, -2.5, 3.0), (math.radians(65), 0.0, math.radians(-62)), 240.0, (0.72, 0.85, 1.0), 4.0),
-        ("AN_Rim_Light", (0.0, 5.2, 3.8), (math.radians(68), 0.0, math.radians(180)), 420.0, (0.55, 0.78, 1.0), 2.2),
+        ("AN_Rim_Light", (0.0, 5.2, 3.8), (math.radians(68), 0.0, math.radians(180)), 420.0, (0.35 + r * 0.65, 0.35 + g * 0.65, 0.35 + b * 0.65), 2.2),
     ]
     for name, loc, rot, energy, color, size in light_specs:
         ldata = bpy.data.lights.new(name=f"{name}_Data", type="AREA")
@@ -437,49 +373,6 @@ def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied 3-point st
         col.objects.link(lobj)
         _track_ref(scene, "obj", lobj)
         _track_ref(scene, "light", ldata)
-
-    hex_clean = str(accent_hex or "#2563EB").lstrip("#")
-    if len(hex_clean) == 6:
-        r = int(hex_clean[0:2], 16) / 255.0
-        g = int(hex_clean[2:4], 16) / 255.0
-        b = int(hex_clean[4:6], 16) / 255.0
-    else:
-        r, g, b = (0.15, 0.39, 0.92)
-
-    if hero is not None:
-        scene[HERO_REF_PROP] = hero
-        _clear_scene_orig_mat_props(scene)
-        if _other_scene_applying_hero(scene, hero):
-            snapshot["heroSlotMode"] = "shared_external"
-            snapshot["heroSlotLinks"] = []
-        else:
-            hero_mat = bpy.data.materials.new("AN_Hero_Accent_Mat")
-            hero_mat.use_nodes = True
-            hbsdf = hero_mat.node_tree.nodes.get("Principled BSDF")
-            if hbsdf:
-                hbsdf.inputs["Base Color"].default_value = (r, g, b, 1.0)
-                hbsdf.inputs["Metallic"].default_value = 0.65
-                hbsdf.inputs["Roughness"].default_value = 0.22
-            _track_ref(scene, "mat", hero_mat)
-            if len(hero.material_slots) == 0:
-                hero.data.materials.append(hero_mat)
-                snapshot["heroSlotMode"] = "appended_empty"
-                snapshot["heroSlotLinks"] = []
-            else:
-                links = []
-                for idx, slot in enumerate(hero.material_slots):
-                    links.append(slot.link)
-                    orig_mat = slot.material
-                    if orig_mat is None:
-                        scene[f"{ORIG_MAT_PREFIX}{idx}_none"] = True
-                    else:
-                        scene[f"{ORIG_MAT_PREFIX}{idx}"] = orig_mat
-                    slot.material = hero_mat
-                snapshot["heroSlotMode"] = "swapped_slots"
-                snapshot["heroSlotLinks"] = links
-
-    if scene.world is not None and not _other_scene_applying_world(scene, scene.world):
-        scene.world.color = (0.03, 0.04, 0.07)
 
     _write_state(scene, snapshot)
     add_scene_comment(
@@ -520,15 +413,6 @@ def revert_agent_changes(scene=None):
 
     tracked_col_ptrs = {c.as_pointer() for c in tracked_cols}
     tracked_obj_ptrs = {o.as_pointer() for o in tracked_objs}
-
-    if state:
-        _restore_hero_materials(scene, state, tracked_mats)
-        if state.get("worldColor") and scene.world is not None and not _other_scene_applying_world(scene, scene.world):
-            wc = state["worldColor"]
-            cur = list(scene.world.color)
-            if len(wc) >= 3 and len(cur) >= 3 and all(abs(cur[i] - c) < 1e-3 for i, c in enumerate((0.03, 0.04, 0.07))):
-                scene.world.color = (wc[0], wc[1], wc[2])
-
     removed_any = bool(state or comments or tracked_cols or tracked_objs)
 
     for col in tracked_cols:
@@ -660,7 +544,7 @@ def _execute_action(payload):
     if action == "apply_studio_showcase":
         return apply_studio_showcase(
             accent_hex=payload.get("accentHex", "#2563EB"),
-            comment_text=payload.get("commentText", "Applied 3-point studio lighting + metallic accent"),
+            comment_text=payload.get("commentText", "Applied non-destructive 3-point studio lighting + floor backdrop"),
         )
     if action == "add_comment":
         return add_scene_comment(
@@ -852,7 +736,7 @@ def _stop_bridge():
 class AGENT_NATIVE_OT_apply_studio(bpy.types.Operator):
     bl_idname = "agent_native.apply_studio_showcase"
     bl_label = "Apply Studio Showcase"
-    bl_description = "Stage 3-point studio lighting, floor backdrop, metallic accent, and @claude comment"
+    bl_description = "Stage non-destructive 3-point studio lighting, floor backdrop, and @claude comment without modifying user meshes or materials"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -877,7 +761,7 @@ class AGENT_NATIVE_OT_add_comment(bpy.types.Operator):
 class AGENT_NATIVE_OT_revert(bpy.types.Operator):
     bl_idname = "agent_native.revert_changes"
     bl_label = "Revert Agent Changes"
-    bl_description = "Safely revert Agent Native studio lighting, material overrides, and 3D comments"
+    bl_description = "Safely revert Agent Native studio lighting, floor backdrop, and 3D comments"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
