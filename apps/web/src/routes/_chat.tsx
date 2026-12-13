@@ -39,6 +39,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { m } from "~/i18n/messages";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
+import { setEditor } from "~/components/launcher/library";
 import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
@@ -298,7 +299,11 @@ function ChatRouteLayout() {
           (candidate) => shellAppKey(candidate) === request.appKey,
         );
         if (request.appKey === null) await closeWorkspaceApp();
-        else if (entry) await openWorkspaceApp(entry);
+        else if (entry) {
+          // A launcher editor tab keeps its side chat and panel unless it is released, as a tab click does.
+          setEditor(null);
+          await openWorkspaceApp(entry);
+        }
         opened = selectedWorkspaceAppKey() === request.appKey;
         if (opened && modalOpen) {
           if (shownTarget?.kind === "server")
