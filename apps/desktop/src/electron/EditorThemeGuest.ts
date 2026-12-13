@@ -1,0 +1,155 @@
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+
+type Theme = "light" | "dark";
+type Editor = {
+  uiInspect(): Promise<{
+    ui: { theme?: string; brightness?: string; dark?: boolean; systemTheme?: boolean };
+  }>;
+  request(command: "ui.prefs", args: object): Promise<{ theme?: string }>;
+  execute(command: string, args: object): Promise<unknown>;
+};
+
+// Serialized into the offline guest. Its only input is the shell's current appearance.
+function installTheme(origin: string, id: string) {
+  if (window.parent === window) return;
+  const globals = window as unknown as Record<string, Editor | undefined>;
+  const preference = "agent-native:editor-appearance:v1";
+  const modes = ["light", "dark", "system", "auto", "mediumLight", "mediumDark"];
+  const prefsKey = "appearance.appearanceMode";
+
+  async function original(api: Editor) {
+    if (id === "figcraft") return "system";
+    if (id === "filmcraft" || id === "effectcraft")
+      return api.execute("prefs.get", { key: prefsKey });
+    if (id === "solidcraft") return (await api.request("ui.prefs", {})).theme;
+    const { ui } = await api.uiInspect();
+    if (id === "gridcraft") return ui.systemTheme ? "system" : ui.dark ? "dark" : "light";
+    if (id === "vectorcraft" || id === "deckcraft") {
+      return modes.find((mode) => mode.toLowerCase() === ui.brightness?.toLowerCase());
+    }
+    return ui.theme;
+  }
+
+  function apply(api: Editor, mode: string) {
+    switch (id) {
+      case "figcraft":
+        return api.execute(
+          mode === "light"
+            ? "view.themeLight"
+            : mode === "dark"
+              ? "view.themeDark"
+              : "view.themeSystem",
+          {},
+        );
+      case "wordcraft":
+        return api.execute("ui.theme", { value: mode });
+      case "soundcraft":
+        return api.execute("ui.theme", { mode });
+      case "cadcraft":
+        return api.execute("ui.theme", { theme: mode });
+      case "gridcraft":
+        return api.execute("view.theme", { mode });
+      case "vectorcraft":
+        return api.execute("window.brightness", { brightness: mode });
+      case "deckcraft":
+        return api.execute("view.dark", { on: mode === "dark" });
+      case "filmcraft":
+      case "effectcraft":
+        return api.execute("prefs.set", { key: prefsKey, value: mode });
+      case "solidcraft":
+        return api.request("ui.prefs", { theme: mode });
+    }
+  }
+
+  let requested: Theme | null | undefined;
+  let applied: Theme | null | undefined;
+  let visible = false;
+  let busy = false;
+  let retries = 0;
+  let timer: number | undefined;
+
+  function retry() {
+    // The WASM entry point can appear before the engine accepts its first command.
+    if (visible && retries < 18) {
+      retries += 1;
+      timer = window.setTimeout(sync, Math.min(1200, 60 * 2 ** retries));
+    }
+  }
+
+  async function sync() {
+    window.clearTimeout(timer);
+    const target = requested;
+    if (busy || !visible || target === undefined || target === applied) return;
+    const api = globals[id];
+    if (!api?.execute || document.getElementById(id + "_loading")) {
+      retry();
+      return;
+    }
+    busy = true;
+    try {
+      // Native setters can persist. Keep the user's choice across a restart, scoped
+      // to this editor's isolated origin, until the override is explicitly released.
+      let saved = localStorage.getItem(preference);
+      if (target !== null && saved === null) {
+        const previous = await original(api);
+        if (
+          !visible ||
+          requested !== target ||
+          typeof previous !== "string" ||
+          !modes.includes(previous)
+        )
+          return;
+        localStorage.setItem(preference, previous);
+        saved = previous;
+      }
+      if (saved !== null && modes.includes(saved)) {
+        await apply(api, target ?? saved);
+        if (target === null) localStorage.removeItem(preference);
+      }
+      applied = target;
+    } catch {
+      if (target === requested) retry();
+    } finally {
+      busy = false;
+      if (target !== requested) void sync();
+    }
+  }
+  window.addEventListener("message", (event) => {
+    if (
+      event.source !== window.parent ||
+      event.origin !== origin ||
+      event.data?.channel !== "artcraft:appearance"
+    )
+      return;
+    const { theme } = event.data;
+    if (theme !== "light" && theme !== "dark" && theme !== null) return;
+    requested = theme;
+    retries = 0;
+    void sync();
+  });
+  new IntersectionObserver(([entry]) => {
+    visible = !!entry?.isIntersecting;
+    retries = 0;
+    void sync();
+  }).observe(document.documentElement);
+}
+
+export function editorThemeScript(
+  url: URL,
+  app: { version: string; sha256: string },
+  origin: string,
+): string {
+  const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
+  const release = artcraftCatalog.find((item) => item.id === id)?.web;
+  if (
+    !release?.matchTheme ||
+    release.version !== app.version ||
+    release.sha256 !== app.sha256 ||
+    url.protocol !== new URL(origin).protocol ||
+    (url.pathname !== "/" && url.pathname !== "/index.html") ||
+    !url.searchParams.has("control")
+  )
+    return "";
+  const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
+  return `<script>(${installTheme.toString()})(${target},${JSON.stringify(id)});</script>`;
+}

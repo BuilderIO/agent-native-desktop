@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <defs>
+    <linearGradient id="tile" x1=".15" y1="0" x2=".77" y2="1">
+      <stop stop-color="#ff9aaf"/>
+      <stop offset=".54" stop-color="#f05375"/>
+      <stop offset="1" stop-color="#bc315b"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#fff" stop-opacity=".49"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".14"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".4" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#ffeadf"/>
+    </linearGradient>
+  </defs>
+  <path d="M13.2 1h17.6C39 1 43 5 43 13.2v17.6C43 39 39 43 30.8 43H13.2C5 43 1 39 1 30.8V13.2C1 5 5 1 13.2 1Z" fill="url(#tile)"/>
+  <path d="M13.2 1.5h17.6c7.7 0 11.7 4 11.7 11.7v17.6c0 7.7-4 11.7-11.7 11.7H13.2c-7.7 0-11.7-4-11.7-11.7V13.2c0-7.7 4-11.7 11.7-11.7Z" fill="none" stroke="url(#rim)"/>
+  <rect x="8.5" y="11" width="27" height="26" rx="5.8" fill="#891842" opacity=".38"/>
+  <rect x="8.5" y="9.5" width="27" height="25.5" rx="5.5" fill="url(#paper)"/>
+  <path d="M8.5 15a5.5 5.5 0 0 1 5.5-5.5h16a5.5 5.5 0 0 1 5.5 5.5v3h-27z" fill="#cf3b60"/>
+  <path d="M16 7v5.5m12-5.5v5.5" stroke="#fff5eb" stroke-linecap="round" stroke-width="2.7"/>
+  <path d="M14 22h3.2v3.2H14zm6.4 6h3.2v3.2h-3.2zM14 28h3.2v3.2H14z" fill="#dd97a4"/>
+  <rect x="20" y="21.5" width="10.5" height="4.3" rx="1.7" fill="#b92653"/>
+  <rect x="26.8" y="28" width="3.2" height="3.2" rx=".7" fill="#dd97a4"/>
+</svg>

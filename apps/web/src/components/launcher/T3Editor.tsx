@@ -23,10 +23,19 @@ import { Textarea } from "../ui/textarea";
 import { hasT3Shortcut, source, type SourceMod, type SourceStatus } from "./sourceClient";
 import { selectSourceMod, setEditor, toggleDrawer, useLibrary } from "./library";
 import { InstalledMod, ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
+import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { useSourceChat } from "./useSourceChat";
 
-export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolean }) {
+export function T3Editor({
+  visible,
+  drawer,
+  appearance = null,
+}: {
+  visible: boolean;
+  drawer: boolean;
+  appearance?: "dark" | "light" | null;
+}) {
   const gt = useGT();
   const slot = useRef<HTMLDivElement>(null);
   const { requestedMod: selected, sideChat } = useLibrary();
@@ -74,7 +83,9 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
       const key = JSON.stringify(rect);
       if (key === previous) return;
       previous = key;
-      void source({ action: "bounds", rect }).catch(() => setError(gt("Could not display T3.")));
+      void source({ action: "bounds", rect, theme: appearance }).catch(() =>
+        setError(gt("Could not display T3.")),
+      );
     };
     const stopResize = observeResize(node, layout);
     const overlays = new MutationObserver(layout);
@@ -90,7 +101,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
       overlays.disconnect();
       void source({ action: "bounds", rect: null }).catch(() => {});
     };
-  }, [visible, gt]);
+  }, [visible, gt, appearance]);
   const refresh = useStableCallback(() => {
     setCatalog(null);
     const current = ++request.current;
@@ -328,7 +339,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
     <div className="absolute inset-0 flex">
       <div ref={slot} data-t3-slot="" className="min-w-0 flex-1" />
       {visible && drawer ? (
-        <aside className="w-80 max-w-full overflow-y-auto border-l bg-background text-sm">
+        <aside className="w-(--launcher-pane) max-w-full shrink-0 overflow-y-auto border-l bg-background text-sm">
           <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-3">
             {requestedMod || review ? (
               <Button
@@ -487,7 +498,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                   </>
                 ) : review ? (
                   <>
-                    <ModCode patch={review.patch} expanded />
+                    {busy ? null : <ModCode patch={review.patch} expanded />}
                     {warning}
                     <div className="flex flex-wrap gap-2">
                       <Button className="flex-1" onClick={() => void build()}>
@@ -575,6 +586,7 @@ export function T3Editor({ visible, drawer }: { visible: boolean; drawer: boolea
                               onSelect={() => choose(mod)}
                             />
                           ))}
+                          <T3AppearanceMod />
                         </div>
                         <Button variant="outline" className="w-full" onClick={() => void edit()}>
                           <PlusIcon />

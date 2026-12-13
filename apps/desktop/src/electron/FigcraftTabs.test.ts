@@ -44,6 +44,7 @@ function editor() {
   const channel = "figcraft:tabs";
   let receive!: (event: object) => void;
   let pointerUp!: () => void;
+  let setVisible!: (visible: boolean) => void;
   const scheduled = new Set<() => void>();
   let reply = Promise.withResolvers<unknown>();
   const parent = {
@@ -66,6 +67,12 @@ function editor() {
       },
     },
     document: { getElementById: () => null },
+    IntersectionObserver: class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        setVisible = (visible) => callback([{ isIntersecting: visible }]);
+      }
+      observe() {}
+    },
     MutationObserver: class {
       observe() {}
     },
@@ -92,8 +99,42 @@ function editor() {
     expect(await reply.promise).toMatchObject({ message: { documents: docs } });
     expect(scheduled.size).toBe(0);
   }
-  return { check, send, execute, docs, ui, uiInspect, edit };
+  function nextReply() {
+    reply = Promise.withResolvers();
+    return reply.promise;
+  }
+  return {
+    check,
+    send,
+    execute,
+    docs,
+    ui,
+    uiInspect,
+    edit,
+    setVisible,
+    pointerUp,
+    scheduled,
+    nextReply,
+  };
 }
+
+it("keeps the document strip while hidden and refreshes it on return without another click", async () => {
+  const { check, send, docs, setVisible, pointerUp, scheduled, uiInspect, nextReply } = editor();
+  await check("sync");
+  pointerUp();
+  setVisible(false);
+  pointerUp();
+  expect(scheduled.size).toBe(0);
+  const reply = nextReply();
+  docs[1]!.dirty = true;
+  setVisible(true);
+  expect(await reply).toMatchObject({ message: { documents: docs } });
+  expect(uiInspect).toHaveBeenCalledTimes(2);
+  send("off");
+  setVisible(false);
+  setVisible(true);
+  expect(scheduled.size).toBe(0);
+});
 
 it("coalesces editor input and idles after the changed document has been reported", async () => {
   const { check, docs, uiInspect, edit } = editor();

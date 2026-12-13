@@ -1,11 +1,4 @@
 /* Fixed artwork colors remain the same across workspace themes. */
-.sketchIcon {
-  background-image: linear-gradient(
-    to bottom right in oklab,
-    oklch(70.2% 0.183 293.541),
-    oklch(51.1% 0.262 276.966)
-  );
-}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,

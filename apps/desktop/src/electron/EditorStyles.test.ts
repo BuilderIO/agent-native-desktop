@@ -22,6 +22,7 @@ it("keeps editable drafts separate from approved styles across editors and resta
   expect(await store.status(id, "1")).toEqual({
     css: "",
     saved: false,
+    styleDraft: true,
     enabled: false,
     needsReview: false,
   });

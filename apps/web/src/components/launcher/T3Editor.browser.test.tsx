@@ -41,11 +41,11 @@ const applied = "index 123456789..abc123456 100644\n+compact";
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 
 function Surface() {
-  const { drawer, sideChat } = useLibrary();
+  const { panel } = useLibrary();
   return (
     <GTProvider translations={{ en: {} }} locale="en">
-      <T3Editor visible drawer={drawer} />
-      {sideChat && !drawer ? (
+      <T3Editor visible drawer={panel === "mods"} />
+      {panel === "chat" ? (
         <button type="button" onClick={toggleDrawer}>
           Reopen mods
         </button>

@@ -4090,6 +4090,7 @@ export default function ChatView(props: ChatViewProps) {
                       !activePendingUserInput ? (
                         <Suspense fallback={null}>
                           <EditorSuggestions
+                            workspaceRoot={activeProjectCwd}
                             target={composerDraftTarget}
                             last={timelineMessages.at(-1)}
                             onPick={(prompt) =>

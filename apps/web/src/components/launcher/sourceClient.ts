@@ -65,6 +65,7 @@ type Request = {
   reviewedCss?: string;
   reviewedDigest?: string;
   mod?: SourceMod;
+  theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
 type Reply = Partial<SourceStatus> & {
@@ -88,6 +89,7 @@ type Reply = Partial<SourceStatus> & {
   url?: string;
   css?: string;
   draftDigest?: string;
+  styleDraft?: boolean;
   enabled?: boolean;
   needsReview?: boolean;
   patch?: string;

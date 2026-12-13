@@ -1491,6 +1491,56 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   expect(pane.getBoundingClientRect().width).toBe(760);
 });
 
+it("keeps chat on the left when switching between launcher and classic widths", async () => {
+  const key = `agent-native.chat-width:${window.name || "main"}`;
+  const previous = layoutStorage.getItem(key);
+  layoutStorage.removeItem(key);
+  try {
+    function split(compact: boolean) {
+      return (
+        <div style={{ display: "flex", width: 970, height: 520 }}>
+          <WorkspaceAppLayout compactChat={compact}>
+            <div data-app-split-chat="true" data-testid="chat-pane" />
+            <div data-testid="app-pane" />
+          </WorkspaceAppLayout>
+        </div>
+      );
+    }
+    await using screen = await render(split(true), { router: false });
+    const chat = screen.container.querySelector<HTMLElement>('[data-testid="chat-pane"]')!;
+    const app = screen.container.querySelector<HTMLElement>('[data-testid="app-pane"]')!;
+    const resizer = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+    const bounds = () => chat.getBoundingClientRect();
+    expect(bounds().width).toBe(320);
+    expect(bounds().right).toBe(app.getBoundingClientRect().left);
+    expect(Math.abs(resizer.getBoundingClientRect().left + 4 - bounds().right)).toBeLessThan(2);
+    await act(async () => {
+      resizer.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(bounds().width).toBe(330);
+    resizer.setPointerCapture = () => {};
+    resizer.releasePointerCapture = () => {};
+    await act(async () => {
+      for (const [type, x] of [
+        ["pointerdown", 330],
+        ["pointermove", 380],
+        ["pointerup", 380],
+      ] as const)
+        resizer.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, button: 0, clientX: x, pointerId: 1 }),
+        );
+    });
+    expect(bounds().width).toBe(380);
+    await screen.rerender(split(false));
+    expect(bounds().width).toBe(380);
+    expect(chat.getBoundingClientRect().right).toBe(app.getBoundingClientRect().left);
+    expect(app.isConnected).toBe(true);
+  } finally {
+    if (previous === null) layoutStorage.removeItem(key);
+    else layoutStorage.setItem(key, previous);
+  }
+});
+
 it("keeps the split chat pane above 320px and makes the resizer visible and draggable with data-app-split-chat", async () => {
   const widthKey = `agent-native.chat-width:${window.name || "main"}`;
   layoutStorage.removeItem(widthKey);

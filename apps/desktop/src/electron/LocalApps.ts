@@ -13,6 +13,8 @@ and keep all its assets under public/. Use root-relative URLs for client-side ro
 You can use Agent Native with static output. See https://agent-native.com/docs/getting-started.
 The launcher serves these files directly. It runs no build scripts, dev server or backend.
 Bundle dependencies locally.
+Follow the launcher's light and dark themes with color-scheme: light dark and
+@media (prefers-color-scheme: dark). Update live without losing work or changing artwork.
 
 Keep the app local and private. Use browser storage for data. The preview and saved
 app have separate storage. Do not deploy, publish or push. Leave Preview and Save to

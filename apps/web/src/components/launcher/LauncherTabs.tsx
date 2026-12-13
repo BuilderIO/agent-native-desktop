@@ -10,8 +10,8 @@ import {
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
-import { MessagesSquareIcon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { MessagesSquareIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -24,13 +24,20 @@ import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
-import { closeEditor, isLocalApp, setEditor, toggleDrawer, useLibrary } from "./library";
+import {
+  closeEditor,
+  isLocalApp,
+  setEditor,
+  toggleDrawer,
+  toggleEditorChat,
+  useLibrary,
+} from "./library";
 import { AppTile } from "./StoreArt";
 
 const brand = "Agent Native";
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, drawer, sideChat } = useLibrary();
+  const { active, tabs, panel, sideChat } = useLibrary();
   const router = useRouter();
   const home = useNavigateToLauncher();
   const index = useLocation({ select: isLauncherIndex });
@@ -64,11 +71,14 @@ export function LauncherTabs() {
     if (href) void router.navigate({ href });
     else dispatchMenuAction("chat.new");
   }
+  const chatVisible = panel === "chat";
+  const supportsMods = current !== undefined && !isLocalApp(current);
+  const drawer = panel === "mods";
   function toggleChat() {
     if (!current) return;
-    setEditor(current.id, !sideChat);
-    if (sideChat) void router.navigate({ to: "/", search: {} });
-    else dispatchMenuAction("chat.new");
+    if (sideChat) return toggleEditorChat();
+    setEditor(current.id, true);
+    dispatchMenuAction("chat.new");
   }
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
     if ("appId" in app) {
@@ -161,7 +171,7 @@ export function LauncherTabs() {
   return (
     <nav
       aria-label={gt("Open apps")}
-      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-3 wco:pr-(--workspace-native-controls-inset)"
+      className="drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--workspace-controls-left) pr-(--workspace-controls-right)"
     >
       <Button
         size="icon-sm"
@@ -173,16 +183,40 @@ export function LauncherTabs() {
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
-      <Button
-        size="icon-sm"
-        variant={atChats ? "secondary" : "ghost"}
-        title={gt("Chats")}
-        aria-label={gt("Chats")}
-        aria-current={atChats ? "page" : undefined}
-        onClick={chats}
-      >
-        <MessagesSquareIcon />
-      </Button>
+      {supportsMods && (current.id !== "t3" || sideChat) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={chatVisible ? "secondary" : "ghost"}
+                aria-expanded={chatVisible}
+                aria-label={chatVisible ? gt("Hide chat") : gt("Chat")}
+                onClick={toggleChat}
+              />
+            }
+          >
+            <MessagesSquareIcon />
+          </TooltipTrigger>
+          <TooltipPopup>
+            {chatVisible
+              ? gt("Hide chat")
+              : gt("Chat alongside the editor. Canvas contents are not shared.")}
+          </TooltipPopup>
+        </Tooltip>
+      )}
+      {!supportsMods && (
+        <Button
+          size="icon-sm"
+          variant={atChats ? "secondary" : "ghost"}
+          title={gt("Chats")}
+          aria-label={gt("Chats")}
+          aria-current={atChats ? "page" : undefined}
+          onClick={chats}
+        >
+          <MessagesSquareIcon />
+        </Button>
+      )}
       <div className="mx-1 h-5 border-l" />
       <div
         ref={strip}
@@ -207,42 +241,24 @@ export function LauncherTabs() {
         </Button>
       )}
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
-      {current && !isLocalApp(current) ? (
-        <>
-          <Button
-            size="sm"
-            variant={drawer ? "secondary" : "ghost"}
-            aria-label={gt("Mods")}
-            aria-expanded={drawer}
-            onClick={toggleDrawer}
+      {supportsMods && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={drawer ? "secondary" : "ghost"}
+                aria-label={gt("Mods")}
+                aria-expanded={drawer}
+                onClick={toggleDrawer}
+              />
+            }
           >
             <PuzzleIcon />
-            <span className="max-sm:hidden">
-              <T>Mods</T>
-            </span>
-          </Button>
-          {current.id !== "t3" || sideChat ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="sm"
-                    variant={sideChat ? "secondary" : "outline"}
-                    aria-label={sideChat ? gt("Hide chat") : gt("Chat")}
-                    onClick={toggleChat}
-                  />
-                }
-              >
-                <PanelLeftIcon />
-                <span className="max-sm:hidden">{sideChat ? <T>Hide chat</T> : <T>Chat</T>}</span>
-              </TooltipTrigger>
-              <TooltipPopup>
-                {gt("Chat alongside the editor. Canvas contents are not shared.")}
-              </TooltipPopup>
-            </Tooltip>
-          ) : null}
-        </>
-      ) : null}
+          </TooltipTrigger>
+          <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
+        </Tooltip>
+      )}
     </nav>
   );
 }

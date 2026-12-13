@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <defs>
+    <linearGradient id="tile" x1=".15" y1="0" x2=".77" y2="1">
+      <stop stop-color="#7896bf"/>
+      <stop offset=".54" stop-color="#455e90"/>
+      <stop offset="1" stop-color="#2b365a"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#fff" stop-opacity=".49"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".14"/>
+    </linearGradient>
+    <linearGradient id="page" x2=".55" y2="1">
+      <stop stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#c3d8ff"/>
+    </linearGradient>
+  </defs>
+  <path d="M13.2 1h17.6C39 1 43 5 43 13.2v17.6C43 39 39 43 30.8 43H13.2C5 43 1 39 1 30.8V13.2C1 5 5 1 13.2 1Z" fill="url(#tile)"/>
+  <path d="M13.2 1.5h17.6c7.7 0 11.7 4 11.7 11.7v17.6c0 7.7-4 11.7-11.7 11.7H13.2c-7.7 0-11.7-4-11.7-11.7V13.2c0-7.7 4-11.7 11.7-11.7Z" fill="none" stroke="url(#rim)"/>
+  <path d="M11.8 13.8a3.8 3.8 0 0 1 3.8-3.8h15.3a3.8 3.8 0 0 1 3.8 3.8V32a3.8 3.8 0 0 1-3.8 3.8H15.6a3.8 3.8 0 0 1-3.8-3.8z" fill="#a6c1e9" transform="rotate(10 23 23)"/>
+  <path d="M10 12c0-2.2 1.8-4 4-4h10.5l7 7v17a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z" fill="#28375f" transform="translate(0 1)"/>
+  <path d="M10 12c0-2.2 1.8-4 4-4h10.5l7 7v17a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z" fill="url(#page)"/>
+  <path d="M24.5 8v4.7a2.3 2.3 0 0 0 2.3 2.3h4.7z" fill="#8cabdd"/>
+  <path d="M15.5 17h4m-4 5.3H26m-10.5 5.3h8" stroke="#4b659b" stroke-linecap="round" stroke-width="2.25"/>
+</svg>

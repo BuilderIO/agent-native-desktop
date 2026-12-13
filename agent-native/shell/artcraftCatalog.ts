@@ -10,6 +10,8 @@ export interface ArtcraftApp {
     readonly version: string;
     readonly url: string;
     readonly sha256: string;
+    /** This release exposes native appearance commands to its packaged web editor. */
+    readonly matchTheme?: true;
   };
 }
 
@@ -26,6 +28,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
       sha256: "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+      matchTheme: true,
     },
   },
   {
@@ -52,6 +55,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.25.3",
       url: "https://github.com/storytold/vectorcraft/releases/download/v0.25.3/vectorcraft-web-0.25.3.zip",
       sha256: "5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24",
+      matchTheme: true,
     },
   },
   {
@@ -65,6 +69,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.1",
       url: "https://github.com/storytold/filmcraft/releases/download/v0.21.1/filmcraft-web-0.21.1.zip",
       sha256: "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854",
+      matchTheme: true,
     },
   },
   {
@@ -104,6 +109,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.26.0",
       url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
       sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      matchTheme: true,
     },
   },
   {
@@ -130,6 +136,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
       sha256: "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
+      matchTheme: true,
     },
   },
   {
@@ -143,6 +150,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/soundcraft/releases/download/v0.21.0/soundcraft-web-0.21.0.zip",
       sha256: "ab702786b24d2fcfde729825b606500f7ff602bd5c41552599e052a82eadd4e7",
+      matchTheme: true,
     },
   },
   {
@@ -156,6 +164,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",
       sha256: "43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551",
+      matchTheme: true,
     },
   },
   {
@@ -169,6 +178,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/cadcraft/releases/download/v0.21.0/cadcraft-web-0.21.0.zip",
       sha256: "196dcb94489b088079790378ee331765d7abf4738da262563ceb08019b408ee3",
+      matchTheme: true,
     },
   },
   {
@@ -182,6 +192,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-web-0.20.0.zip",
       sha256: "0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e",
+      matchTheme: true,
     },
   },
   {
@@ -234,6 +245,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.62.0",
       url: "https://github.com/tangency-labs/solidcraft/releases/download/v0.62.0/solidcraft-web-0.62.0.zip",
       sha256: "7b001200cafa7a9c2b7227c6cbebaf0ca48876e858c1766d51d06ec6e7cdeb8e",
+      matchTheme: true,
     },
   },
   {
