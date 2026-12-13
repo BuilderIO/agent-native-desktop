@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalConsole:off -- Standalone CLI audit/refresh script for public upstream GitHub releases.
 /**
  * Repeatable upstream catalog verification and refresh tool for curated desktop apps
  * (FigCraft, PhotoCraft, T3, and the wider ArtCraft catalog).

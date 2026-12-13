@@ -24,7 +24,7 @@ export interface T3RuntimeSpec extends T3RuntimePin {
 
 export const version = t3Guest.version;
 // Signed 0.2.859 shipped this verified nightly without runtime/installed.json.
-export const legacyT3RuntimePin: T3RuntimePin = {
+const legacyT3RuntimePin: T3RuntimePin = {
   version: "0.1.16-nightly.20261212.6106",
   executableHash: "c0532e6d0cde76c545d8de978a315c93594b3060a64f28bb18fc637c2642340f",
   clientHash: "4ae2c9d21585ba2420f235a572edf686e1a9be56af3cf560e98b5437947b041f",
