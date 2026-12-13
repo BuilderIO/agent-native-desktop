@@ -245,7 +245,7 @@ it("shows actionable conflict advice instead of preview build failure when Updat
     return {};
   });
 
-  const screen = await render(
+  await using screen = await render(
     <Surface appId="figcraft" name="FigCraft" visible mounted onEditionChange={vi.fn()} />,
   );
 
@@ -268,4 +268,31 @@ it("shows actionable conflict advice instead of preview build failure when Updat
   expect(mocks.toastAdd).not.toHaveBeenCalledWith(
     expect.objectContaining({ title: "FigCraft preview build failed" }),
   );
+});
+
+it("suppresses Roll back and shows backup guidance when the previous saved edition is missing", async () => {
+  const reason =
+    "The previous saved edition is missing or damaged on disk. Keep your current build or restore the missing edition from backup.";
+  mocks.source.mockImplementation(async (request: Record<string, unknown>) => {
+    if (request.action === "editorStatus") {
+      return {
+        prepared: true,
+        saved: true,
+        canRollback: false,
+        rollbackUnavailableReason: reason,
+        preview: false,
+        previewing: false,
+        coldBuild: false,
+        activeVersion: "0.20.0",
+      };
+    }
+    return {};
+  });
+
+  await using screen = await render(
+    <Surface appId="figcraft" name="FigCraft" visible mounted onEditionChange={vi.fn()} />,
+  );
+
+  await expect.element(screen.getByText(reason)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Roll back" }).query()).toBeNull();
 });

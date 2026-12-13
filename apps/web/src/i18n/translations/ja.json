@@ -6478,6 +6478,7 @@
   "3b597411abe427ec": "保存済みの編集を適用して {name} を更新できませんでした。現在のエディションは引き続き有効です。Mods で編集を更新またはロールバックしてからもう一度お試しください。",
   "d3228a42c125742c": "Custom source mod",
   "f4830a6bb8ff4577": "保存済みのビルドは {savedVersion} 用ですが、{installedVersion} がインストールされています。ここでロールバックするか、Updates で更新してください。",
+  "379c0bb93091d38d": "保存済みのビルドは {savedVersion} 用ですが、{installedVersion} がインストールされています。保存済みのビルドを使用するには Updates で更新してください。",
   "d3a7074536dd8807": "Running your saved build",
   "2573c7eebcdb87a1": "First build compiles from source and typically takes 2 to 5 minutes. Later edits rebuild in about 10 to 20 seconds. You can keep working and return here anytime.",
   "7bfb39de01efe5cc": "Rebuilding from your local cache (typically 10 to 20 seconds). You can keep working and return here anytime.",
