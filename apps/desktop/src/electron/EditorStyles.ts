@@ -139,6 +139,12 @@ export function createEditorStyles(root: string) {
           "Edit only mod.css in this folder. The launcher previews it inside the local editor.",
           "This build draws its interface and document together on a WebAssembly canvas.",
           "Use the canvas selector for whole-surface effects such as a color filter or outline.",
+          ...(id === "photocraft"
+            ? [
+                "PhotoCraft sets outline: none inline. Keep an outline inside its full-window canvas. Example:",
+                "canvas { outline: 6px solid #ed427b !important; outline-offset: -6px; }",
+              ]
+            : []),
           "CSS cannot change individual tools, buttons, text or objects drawn inside the canvas.",
           "Explain that limitation if asked for such a change. Do not invent toolbar selectors.",
           "Preserve unrelated rules. Prefer stable selectors, clear contrast and visible focus.",

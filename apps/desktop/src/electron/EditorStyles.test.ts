@@ -10,6 +10,17 @@ const id = "figcraft";
 const css = '@media (prefers-color-scheme: dark) { [role="toolbar"] { padding: 4px } }';
 const other = ":root { --accent: rebeccapurple }";
 
+it("provides a previewable inset outline for PhotoCraft's inline outline reset", async () => {
+  await using tmp = await temp();
+  const styles = createEditorStyles(tmp.path);
+  const dir = await styles.workspace("photocraft", "0.24.6");
+  const guide = await NodeFSP.readFile(NodePath.join(dir, "AGENTS.md"), "utf8");
+  const rule = guide.split("\n").find((line) => line.startsWith("canvas {"))!;
+  expect(rule).toMatch(/outline: .* !important; outline-offset: -/);
+  await NodeFSP.writeFile(NodePath.join(dir, "mod.css"), rule);
+  expect(await styles.preview("photocraft", "0.24.6")).toBe(rule);
+});
+
 it("keeps editable drafts separate from approved styles across editors and restarts", async () => {
   await using tmp = await temp();
   const store = createEditorStyles(tmp.path);

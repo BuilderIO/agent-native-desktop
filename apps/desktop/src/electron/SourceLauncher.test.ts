@@ -21,6 +21,7 @@ const desktop = vi.hoisted(() => ({
   ensureTools: vi.fn(async () => {}),
   reviewNeedsTools: vi.fn(async () => false),
   status: vi.fn(async () => ({ saved: false, updatePending: false })),
+  installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
@@ -282,6 +283,34 @@ it("checks a private import against the saved edition without publishing it in t
   expect(desktop.list).not.toHaveBeenCalled();
   expect(desktop.prepare).not.toHaveBeenCalled();
   expect(desktop.apply).not.toHaveBeenCalled();
+});
+
+it("records only a kept, exact catalog application, never a preview or edited draft", async () => {
+  vi.stubEnv("AGENT_NATIVE_MOD_CATALOG_GIT_DIR", "/isolated-catalog");
+  try {
+    await using app = await fixture();
+    const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+    const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Other.tsx") };
+    desktop.list.mockResolvedValueOnce([mod]);
+    await app.handle({ action: "sync" });
+    async function apply(item: SourceMod, reviewedPatch = "normalized Git diff") {
+      desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+      await app.handle({ action: "apply", mod: item });
+      await app.handle({ action: "preview", reviewedPatch });
+    }
+    await apply(starter);
+    await app.handle({ action: "save" });
+    await apply(mod, "another edit");
+    await app.handle({ action: "save" });
+    await apply(mod);
+    desktop.save.mockRejectedValueOnce(new Error("draft changed"));
+    await expect(app.handle({ action: "save" })).rejects.toThrow("draft changed");
+    expect(desktop.installed).not.toHaveBeenCalled();
+    await app.handle({ action: "save" });
+    expect(desktop.installed).toHaveBeenCalledExactlyOnceWith(mod);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("rejects a duplicate or dirty apply before touching the workspace", async () => {

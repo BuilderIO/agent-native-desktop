@@ -1,0 +1,51 @@
+# Review and install launcher mods
+
+Enable **Settings → Labs → App launcher** on an Apple silicon Mac. Open the App Store, get T3, then choose **Mods → Make your own mod**. The first edit prepares a private checkout. Have the agent change a small visible detail, review the diff, then choose **Build preview**. Check the exact screen you changed. **Keep** promotes the running build. **Share mod** offers the latest independently applicable change. A second change that depends on an earlier mod may be unavailable to share.
+
+## What travels
+
+| Kind                         | Package and behavior                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T3 source                    | [The guest manifest](../../agent-native/shell/t3Guest.ts) pins a Git commit and a separate verified runtime archive. A [version 1 source mod](../../apps/desktop/src/electron/SourceModStore.ts) has exactly `version`, `app` (`t3`), `base` (full Git commit), `name`, `instructions` and `patch`. The recipient applies the Git diff. Instructions describe intent and never run.                                       |
+| PhotoCraft                   | [The editor catalog](../../agent-native/shell/artcraftCatalog.ts) pins a web ZIP with a version and SHA-256. PhotoCraft 0.24.6 draws into a WebAssembly canvas. [Custom styles](../../apps/desktop/src/electron/EditorStyles.ts) preview local CSS in the editor. Pause restores the normal appearance. Preview again after a version change. There is no PhotoCraft source checkout or source patch import in this path. |
+| Drawing tools and appearance | Get or remove a bundled overlay or theme preference. A recipe shares settings. These actions do not build code or count as source installs.                                                                                                                                                                                                                                                                               |
+
+For PhotoCraft, try `canvas { outline: 6px solid blue !important; outline-offset: -6px; }`. The canvas sets an inline outline reset and fills the viewport. Check that the outline appears inside all four edges.
+
+## Review a private submission
+
+1. **Submit for review** opens a proposal in the [private team review queue](https://github.com/BuilderIO/mod-anything/pulls?q=is%3Apr+is%3Aopen+head%3Amods%2Ft3-). An authorized reviewer checks the complete diff, including new files, for secrets, unexpected data access and unrelated changes. Preview runs contributor code. Use an isolated profile with no personal accounts and only build changes you trust.
+2. Confirm one new JSON file under `reviewed/t3/<base>/<id>.t3mod.json`. The [catalog](../../apps/desktop/src/electron/ModCatalog.ts) derives the ID from SHA-256 of the base followed by the patch. Review and test the exact proposed head. Close to reject or merge to accept. Any public distribution needs separate human approval.
+3. In a second profile with access, choose **Mod Store → Refresh T3 mods**. Pending changes stay hidden. These private GitHub actions require a signed-in GitHub CLI. **Get** opens code review. Check the same view in preview, after Keep and after relaunch. **Roll back** restores the previous edition. Save or discard outstanding drafts first. Rollback supports the last change, not arbitrary removal from the middle of a stack.
+
+[Source editions](../../apps/desktop/src/electron/SourceEditions.ts) fetch the pinned commit, limit edits to supported text under `apps/web/src`, install the filtered pnpm workspace with a frozen lockfile and lifecycle scripts disabled, and run `vp build --outDir <candidate>` in `apps/web`. Keep checks the reviewed source and build. Reapplying an exact patch on its base gives reproducible source. Builds can differ across environments.
+
+A mod for a different base cannot be applied directly. A newer approved pin can replay the saved tree in a separate checkout using a three-way merge. A conflict or failed build leaves the working edition in place. Review any adaptation as a new change. [Replay tests](../../apps/desktop/src/electron/SourceEditions.test.ts) exercise both outcomes.
+
+## Run a private rehearsal
+
+For trusted QA profiles sharing a filesystem, use a dedicated local bare Git repository with a `main` commit. Everyone who can write this repository can change its contents. Use private pull requests when reviewers and authors need separate permissions.
+
+```sh
+export AGENT_NATIVE_MOD_CATALOG_GIT_DIR="/absolute/path/to/qa-mods.git"
+git --git-dir="$AGENT_NATIVE_MOD_CATALOG_GIT_DIR" config agentnative.modCatalog true
+# Optional, after informing participants
+git --git-dir="$AGENT_NATIVE_MOD_CATALOG_GIT_DIR" config agentnative.modCounts true
+```
+
+Start each QA launcher with that environment. It uses this repository instead of GitHub. From the desktop source root with workspace dependencies installed and Node 24.2 or newer, run the [review command](../../apps/desktop/src/electron/ReviewCatalog.ts).
+
+```sh
+reviewer=apps/desktop/src/electron/ReviewCatalog.ts
+node "$reviewer" list
+node "$reviewer" show "$head" > candidate.t3mod.json
+```
+
+Set `head` to the full pending commit from the list before running show. Inspect the JSON and use **Advanced → Import** in the review profile to preview the candidate. Run either `node "$reviewer" reject "$head"` or `node "$reviewer" approve "$head"`. Approval verifies one regular file and its ID, adds only its reviewed bytes to current main and retires the pending ref atomically. Refresh on the recipient after approval.
+
+`node "$reviewer" stats` reports cumulative distinct profiles per approved mod when counting is enabled.
+
+- **download** counts a verified catalog page saved by Refresh. All compatible entries on that page download together, even if nobody clicks Get.
+- **install** counts Keep after applying and previewing that exact catalog change in one session. An edited draft, discarded preview or failed save adds nothing. Reopening, repeating a refresh or reinstalling on that profile adds nothing. Rollback changes the active Installed badge without erasing history.
+
+A random identifier stays in each local catalog cache. The repository receives a per-mod digest in Git refs, with no account names or prompts. Counts are best effort. A missing or unwritable repository can miss an event, and clearing a profile can create a new identity. These totals are unsuitable for prizes based on verified people. The private GitHub catalog has no activity reporting.
