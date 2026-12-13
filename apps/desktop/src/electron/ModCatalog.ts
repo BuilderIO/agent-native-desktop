@@ -149,6 +149,8 @@ export function createModCatalog(
   }
 
   async function requireCatalog() {
+    // The public catalog is verified by its reviewed manifest, never by a rate-limited API call.
+    if (proposalOnly) return;
     const info = await api("");
     if (info?.private !== !proposalOnly || info.full_name !== repo)
       throw new Error(
@@ -164,10 +166,32 @@ export function createModCatalog(
   }
 
   async function tree(revision: string) {
-    // The public repo is large: read only the mod directory, with paths relative to it.
-    const result = await api(
-      `/git/trees/${proposalOnly ? `${revision}:${encodeURIComponent(publicDirectory)}` : revision}?recursive=1`,
-    );
+    // Anonymous visitors share IP limits on api.github.com, so the public listing is a reviewed
+    // manifest served from raw.githubusercontent.com. Each file is still checked against its blob id.
+    if (proposalOnly) {
+      const bytes = await fetchPublic(
+        `https://raw.githubusercontent.com/${repo}/main/${publicDirectory}/manifest.json`,
+        8 * maxFile,
+      );
+      let result: any;
+      try {
+        result = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      } catch {
+        throw new Error("Could not read the public mod catalog.");
+      }
+      if (result?.version !== 1 || !Array.isArray(result.files))
+        throw new Error("Could not read the public mod catalog.");
+      return {
+        tree: result.files.map((file: any) => ({
+          type: "blob",
+          mode: "100644",
+          path: file?.path,
+          size: file?.size,
+          sha: file?.sha,
+        })),
+      };
+    }
+    const result = await api(`/git/trees/${revision}?recursive=1`);
     if (!Array.isArray(result?.tree) || result.truncated !== false)
       throw new Error("Could not read the complete team catalog.");
     return result;

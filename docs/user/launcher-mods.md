@@ -20,16 +20,17 @@ Anyone can propose a mod. No team account, token or GitHub CLI is needed, and th
 2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
 3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
 
-The curated starter set lives under `community-mods/t3/<base>/` in that repository, a directory owned by CODEOWNERS. Its `main` branch is protected: changes land only by a reviewer-approved pull request. **Mod Store → Refresh T3 mods** reads that folder anonymously over HTTPS, checks every file against the Git tree and the mod format, and lists only what is on `main`. An open pull request is never listed.
+The curated starter set lives under `community-mods/t3/<base>/` in that repository, a directory owned by CODEOWNERS. Its `main` branch is protected: changes land only by a reviewer-approved pull request. **Mod Store → Refresh T3 mods** reads `community-mods/t3/manifest.json` and each file it lists anonymously from `raw.githubusercontent.com`, checks every file against the manifest's size and Git blob id and the mod format, and lists only what is on `main`. It never calls the rate-limited GitHub API, so shared networks work. A mod appears only when the manifest on `main` lists it. An open pull request is never listed.
 
 Reviewers use the same checklist as below, on the exact pull request head:
 
 - One new `community-mods/t3/<base>/*.t3mod.json` file and nothing else.
 - Run the patch in an isolated profile with no personal accounts: read the whole diff, including new files, for secrets, network calls, unexpected data access and unrelated changes.
 - Build the preview and check the changed screen, then Keep, relaunch and **Roll back**.
+- Run `node community-mods/t3/build-manifest.ts` on the pull request branch and commit the updated `manifest.json` with it. Refresh lists only what the manifest names.
 - Merge to accept. Close to reject. The contributor keeps their own file and fork.
 
-Until `community-mods/t3` exists on `main`, Refresh says "The public mod catalog is not published yet." and Submit still saves the file.
+Until `community-mods/t3/manifest.json` exists on `main`, Refresh says "The public mod catalog is not published yet." and Submit still saves the file.
 
 ## Review a private submission
 

@@ -424,7 +424,13 @@ it("cleans up a failed atomic replacement without touching the destination", asy
 });
 
 // Contributors have no GitHub CLI session or private access: they read the public repo anonymously.
-function publicCatalog(files: Record<string, Buffer | number>, tree = [file]) {
+const manifestUrl =
+  "https://raw.githubusercontent.com/BuilderIO/agent-native/main/community-mods/t3/manifest.json";
+function publicCatalog(
+  files: Record<string, Buffer | number>,
+  tree = [file],
+  manifest?: string | object | null,
+) {
   const fetcher = vi.fn(async (url: string | URL | Request) => {
     const target = String(url);
     const reply = (body: unknown, status = 200) =>
@@ -434,14 +440,22 @@ function publicCatalog(files: Record<string, Buffer | number>, tree = [file]) {
           status,
         },
       );
-    if (target.endsWith("/repos/BuilderIO/agent-native"))
-      return reply({ full_name: "BuilderIO/agent-native", private: false });
-    // Only the scoped directory is read, with tree paths relative to it.
-    if (target.includes("/git/trees/main:community-mods%2Ft3"))
-      return reply({
-        ...base,
-        tree: tree.map((entry) => ({ ...entry, path: entry.path.replace("reviewed/t3/", "") })),
-      });
+    // Anonymous visitors share api.github.com limits, so the public listing never calls it.
+    if (target.startsWith("https://api.github.com/"))
+      return reply({ message: "API rate limit exceeded" }, 403);
+    if (target === manifestUrl)
+      return manifest === null
+        ? reply("", 404)
+        : reply(
+            manifest ?? {
+              version: 1,
+              files: tree.map((entry) => ({
+                path: entry.path.replace("reviewed/t3/", ""),
+                size: entry.size,
+                sha: entry.sha,
+              })),
+            },
+          );
     const raw =
       files[
         target
@@ -461,7 +475,7 @@ it("lists public reviewed mods anonymously and sends the contributor to their ow
     expect(catalog.proposalOnly).toBe(true);
     await expect(catalog.list()).resolves.toEqual([mod]);
     for (const [url, init] of fetcher.mock.calls as unknown as [string, RequestInit][]) {
-      expect(url).toMatch(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//);
+      expect(url).toMatch(/^https:\/\/raw\.githubusercontent\.com\//);
       expect(init.method).toBeUndefined();
       expect(init.redirect).toBe("error");
       expect(init.headers).not.toHaveProperty("authorization");
@@ -507,6 +521,50 @@ it("skips public files whose bytes do not match the verified tree and treats a m
     (async () => new Response("", { status: 404 })) as unknown as typeof fetch,
   );
   await expect(missing.list()).rejects.toThrow("not published yet");
+});
+
+it("lists the public catalog from the reviewed manifest without the rate-limited GitHub API", async () => {
+  const published = publicCatalog({ [path]: Buffer.from(JSON.stringify(mod)) });
+  await expect(
+    createModCatalog(undefined, undefined, undefined, published.fetch).list(),
+  ).resolves.toEqual([mod]);
+  expect(published.fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+    manifestUrl,
+    `https://raw.githubusercontent.com/BuilderIO/agent-native/main/community-mods/t3/${mod.base}/${id}.t3mod.json`,
+  ]);
+
+  // Before the manifest lands the catalog is simply unpublished, never an API error.
+  const missing = publicCatalog({}, [file], null);
+  await expect(
+    createModCatalog(undefined, undefined, undefined, missing.fetch).list(),
+  ).rejects.toThrow("not published yet");
+
+  // A broken manifest and a manifest that lies about a file are never trusted.
+  for (const bad of ["not json", { version: 2, files: [] }, { version: 1 }]) {
+    await expect(
+      createModCatalog(
+        undefined,
+        undefined,
+        undefined,
+        publicCatalog({ [path]: Buffer.from(JSON.stringify(mod)) }, [file], bad).fetch,
+      ).list(),
+    ).rejects.toThrow("Could not read the public mod catalog.");
+  }
+  const lying = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    publicCatalog({ [path]: Buffer.from(JSON.stringify({ ...mod, name: "Changed" })) }).fetch,
+  );
+  await expect(lying.list()).rejects.toThrow("Invalid team catalog download");
+  const wrongSize = createModCatalog(
+    undefined,
+    undefined,
+    undefined,
+    publicCatalog({ [path]: Buffer.from(JSON.stringify(mod)) }, [{ ...file, size: file.size + 1 }])
+      .fetch,
+  );
+  await expect(wrongSize.list()).rejects.toThrow();
 });
 
 it("keeps public and private cached listings apart in both directions, including after a 404", async () => {
