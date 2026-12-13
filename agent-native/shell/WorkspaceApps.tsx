@@ -2722,6 +2722,7 @@ export function WorkspaceAppSurface({
   starterMods,
   onLoadStateChange,
   showHeader = true,
+  setupPath,
   onAppNavigation,
 }: {
   entry: ShellAppEntry;
@@ -2733,6 +2734,8 @@ export function WorkspaceAppSurface({
   prewarmed?: boolean;
   /** Setup supplies its own controls instead of workspace chat and close. */
   showHeader?: boolean;
+  /** An app-relative setup page opens without restoring or replacing the last workspace view. */
+  setupPath?: string | undefined;
   /** Committed same-origin main-frame documents. Never forward query strings or fragments. */
   onAppNavigation?: ((pathname: string) => void) | undefined;
   /** Reports whether this app has painted, failed, or is still loading, so the host can swap it in once it is ready. */
@@ -2998,8 +3001,15 @@ export function WorkspaceAppSurface({
   const reportAppNavigation = useEffectEvent((path: string) => onAppNavigation?.(path));
   const guestDisplayName = useEffectEvent(() => entry.displayName);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
-  const rememberGuestPage = useEffectEvent((url: string) => rememberWorkspaceAppPage(entry, url));
-  const guestColdStartUrl = useEffectEvent(() => coldStartUrl(entry));
+  const rememberGuestPage = useEffectEvent((url: string) => {
+    if (setupPath === undefined) rememberWorkspaceAppPage(entry, url);
+  });
+  const guestColdStartUrl = useEffectEvent(() => {
+    if (setupPath !== undefined) return resolveWorkspaceAppPath(entry.url, setupPath);
+    const target = initialAppUrls.get(appKey) ?? coldStartUrl(entry);
+    initialAppUrls.delete(appKey);
+    return urlOnDeployment(target, entry.url);
+  });
   // Rebinding these listeners discards an in-flight paint and its load events.
   useLayoutEffect(() => {
     const guest = guestRef.current;
@@ -3269,8 +3279,7 @@ export function WorkspaceAppSurface({
         return undefined;
       }
     };
-    const initialUrl = urlOnDeployment(initialAppUrls.get(appKey) ?? guestColdStartUrl(), entryUrl);
-    initialAppUrls.delete(appKey);
+    const initialUrl = guestColdStartUrl();
     let moveWhenReady: (() => void) | undefined;
     if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
     else if (deploymentChanged) {
@@ -3298,7 +3307,7 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, appKey, current?.partition, entryUrl]);
+  }, [key, current?.partition, entryUrl]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.

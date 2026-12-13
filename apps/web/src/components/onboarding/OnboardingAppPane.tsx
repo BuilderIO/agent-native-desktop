@@ -15,11 +15,13 @@ function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
 
 export function OnboardingAppPane({
   entry,
+  setupPath,
   environmentId,
   onBack,
   onAppNavigation,
 }: {
   readonly entry: ShellAppEntry;
+  readonly setupPath?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onBack: () => void;
   readonly onAppNavigation?: (pathname: string) => void;
@@ -39,6 +41,7 @@ export function OnboardingAppPane({
       <div className="relative min-h-0 flex-1">
         <WorkspaceAppSurface
           entry={entry}
+          setupPath={setupPath}
           environmentId={environmentId}
           getConfig={getPreviewConfig}
           showHeader={false}

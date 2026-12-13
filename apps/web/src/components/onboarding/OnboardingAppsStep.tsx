@@ -5,12 +5,16 @@ import {
   resolveWorkspaceApps,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import type { AlwaysOnConnectionsResult, EnvironmentId } from "@t3tools/contracts";
+import {
+  resolveWorkspaceAppPath,
+  type AlwaysOnConnectionsResult,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { alwaysOnConnectionDestination } from "@t3tools/shared/alwaysOnPolicy";
 import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { useState } from "react";
 
-import { isElectron } from "../../env";
 import { ensureLocalApi } from "../../localApi";
 import { useAssistantConnectionQuery } from "../alwaysOn/useAlwaysOnConnections";
 import { Button } from "../ui/button";
@@ -39,7 +43,10 @@ export function OnboardingAppsStep({
 }) {
   const gt = useGT();
   const query = useAssistantConnectionQuery(environmentId, true);
-  const [activeApp, setActiveApp] = useState<ShellAppEntry | null>(null);
+  const [activeApp, setActiveApp] = useState<{
+    entry: ShellAppEntry;
+    path: string | undefined;
+  } | null>(null);
   const [openError, setOpenError] = useState(false);
   const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const names = {
@@ -52,11 +59,12 @@ export function OnboardingAppsStep({
 
   function connect(entry: ShellAppEntry) {
     setOpenError(false);
-    if (isElectron) {
-      setActiveApp(entry);
+    const path = alwaysOnConnectionDestination(entry.appId)?.path;
+    if (window.desktopBridge?.preview) {
+      setActiveApp({ entry, path });
     } else {
       void ensureLocalApi()
-        .shell.openExternal(entry.url)
+        .shell.openExternal(resolveWorkspaceAppPath(entry.url, path))
         .catch(() => setOpenError(true));
     }
   }
@@ -64,7 +72,8 @@ export function OnboardingAppsStep({
   if (activeApp) {
     return (
       <OnboardingAppPane
-        entry={activeApp}
+        entry={activeApp.entry}
+        setupPath={activeApp.path}
         environmentId={environmentId}
         onBack={() => {
           setActiveApp(null);
