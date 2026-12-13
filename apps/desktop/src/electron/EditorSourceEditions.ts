@@ -46,6 +46,7 @@ export interface EditorSourceStatus {
   readonly prepared: boolean;
   readonly saved: boolean;
   readonly canRollback: boolean;
+  readonly rollbackUnavailableReason?: string;
   readonly preview: boolean;
   readonly previewing: boolean;
   readonly building?: boolean;
@@ -974,9 +975,21 @@ export function createEditorSourceEditions(
       const active = checkout(state.active);
       const before = await active.assertClean(saved, true);
       if (prior) {
-        await checkout(prior).assertClean(previous);
+        await checkout(prior)
+          .assertClean(previous)
+          .catch((cause) => {
+            throw new Error(
+              "The previous saved edition is missing or damaged on disk. Keep your current build or restore the missing edition from backup.",
+              { cause },
+            );
+          });
       } else {
-        await verify(previous);
+        await verify(previous).catch((cause) => {
+          throw new Error(
+            "The previous saved edition is missing or damaged on disk. Keep your current build or restore the missing edition from backup.",
+            { cause },
+          );
+        });
         await active.replace(before, await active.savedTree(previous), state);
       }
       await publish(state, {
@@ -1064,12 +1077,46 @@ export function createEditorSourceEditions(
       return state.prior.revision !== state.active.revision && activeVer === fromVersion;
     }
 
+    const damagedPreviousReason =
+      "The previous saved edition is missing or damaged on disk. Keep your current build or restore the missing edition from backup.";
+
     function missingPriorMessage(
       activeVersion: string | undefined,
       fromVersion: string,
       toVersion: string,
     ) {
       return `Your saved ${spec.name} edits are built for ${activeVersion ?? fromVersion} and have no saved ${toVersion} edition to restore with it. Keep ${fromVersion}, or roll back to stock in Mods before restoring ${toVersion}.`;
+    }
+
+    function missingBackupMessage(
+      activeVersion: string | undefined,
+      fromVersion: string,
+      toVersion: string,
+    ) {
+      return `The saved ${toVersion} edition for ${spec.name} is missing or damaged on disk. Keep ${fromVersion} or restore the missing edition from backup; your current ${activeVersion ?? fromVersion} edits are preserved.`;
+    }
+
+    async function rollbackTargetHealth(
+      state: State | undefined,
+    ): Promise<{ readonly canRollback: boolean; readonly reason?: string }> {
+      if (!state?.saved) return { canRollback: false };
+      if (state.prior) {
+        const ok = await checkout(state.prior)
+          .assertClean(state.previous)
+          .then(
+            () => true,
+            () => false,
+          );
+        return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
+      }
+      if (state.previous) {
+        const ok = await verify(state.previous).then(
+          () => true,
+          () => false,
+        );
+        return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
+      }
+      return { canRollback: true };
     }
 
     async function inspectPackageStatus(context: {
@@ -1097,11 +1144,10 @@ export function createEditorSourceEditions(
             if (!clean) {
               rollbackBlockedReason = `Discard or keep your ${spec.name} draft and clear staged changes before restoring an earlier version.`;
             } else if (!hasMatchingPriorCheckout(state, context.version, context.previousVersion)) {
-              rollbackBlockedReason = missingPriorMessage(
-                activeVer,
-                context.version,
-                context.previousVersion,
-              );
+              const targetHealth = await rollbackTargetHealth(state);
+              rollbackBlockedReason = targetHealth.canRollback
+                ? missingPriorMessage(activeVer, context.version, context.previousVersion)
+                : missingBackupMessage(activeVer, context.version, context.previousVersion);
             } else {
               const priorOk = await checkout(state.prior)
                 .assertClean(state.previous)
@@ -1110,7 +1156,7 @@ export function createEditorSourceEditions(
                   () => false,
                 );
               if (!priorOk) {
-                rollbackBlockedReason = missingPriorMessage(
+                rollbackBlockedReason = missingBackupMessage(
                   activeVer,
                   context.version,
                   context.previousVersion,
@@ -1143,10 +1189,21 @@ export function createEditorSourceEditions(
       const activeVer = checkoutVersion(state.active);
       if (activeVer === context.toVersion) return undefined;
       if (!hasMatchingPriorCheckout(state, context.fromVersion, context.toVersion)) {
-        throw new Error(missingPriorMessage(activeVer, context.fromVersion, context.toVersion));
+        const targetHealth = await rollbackTargetHealth(state);
+        throw new Error(
+          targetHealth.canRollback
+            ? missingPriorMessage(activeVer, context.fromVersion, context.toVersion)
+            : missingBackupMessage(activeVer, context.fromVersion, context.toVersion),
+        );
       }
-      await checkout(state.prior).assertClean(state.previous);
-      await verify(state.previous);
+      try {
+        await checkout(state.prior).assertClean(state.previous);
+        await verify(state.previous);
+      } catch (cause) {
+        throw new Error(missingBackupMessage(activeVer, context.fromVersion, context.toVersion), {
+          cause,
+        });
+      }
       const nextState: State = {
         active: { ...state.prior, version: context.toVersion },
         saved: state.previous,
@@ -1192,10 +1249,12 @@ export function createEditorSourceEditions(
       const lastBuild = lastBuilds.get(id);
       const coldBuild = job ? job.cold : await isColdBuild();
       const activeVersion = state ? checkoutVersion(state.active) : undefined;
+      const rb = await rollbackTargetHealth(state);
       return {
         prepared,
         saved: !!state?.saved,
-        canRollback: !!state?.saved,
+        canRollback: rb.canRollback,
+        ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
         ...(job ? { building: true, buildAction: job.action, buildStartedAt: job.startedAt } : {}),

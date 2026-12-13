@@ -13,6 +13,7 @@ export type SourceStatus = {
   prepared: boolean;
   saved: boolean;
   canRollback: boolean;
+  rollbackUnavailableReason?: string;
   preview: boolean;
   previewing: boolean;
   building?: boolean;
