@@ -1175,14 +1175,13 @@ const make = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         prune(now);
         let resolvedArgs = args;
-        // A provider without a proven turn grant cannot bind a list to the visible
-        // account. Resolve it again on every retry, never from the per-app cache.
+        // A turn grant proves the caller, not the selected account or interval.
+        // Re-read the selection on every retry before using either approval.
         let calendarAccount: string | undefined;
         if (
           entry.app === "calendar" &&
           tool === "list-events" &&
           isTurnGrantAppEntry(entry) &&
-          !caller.turnGrant &&
           caller.threadId &&
           !(yield* readNoApprovals())
         ) {
