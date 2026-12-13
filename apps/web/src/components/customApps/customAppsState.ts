@@ -52,3 +52,7 @@ export const saveCustomAppMod = createEnvironmentRpcCommand(connectionAtomRuntim
   label: "custom-apps:save-mod",
   tag: CUSTOM_APPS_WS_METHODS.customAppsSaveMod,
 });
+export const transferCustomAppMod = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:transfer-mod",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsTransferMod,
+});

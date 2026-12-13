@@ -11,7 +11,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
 import {
   readConfirmDialogState,
@@ -21,7 +21,9 @@ import {
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { TooltipProvider } from "../ui/tooltip";
 import "~/index.css";
+import { applyThemePalette } from "~/themePalette";
 import { CustomAppMenu } from "./CustomAppMenu";
+import { ModTransferDialogHost } from "./ModTransfer";
 import { SaveAsModDialogHost } from "./SaveAsModItem";
 import { editWithAgentDraft } from "./customApp.logic";
 
@@ -39,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   newThread: vi.fn(),
   save: vi.fn(),
   remove: vi.fn(),
+  transfer: vi.fn(),
+  canTransfer: true,
 }));
 
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
@@ -82,17 +86,24 @@ vi.mock(import("./customAppsState"), async (original) => {
     revertCustomAppMod: command({}) as never,
     stopCustomApp: command({}) as never,
     saveCustomAppMod: command({}) as never,
+    transferCustomAppMod: { permissionAtom: () => Atom.make(mocks.canTransfer) } as never,
   };
 });
 vi.mock(import("~/state/use-atom-command"), async (original) => {
   const actual = await original();
-  const { customAppsGithubAuth, prepareCustomApp, saveCustomAppMod, revertCustomAppMod } =
-    await import("./customAppsState");
+  const {
+    customAppsGithubAuth,
+    prepareCustomApp,
+    saveCustomAppMod,
+    revertCustomAppMod,
+    transferCustomAppMod,
+  } = await import("./customAppsState");
   return {
     ...actual,
     useAtomCommand: ((command: unknown) => async (request: { input: unknown }) => {
       if (command === saveCustomAppMod) return mocks.save(request.input);
       if (command === revertCustomAppMod) return mocks.remove(request);
+      if (command === transferCustomAppMod) return mocks.transfer(request);
       if (command === prepareCustomApp) return { _tag: "Success", value: mocks.prepare() };
       if (command === customAppsGithubAuth) {
         return { _tag: "Success", value: { signedIn: true, labsAccess: "allowed" } };
@@ -115,12 +126,12 @@ const record = (localPreview?: CustomAppRecord["localPreview"]): CustomAppRecord
   build: { sha: "abc", state: "success", updatedAt: "2026-12-12T00:00:00Z" },
   ...(localPreview ? { localPreview } : {}),
 });
-const entry = (workspaceId: string) =>
+const entry = (workspaceId: string, appId = "tasks", displayName = "Tasks") =>
   ({
     workspaceId,
-    appId: "tasks",
-    catalogId: "tasks",
-    displayName: "Tasks",
+    appId,
+    catalogId: appId,
+    displayName,
   }) as ShellAppEntry;
 
 function setup(apps: Record<string, CustomAppRecord>) {
@@ -129,12 +140,13 @@ function setup(apps: Record<string, CustomAppRecord>) {
   mocks.newThread.mockReset();
   mocks.save.mockReset();
   mocks.remove.mockReset().mockResolvedValue({ _tag: "Success", value: { conflicts: [] } });
+  mocks.transfer.mockReset();
+  mocks.canTransfer = true;
   window.desktopBridge = { getClientPlatform: () => "darwin" } as never;
 }
 
-async function renderMenu(app: ShellAppEntry) {
-  await page.viewport(520, 420);
-  const screen = await render(
+function menuFixture(app: ShellAppEntry) {
+  return (
     <GTProvider locale="en" translations={{ en: {} }}>
       <TooltipProvider>
         <Menu defaultOpen>
@@ -144,11 +156,21 @@ async function renderMenu(app: ShellAppEntry) {
           </MenuPopup>
         </Menu>
         <SaveAsModDialogHost />
+        <ModTransferDialogHost />
       </TooltipProvider>
-    </GTProvider>,
-    { router: false },
+    </GTProvider>
   );
-  await page.getByText("Custom versions").click();
+}
+
+async function renderMenu(app: ShellAppEntry) {
+  await page.viewport(520, 420);
+  const screen = await render(menuFixture(app));
+  try {
+    await page.getByText("Custom versions").click();
+  } catch (error) {
+    await screen[Symbol.asyncDispose]();
+    throw error;
+  }
   return screen;
 }
 
@@ -175,6 +197,7 @@ it("hides Edit with agent until the app is prepared and for non-Labs apps", asyn
     await expect.element(page.getByText("Prepare local editing")).toBeVisible();
     await page.screenshot({ path: "test-results/edit-with-agent-unprepared.png" });
     expect(page.getByRole("menuitem", { name: "Edit with agent" }).query()).toBeNull();
+    expect(page.getByRole("menuitem", { name: "Import mod…" }).query()).toBeNull();
   }
   setup({ tasks: record({ url: "http://127.0.0.1:4321/tasks" }) });
   await using screen = await render(
@@ -345,7 +368,8 @@ it("shows a saved personal mod by its name and removes it by commit", async () =
   expect(page.getByText("personal/3f2a9c").query()).toBeNull();
   const release = subscribeConfirmDialogHost(() => {});
   try {
-    await page.getByRole("menuitem", { name: /Dark header/ }).click();
+    await page.getByRole("menuitem", { name: "Dark header" }).click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await vi.waitFor(() =>
       expect(readConfirmDialogState()).toMatchObject({
         status: "confirming",
@@ -363,4 +387,264 @@ it("shows a saved personal mod by its name and removes it by commit", async () =
   } finally {
     release();
   }
+});
+
+const commitSha = "c".repeat(40);
+const modVersion = "c8cb03688cdf" + "a".repeat(52);
+const modContents = JSON.stringify({ fixture: "synthetic mod package" });
+const modReview = {
+  name: "Dark header",
+  patch: [
+    "diff --git a/templates/tasks/app/Header.tsx b/templates/tasks/app/Header.tsx",
+    "--- a/templates/tasks/app/Header.tsx",
+    "+++ b/templates/tasks/app/Header.tsx",
+    "@@ -1 +1 @@",
+    "-export const Header = () => <h1>Tasks</h1>;",
+    "+export const Header = () => <h1>Today's tasks</h1>;",
+    "diff --git a/templates/tasks/app/styles.css b/templates/tasks/app/styles.css",
+    "--- a/templates/tasks/app/styles.css",
+    "+++ b/templates/tasks/app/styles.css",
+    "@@ -1 +1 @@",
+    "-header { background: white; }",
+    "+header { background: midnightblue; }",
+    "",
+  ].join("\n"),
+  files: ["app/Header.tsx", "app/styles.css"],
+  version: modVersion,
+};
+const modReviewResponse = { _tag: "Success", value: { _tag: "Review", ...modReview, revision } };
+const personalModApp = {
+  tasks: {
+    ...preparedApp.tasks,
+    installedMods: [
+      {
+        id: "personal/3f2a9c5c-1854-4be6-86f8-73311d677a59",
+        commitSha,
+        subject: "custom(tasks): Dark header",
+        appliedAt: "2026-12-12T00:00:00Z",
+      },
+      {
+        id: "curated-mod",
+        commitSha: "d".repeat(40),
+        subject: "Curated mod",
+        appliedAt: "2026-12-12T00:00:00Z",
+      },
+    ],
+  },
+};
+
+async function attachMod(name = "dark-header.anmod.json", contents = modContents) {
+  const picker = page.getByLabelText("Choose mod file");
+  await expect.element(picker).toBeVisible();
+  await userEvent.upload(picker, new File([contents], name));
+}
+
+async function openImport() {
+  await page.getByRole("menuitem", { name: "Import mod…" }).click();
+}
+
+async function captureTransfer(name: string) {
+  await Promise.all(
+    document.getAnimations().map((animation) => animation.finished.catch(() => {})),
+  );
+  await page.screenshot({ path: `test-results/${name}.png` });
+}
+
+it("reviews the selected personal commit as plain text before downloading the package", async () => {
+  setup(personalModApp);
+  mocks.transfer.mockResolvedValue({
+    _tag: "Success",
+    value: { _tag: "Exported", ...modReview, contents: modContents },
+  });
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await page.viewport(760, 740);
+  await expect
+    .element(page.getByRole("menuitem", { name: /curated-mod/ }))
+    .not.toHaveAttribute("aria-haspopup");
+  await page.getByRole("menuitem", { name: "Dark header" }).click();
+  await page.getByRole("menuitem", { name: "Export mod…" }).click();
+  const download = page.getByRole("button", { name: "Download mod" });
+  await expect.element(download).toBeEnabled();
+  using createUrl = vi.spyOn(URL, "createObjectURL");
+  const downloaded: HTMLAnchorElement[] = [];
+  using _download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    downloaded.push(this);
+  });
+  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { _tag: "Export", appId: "tasks", commitSha },
+  });
+  await expect.element(page.getByText("Export from Tasks")).toBeVisible();
+  await expect
+    .element(page.getByRole("note"))
+    .toHaveTextContent(
+      "This file includes source code. Share it only with people who have access to this app’s source.",
+    );
+  const patch = page.getByLabelText("Full patch").element();
+  expect(patch.textContent).toBe(modReview.patch);
+  expect(patch.querySelector("h1")).toBeNull();
+  expect(downloaded).toHaveLength(0);
+  await captureTransfer("export-mod-review");
+  await download.click();
+  expect(downloaded[0]?.download).toBe("dark-header-c8cb03688cdf.anmod.json");
+  expect(downloaded).toHaveLength(1);
+  const blob = createUrl.mock.calls[0]?.[0];
+  expect(blob).toBeInstanceOf(Blob);
+  expect(await (blob as Blob).text()).toBe(modContents);
+  URL.revokeObjectURL(downloaded[0]!.href);
+});
+
+it("installs only the exact file and revision that were explicitly approved, once", async () => {
+  setup({ ...preparedApp, notes: preparedApp.tasks });
+  const installed = Promise.withResolvers<unknown>();
+  mocks.transfer.mockResolvedValueOnce(modReviewResponse).mockReturnValueOnce(installed.promise);
+  await using screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await page.viewport(760, 740);
+  await openImport();
+  await captureTransfer("import-mod-file");
+  await attachMod();
+  const install = page.getByRole("button", { name: "Install mod" });
+  await expect.element(install).toBeEnabled();
+  await screen.rerender(menuFixture(entry(LABS_WORKSPACE_ID, "notes", "Notes")));
+  await expect.element(page.getByText("Import into Tasks")).toBeVisible();
+  await expect.element(page.getByText("c8cb03688cdf")).toBeVisible();
+  await expect
+    .element(page.getByRole("note").getByText(/Only install mods from people you trust/))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("list", { name: "Changed files" }).getByText("app/styles.css"))
+    .toBeVisible();
+  expect(page.getByLabelText("Full patch").element().textContent).toBe(modReview.patch);
+  const input = { _tag: "Import", appId: "tasks", contents: modContents };
+  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith({ environmentId, input });
+  await captureTransfer("import-mod-review");
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  const theme = root.dataset.themeId ?? "system";
+  const surface = page.getByRole("dialog").element();
+  const originalColor = getComputedStyle(surface).backgroundColor;
+  try {
+    applyThemePalette("system", "dark");
+    root.classList.add("dark", "no-transitions");
+    expect(getComputedStyle(surface).backgroundColor).not.toBe(originalColor);
+    await captureTransfer("import-mod-dark");
+  } finally {
+    applyThemePalette(theme, wasDark ? "dark" : "light");
+    root.classList.toggle("dark", wasDark);
+    root.classList.remove("no-transitions");
+  }
+  await page.viewport(390, 520);
+  const dialog = page.getByRole("dialog").element();
+  expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+  expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+  page.getByLabelText("Full patch").element().scrollIntoView({ block: "nearest" });
+  await captureTransfer("import-mod-narrow");
+  const button = install.element() as HTMLButtonElement;
+  await act(() => {
+    button.click();
+    button.click();
+  });
+  await expect.element(page.getByRole("status")).toHaveTextContent("Installing mod…");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  expect(mocks.transfer.mock.calls).toEqual([
+    [{ environmentId, input }],
+    [{ environmentId, input: { ...input, confirm: { revision } } }],
+  ]);
+  await act(() =>
+    installed.resolve({ _tag: "Success", value: { _tag: "Installed", record: preparedApp.tasks } }),
+  );
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("rejects other files and discards a pending review after cancellation", async () => {
+  setup(preparedApp);
+  const pending = Promise.withResolvers<typeof modReviewResponse>();
+  mocks.transfer.mockReturnValueOnce(pending.promise);
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await openImport();
+  await attachMod("mod.json");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Choose an .anmod.json file up to 512 KiB.");
+  await attachMod("mod.anmod.json", "a".repeat(512 * 1024 + 1));
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  expect(mocks.transfer).not.toHaveBeenCalled();
+  await attachMod();
+  await expect.element(page.getByRole("status")).toHaveTextContent("Preparing mod review…");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await act(() => pending.resolve(modReviewResponse));
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.transfer).toHaveBeenCalledTimes(1);
+});
+
+it("explains an incompatible app version without offering to install or retry the same package", async () => {
+  setup(preparedApp);
+  const changed = Object.assign(new Error("changed"), { reason: "mod_changed" });
+  mocks.transfer.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(changed) });
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await openImport();
+  await attachMod();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("This mod needs a different version of the app.");
+  await expect.element(page.getByRole("button", { name: "Install mod" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Review again" })).not.toBeInTheDocument();
+  expect(mocks.transfer).toHaveBeenCalledTimes(1);
+});
+
+it("requires a fresh review and confirmation after the target app changes", async () => {
+  setup(preparedApp);
+  const changed = Object.assign(new Error("changed"), { reason: "mod_changed" });
+  const freshRevision = "b".repeat(64);
+  mocks.transfer
+    .mockResolvedValueOnce(modReviewResponse)
+    .mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(changed) })
+    .mockResolvedValueOnce({
+      ...modReviewResponse,
+      value: { ...modReviewResponse.value, revision: freshRevision },
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { _tag: "Installed", record: preparedApp.tasks },
+    });
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await openImport();
+  await attachMod();
+  const install = page.getByRole("button", { name: "Install mod" });
+  await install.click();
+  await expect
+    .element(page.getByRole("alert").getByText(/The app changed after this review/))
+    .toBeVisible();
+  expect(install.query()).toBeNull();
+  await page.getByRole("button", { name: "Review again" }).click();
+  await expect.element(install).toBeEnabled();
+  expect(mocks.transfer).toHaveBeenCalledTimes(3);
+  expect(mocks.transfer).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { _tag: "Import", appId: "tasks", contents: modContents },
+  });
+  await install.click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.transfer).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      _tag: "Import",
+      appId: "tasks",
+      contents: modContents,
+      confirm: { revision: freshRevision },
+    },
+  });
+});
+
+it("disables both transfer actions when the connection lacks permission", async () => {
+  setup(personalModApp);
+  mocks.canTransfer = false;
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await expect.element(page.getByRole("menuitem", { name: "Import mod…" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "Dark header" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Export mod…" })).toBeDisabled();
+  expect(mocks.transfer).not.toHaveBeenCalled();
 });
