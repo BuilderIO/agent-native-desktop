@@ -97,6 +97,19 @@ it.effect("saves a memory edit, then refuses one made from a stale revision", ()
         yield* fs.readFileString(path.join(dir, "memories", "assistant", "MEMORY.md")),
         "Likes a short brief\n§\nPrefers mornings",
       );
+
+      const edits = yield* Effect.forEach(
+        ["Morning", "Afternoon"],
+        (text) =>
+          home
+            .memoryEdit({ target: "memory", text, revision: saved.revision })
+            .pipe(
+              Effect.as("saved"),
+              Effect.catchTags({ AlwaysOnError: (error) => Effect.succeed(error.code) }),
+            ),
+        { concurrency: 2 },
+      );
+      assert.sameMembers(edits, ["saved", "conflict"]);
     }),
   ),
 );
@@ -132,6 +145,22 @@ it.effect("refuses memory over the limit instead of truncating it", () =>
         }),
       );
       assert.strictEqual(exit, "refused");
+
+      const memory = before.documents[0]!;
+      const full = yield* home.memoryEdit({
+        target: "memory",
+        revision: memory.revision,
+        text: "x".repeat(memory.charLimit),
+      });
+      yield* home.rememberDismissal("assistant", {
+        kind: "note",
+        title: "Check in",
+        summary: "",
+        urgency: "normal",
+      });
+      const after = yield* home.memoryRead;
+      if (after.state !== "available") return assert.fail("memory unavailable");
+      assert.deepStrictEqual(after.documents[0], full);
     }),
   ),
 );
