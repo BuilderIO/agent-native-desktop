@@ -1,4 +1,4 @@
-import { observeResize } from "~/lib/observeResize";
+import { useLocalTab } from "./useLocalTab";
 import { useLayoutEffect, useRef, useState, useEffect } from "react";
 import { useGT } from "gt-react";
 import {
@@ -79,7 +79,6 @@ export function T3Editor({
   appearance?: "dark" | "light" | null;
 }) {
   const gt = useGT();
-  const slot = useRef<HTMLDivElement>(null);
   const [separate, setSeparate] = useState(false);
   const { requestedMod: selected, sideChat } = useLibrary();
   const chat = useSourceChat();
@@ -111,43 +110,9 @@ export function T3Editor({
     catalog.installedPatches?.includes(requestedMod.patch);
   const canShare = !status.updatePending && !!name.trim() && !!description.trim();
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A native child view has to follow the renderer slot and yield to shell dialogs.
-  useLayoutEffect(() => {
-    const node = slot.current;
-    if (!node || !visible) return;
-    let previous = "";
-    const layout = () => {
-      const { x, y, width, height } = node.getBoundingClientRect();
-      const blocked = Array.from(
-        document.querySelectorAll(
-          '[role="dialog"],[role="alertdialog"],[aria-modal="true"],[role="menu"]',
-        ),
-      ).some((item) => item.getClientRects().length > 0);
-      const rect = blocked || !width || !height ? null : { x, y, width, height };
-      const key = JSON.stringify(rect);
-      if (key === previous) return;
-      previous = key;
-      void source({ action: "bounds", rect, theme: appearance }).catch(() =>
-        setError(gt("Could not display T3.")),
-      );
-    };
-    const unsubscribe = subscribeToT3Window(setSeparate);
-    const stopResize = observeResize(node, layout);
-    const overlays = new MutationObserver(layout);
-    overlays.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["hidden", "aria-modal", "role", "data-open", "data-closed"],
-    });
-    layout();
-    return () => {
-      unsubscribe?.();
-      stopResize();
-      overlays.disconnect();
-      void source({ action: "bounds", rect: null }).catch(() => {});
-    };
-  }, [visible, gt, appearance]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
+  useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
+  const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
   const refresh = useStableCallback(() => {
     setCatalog(null);
     const current = ++request.current;

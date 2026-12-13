@@ -2,7 +2,7 @@ import { hasOpenAppIcon, OpenAppIcon } from "./openAppIcons";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { BoxesIcon } from "lucide-react";
+import { BoxesIcon, ClapperboardIcon } from "lucide-react";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
 import markmapPreview from "./previews/markmap.png";
@@ -38,7 +38,11 @@ export function AppTile({
         small ? "size-[22px] rounded-md" : "size-11 rounded-xl",
       )}
     >
-      <BoxesIcon className={small ? "size-3" : "size-6"} />
+      {app.id === "hyperframes" ? (
+        <ClapperboardIcon className={small ? "size-3" : "size-6"} />
+      ) : (
+        <BoxesIcon className={small ? "size-3" : "size-6"} />
+      )}
     </span>
   );
 }
