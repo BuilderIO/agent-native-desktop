@@ -25,6 +25,7 @@ export type SourceStatus = {
     message?: string;
   };
   updatePending?: boolean;
+  activeVersion?: string;
   updating?: boolean;
   updateError?: string;
 };

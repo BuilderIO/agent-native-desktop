@@ -170,7 +170,36 @@ it("protects an open PhotoCraft copy and supports older desktops without rollbac
   };
   expect(library.packageTab([copy], app.id)).toBe(copy);
   expect(library.packageTab([copy], "figcraft")).toBeUndefined();
-  expect(await library.previousPackage(app)).toBeUndefined();
+  expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
+});
+
+it("requires the confirmed source build and keeps preferences when restoring it with the package", async () => {
+  const { ensure, remove, saved } = setup();
+  const history = {
+    version: "1",
+    previousVersion: "0.19.0",
+    canRollback: true,
+    sourceVersion: "1",
+  };
+  const status = vi.fn().mockResolvedValue(history);
+  const rollback = vi.fn().mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: "0.19.0",
+    checkedAt: 1000,
+  });
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
+  const library = await import("./library");
+  const app = library.editors.find(({ id }) => id === "figcraft")!;
+  await library.acquire(app, "check", "alignment-grid");
+  const before = saved();
+  await library.restorePackage(app, "0.19.0");
+  status.mockResolvedValueOnce({ ...history, sourceVersion: "0.19.0" });
+  await library.restorePackage(app, "0.19.0", "1");
+  expect(rollback).not.toHaveBeenCalled();
+  expect(saved()).toEqual(before);
+  await library.restorePackage(app, "0.19.0", "1");
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(saved().installed.figcraft).toEqual({ ...before.installed.figcraft, version: "0.19.0" });
 });
 
 it("rejects stale or self-referential package history, including when confirming a previously valid restore", async () => {
@@ -189,7 +218,7 @@ it("rejects stale or self-referential package history, including when confirming
   library.closeEditor(app.id);
   const before = saved();
   status.mockResolvedValue({ version: "0.24.5", canRollback: true, previousVersion: "0.24.4" });
-  expect(await library.previousPackage(app)).toBe("0.24.4");
+  expect((await library.packageHistory(app))?.previousVersion).toBe("0.24.4");
   for (const history of [
     { version: "0.24.6", previousVersion: "0.24.5" },
     { version: "0.24.5", previousVersion: "0.24.5" },
@@ -198,7 +227,7 @@ it("rejects stale or self-referential package history, including when confirming
     { version: "0.24.5", previousVersion: " " },
   ]) {
     status.mockResolvedValue({ ...history, canRollback: true });
-    expect(await library.previousPackage(app)).toBeUndefined();
+    expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
     await library.restorePackage(app, history.previousVersion);
   }
   expect(rollback).not.toHaveBeenCalled();
@@ -221,7 +250,7 @@ it("ignores a delayed recovery after a manual check reinstalls the same release"
   const library = await import("./library");
   const app = library.editors.find(({ id }) => id === "figcraft")!;
   await library.acquire(app, "check");
-  const history = library.previousPackage(app);
+  const history = library.packageHistory(app);
   ensure.mockResolvedValueOnce({
     url: "t3code://figcraft.artcraft.invalid/",
     version: "1",

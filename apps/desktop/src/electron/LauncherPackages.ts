@@ -19,6 +19,12 @@ export interface LauncherPackageRelease {
   readonly url: string;
 }
 
+type RollbackTransaction = {
+  readonly commit: () => void | Promise<void>;
+  readonly revert?: () => void | Promise<void>;
+  readonly finalize?: () => void | Promise<void>;
+};
+
 export interface LauncherPackageHooks {
   readonly verifyArchive?: (context: {
     readonly id: string;
@@ -33,7 +39,37 @@ export interface LauncherPackageHooks {
     readonly from: { readonly version: string; readonly sha256: string };
     readonly to: { readonly version: string; readonly sha256: string };
   }) => void | Promise<void>;
-  readonly resolveEdition?: (id: string) => Promise<LauncherEditionOverride | undefined>;
+  readonly onBeforeRollback?: (context: {
+    readonly id: string;
+    readonly from: { readonly version: string; readonly sha256: string };
+    readonly to: { readonly version: string; readonly sha256: string };
+  }) => void | RollbackTransaction | Promise<void | RollbackTransaction>;
+  readonly reconcileRollback?: (context: {
+    readonly id: string;
+    readonly from: { readonly version: string; readonly sha256: string };
+    readonly to: { readonly version: string; readonly sha256: string };
+  }) => "completed" | "reverted" | Promise<"completed" | "reverted">;
+  readonly inspectStatus?: (context: {
+    readonly id: string;
+    readonly version: string;
+    readonly previousVersion?: string;
+  }) =>
+    | {
+        readonly sourceVersion?: string | undefined;
+        readonly rollbackBlockedReason?: string | undefined;
+      }
+    | undefined
+    | Promise<
+        | {
+            readonly sourceVersion?: string | undefined;
+            readonly rollbackBlockedReason?: string | undefined;
+          }
+        | undefined
+      >;
+  readonly resolveEdition?: (
+    id: string,
+    packageVersion: string,
+  ) => Promise<LauncherEditionOverride | undefined>;
 }
 
 type Release = LauncherPackageRelease;
@@ -44,6 +80,7 @@ type InstalledMetadata = {
   readonly checkedAt: number;
   readonly previous?: PinnedRef;
   readonly skippedSha256?: string;
+  readonly pendingRollback?: PinnedRef;
 };
 
 type Frequency = "manual" | "daily" | "weekly" | "now";
@@ -91,6 +128,7 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
       checkedAt?: unknown;
       previous?: unknown;
       skippedSha256?: unknown;
+      pendingRollback?: unknown;
     };
     if (
       typeof raw.sha256 === "string" &&
@@ -103,6 +141,10 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
         { version: raw.version, sha256: raw.sha256 },
         parsePinRef(raw.previous),
       );
+      const pendingRollback = validPrevious(
+        { version: raw.version, sha256: raw.sha256 },
+        parsePinRef(raw.pendingRollback),
+      );
       const skippedSha256 =
         typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
           ? raw.skippedSha256
@@ -113,6 +155,7 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
         checkedAt: raw.checkedAt as number,
         ...(previous ? { previous } : {}),
         ...(skippedSha256 ? { skippedSha256 } : {}),
+        ...(pendingRollback ? { pendingRollback } : {}),
       };
     }
   } catch {
@@ -236,9 +279,50 @@ async function cached(
   directory: string,
   release: Release | undefined,
   id: string,
-  verifyArchive?: LauncherPackageHooks["verifyArchive"],
+  hooks?: Pick<LauncherPackageHooks, "verifyArchive" | "reconcileRollback">,
 ): Promise<Mounted | undefined> {
-  const metadata = await readMetadata(directory);
+  const verifyArchive = hooks?.verifyArchive;
+  let metadata = await readMetadata(directory);
+  if (metadata?.pendingRollback) {
+    const pendingTarget = metadata.pendingRollback;
+    const outcome = hooks?.reconcileRollback
+      ? await hooks.reconcileRollback({
+          id,
+          from: { version: metadata.version, sha256: metadata.sha256 },
+          to: pendingTarget,
+        })
+      : "reverted";
+    if (outcome === "completed") {
+      const targetArchive = await fromDisk(directory, pendingTarget.sha256, {
+        id,
+        version: pendingTarget.version,
+        verifyArchive,
+      });
+      if (targetArchive) {
+        const completed: InstalledMetadata = {
+          version: pendingTarget.version,
+          sha256: pendingTarget.sha256,
+          checkedAt: metadata.checkedAt,
+          skippedSha256: metadata.sha256,
+        };
+        await writeMetadata(directory, completed).catch(() => {});
+        await pruneOldZips(directory, new Set([pendingTarget.sha256]));
+        return {
+          ...targetArchive,
+          ...completed,
+        };
+      }
+    }
+    const revertedMeta: InstalledMetadata = {
+      version: metadata.version,
+      sha256: metadata.sha256,
+      checkedAt: metadata.checkedAt,
+      ...(metadata.previous ? { previous: metadata.previous } : {}),
+      ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+    };
+    await writeMetadata(directory, revertedMeta).catch(() => {});
+    metadata = revertedMeta;
+  }
   if (metadata) {
     const archive = await fromDisk(directory, metadata.sha256, {
       id,
@@ -457,6 +541,44 @@ export function createLauncherPackages(
     return previous;
   }
 
+  async function buildStatus(
+    directory: string,
+    id: string,
+    active: {
+      readonly version: string;
+      readonly sha256: string;
+      readonly previous?: PinnedRef;
+      readonly skippedSha256?: string;
+    },
+  ) {
+    const previous = await hasVerifiedPrevious(directory, id, active);
+    const inspected = hooks?.inspectStatus
+      ? await hooks.inspectStatus({
+          id,
+          version: active.version,
+          ...(previous ? { previousVersion: previous.version } : {}),
+        })
+      : undefined;
+    const sourceVersion =
+      inspected?.sourceVersion && inspected.sourceVersion.trim().length > 0
+        ? inspected.sourceVersion
+        : undefined;
+    const rollbackBlockedReason =
+      previous &&
+      inspected?.rollbackBlockedReason &&
+      inspected.rollbackBlockedReason.trim().length > 0
+        ? inspected.rollbackBlockedReason
+        : undefined;
+    return {
+      version: active.version,
+      ...(previous ? { previousVersion: previous.version } : {}),
+      canRollback: Boolean(previous) && !rollbackBlockedReason,
+      ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
+      ...(sourceVersion ? { sourceVersion } : {}),
+      ...(rollbackBlockedReason ? { rollbackBlockedReason } : {}),
+    };
+  }
+
   return {
     version(id: string) {
       return mounted.get(id)?.version;
@@ -467,25 +589,13 @@ export function createLauncherPackages(
         const directory = NodePath.join(base, id);
         const active = mounted.get(id);
         if (active) {
-          const previous = await hasVerifiedPrevious(directory, id, active);
-          return {
-            version: active.version,
-            ...(previous ? { previousVersion: previous.version } : {}),
-            canRollback: Boolean(previous),
-            ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
-          };
+          return buildStatus(directory, id, active);
         }
         const release = catalog.find((app) => app.id === id)?.web;
-        const recovered = await cached(directory, release, id, hooks?.verifyArchive);
+        const recovered = await cached(directory, release, id, hooks);
         if (!recovered) return { canRollback: false };
         try {
-          const previous = await hasVerifiedPrevious(directory, id, recovered);
-          return {
-            version: recovered.version,
-            ...(previous ? { previousVersion: previous.version } : {}),
-            canRollback: Boolean(previous),
-            ...(recovered.skippedSha256 ? { skippedSha256: recovered.skippedSha256 } : {}),
-          };
+          return await buildStatus(directory, id, recovered);
         } finally {
           recovered.zip.close();
         }
@@ -494,8 +604,7 @@ export function createLauncherPackages(
     ensure(id: string, frequency: Frequency) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
-        const current =
-          mounted.get(id) ?? (await cached(directory, release, id, hooks?.verifyArchive));
+        const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         if (current) mounted.set(id, current);
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
@@ -605,8 +714,7 @@ export function createLauncherPackages(
         await job?.done;
         const url = `${scheme}//${id}.artcraft.invalid/`;
         const wasMounted = mounted.has(id);
-        const current =
-          mounted.get(id) ?? (await cached(directory, release, id, hooks?.verifyArchive));
+        const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
         if (!current || !target) {
           if (!wasMounted && current) current.zip.close();
@@ -621,18 +729,79 @@ export function createLauncherPackages(
           if (!wasMounted) current.zip.close();
           throw new Error("Previous package archive is missing or corrupted.");
         }
-        const skippedSha256 = current.sha256;
+        const rollbackContext = {
+          id,
+          from: { version: current.version, sha256: current.sha256 },
+          to: { version: target.version, sha256: target.sha256 },
+        };
+        let transaction: RollbackTransaction | undefined;
         try {
-          await writeMetadata(directory, {
-            version: target.version,
-            sha256: target.sha256,
-            checkedAt: current.checkedAt,
-            skippedSha256,
-          });
+          transaction = (await hooks?.onBeforeRollback?.(rollbackContext)) ?? undefined;
         } catch (error) {
           restored.zip.close();
           if (!wasMounted) current.zip.close();
           throw error;
+        }
+        const skippedSha256 = current.sha256;
+        const currentMeta: InstalledMetadata = {
+          version: current.version,
+          sha256: current.sha256,
+          checkedAt: current.checkedAt,
+          previous: target,
+          ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+        };
+        const nextMeta: InstalledMetadata = {
+          version: target.version,
+          sha256: target.sha256,
+          checkedAt: current.checkedAt,
+          skippedSha256,
+        };
+        if (transaction) {
+          // Phase 1: persist rollback intent while keeping active=current and previous=target intact.
+          try {
+            await writeMetadata(directory, { ...currentMeta, pendingRollback: target });
+          } catch (error) {
+            restored.zip.close();
+            if (!wasMounted) current.zip.close();
+            throw error;
+          }
+          // Phase 2: commit companion source rollback (retaining superseded dirs until finalize).
+          try {
+            await transaction.commit();
+          } catch (error) {
+            await writeMetadata(directory, currentMeta).catch(() => {});
+            restored.zip.close();
+            if (!wasMounted) current.zip.close();
+            throw error;
+          }
+          // Phase 3: commit package metadata; revert companion source if the package write fails.
+          try {
+            await writeMetadata(directory, nextMeta);
+          } catch (error) {
+            let reverted = false;
+            if (transaction.revert) {
+              try {
+                await transaction.revert();
+                reverted = true;
+              } catch {
+                // Keep pendingRollback on disk so restart reconciliation can resolve the split state.
+              }
+            }
+            if (reverted) {
+              await writeMetadata(directory, currentMeta).catch(() => {});
+            }
+            restored.zip.close();
+            if (!wasMounted) current.zip.close();
+            throw error;
+          }
+        } else {
+          try {
+            await writeMetadata(directory, nextMeta);
+          } catch (error) {
+            restored.zip.close();
+            if (!wasMounted) current.zip.close();
+            throw error;
+          }
         }
         mounted.set(id, {
           ...restored,
@@ -643,6 +812,13 @@ export function createLauncherPackages(
         });
         current.zip.close();
         await pruneOldZips(directory, new Set([target.sha256]));
+        if (transaction?.finalize) {
+          try {
+            await transaction.finalize();
+          } catch {
+            // Both package and companion commits succeeded; cleanup is best-effort.
+          }
+        }
         return { url, version: target.version, checkedAt: current.checkedAt };
       });
     },
@@ -685,7 +861,7 @@ export function createLauncherPackages(
           photoImportScript(url, app, origin);
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
-      const edition = await hooks?.resolveEdition?.(id);
+      const edition = await hooks?.resolveEdition?.(id, app.version);
       if (edition) {
         let data = await readEditionFile(edition.dir, name);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
