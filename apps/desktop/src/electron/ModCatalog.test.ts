@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real cache files in disposable profiles.
 import { t3Guest } from "@agent-native/shell/t3Guest";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -419,4 +420,59 @@ it("cleans up a failed atomic replacement without touching the destination", asy
   await expect(catalog.list()).rejects.toThrow();
   expect((await NodeFSP.stat(target)).isDirectory()).toBe(true);
   expect(await NodeFSP.readdir(tmp.path)).toEqual([filename]);
+});
+
+it("publishes only a proposal in a dedicated local Git catalog, then sees reviewer approval", async () => {
+  await using tmp = await temp();
+  const gitDir = NodePath.join(tmp.path, "sandbox.git");
+  const git = (...args: string[]) =>
+    NodeChildProcess.execFileSync(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Reviewer",
+        "-c",
+        "user.email=review@localhost",
+        ...args,
+      ],
+      {
+        cwd: tmp.path,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      },
+    ).trim();
+  git("init", "-q", "-b", "main", "review");
+  git("-C", "review", "commit", "-q", "--allow-empty", "-m", "Start catalog");
+  git("clone", "--bare", "-q", "review", gitDir);
+  const gh = vi.fn(async () => {
+    throw new Error("Unexpected GitHub request");
+  });
+  const cache = NodePath.join(tmp.path, "recipient", "team-catalog");
+  const author = createModCatalog(gh, undefined, gitDir);
+  const recipient = createModCatalog(gh, cache, gitDir);
+  await expect(author.submit(mod)).rejects.toThrow();
+  await expect(recipient.list()).rejects.toThrow();
+  git("--git-dir", gitDir, "config", "agentnative.modCatalog", "true");
+  await expect(recipient.list()).resolves.toEqual([]);
+  await expect(author.submit(mod)).resolves.toBe(ref.ref);
+  const proposed = git("--git-dir", gitDir, "rev-parse", ref.ref);
+  await expect(author.submit({ ...mod, name: "Different description" })).rejects.toThrow();
+  expect(git("--git-dir", gitDir, "rev-parse", ref.ref)).toBe(proposed);
+  await expect(recipient.list()).resolves.toEqual([]);
+  git("-C", "review", "fetch", "-q", gitDir, ref.ref);
+  expect(git("-C", "review", "diff", "--name-only", "HEAD", "FETCH_HEAD")).toBe(path);
+  expect(JSON.parse(git("-C", "review", "show", "FETCH_HEAD:" + path))).toEqual(mod);
+  git("-C", "review", "merge", "--ff-only", "-q", "FETCH_HEAD");
+  git("-C", "review", "push", "-q", gitDir, "main");
+  await expect(recipient.list()).resolves.toEqual([mod]);
+  await expect(createModCatalog(gh, cache, gitDir).cached()).resolves.toEqual([mod]);
+  await expect(createModCatalog(gh, cache).cached()).resolves.toEqual([]);
+  await expect(createModCatalog(gh, cache, "").list()).rejects.toThrow();
+  await expect(
+    createModCatalog(gh, cache, "https://example.invalid").submit(mod),
+  ).rejects.toThrow();
+  await expect(author.submit(mod)).rejects.toThrow("already");
+  expect(gh).not.toHaveBeenCalled();
 });

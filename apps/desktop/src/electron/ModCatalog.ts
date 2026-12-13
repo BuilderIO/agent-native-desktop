@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The team catalog delegates sign-in and requests to the installed GitHub CLI.
+import { localModCatalog } from "./LocalModCatalog.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -90,7 +91,12 @@ function blobId(content: string | Buffer) {
     .digest("hex");
 }
 
-export function createModCatalog(gh = run, cacheRoot?: string) {
+export function createModCatalog(gh = run, cacheRoot?: string, gitDir?: string) {
+  const local = gitDir === undefined ? undefined : localModCatalog(gitDir);
+  const cacheFile =
+    gitDir === undefined
+      ? cacheName
+      : "reviewed-t3-" + NodeCrypto.createHash("sha256").update(gitDir).digest("hex") + ".json";
   async function api(path: string, method = "GET", body?: object) {
     const args = ["api", "--hostname", "github.com", "--method", method, `repos/${repo}${path}`];
     if (body) args.push("--input", "-");
@@ -120,12 +126,13 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
 
   async function submit(input: SourceMod) {
     const mod = validate(input);
-    await requirePrivate();
     const id = key(mod);
     const branch = `mods/t3-${id}`;
     const legacyPath = `${directory}/${id}.t3mod.json`;
     const path = `${directory}/${mod.base}/${id}.t3mod.json`;
     const content = JSON.stringify(mod);
+    if (local) return local.submit(branch, path, content);
+    await requirePrivate();
     const unconfirmed = new Error(
       `Could not confirm a pull request. Check branch ${branch} and existing submissions in ${repo}.`,
     );
@@ -239,7 +246,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     if (!cacheRoot) return [];
     try {
       const folder = await checkedDirectory(cacheRoot);
-      const items = await readJson(NodePath.join(folder, cacheName), maxTotal + maxItems + 1);
+      const items = await readJson(NodePath.join(folder, cacheFile), maxTotal + maxItems + 1);
       if (!Array.isArray(items) || items.length > maxItems) return [];
       const mods = items.map(validate);
       if (new Set(mods.map(key)).size !== mods.length) return [];
@@ -258,7 +265,7 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     await checkedDirectory(parent);
     await NodeFSP.mkdir(cacheRoot, { recursive: true, mode: 0o700 });
     const folder = await checkedDirectory(cacheRoot);
-    const target = NodePath.join(folder, cacheName);
+    const target = NodePath.join(folder, cacheFile);
     const temp = `${target}.${NodeCrypto.randomUUID()}.tmp`;
     const data = JSON.stringify(mods);
     if (Buffer.byteLength(data) > maxTotal + maxItems + 1)
@@ -275,10 +282,10 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
   }
 
   async function pages() {
-    const result = await tree("main");
+    const files = local ? await local.files() : (await tree("main")).tree;
     const current = new Map<string, number>();
     const legacy = new Map<string, number>();
-    for (const file of result.tree) {
+    for (const file of files) {
       if (
         file?.type !== "blob" ||
         file.mode !== "100644" ||
@@ -307,23 +314,27 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
     return resultPages;
   }
 
+  async function githubBlob(id: string, size: number) {
+    const blob = await api(`/git/blobs/${id}`);
+    if (
+      blob?.sha !== id ||
+      blob.size !== size ||
+      blob.encoding !== "base64" ||
+      typeof blob.content !== "string"
+    )
+      throw new Error("Incomplete team catalog download.");
+    const encoded = blob.content.replace(/[\r\n]/g, "");
+    if (encoded.length !== 4 * Math.ceil(size / 3))
+      throw new Error("Incomplete team catalog download.");
+    return Buffer.from(encoded, "base64");
+  }
+
   async function download(entries: Page) {
     const mods = new Map<string, SourceMod>();
     for (let i = 0; i < entries.length; i += 4) {
       const batch = await Promise.allSettled(
         entries.slice(i, i + 4).map(async ([id, size]) => {
-          const blob = await api(`/git/blobs/${id}`);
-          if (
-            blob?.sha !== id ||
-            blob.size !== size ||
-            blob.encoding !== "base64" ||
-            typeof blob.content !== "string"
-          )
-            throw new Error("Incomplete team catalog download.");
-          const encoded = blob.content.replace(/[\r\n]/g, "");
-          if (encoded.length !== 4 * Math.ceil(size / 3))
-            throw new Error("Incomplete team catalog download.");
-          const bytes = Buffer.from(encoded, "base64");
+          const bytes = local ? await local.blob(id) : await githubBlob(id, size);
           if (bytes.length !== size || blobId(bytes) !== id)
             throw new Error("Invalid team catalog download.");
           try {
@@ -353,7 +364,8 @@ export function createModCatalog(gh = run, cacheRoot?: string) {
   }
 
   async function refresh(direction?: Direction) {
-    await requirePrivate();
+    if (local) await local.verify();
+    else await requirePrivate();
     // A page change must follow the same verified tree, even if main moved in the meantime.
     const next = direction ? snapshot : await pages();
     const position = direction ? index + (direction === "next" ? 1 : -1) : 0;
