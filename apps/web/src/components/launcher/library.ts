@@ -10,6 +10,10 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
+  status?(
+    id: string,
+  ): Promise<{ version?: string; previousVersion?: string; canRollback: boolean }>;
+  rollback?(id: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -328,6 +332,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     if (app.id === t3App.id) toggleDrawer();
     return;
   }
+  if (action === "check" && packageTab(session.tabs, app.id)) return;
   const requestedFrom = selection;
   patch({ busy: app.id, error: "" });
   try {
@@ -369,8 +374,56 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     });
   }
 }
+// Photo copies use their own tab ids but share PhotoCraft's package origin.
+export function packageTab(tabs: readonly Tab[], id: string) {
+  return tabs.find((tab) => tab.app.id === id || (id === "photocraft" && tab.photo));
+}
+
+export async function previousPackage(app: ArtcraftApp) {
+  if (!app.web || !runtime?.status || !runtime.rollback) return;
+  const status = await runtime.status(app.id);
+  return status.canRollback ? status.previousVersion : undefined;
+}
+
+export async function restorePackage(app: ArtcraftApp, version: string) {
+  const { id } = app;
+  if (
+    !version ||
+    !app.web ||
+    !runtime?.rollback ||
+    session.busy ||
+    !session.library.installed[id] ||
+    packageTab(session.tabs, id)
+  )
+    return;
+  patch({ busy: id, error: "" });
+  try {
+    // A check can finish while the confirmation dialog is open.
+    if ((await previousPackage(app)) !== version || packageTab(session.tabs, id)) {
+      patch({ busy: null, error: m(msg("The available version changed. Check Updates again.")) });
+      return;
+    }
+    const result = await runtime.rollback(id);
+    const { library } = session;
+    const restored = {
+      ...library.installed[id]!,
+      version: result.version,
+      checkedAt: result.checkedAt,
+    };
+    patch({
+      busy: null,
+      library: { ...library, installed: { ...library.installed, [id]: restored } },
+    });
+  } catch {
+    patch({
+      busy: null,
+      error: m(msg("Could not restore the previous version. Your installed app is unchanged.")),
+    });
+  }
+}
+
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || session.tabs.some((tab) => tab.app.id === app.id)) return;
+  if (session.busy || packageTab(session.tabs, app.id)) return;
   patch({ busy: app.id, error: "" });
   try {
     if (app.web && runtime) await runtime.remove(app.id);
@@ -395,11 +448,18 @@ export async function removeEditor(app: ArtcraftApp) {
 
 export async function openPhotoCopy(file: File) {
   const app = editors.find((a) => a.id === "photocraft");
-  if (!runtime || !app || app.web?.version !== "0.24.6" || session.active !== "figcraft")
+  if (
+    session.busy ||
+    !runtime ||
+    !app ||
+    app.web?.version !== "0.24.6" ||
+    session.active !== "figcraft"
+  )
     throw Error();
   const started = selection;
   const { url, version } = await runtime.ensure(app.id, "weekly");
   if (
+    session.busy ||
     started !== selection ||
     url !== window.location.protocol + "//photocraft.artcraft.invalid/" ||
     version !== app.web.version
