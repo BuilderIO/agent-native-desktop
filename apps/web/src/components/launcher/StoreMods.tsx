@@ -1,11 +1,12 @@
 import { useGT, useMessages, T } from "gt-react";
+import { ModDetail, useModUninstall } from "../mods/ModsPage";
+import { Sheet, SheetPopup } from "../ui/sheet";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { ModAction } from "./ModListing";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
-import { STARTER_MODS } from "../onboarding/starterCatalog";
-import { modStatus } from "../mods/modState";
+import { modStatus, discoverMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { acquire, selectSourceMod, t3App, useLibrary } from "./library";
 import { hasT3, source } from "./sourceClient";
@@ -145,24 +146,31 @@ export function SourceMods({ query }: { readonly query: string }) {
     </section>
   );
 }
-function BuiltInMods({
+export function BuiltInMods({
   onManage,
   query,
+  catalogId,
 }: {
+  readonly catalogId?: string | undefined;
   readonly onManage: () => void;
   readonly query: string;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const mods = useStarterModInstaller({ observe: true });
-  const catalog = STARTER_MODS.filter(
+  const uninstall = useModUninstall(mods.change);
+  const [preview, setPreview] = useState<string | null>(null);
+  const disabled = !mods.ready || !mods.resolved || mods.saving || mods.checking || !!mods.error;
+  const catalog = discoverMods(catalogId ?? "all").filter(
     (item) =>
-      (!item.requiresCatalog || mods.available?.some((id) => id === item.id)) &&
+      (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))) &&
       [m(item.title), m(item.appName), m(item.tagline)].join(" ").toLowerCase().includes(query),
   );
-  if (!catalog.length) return null;
+  const detail = catalog.find((mod) => mod.id === preview);
+  if (!catalog.length && !catalogId) return null;
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-tight">
           <T>Workspace mods</T>
         </h2>
@@ -170,6 +178,17 @@ function BuiltInMods({
           <T>Manage installed mods</T>
         </Button>
       </div>
+      {!catalog.length && !mods.error ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {!mods.ready ? (
+            gt("Read-only")
+          ) : mods.checking || !mods.resolved ? (
+            gt("Checking…")
+          ) : (
+            <T>No mods yet.</T>
+          )}
+        </p>
+      ) : null}
       {mods.error ? (
         <div
           role="status"
@@ -192,22 +211,56 @@ function BuiltInMods({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
-                <h3 className="font-semibold">{m(mod.title)}</h3>
+                <h3 className="font-semibold">
+                  <InlineButton
+                    onClick={() => setPreview(mod.id)}
+                    className="text-left [--inline-button-white-space:normal]"
+                  >
+                    {m(mod.title)}
+                  </InlineButton>
+                </h3>
               </div>
-              <ModAction
-                name={m(mod.title)}
-                pause={modStatus(mods.state, mod.id) !== "available"}
-                installed={modStatus(mods.state, mod.id) === "installed"}
-                disabled={
-                  !mods.ready || !mods.resolved || mods.saving || mods.checking || !!mods.error
-                }
-                onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
-              />
+              {catalogId && modStatus(mods.state, mod.id) === "available" ? (
+                <Button
+                  variant="secondary"
+                  size="sm-pill"
+                  aria-label={gt("Preview {name}", { name: m(mod.title) })}
+                  onClick={() => setPreview(mod.id)}
+                >
+                  {gt("Preview")}
+                </Button>
+              ) : (
+                <ModAction
+                  name={m(mod.title)}
+                  pause={modStatus(mods.state, mod.id) !== "available"}
+                  installed={modStatus(mods.state, mod.id) === "installed"}
+                  disabled={disabled}
+                  onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
+                />
+              )}
             </div>
             <p className="text-sm text-muted-foreground">{m(mod.tagline)}</p>
           </article>
         ))}
       </div>
+      <Sheet
+        open={!!detail}
+        onOpenChange={(open) => {
+          if (!open) setPreview(null);
+        }}
+      >
+        <SheetPopup>
+          {detail ? (
+            <ModDetail
+              mod={detail}
+              status={modStatus(mods.state, detail.id)}
+              readOnly={disabled}
+              change={(status) => void mods.change(detail.id, status)}
+              uninstall={() => void uninstall(detail)}
+            />
+          ) : null}
+        </SheetPopup>
+      </Sheet>
     </section>
   );
 }

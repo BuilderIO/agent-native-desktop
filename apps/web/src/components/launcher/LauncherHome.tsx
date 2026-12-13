@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
+import { hasWorkspaceMods, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -516,7 +517,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const preparing = [...editors, ...localApps].find((app) => app.id === busy);
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
-  const [detail, setDetail] = useState<ArtcraftApp | null>(null);
+  const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(null);
+  const detail =
+    selection && "appId" in selection
+      ? entries.find((entry) => entry.profileId === selection.profileId && hasWorkspaceMods(entry))
+      : selection;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
   const available = editors.filter(canLaunch).sort((a, b) => {
@@ -549,13 +554,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else setDetail(app);
   }
   function row(app: App, position?: number) {
+    const workspaceDetails = "appId" in app && page === "store" && hasWorkspaceMods(app);
     return (
       <div
         key={key(app)}
         className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
-          onClick={() => ("appId" in app || isLocalApp(app) ? open(app) : setDetail(app))}
+          onClick={() => {
+            if ("appId" in app) {
+              if (workspaceDetails) setDetail(app);
+              else open(app);
+            } else if (isLocalApp(app)) open(app);
+            else setDetail(app);
+          }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           {position !== undefined ? (
@@ -570,6 +582,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </span>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="truncate">{"appId" in app ? app.workspaceName : app.category}</span>
+              {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
               {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
             </span>
           </span>
@@ -668,7 +681,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       data-testid="launcher-home"
     >
       <main
-        key={detail?.id ?? page}
+        key={detail ? key(detail) : page}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
         <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
@@ -759,7 +772,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               )}
             </div>
           ) : null}
-          {detail ? (
+          {detail && "appId" in detail ? (
+            <WorkspaceAppDetail
+              detail={detail}
+              back={() => setDetail(null)}
+              open={() => open(detail)}
+              onOpenMods={onOpenMods}
+            />
+          ) : detail ? (
             <Detail app={detail} back={() => setDetail(null)} />
           ) : page === "updates" ? (
             <Updates />

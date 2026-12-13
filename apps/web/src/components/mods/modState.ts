@@ -32,8 +32,16 @@ export function allowsRemoteActivation(state: ModState, id: string) {
   return id !== ASSISTANT_MENTIONS_MOD || modStatus(state, id) === "installed";
 }
 
+function targets(mod: StarterModOption): readonly string[] {
+  return isDispatchStarterSetupId(mod.id)
+    ? DISPATCH_STARTER_SETUP_APPS[mod.id]
+    : [mod.appCatalogId];
+}
+
 export function discoverMods(appId: string, catalog = STARTER_MODS): readonly StarterModOption[] {
-  return catalog.filter((mod) => appId === "all" || mod.appCatalogId === appId);
+  return catalog.filter(
+    (mod) => appId === "all" || mod.appCatalogId === appId || targets(mod).includes(appId),
+  );
 }
 
 export function activeStarterModsByApp(
@@ -42,10 +50,7 @@ export function activeStarterModsByApp(
 ): Readonly<Record<string, readonly string[]>> {
   const byApp: Record<string, string[]> = {};
   for (const mod of catalog) {
-    const targets = isDispatchStarterSetupId(mod.id)
-      ? DISPATCH_STARTER_SETUP_APPS[mod.id]
-      : [mod.appCatalogId];
-    for (const target of targets) {
+    for (const target of targets(mod)) {
       const active = (byApp[target] ??= []);
       if (modStatus(state, mod.id) === "installed") active.push(mod.id);
     }
