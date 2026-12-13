@@ -1,3 +1,5 @@
+import type { BlenderActionReply, BlenderStatus } from "./blenderClient";
+
 export type SourceMod = {
   version: 1;
   app: "t3";
@@ -55,7 +57,13 @@ type Request = {
     | "dock"
     | "shortcut"
     | "catalog"
-    | "bounds";
+    | "bounds"
+    | "blenderStatus"
+    | "blenderInstall"
+    | "blenderLaunch"
+    | "blenderSetMod"
+    | "blenderAction"
+    | "blenderRemove";
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   reviewedPatch?: string;
@@ -65,6 +73,8 @@ type Request = {
   enabled?: boolean;
   reviewedCss?: string;
   reviewedDigest?: string;
+  blenderAction?: string;
+  blenderParams?: Record<string, unknown>;
   mod?: SourceMod;
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
@@ -100,6 +110,8 @@ type Reply = Partial<SourceStatus> & {
   location?: string;
   path?: string;
   item?: SourceMod;
+  blender?: BlenderStatus;
+  blenderResult?: BlenderActionReply;
 };
 const bridge = (
   globalThis as typeof globalThis & {
