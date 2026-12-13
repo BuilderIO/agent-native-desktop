@@ -6467,6 +6467,62 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each(["reasoning only", "answered", "tool result", "stopped"] as const)(
+    "settles a Pi turn with reasoning (%s)",
+    (outcome) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+        yield* fake.emit({
+          type: "message_update",
+          assistantMessageEvent: { type: "thinking_end", contentIndex: 0, thinking: "Drafting" },
+        });
+        yield* fake.emit({
+          type: "message_update",
+          assistantMessageEvent: {
+            type: "text_end",
+            contentIndex: 1,
+            content: outcome === "answered" ? "Four tasks" : "  ",
+          },
+        });
+        if (outcome === "tool result") {
+          yield* fake.emit({
+            type: "tool_execution_end",
+            toolCallId: "read-notes",
+            toolName: "read",
+            isError: false,
+            result: { content: [{ type: "text", text: "Launch sync" }] },
+          });
+        }
+        yield* fake.emit({
+          type: "message_end",
+          message: { role: "assistant", stopReason: outcome === "stopped" ? "aborted" : "stop" },
+        });
+        yield* fake.emit({ type: "agent_settled", aborted: outcome === "stopped" });
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        if (outcome === "reasoning only") {
+          assert.isTrue(
+            terminal.type === "turn.terminal" &&
+              terminal.status === "failed" &&
+              terminal.failure.message.includes("without an answer") &&
+              terminal.threadDisposition === "reusable",
+          );
+        } else {
+          const expected = outcome === "stopped" ? "interrupted" : "completed";
+          assert.isTrue(terminal.type === "turn.terminal" && terminal.status === expected);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   // Streamed text is published on a real timer, so this runs on the live clock.
   it.live("shows only the new reasoning when Pi starts a streaming block again", () =>
     Effect.gen(function* () {

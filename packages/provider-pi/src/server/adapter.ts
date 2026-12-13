@@ -2112,6 +2112,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
+        if (
+          !interrupted &&
+          turn.failure === null &&
+          !turn.adoptedWake &&
+          turn.toolStartedAt.size === 0 &&
+          turn.streamItems.size > 0 &&
+          !Array.from(turn.streamItems.values()).some(
+            (item) => item.kind === "assistant_message" && item.text.trim().length > 0,
+          )
+        ) {
+          turn.failure = makeProviderFailure({
+            message: "Pi finished without an answer. Try again or choose a different model.",
+            class: "provider_error",
+          });
+        }
         if (turn.activeCompaction !== null) {
           const status = interrupted ? "cancelled" : turn.failure === null ? "completed" : "failed";
           yield* emitCompaction(turn, turn.activeCompaction, status);
