@@ -434,9 +434,8 @@ it("lets a signed-in account continue to the apps step", async () => {
   await screen.getByRole("button", { name: "Continue" }).click();
   await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
   await screen.getByRole("button", { name: "Back" }).click();
-  await expect
-    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Connected" })).toBeVisible();
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();
 });
 
@@ -479,6 +478,38 @@ it.each([
   await navigate(app + base + callback + "?example=1#return", status);
   await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
   expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("keeps the sign-in form open until a return to Dispatch confirms the account", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
+  const guest = screen.container.querySelector("webview")!;
+  const app = new URL(readAgentNativeAccount.mock.calls[0]![2]).origin;
+  const navigate = (path: string) =>
+    act(() => {
+      guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url: app + path }));
+    });
+  await navigate("/dispatch/apps");
+  await navigate("/dispatch/sign-in");
+  await expect.element(screen.getByRole("button", { name: "Back to setup" })).toBeVisible();
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
+  await navigate("/dispatch/apps?from=sign-in");
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Connected" })).toBeVisible();
+  await screen.getByRole("button", { name: "Use a different account" }).click();
+  await expect.element(screen.getByRole("button", { name: "Back to setup" })).toBeVisible();
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "other@example.com" });
+  await screen.getByRole("button", { name: "Back to setup" }).click();
+  await expect.element(screen.getByText("Signed in as other@example.com.")).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();
 });
 

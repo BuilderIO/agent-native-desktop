@@ -52,7 +52,7 @@ export function OnboardingAccountStep({
       : result?.check === checkCount
         ? result.account
         : { status: "checking" };
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState<"connect" | "switch" | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the Dispatch partition's session, which lives outside React
   useEffect(() => {
@@ -67,11 +67,14 @@ export function OnboardingAccountStep({
     };
   }, [bridge, environmentId, checkCount]);
 
-  const signIn = () => setSigningIn(true);
+  const signIn = () => setSigningIn(account.status === "signed-in" ? "switch" : "connect");
 
-  if (signingIn && ACCOUNT_SIGN_IN_ENTRY) {
+  if (
+    ACCOUNT_SIGN_IN_ENTRY &&
+    (signingIn === "switch" || (signingIn === "connect" && account.status !== "signed-in"))
+  ) {
     const returnToSetup = () => {
-      setSigningIn(false);
+      setSigningIn(null);
       setCheckCount((count) => count + 1);
     };
     return (
@@ -86,6 +89,9 @@ export function OnboardingAccountStep({
             path === "/dispatch/_agent-native/google/callback"
           ) {
             returnToSetup();
+          } else if (path === "/dispatch/apps" && signingIn === "connect") {
+            // Password sign-in can return directly to Apps. Keep the guest until the account is confirmed.
+            setCheckCount((count) => count + 1);
           }
         }}
       />
@@ -102,12 +108,12 @@ export function OnboardingAccountStep({
 
   if (account.status === "signed-in") {
     return (
-      <div className="mt-6 flex flex-col items-center text-center">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-success/12 px-3 py-1 text-xs font-medium text-success-foreground">
-          <CheckCircle2Icon className="size-3.5" />
+      <div className="flex flex-col items-center text-center">
+        <h1 className="inline-flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
+          <CheckCircle2Icon className="size-5 text-success-foreground" />
           <T>Connected</T>
-        </div>
-        <p className="mt-3 text-sm text-muted-foreground">
+        </h1>
+        <p className="mt-1.5 max-w-full text-sm wrap-anywhere text-muted-foreground">
           {gt("Signed in as {email}.", { email: account.email })}
         </p>
         <div className="mt-6 flex w-full flex-col gap-2">
@@ -123,7 +129,10 @@ export function OnboardingAccountStep({
   }
 
   return (
-    <div className="mt-7 flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
+      <h1 className="mb-4 text-center text-2xl font-semibold tracking-tight text-foreground">
+        <T>Create or log in to your Agent-Native account</T>
+      </h1>
       {account.status === "unavailable" ? (
         <p role="alert" className="text-sm text-destructive">
           <T>Could not check your account.</T>
