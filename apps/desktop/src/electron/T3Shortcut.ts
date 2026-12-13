@@ -162,7 +162,9 @@ on run argv
   if not ok then error (why's localizedDescription() as text)
 end run`;
 
-const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+function execFile(file: string, args: readonly string[]) {
+  return NodeUtil.promisify(NodeChildProcess.execFile)(file, args);
+}
 
 async function addGuestIcon(stage: string, applet: string) {
   const iconset = NodePath.join(stage, "Code.iconset");
