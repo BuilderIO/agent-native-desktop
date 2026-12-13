@@ -29,7 +29,14 @@ import {
 } from "./sourceClient";
 import { selectSourceMod, setEditor, t3App, toggleDrawer, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
-import { InstalledMod, ModCode, T3ModArtwork, T3ModCard } from "./T3ModCard";
+import {
+  InstalledMod,
+  ModCode,
+  modArtwork,
+  T3ModArtwork,
+  T3ModComparison,
+  T3ModCard,
+} from "./T3ModCard";
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { useSourceChat } from "./useSourceChat";
@@ -89,6 +96,7 @@ export function T3Editor({
     { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
   >(null);
   const requestedMod = status.previewing ? null : selected;
+  const art = requestedMod ? modArtwork(requestedMod) : "custom";
   const incompatible =
     requestedMod &&
     catalog &&
@@ -451,7 +459,7 @@ export function T3Editor({
                 {requestedMod ? (
                   <>
                     <div className="flex items-center gap-3">
-                      <T3ModArtwork mod={requestedMod} />
+                      <T3ModArtwork kind={art} />
                       <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
                         {requestedMod.name}
                       </h3>
@@ -459,6 +467,7 @@ export function T3Editor({
                     <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
                       {requestedMod.instructions}
                     </p>
+                    {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
                     <ModCode patch={requestedMod.patch} />
                     {incompatible ? (
                       <p role="status" className="text-xs text-muted-foreground">
@@ -624,6 +633,7 @@ export function T3Editor({
                         <div className="divide-y divide-border/70">
                           {catalog.mods?.map((mod) => (
                             <T3ModCard
+                              showPreview={false}
                               key={mod.name + mod.patch}
                               mod={mod}
                               installed={catalog.installedPatches?.includes(mod.patch) ?? false}
