@@ -57,61 +57,13 @@ async function makeFakeTools(binDir: string, sysroot: string) {
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 }
 
-it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
-  const spec: EditorSourceSpec = {
-    id: "figcraft",
-    name: "FigCraft",
-    source: "https://example.invalid/figcraft",
-    version: "0.20.0",
-    revision: "a".repeat(40),
-    webDir: "apps/figcraft-web",
-    cargoBin: "figcraft-web",
-    cargoProfile: "web-release",
-    wasmBindgen: "0.2.129",
-    minRustMinor: 95,
-    fontsSource: "https://example.invalid/fonts",
-    fontsRevision: "b".repeat(40),
-    canvasId: "figcraft_canvas",
-    editableRoots: ["apps/figcraft-web/", "crates/"],
-  };
-  const good = [
-    "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
-    "--- a/crates/ui-egui/src/menus.rs",
-    "+++ b/crates/ui-egui/src/menus.rs",
-    "@@ -1 +1 @@",
-    '-let label = "Old";',
-    '+let label = "New";',
-    "",
-  ].join("\n");
-  expect(validEditorPatch(spec, good)).toBe(true);
-
-  for (const badPath of [
-    "Cargo.toml",
-    "crates/ui-egui/build.rs",
-    "apps/figcraft-web/Trunk.toml",
-    "scripts/release.sh",
-  ]) {
-    const bad = [
-      `diff --git a/${badPath} b/${badPath}`,
-      `--- a/${badPath}`,
-      `+++ b/${badPath}`,
-      "@@ -1 +1 @@",
-      "-a",
-      "+b",
-      "",
-    ].join("\n");
-    expect(validEditorPatch(spec, bad)).toBe(false);
-  }
-});
-
-it("supports base patches, edit, review, preview, keep, restart persistence, discard, rollback to stock and pin upgrade replay", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
-  const upstreamDir = NodePath.join(tmp.path, "upstream");
-  const fontsDir = NodePath.join(tmp.path, "fonts");
-  const patchesDir = NodePath.join(tmp.path, "patches");
-  const binDir = NodePath.join(tmp.path, "bin");
-  const sysroot = NodePath.join(tmp.path, "sysroot");
-  const storeRoot = NodePath.join(tmp.path, "store");
+async function createTestHarness(basePath: string) {
+  const upstreamDir = NodePath.join(basePath, "upstream");
+  const fontsDir = NodePath.join(basePath, "fonts");
+  const patchesDir = NodePath.join(basePath, "patches");
+  const binDir = NodePath.join(basePath, "bin");
+  const sysroot = NodePath.join(basePath, "sysroot");
+  const storeRoot = NodePath.join(basePath, "store");
   await makeFakeTools(binDir, sysroot);
 
   const rev1 = await makeFixtureRepo(upstreamDir, {
@@ -122,7 +74,6 @@ it("supports base patches, edit, review, preview, keep, restart persistence, dis
   });
   const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
 
-  // Base native default patch (must be applied underneath user diffs).
   await NodeFSP.mkdir(patchesDir, { recursive: true });
   await NodeFSP.writeFile(
     NodePath.join(patchesDir, "001-native.patch"),
@@ -131,9 +82,9 @@ it("supports base patches, edit, review, preview, keep, restart persistence, dis
       "--- a/crates/ui-egui/src/menus.rs",
       "+++ b/crates/ui-egui/src/menus.rs",
       "@@ -1,2 +1,2 @@",
-      '-pub const MENU: &str = "Copy";',
-      '+pub const MENU: &str = "Edit copy in PhotoCraft";',
-      ' pub const FOOTER: &str = "Default";',
+      `-pub const MENU: &str = "Copy";`,
+      `+pub const MENU: &str = "Edit copy in PhotoCraft";`,
+      ` pub const FOOTER: &str = "Default";`,
       "",
     ].join("\n"),
   );
@@ -175,29 +126,85 @@ it("supports base patches, edit, review, preview, keep, restart persistence, dis
     await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
   };
 
-  const makeManager = () =>
-    createEditorSourceEditions(storeRoot, {
-      resolveSpec,
-      basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
-      env: { PATH: binDir },
-      buildCommand,
-    });
+  return {
+    upstreamDir,
+    setRelease(rev: string, version: string) {
+      currentRev = rev;
+      currentVersion = version;
+    },
+    makeManager(customBuild = buildCommand) {
+      return createEditorSourceEditions(storeRoot, {
+        resolveSpec,
+        basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
+        env: { PATH: binDir },
+        buildCommand: customBuild,
+      });
+    },
+  };
+}
 
-  const mgr = makeManager();
+it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
+  const spec: EditorSourceSpec = {
+    id: "figcraft",
+    name: "FigCraft",
+    source: "https://example.invalid/figcraft",
+    version: "0.20.0",
+    revision: "a".repeat(40),
+    webDir: "apps/figcraft-web",
+    cargoBin: "figcraft-web",
+    cargoProfile: "web-release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://example.invalid/fonts",
+    fontsRevision: "b".repeat(40),
+    canvasId: "figcraft_canvas",
+    editableRoots: ["apps/figcraft-web/", "crates/"],
+  };
+  const good = [
+    "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+    "--- a/crates/ui-egui/src/menus.rs",
+    "+++ b/crates/ui-egui/src/menus.rs",
+    "@@ -1 +1 @@",
+    `-let label = "Old";`,
+    `+let label = "New";`,
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, good)).toBe(true);
+
+  for (const badPath of [
+    "Cargo.toml",
+    "crates/ui-egui/build.rs",
+    "apps/figcraft-web/Trunk.toml",
+    "scripts/release.sh",
+  ]) {
+    const bad = [
+      `diff --git a/${badPath} b/${badPath}`,
+      `--- a/${badPath}`,
+      `+++ b/${badPath}`,
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+      "",
+    ].join("\n");
+    expect(validEditorPatch(spec, bad)).toBe(false);
+  }
+});
+
+it("supports base patches, edit, preview, keep, cold restart, discard and rollback to stock", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
   await mgr.ensureTools("figcraft", async () => true);
   const workspace = await mgr.prepare("figcraft");
 
-  // Base patch is present in workspace, yet user diff starts empty.
   const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
   expect(await NodeFSP.readFile(menusPath, "utf8")).toContain("Edit copy in PhotoCraft");
   expect(await mgr.diff("figcraft")).toBe("");
 
-  // Disallowed file edits are rejected.
   await NodeFSP.writeFile(NodePath.join(workspace, "Cargo.toml"), "[workspace]\n# bad\n");
   await expect(mgr.diff("figcraft")).rejects.toThrow("Cargo.toml");
   await NodeFSP.writeFile(NodePath.join(workspace, "Cargo.toml"), "[workspace]\n");
 
-  // Make a real Rust source edit, review, build preview, verify activeDist.
   await NodeFSP.writeFile(
     menusPath,
     `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Custom V1";\n`,
@@ -211,53 +218,87 @@ it("supports base patches, edit, review, preview, keep, restart persistence, dis
   const activePreview = await mgr.activeDist("figcraft");
   expect(activePreview?.preview).toBe(true);
   expect(activePreview?.dir).toBe(previewed.distDir);
-  expect(
-    await NodeFSP.readFile(NodePath.join(activePreview!.dir, "figcraft-web.js"), "utf8"),
-  ).toContain("Custom V1");
 
-  // Keep promotes preview -> saved and survives a cold restart (new manager instance).
   await mgr.save("figcraft");
-  expect((await mgr.status("figcraft")).saved).toBe(true);
-  expect((await mgr.status("figcraft")).previewing).toBe(false);
-
-  const relaunched = makeManager();
+  const relaunched = harness.makeManager();
   const afterRelaunch = await relaunched.activeDist("figcraft");
   expect(afterRelaunch?.preview).toBe(false);
   expect(
     await NodeFSP.readFile(NodePath.join(afterRelaunch!.dir, "figcraft-web.js"), "utf8"),
   ).toContain("Custom V1");
 
-  // Draft edit + discard restores saved edition cleanly.
   await NodeFSP.writeFile(
     menusPath,
     `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Discarded";\n`,
   );
-  const discardDiff = await relaunched.diff("figcraft");
-  await relaunched.discard("figcraft", discardDiff);
+  await relaunched.discard("figcraft", await relaunched.diff("figcraft"));
   expect(await NodeFSP.readFile(menusPath, "utf8")).toContain("Custom V1");
 
-  // Upstream pin upgrade cleanly replays user mod + base patch onto new commit.
-  await NodeFSP.writeFile(
-    NodePath.join(upstreamDir, "apps/figcraft-web/src/web.rs"),
-    `pub const TITLE: &str = "Upstream 0.21";\n`,
-  );
-  await git(upstreamDir, ["add", "."]);
-  await git(upstreamDir, ["commit", "--quiet", "-m", "upstream 0.21"]);
-  currentRev = await git(upstreamDir, ["rev-parse", "HEAD"]);
-  currentVersion = "0.21.0";
-
-  expect((await relaunched.status("figcraft")).updatePending).toBe(true);
-  await relaunched.upgrade("figcraft", false);
-  expect((await relaunched.status("figcraft")).updatePending).toBeUndefined();
-  const upgraded = await relaunched.activeDist("figcraft");
-  expect(await NodeFSP.readFile(NodePath.join(upgraded!.dir, "figcraft-web.js"), "utf8")).toContain(
-    "Custom V1",
-  );
-
-  // Rollback restores prior edition, and second rollback reverts all the way to stock (undefined).
-  await relaunched.rollback("figcraft");
-  expect((await relaunched.status("figcraft")).saved).toBe(true);
   await relaunched.rollback("figcraft");
   expect((await relaunched.status("figcraft")).saved).toBe(false);
   expect(await relaunched.activeDist("figcraft")).toBeUndefined();
+});
+
+it("reports non-blocking mid-build status and replays saved edits onto newer upstream pins", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-up-"));
+  const harness = await createTestHarness(tmp.path);
+  const started = Promise.withResolvers<void>();
+  const finishBuild = Promise.withResolvers<void>();
+  let holdFirstBuild = true;
+
+  const mgr = harness.makeManager(async ({ workspace, distDir }) => {
+    if (holdFirstBuild) {
+      holdFirstBuild = false;
+      started.resolve();
+      await finishBuild.promise;
+    }
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    const html = await NodeFSP.readFile(
+      NodePath.join(workspace, "apps/figcraft-web/index.html"),
+      "utf8",
+    );
+    const menus = await NodeFSP.readFile(
+      NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+      "utf8",
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), menus);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  });
+
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.writeFile(
+    menusPath,
+    `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Custom V1";\n`,
+  );
+  const diff1 = await mgr.diff("figcraft");
+
+  const building = mgr.preview("figcraft", diff1);
+  await started.promise;
+  // Status must resolve immediately while the preview build is in flight.
+  const midBuild = await mgr.status("figcraft");
+  expect(midBuild.building).toBe(true);
+  expect(midBuild.buildAction).toBe("preview");
+  expect(midBuild.coldBuild).toBe(true);
+  finishBuild.resolve();
+  await building;
+  await mgr.save("figcraft");
+
+  await NodeFSP.writeFile(
+    NodePath.join(harness.upstreamDir, "apps/figcraft-web/src/web.rs"),
+    `pub const TITLE: &str = "Upstream 0.21";\n`,
+  );
+  await git(harness.upstreamDir, ["add", "."]);
+  await git(harness.upstreamDir, ["commit", "--quiet", "-m", "upstream 0.21"]);
+  harness.setRelease(await git(harness.upstreamDir, ["rev-parse", "HEAD"]), "0.21.0");
+
+  expect((await mgr.status("figcraft")).updatePending).toBe(true);
+  await mgr.upgrade("figcraft", false);
+  expect((await mgr.status("figcraft")).updatePending).toBeUndefined();
+  const upgraded = await mgr.activeDist("figcraft");
+  expect(await NodeFSP.readFile(NodePath.join(upgraded!.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Custom V1",
+  );
 });

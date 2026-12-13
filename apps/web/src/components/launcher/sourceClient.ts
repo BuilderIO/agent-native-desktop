@@ -13,6 +13,15 @@ export type SourceStatus = {
   canRollback: boolean;
   preview: boolean;
   previewing: boolean;
+  building?: boolean;
+  buildAction?: "prepare" | "preview" | "upgrade";
+  buildStartedAt?: number;
+  coldBuild?: boolean;
+  lastBuild?: {
+    outcome: "succeeded" | "failed";
+    durationMs: number;
+    message?: string;
+  };
   updatePending?: boolean;
   updating?: boolean;
   updateError?: string;

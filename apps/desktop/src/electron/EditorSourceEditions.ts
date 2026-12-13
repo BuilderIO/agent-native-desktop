@@ -35,12 +35,23 @@ interface State {
   preview?: Edition | undefined;
 }
 
+export interface EditorBuildSummary {
+  readonly outcome: "succeeded" | "failed";
+  readonly durationMs: number;
+  readonly message?: string;
+}
+
 export interface EditorSourceStatus {
   readonly prepared: boolean;
   readonly saved: boolean;
   readonly canRollback: boolean;
   readonly preview: boolean;
   readonly previewing: boolean;
+  readonly building?: boolean;
+  readonly buildAction?: "prepare" | "preview" | "upgrade";
+  readonly buildStartedAt?: number;
+  readonly coldBuild?: boolean;
+  readonly lastBuild?: EditorBuildSummary;
   readonly updatePending?: boolean;
   readonly version: string;
   readonly revision: string;
@@ -56,6 +67,7 @@ export interface EditorSourceEditionsOptions {
   readonly basePatchesDir?: (id: string) => string | undefined;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
+  readonly now?: () => number;
   readonly buildCommand?: (input: {
     spec: EditorSourceSpec;
     workspace: string;
@@ -218,6 +230,8 @@ export function createEditorSourceEditions(
   options: EditorSourceEditionsOptions = {},
 ) {
   const resolveSpec = options.resolveSpec ?? editorSourceById;
+  // @effect-diagnostics-next-line globalDate:off -- Build duration timestamps live inside the standalone Electron edition manager.
+  const now = options.now ?? Date.now;
   const basePatchesDir = options.basePatchesDir ?? defaultBasePatchesDir;
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
@@ -225,6 +239,11 @@ export function createEditorSourceEditions(
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
   const setupAllowed = new Set<string>();
+  const activeJobs = new Map<
+    string,
+    { action: "prepare" | "preview" | "upgrade"; startedAt: number; cold: boolean }
+  >();
+  const lastBuilds = new Map<string, EditorBuildSummary>();
 
   const baseEnv: NodeJS.ProcessEnv = {
     PATH: [
@@ -770,6 +789,39 @@ export function createEditorSourceEditions(
       setupAllowed.add(id);
     }
 
+    async function isColdBuild() {
+      return !(
+        await exists(NodePath.join(paths.targetDir, "wasm32-unknown-unknown"))
+      )?.isDirectory();
+    }
+
+    async function trackJob<T>(
+      action: "prepare" | "preview" | "upgrade",
+      work: () => Promise<T>,
+    ): Promise<T> {
+      const startedAt = now();
+      const cold = action === "prepare" ? true : await isColdBuild();
+      activeJobs.set(id, { action, startedAt, cold });
+      try {
+        const result = await work();
+        if (action !== "prepare") {
+          lastBuilds.set(id, { outcome: "succeeded", durationMs: now() - startedAt });
+        }
+        return result;
+      } catch (error) {
+        if (action !== "prepare") {
+          lastBuilds.set(id, {
+            outcome: "failed",
+            durationMs: now() - startedAt,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        throw error;
+      } finally {
+        activeJobs.delete(id);
+      }
+    }
+
     async function prepare() {
       await initialize(paths.appDir);
       const state = await read();
@@ -834,7 +886,7 @@ export function createEditorSourceEditions(
         throw new Error("The draft changed. Review it again before building.");
       }
       if (!latest) throw new Error("No source changes found to preview.");
-      const candidate = await active.build(before, latest);
+      const candidate = await trackJob("preview", () => active.build(before, latest));
       try {
         await publish(clean, { ...clean, preview: candidate });
         previewing.add(id);
@@ -951,7 +1003,7 @@ export function createEditorSourceEditions(
           if ((await candidate.snapshot()) !== merged) {
             throw new Error(`The ${spec.name} update changed during setup.`);
           }
-          saved = await candidate.build(merged);
+          saved = await trackJob("upgrade", () => candidate.build(merged));
         }
         await candidate.assertClean(saved);
         await old.assertClean(state.saved);
@@ -975,12 +1027,18 @@ export function createEditorSourceEditions(
       const updatePending =
         prepared &&
         (state.active.revision !== spec.revision || state.active.basePatchDigest !== base.digest);
+      const job = activeJobs.get(id);
+      const lastBuild = lastBuilds.get(id);
+      const coldBuild = job ? job.cold : await isColdBuild();
       return {
         prepared,
         saved: !!state?.saved,
         canRollback: !!state?.saved,
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
+        ...(job ? { building: true, buildAction: job.action, buildStartedAt: job.startedAt } : {}),
+        coldBuild,
+        ...(lastBuild ? { lastBuild } : {}),
         ...(updatePending ? { updatePending: true } : {}),
         version: spec.version,
         revision: spec.revision,
@@ -1056,7 +1114,7 @@ export function createEditorSourceEditions(
     rollback: (id: string, failedUpgrade?: string) =>
       serial(id, () => appManager(id).rollback(failedUpgrade)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
-    status: (id: string) => serial(id, () => appManager(id).status()),
+    status: (id: string) => appManager(id).status(),
     activeDist: (id: string) => appManager(id).activeDist(),
   };
 }
