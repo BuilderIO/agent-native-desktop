@@ -15,6 +15,7 @@ const desktop = vi.hoisted(() => ({
   bounds: vi.fn(),
   dispose: vi.fn(),
   popOut: vi.fn(),
+  shortcut: vi.fn<(stillEnabled: () => boolean) => void>(),
   dock: vi.fn(),
   onOpen: vi.fn<(onDue: () => Promise<boolean>) => void>(),
   ensureTools: vi.fn(async () => {}),
@@ -42,7 +43,10 @@ vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
 vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
 vi.mock("./T3Shortcut.ts", () => ({
   setT3ShortcutPreference: vi.fn(),
-  listenForT3Shortcut: () => () => {},
+  listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
+    desktop.shortcut.mockImplementation(open);
+    return () => desktop.shortcut.mockReset();
+  },
   installT3Shortcut: vi.fn(),
 }));
 vi.mock("./SourceEditions.ts", () => ({
@@ -120,6 +124,31 @@ it("returns T3 to the launcher without restarting the host or replacing the gues
   expect(desktop.stop).not.toHaveBeenCalled();
   expect(desktop.dispose).not.toHaveBeenCalled();
 });
+it.each(["ready", "close", "disable"] as const)(
+  "handles repeated Dock requests while the tab opens (%s)",
+  async (outcome) => {
+    await using app = await fixture();
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    desktop.load.mockImplementationOnce(() => {
+      entered.resolve();
+      return gate.promise;
+    });
+    const opening = app.handle({ action: "open" });
+    await entered.promise;
+    let enabled = true;
+    desktop.shortcut(() => enabled);
+    desktop.shortcut(() => enabled);
+    expect(desktop.popOut).not.toHaveBeenCalled();
+    if (outcome === "disable") enabled = false;
+    if (outcome === "close") await app.handle({ action: "close" });
+    gate.resolve();
+    await opening;
+    expect(desktop.open).toHaveBeenCalledTimes(1);
+    expect(desktop.popOut).toHaveBeenCalledTimes(outcome === "ready" ? 1 : 0);
+  },
+);
+
 it("keeps the current guest and allows retry when editor setup fails", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });

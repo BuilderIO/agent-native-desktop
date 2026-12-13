@@ -145,6 +145,7 @@ export function createSourceLauncher(
   let loaded = false;
   let busy = false;
   let closeRequested = false;
+  let pendingWindow: (() => boolean) | undefined;
   async function close() {
     loaded = false;
     const closing = view?.dispose();
@@ -462,25 +463,36 @@ export function createSourceLauncher(
       try {
         if (closeRequested) await close();
       } finally {
+        const request = pendingWindow;
+        pendingWindow = undefined;
+        const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
         busy = false;
+        if (!cancelled && request?.()) {
+          if (view && loaded) view.popOut();
+          else if (action !== "open") openWindow(request);
+        }
       }
     }
   }
-  const unsubscribe = listenForT3Shortcut(() => {
-    if (busy) return;
-    if (view && loaded) {
+  function openWindow(stillEnabled: () => boolean) {
+    if (disposed || closeRequested) return;
+    if (!busy && view && loaded) {
       view.popOut();
       return;
     }
-    void handle({ action: "open" })
-      .then(() => view?.popOut())
-      .catch(() => {
-        void import("electron").then(({ dialog }) =>
-          dialog.showErrorBox("T3", "Could not open standalone T3."),
-        );
-      });
-  });
+    // Coalesce Dock clicks during startup or a build. Only the latest request
+    // from the same opted-in window can show the finished guest.
+    pendingWindow = stillEnabled;
+    if (busy) return;
+    void handle({ action: "open" }).catch(() => {
+      if (disposed || !stillEnabled()) return;
+      void import("electron").then(({ dialog }) =>
+        dialog.showErrorBox("T3", "Could not open standalone T3."),
+      );
+    });
+  }
+  const unsubscribe = listenForT3Shortcut(openWindow);
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
