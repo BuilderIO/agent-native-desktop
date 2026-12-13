@@ -1,13 +1,40 @@
 import { T, useGT } from "gt-react";
-import { ExternalLinkIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  BoxIcon,
+  ExternalLinkIcon,
+  MessageSquareIcon,
+  RefreshCwIcon,
+  SendIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  SunIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { blenderInstall, blenderLaunch, blenderStatus, type BlenderStatus } from "./blenderClient";
+import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
+import {
+  blenderSelectionFromBridge,
+  deliverBlenderMention,
+  matchMentionedAssistant,
+  useBlenderBridge,
+} from "./blenderBridge";
+import {
+  blenderAction,
+  blenderInstall,
+  blenderLaunch,
+  blenderSetMod,
+  blenderStatus,
+  type BlenderPendingMention,
+  type BlenderStatus,
+} from "./blenderClient";
 
 export function BlenderDetailMods() {
   const gt = useGT();
   const [state, setState] = useState<BlenderStatus | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read native desktop Blender installation state on mount.
@@ -28,6 +55,17 @@ export function BlenderDetailMods() {
       live = false;
     };
   }, [gt]);
+
+  async function toggleOptInMod(enabled: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      setState(await blenderSetMod(enabled));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : gt("Could not update Blender mod."));
+    }
+    setBusy(false);
+  }
 
   return (
     <section className="space-y-4">
@@ -53,18 +91,41 @@ export function BlenderDetailMods() {
             <h3 className="font-semibold">
               <T>Agent Native Bridge &amp; Scene Comments</T>
             </h3>
-            <Badge variant="outline">
-              <ShieldAlertIcon className="size-3" />
-              <T>Temporarily paused</T>
-            </Badge>
+            {state?.modAvailable ? (
+              <Badge variant="outline">
+                <ShieldCheckIcon className="size-3" />
+                {state.modEnabled ? <T>Opt-in enabled</T> : <T>Opt-in preview</T>}
+              </Badge>
+            ) : (
+              <Badge variant="outline">
+                <ShieldAlertIcon className="size-3" />
+                <T>Temporarily paused</T>
+              </Badge>
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
-            <T>
-              The native Blender mod is temporarily disabled while safety verification completes.
-              You can still install and launch official Blender cleanly without add-ons.
-            </T>
+            {state?.modAvailable ? (
+              <T>
+                Non-destructive Blender viewport panel with object and scene comment threads,
+                explicit assistant replies, and reversible studio staging.
+              </T>
+            ) : (
+              <T>
+                The native Blender mod is temporarily disabled while safety verification completes.
+                You can still install and launch official Blender cleanly without add-ons.
+              </T>
+            )}
           </p>
         </div>
+        {state?.modAvailable ? (
+          <Switch
+            size="sm"
+            aria-label={gt("Enable native Blender mod")}
+            checked={state.modEnabled}
+            disabled={busy}
+            onCheckedChange={(checked) => void toggleOptInMod(checked)}
+          />
+        ) : null}
       </article>
     </section>
   );
@@ -76,6 +137,25 @@ export function BlenderSurface() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [shareSelection, setShareSelection] = useState(false);
+  const [scope, setScope] = useState<"object" | "scene">("object");
+  const [draft, setDraft] = useState("");
+  const [sendToAssistant, setSendToAssistant] = useState(false);
+  const [selectedAssistant, setSelectedAssistant] = useState("");
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+
+  const { assistants } = useBlenderBridge(state, shareSelection, setState);
+  const optInActive = Boolean(state?.modAvailable);
+  const liveBridge = Boolean(optInActive && state?.running && state.bridge?.ok);
+  const selection = liveBridge ? blenderSelectionFromBridge(state?.bridge) : null;
+  const threads = state?.bridge?.threads ?? [];
+  const resolvedAssistant =
+    assistants.find((entry) => entry.name === selectedAssistant)?.name ?? assistants[0]?.name ?? "";
+  const resolvedThreadId =
+    (activeThreadId && threads.some((t) => t.id === activeThreadId) ? activeThreadId : null) ??
+    threads[threads.length - 1]?.id ??
+    null;
 
   async function refresh() {
     try {
@@ -114,6 +194,83 @@ export function BlenderSurface() {
       setError(cause instanceof Error ? cause.message : gt("Blender action failed."));
     }
     setBusy(null);
+  }
+
+  function onDraftChange(next: string, forReply: boolean) {
+    if (forReply) setReplyDraft(next);
+    else setDraft(next);
+    const matched = matchMentionedAssistant(next, assistants);
+    if (matched) {
+      setSelectedAssistant(matched.name);
+      setSendToAssistant(true);
+    }
+  }
+
+  function insertMention(name: string, forReply: boolean) {
+    const token = `@${name}`;
+    const current = forReply ? replyDraft : draft;
+    const next = current.toLowerCase().includes(token.toLowerCase())
+      ? current
+      : `${token} ${current}`.trim() + " ";
+    if (forReply) setReplyDraft(next);
+    else setDraft(next);
+    setSelectedAssistant(name);
+    setSendToAssistant(true);
+  }
+
+  async function dispatchQueuedMention(result: Record<string, unknown>) {
+    const mention = result.mention as BlenderPendingMention | null | undefined;
+    if (!mention?.deliveryId) return;
+    const claimed = await blenderAction("claim_pending_mentions");
+    const claimedList = Array.isArray(claimed.mentions)
+      ? (claimed.mentions as readonly BlenderPendingMention[])
+      : [];
+    const target = claimedList.find((m) => m.deliveryId === mention.deliveryId) ?? mention;
+    await deliverBlenderMention(target, { signal: new AbortController().signal });
+  }
+
+  async function postThread() {
+    const text = draft.trim();
+    if (!text) return;
+    await run("post", async () => {
+      const result = await blenderAction("create_thread", {
+        scope,
+        text,
+        sendToAssistant,
+        assistantName: sendToAssistant ? resolvedAssistant : "",
+      });
+      setDraft("");
+      const created = result.thread as { id?: string } | undefined;
+      if (created?.id) setActiveThreadId(created.id);
+      if (sendToAssistant) {
+        await dispatchQueuedMention(result);
+        setNotice(gt("Sent discussion to @{name}.", { name: resolvedAssistant }));
+      } else {
+        setNotice(gt("Saved local Blender discussion."));
+      }
+      setState(await blenderStatus());
+    });
+  }
+
+  async function postReply(threadId: string) {
+    const text = replyDraft.trim();
+    if (!text) return;
+    await run("reply", async () => {
+      const result = await blenderAction("reply_thread", {
+        threadId,
+        text,
+        sendToAssistant,
+        assistantName: sendToAssistant ? resolvedAssistant : "",
+      });
+      setReplyDraft("");
+      if (sendToAssistant) {
+        await dispatchQueuedMention(result);
+        setNotice(gt("Sent reply to @{name}.", { name: resolvedAssistant }));
+      } else {
+        setNotice(gt("Saved local reply."));
+      }
+      setState(await blenderStatus());
+    });
   }
 
   return (
@@ -169,9 +326,13 @@ export function BlenderSurface() {
                 disabled={!!busy}
                 onClick={() =>
                   void run("launch", async () => {
-                    const next = await blenderLaunch();
+                    const next = await blenderLaunch(optInActive ? state.modEnabled : undefined);
                     setState(next);
-                    setNotice(gt("Launched official Blender without add-on scripts."));
+                    setNotice(
+                      optInActive && next.modEnabled
+                        ? gt("Launched official Blender with opt-in bridge.")
+                        : gt("Launched official Blender without add-on scripts."),
+                    );
                   })
                 }
               >
@@ -199,21 +360,253 @@ export function BlenderSurface() {
           </p>
         ) : null}
 
-        <section className="space-y-2 rounded-xl border p-4">
-          <div className="flex items-center gap-2">
-            <ShieldAlertIcon className="size-4 text-muted-foreground" />
-            <h2 className="font-semibold">
-              <T>Native Blender mod temporarily paused</T>
-            </h2>
+        {!optInActive ? (
+          <section className="space-y-2 rounded-xl border p-4">
+            <div className="flex items-center gap-2">
+              <ShieldAlertIcon className="size-4 text-muted-foreground" />
+              <h2 className="font-semibold">
+                <T>Native Blender mod temporarily paused</T>
+              </h2>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              <T>
+                Apply, Revert, and in-scene bridge actions are disabled while safety verification
+                completes. Previously installed add-on scripts are removed automatically without
+                modifying any open Blender files.
+              </T>
+            </p>
+          </section>
+        ) : (
+          <div className="space-y-4">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <BoxIcon className="size-4 text-muted-foreground" />
+                <span className="font-medium">
+                  {selection ? (
+                    `${selection.kind === "object" ? gt("Object") : gt("Scene")}: ${selection.title}`
+                  ) : (
+                    <T>Bridge idle</T>
+                  )}
+                </span>
+                {liveBridge ? (
+                  <label className="ml-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                    <Switch
+                      size="sm"
+                      aria-label={gt("Share selection with chat")}
+                      checked={shareSelection}
+                      onCheckedChange={setShareSelection}
+                    />
+                    <T>Share selection with chat</T>
+                  </label>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <Switch
+                    size="sm"
+                    aria-label={gt("Opt-in Blender bridge")}
+                    checked={Boolean(state?.modEnabled)}
+                    disabled={!!busy}
+                    onCheckedChange={(checked) =>
+                      void run("mod", async () => {
+                        setState(await blenderSetMod(checked));
+                      })
+                    }
+                  />
+                  <T>Bridge add-on</T>
+                </label>
+                {liveBridge ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run("apply", async () => {
+                          await blenderAction("apply_studio_showcase");
+                          setState(await blenderStatus());
+                          setNotice(gt("Applied non-destructive studio staging."));
+                        })
+                      }
+                    >
+                      <SunIcon className="size-3.5" />
+                      <T>Studio</T>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run("revert", async () => {
+                          await blenderAction("revert_changes");
+                          setState(await blenderStatus());
+                          setNotice(gt("Reverted Blender studio changes."));
+                        })
+                      }
+                    >
+                      <Undo2Icon className="size-3.5" />
+                      <T>Revert</T>
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </section>
+
+            {liveBridge ? (
+              <section className="space-y-4 rounded-xl border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageSquareIcon className="size-4 text-muted-foreground" />
+                    <h2 className="text-sm font-semibold">
+                      <T>Scene &amp; object discussions</T>
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="xs"
+                      variant={scope === "object" ? "secondary" : "ghost"}
+                      onClick={() => setScope("object")}
+                    >
+                      <T>Object</T>
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant={scope === "scene" ? "secondary" : "ghost"}
+                      onClick={() => setScope("scene")}
+                    >
+                      <T>Scene</T>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Input
+                    value={draft}
+                    placeholder={
+                      scope === "object" && selection?.kind === "object"
+                        ? gt("Comment on {name}…", { name: selection.title })
+                        : gt("Comment on scene…")
+                    }
+                    onChange={(event) => onDraftChange(event.target.value, false)}
+                  />
+                  {assistants.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {assistants.slice(0, 6).map((assistant) => (
+                        <Button
+                          key={assistant.handle}
+                          size="xs"
+                          variant="outline"
+                          onClick={() => insertMention(assistant.name, false)}
+                        >
+                          @{assistant.name}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                        <Switch
+                          size="sm"
+                          aria-label={gt("Send to assistant")}
+                          checked={sendToAssistant}
+                          disabled={assistants.length === 0 && !sendToAssistant}
+                          onCheckedChange={setSendToAssistant}
+                        />
+                        <T>Send to assistant</T>
+                      </label>
+                      {sendToAssistant && resolvedAssistant ? (
+                        <Badge variant="outline">@{resolvedAssistant}</Badge>
+                      ) : null}
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={!!busy || !draft.trim() || (sendToAssistant && !resolvedAssistant)}
+                      onClick={() => void postThread()}
+                    >
+                      <SendIcon className="size-3.5" />
+                      {sendToAssistant && resolvedAssistant
+                        ? gt("Send to @{name}", { name: resolvedAssistant })
+                        : gt("Save local comment")}
+                    </Button>
+                  </div>
+                </div>
+
+                {threads.length > 0 ? (
+                  <div className="space-y-2 border-t pt-3">
+                    {threads.map((thread) => {
+                      const open = thread.id === resolvedThreadId;
+                      return (
+                        <article key={thread.id} className="space-y-2 rounded-lg border p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              className="text-left text-xs font-semibold hover:underline"
+                              onClick={() => setActiveThreadId(thread.id)}
+                            >
+                              {thread.target ?? state?.bridge?.scene ?? gt("Scene")} ·{" "}
+                              {thread.messages.length}
+                            </button>
+                            {thread.target ? (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                disabled={!!busy}
+                                onClick={() =>
+                                  void run("focus", async () => {
+                                    await blenderAction("select_object", { name: thread.target });
+                                    setState(await blenderStatus());
+                                  })
+                                }
+                              >
+                                <T>Select</T>
+                              </Button>
+                            ) : null}
+                          </div>
+                          {open ? (
+                            <div className="space-y-2">
+                              <div className="space-y-1.5">
+                                {thread.messages.map((msg) => (
+                                  <p key={msg.id} className="text-xs text-muted-foreground">
+                                    <span className="font-medium text-foreground">
+                                      {msg.author}:
+                                    </span>{" "}
+                                    {msg.body}
+                                  </p>
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  value={replyDraft}
+                                  placeholder={gt("Write a reply…")}
+                                  onChange={(event) => onDraftChange(event.target.value, true)}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    !!busy ||
+                                    !replyDraft.trim() ||
+                                    (sendToAssistant && !resolvedAssistant)
+                                  }
+                                  onClick={() => void postReply(thread.id)}
+                                >
+                                  {sendToAssistant && resolvedAssistant
+                                    ? gt("Send reply")
+                                    : gt("Reply locally")}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
           </div>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Apply, Revert, and in-scene bridge actions are disabled while safety verification
-              completes. Previously installed add-on scripts are removed automatically without
-              modifying any open Blender files.
-            </T>
-          </p>
-        </section>
+        )}
       </div>
     </div>
   );

@@ -6,20 +6,20 @@ import * as NodePath from "node:path";
 export const BLENDER_MOD = {
   id: "agent-native-studio",
   name: "Agent Native Bridge & Scene Comments",
-  version: "1.0.3",
+  version: "1.0.4",
   summary:
-    "Adds a native Agent Native panel inside Blender with live selection sharing, @agent 3D scene comments, non-destructive studio lighting staging, and safe Undo/Revert.",
+    "Adds a native Agent Native panel inside Blender with object/scene comment threads, explicit @assistant mentions and replies, live selection sharing, non-destructive studio staging, and safe Undo/Revert.",
 } as const;
 
 const BLENDER_BRIDGE_SCRIPT_NAME = "agent_native_bridge.py";
 
-const BLENDER_ADDON_PYTHON = `bl_info = {
+const BLENDER_ADDON_PYTHON = String.raw`bl_info = {
     "name": "Agent Native Bridge & Scene Comments",
     "author": "Agent Native",
-    "version": (1, 0, 3),
+    "version": (1, 0, 4),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Agent Native",
-    "description": "Native Agent Native viewport panel, @agent 3D comments, non-destructive studio staging, and authenticated local bridge.",
+    "description": "Native Agent Native viewport panel, object/scene comment threads, explicit @assistant replies, non-destructive studio staging, and authenticated local bridge.",
     "category": "3D View",
 }
 
@@ -33,8 +33,10 @@ import json
 import math
 import os
 import queue
+import re
 import socketserver
 import tempfile
+import textwrap
 import threading
 import time
 import uuid
@@ -44,19 +46,31 @@ STUDIO_COLLECTION = "AgentNative_Studio"
 COMMENT_PREFIX = "AN_Comment_"
 STATE_PROP = "agent_native_mod_state"
 COMMENTS_PROP = "agent_native_comments"
+THREADS_PROP = "agent_native_threads"
 SCENE_UID_PROP = "agent_native_scene_uid"
 REF_PREFIX = "agent_native_ref_"
 SNAPSHOT_VERSION = 3
+_SESSION_ID = uuid.uuid4().hex[:12]
 
 _server = None
 _server_thread = None
 _work_queue = queue.Queue()
 _bridge_info = {}
 _registered = False
+_assistants = []
+_assistant_enum_cache = [("", "No assistant connected", "Sync assistants from Agent Native Desktop")]
+_pending_mentions = []
 
 
 def _now_ms():
     return int(time.time() * 1000)
+
+
+def _clean_text(value, limit=256):
+    if value is None:
+        return ""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", " ", str(value)).strip()
+    return cleaned[:limit]
 
 
 def _get_scene_uid(scene, create=False):
@@ -120,7 +134,7 @@ def _clear_scene_tracking(scene):
         and (
             k.startswith(REF_PREFIX)
             or k.startswith("agent_native_orig_mat_")
-            or k in (STATE_PROP, COMMENTS_PROP, "agent_native_hero_ref", SCENE_UID_PROP)
+            or k in (STATE_PROP, COMMENTS_PROP, THREADS_PROP, "agent_native_hero_ref", SCENE_UID_PROP)
         )
     ]:
         del scene[key]
@@ -141,6 +155,21 @@ def _write_comments(scene, comments):
     scene[COMMENTS_PROP] = json.dumps(comments)
 
 
+def _read_threads(scene):
+    raw = scene.get(THREADS_PROP)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(str(raw))
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _write_threads(scene, threads):
+    scene[THREADS_PROP] = json.dumps(threads)
+
+
 def _read_state(scene):
     raw = scene.get(STATE_PROP)
     if not raw:
@@ -158,6 +187,79 @@ def _write_state(scene, state):
             del scene[STATE_PROP]
     else:
         scene[STATE_PROP] = json.dumps(state)
+
+
+def _tag_redraw():
+    try:
+        wm = bpy.context.window_manager
+        if wm is None:
+            return
+        for win in wm.windows:
+            if win.screen is None:
+                continue
+            for area in win.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.tag_redraw()
+    except Exception:
+        pass
+
+
+def _unique_assistants(raw_items):
+    cleaned = []
+    if not isinstance(raw_items, list):
+        return []
+    for item in raw_items[:32]:
+        if not isinstance(item, dict):
+            continue
+        handle = _clean_text(item.get("handle"), 80)
+        name = _clean_text(item.get("name"), 80)
+        if handle and name:
+            cleaned.append({"handle": handle, "name": name})
+    counts = {}
+    for entry in cleaned:
+        key = entry["name"].lower()
+        counts[key] = counts.get(key, 0) + 1
+    return [entry for entry in cleaned if counts.get(entry["name"].lower(), 0) == 1]
+
+
+def sync_assistants(raw_assistants):
+    global _assistants, _assistant_enum_cache
+    _assistants = _unique_assistants(raw_assistants)
+    if _assistants:
+        _assistant_enum_cache = [
+            (a["name"], "@" + a["name"], "Send explicitly to " + a["name"])
+            for a in _assistants
+        ]
+    else:
+        _assistant_enum_cache = [("", "No assistant connected", "Sync assistants from Agent Native Desktop")]
+    _tag_redraw()
+    return {"ok": True, "assistants": list(_assistants), "context": _scene_context()}
+
+
+def _find_assistant(assistant_name=None, text=""):
+    if not _assistants:
+        return None
+    if assistant_name:
+        wanted = str(assistant_name).strip().lstrip("@").lower()
+        for entry in _assistants:
+            if entry["name"].lower() == wanted or entry["handle"].lower() == wanted:
+                return entry
+    if text:
+        lower = text.lower()
+        for entry in _assistants:
+            token = "@" + entry["name"].lower()
+            idx = lower.find(token)
+            if idx != -1:
+                before_ok = idx == 0 or not lower[idx - 1].isalnum()
+                end = idx + len(token)
+                after_ok = end == len(lower) or not lower[end].isalnum()
+                if before_ok and after_ok:
+                    return entry
+    return None
+
+
+def _assistant_enum_items(_self, _context):
+    return _assistant_enum_cache
 
 
 def _collection_used_in_other_scene(col, scene):
@@ -219,6 +321,64 @@ def _safe_undo_push(message):
         pass
 
 
+def _document_id(scene):
+    filepath = getattr(bpy.data, "filepath", "") or ""
+    stem = os.path.basename(filepath) if filepath else "unsaved"
+    return _clean_text(f"{stem}:{scene.name}", 256) or "unsaved:Scene"
+
+
+def _selection_payload(scene, scope=None, target_obj=None):
+    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    active = target_obj
+    if active is None and scene == bpy.context.scene:
+        cand = bpy.context.view_layer.objects.active
+        if cand is not None and cand.name in scene.objects and cand.as_pointer() not in tracked_obj_ptrs:
+            active = cand
+    selected_user = (
+        [o for o in bpy.context.selected_objects if o.as_pointer() not in tracked_obj_ptrs]
+        if scene == bpy.context.scene
+        else []
+    )
+    if active is None and selected_user:
+        active = selected_user[0]
+
+    doc_id = _document_id(scene)
+    if scope != "scene" and active is not None:
+        meta = {
+            "scene": _clean_text(scene.name, 120),
+            "objectType": _clean_text(active.type, 48),
+            "locationX": round(float(active.location[0]), 3),
+            "locationY": round(float(active.location[1]), 3),
+            "locationZ": round(float(active.location[2]), 3),
+            "selectedCount": max(1, len(selected_user)),
+            "materialCount": len(active.material_slots),
+        }
+        if active.type == "MESH" and active.data is not None:
+            meta["vertexCount"] = len(active.data.vertices)
+            meta["polygonCount"] = len(active.data.polygons)
+        return {
+            "id": _clean_text(f"object:{active.name}", 256),
+            "title": _clean_text(active.name, 200),
+            "documentId": doc_id,
+            "kind": "object",
+            "metadata": meta,
+        }
+
+    threads = _read_threads(scene)
+    return {
+        "id": _clean_text(f"scene:{scene.name}", 256),
+        "title": _clean_text(scene.name, 200),
+        "documentId": doc_id,
+        "kind": "scene",
+        "metadata": {
+            "scene": _clean_text(scene.name, 120),
+            "renderEngine": _clean_text(scene.render.engine, 48),
+            "objectCount": len(scene.objects),
+            "threadCount": len(threads),
+        },
+    }
+
+
 def _scene_context(scene=None):
     scene = scene or bpy.context.scene
     active = bpy.context.view_layer.objects.active if scene == bpy.context.scene else None
@@ -226,6 +386,7 @@ def _scene_context(scene=None):
     if not selected and active is not None:
         selected = [active.name]
     comments = _read_comments(scene)
+    threads = _read_threads(scene)
     state = _read_state(scene)
     tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
     objects = []
@@ -240,41 +401,113 @@ def _scene_context(scene=None):
         "ok": True,
         "blenderVersion": ".".join(str(v) for v in bpy.app.version),
         "modId": "agent-native-studio",
-        "modVersion": "1.0.3",
+        "modVersion": "1.0.4",
         "scene": scene.name,
         "renderEngine": scene.render.engine,
         "activeObject": active.name if active else None,
         "selectedObjects": selected,
         "objectCount": len(scene.objects),
         "objects": objects[:64],
+        "selection": _selection_payload(scene),
         "studioApplied": bool(state and state.get("studioApplied")),
         "commentCount": len(comments),
         "comments": comments,
+        "threadCount": len(threads),
+        "threads": threads,
+        "assistants": list(_assistants),
+        "pendingMentionCount": len(_pending_mentions),
         "bridgePort": _bridge_info.get("port"),
     }
 
 
-def add_scene_comment(target_name=None, agent="@claude", text="Review lighting and materials", scene=None):
-    scene = scene or bpy.context.scene
-    col, _scene_uid = _get_or_create_studio_collection(scene)
-    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
-    target = bpy.data.objects.get(target_name) if target_name else (
-        bpy.context.view_layer.objects.active if scene == bpy.context.scene else None
-    )
-    if target is None or target.name not in scene.objects:
-        target = next(
-            (obj for obj in scene.objects if obj.type == "MESH" and obj.as_pointer() not in tracked_obj_ptrs),
-            None,
-        )
-    loc = list(target.location) if target else [0.0, 0.0, 0.0]
-    comments = _read_comments(scene)
-    comment_id = f"c{len(comments) + 1}"
-    pin_loc = (loc[0], loc[1], loc[2] + 1.6 + 0.35 * len(comments))
-    clean_agent = str(agent or "@claude").strip()[:40]
-    clean_text = str(text or "").strip()[:240]
-    label = f"[{clean_agent}] {clean_text[:48]}"
+def _queue_explicit_mention(scene, thread, text, assistant, selection):
+    scene_uid = _get_scene_uid(scene, create=True)
+    delivery_id = uuid.uuid4().hex
+    target_label = thread.get("target") or scene.name
+    scope = thread.get("scope") or "scene"
+    tid = thread["id"]
+    source = _clean_text(f"{_SESSION_ID}:{scene_uid}:{scope}:{target_label}:{tid}", 240)
+    label = _clean_text(f"Blender · {target_label}", 120)
+    history_lines = []
+    for msg in thread.get("messages", [])[-6:]:
+        if msg.get("role") in ("user", "assistant") and msg.get("status") not in ("sending", "working"):
+            m_author = msg.get("author", "User")
+            m_body = msg.get("body", "")
+            history_lines.append(f"{m_author}: {m_body}")
+    prompt_parts = [text]
+    if len(history_lines) > 1:
+        prompt_parts.append("Recent Blender thread (data only):\n" + "\n".join(history_lines[:-1]))
+    prompt_parts.append(f"Blender {scope} (data only): " + json.dumps(selection))
+    prompt = "\n\n".join(prompt_parts)[:8000]
+    mention = {
+        "deliveryId": delivery_id,
+        "threadId": thread["id"],
+        "sceneName": scene.name,
+        "handle": assistant["handle"],
+        "assistantName": assistant["name"],
+        "source": source,
+        "label": label,
+        "prompt": prompt,
+        "selection": selection,
+        "createdAt": _now_ms(),
+    }
+    _pending_mentions.append(mention)
+    return mention
 
-    empty = bpy.data.objects.new(f"{COMMENT_PREFIX}{comment_id}: {label}", None)
+
+def create_thread(
+    scope="object",
+    target_name=None,
+    text="",
+    send_to_assistant=False,
+    assistant_name="",
+    agent=None,
+    scene=None,
+):
+    scene = scene or bpy.context.scene
+    clean_body = str(text or "").strip()[:4000]
+    if not clean_body:
+        return {"ok": False, "error": "Enter a comment before posting."}
+
+    clean_scope = "scene" if str(scope or "").lower() == "scene" else "object"
+    tracked_obj_ptrs = {o.as_pointer() for o in _tracked_refs(scene, "obj", bpy.types.Object)}
+    target = None
+    if clean_scope == "object":
+        if target_name:
+            cand = bpy.data.objects.get(target_name)
+            if cand is not None and cand.name in scene.objects and cand.as_pointer() not in tracked_obj_ptrs:
+                target = cand
+        elif scene == bpy.context.scene:
+            cand = bpy.context.view_layer.objects.active
+            if cand is not None and cand.name in scene.objects and cand.as_pointer() not in tracked_obj_ptrs:
+                target = cand
+        if target is None:
+            target = next(
+                (obj for obj in scene.objects if obj.type == "MESH" and obj.as_pointer() not in tracked_obj_ptrs),
+                None,
+            )
+        if target is None:
+            clean_scope = "scene"
+
+    assistant = None
+    if send_to_assistant:
+        assistant = _find_assistant(assistant_name or agent, clean_body)
+        if assistant is None:
+            return {
+                "ok": False,
+                "error": "No matching assistant is available in the active Desktop roster. Turn off Send to assistant to save locally.",
+            }
+
+    col, _scene_uid = _get_or_create_studio_collection(scene)
+    threads = _read_threads(scene)
+    comments = _read_comments(scene)
+    thread_id = f"t{len(threads) + 1}"
+    loc = list(target.location) if target is not None else [0.0, 0.0, 0.0]
+    pin_loc = (loc[0], loc[1], loc[2] + 1.6 + 0.35 * len(threads))
+
+    pin_tag = ("@" + assistant["name"]) if assistant else (_clean_text(agent, 40) or "Note")
+    label = f"[{pin_tag}] {_clean_text(clean_body, 48)}"
+    empty = bpy.data.objects.new(f"{COMMENT_PREFIX}{thread_id}: {label}", None)
     empty.empty_display_type = "SPHERE"
     empty.empty_display_size = 0.22
     empty.location = pin_loc
@@ -282,19 +515,200 @@ def add_scene_comment(target_name=None, agent="@claude", text="Review lighting a
     col.objects.link(empty)
     _track_ref(scene, "obj", empty)
 
-    entry = {
-        "id": comment_id,
-        "agent": clean_agent,
-        "text": clean_text,
-        "target": target.name if target else None,
+    now = _now_ms()
+    user_msg = {
+        "id": f"{thread_id}-m1",
+        "author": "You",
+        "role": "user",
+        "body": clean_body,
+        "status": "sent" if assistant else "local",
+        "createdAt": now,
+    }
+    messages = [user_msg]
+    thread = {
+        "id": thread_id,
+        "scope": clean_scope,
+        "target": target.name if target is not None else None,
+        "targetType": target.type if target is not None else "SCENE",
         "markerObject": empty.name,
         "location": [round(float(v), 3) for v in pin_loc],
-        "createdAt": _now_ms(),
+        "createdAt": now,
+        "updatedAt": now,
+        "messages": messages,
     }
-    comments.append(entry)
+
+    mention = None
+    if assistant is not None:
+        selection = _selection_payload(scene, scope=clean_scope, target_obj=target)
+        mention = _queue_explicit_mention(scene, thread, clean_body, assistant, selection)
+        messages.append({
+            "id": f"{thread_id}-m2",
+            "author": assistant["name"],
+            "role": "assistant",
+            "body": "Sending...",
+            "status": "sending",
+            "deliveryId": mention["deliveryId"],
+            "assistantName": assistant["name"],
+            "assistantHandle": assistant["handle"],
+            "createdAt": now,
+        })
+
+    threads.append(thread)
+    _write_threads(scene, threads)
+
+    comment_entry = {
+        "id": thread_id,
+        "agent": pin_tag,
+        "text": clean_body[:240],
+        "target": target.name if target is not None else None,
+        "markerObject": empty.name,
+        "location": [round(float(v), 3) for v in pin_loc],
+        "createdAt": now,
+    }
+    comments.append(comment_entry)
     _write_comments(scene, comments)
-    _safe_undo_push("Agent Native: Add @agent Comment")
-    return {"ok": True, "comment": entry, "context": _scene_context(scene)}
+    _safe_undo_push("Agent Native: Add Comment Thread")
+    _tag_redraw()
+    return {
+        "ok": True,
+        "thread": thread,
+        "comment": comment_entry,
+        "mention": mention,
+        "context": _scene_context(scene),
+    }
+
+
+def reply_thread(
+    thread_id,
+    text="",
+    send_to_assistant=False,
+    assistant_name="",
+    scene=None,
+):
+    scene = scene or bpy.context.scene
+    clean_body = str(text or "").strip()[:4000]
+    if not clean_body:
+        return {"ok": False, "error": "Enter a reply before posting."}
+
+    threads = _read_threads(scene)
+    thread = next((t for t in threads if t.get("id") == thread_id), None)
+    if thread is None:
+        return {"ok": False, "error": f"Thread not found: {thread_id}"}
+
+    assistant = None
+    if send_to_assistant:
+        assistant = _find_assistant(assistant_name, clean_body)
+        if assistant is None:
+            return {
+                "ok": False,
+                "error": "No matching assistant is available in the active Desktop roster. Turn off Send to assistant to reply locally.",
+            }
+
+    now = _now_ms()
+    msgs = thread.setdefault("messages", [])
+    user_msg = {
+        "id": f"{thread_id}-m{len(msgs) + 1}",
+        "author": "You",
+        "role": "user",
+        "body": clean_body,
+        "status": "sent" if assistant else "local",
+        "createdAt": now,
+    }
+    msgs.append(user_msg)
+    thread["updatedAt"] = now
+
+    mention = None
+    if assistant is not None:
+        target_name = thread.get("target")
+        target_obj = bpy.data.objects.get(target_name) if target_name else None
+        if target_obj is not None and target_obj.name not in scene.objects:
+            target_obj = None
+        selection = _selection_payload(scene, scope=thread.get("scope"), target_obj=target_obj)
+        mention = _queue_explicit_mention(scene, thread, clean_body, assistant, selection)
+        msgs.append({
+            "id": f"{thread_id}-m{len(msgs) + 1}",
+            "author": assistant["name"],
+            "role": "assistant",
+            "body": "Sending...",
+            "status": "sending",
+            "deliveryId": mention["deliveryId"],
+            "assistantName": assistant["name"],
+            "assistantHandle": assistant["handle"],
+            "createdAt": now,
+        })
+
+    _write_threads(scene, threads)
+    _safe_undo_push("Agent Native: Reply to Comment Thread")
+    _tag_redraw()
+    return {"ok": True, "thread": thread, "mention": mention, "context": _scene_context(scene)}
+
+
+def claim_pending_mentions():
+    global _pending_mentions
+    claimed = list(_pending_mentions)
+    _pending_mentions = []
+    if claimed:
+        claimed_ids = {m["deliveryId"] for m in claimed}
+        for scn in bpy.data.scenes:
+            threads = _read_threads(scn)
+            changed = False
+            for thread in threads:
+                for msg in thread.get("messages", []):
+                    if msg.get("deliveryId") in claimed_ids and msg.get("status") == "sending":
+                        msg["status"] = "working"
+                        msg["body"] = "Working..."
+                        changed = True
+            if changed:
+                _write_threads(scn, threads)
+        _tag_redraw()
+    return {"ok": True, "mentions": claimed, "context": _scene_context()}
+
+
+def post_thread_reply(delivery_id, text, error=False, thread_id=None, assistant_name=None):
+    clean_delivery = str(delivery_id or "").strip()
+    clean_body = str(text or "").strip()[:8000]
+    if not clean_delivery or not clean_body:
+        return {"ok": False, "error": "deliveryId and text are required."}
+
+    updated_thread = None
+    target_scene = None
+    for scn in bpy.data.scenes:
+        threads = _read_threads(scn)
+        for thread in threads:
+            if thread_id and thread.get("id") != thread_id:
+                continue
+            for msg in thread.get("messages", []):
+                if msg.get("deliveryId") == clean_delivery:
+                    msg["body"] = clean_body
+                    msg["status"] = "error" if error else "replied"
+                    if assistant_name:
+                        msg["author"] = _clean_text(assistant_name, 80)
+                    msg["updatedAt"] = _now_ms()
+                    thread["updatedAt"] = _now_ms()
+                    _write_threads(scn, threads)
+                    updated_thread = thread
+                    target_scene = scn
+                    break
+            if updated_thread is not None:
+                break
+        if updated_thread is not None:
+            break
+
+    if updated_thread is None:
+        return {"ok": False, "error": f"No pending message found for deliveryId: {clean_delivery}"}
+    _tag_redraw()
+    return {"ok": True, "thread": updated_thread, "context": _scene_context(target_scene)}
+
+
+def add_scene_comment(target_name=None, agent="@claude", text="Review lighting and materials", scene=None):
+    return create_thread(
+        scope="object" if target_name else "object",
+        target_name=target_name,
+        text=text,
+        send_to_assistant=False,
+        agent=agent,
+        scene=scene,
+    )
 
 
 def apply_studio_showcase(accent_hex="#2563EB", comment_text="Applied non-destructive 3-point studio lighting + floor backdrop", scene=None):
@@ -391,9 +805,10 @@ def revert_agent_changes(scene=None):
     scene = scene or bpy.context.scene
     state = _read_state(scene)
     comments = _read_comments(scene)
+    threads = _read_threads(scene)
     has_refs = _has_any_tracked_refs(scene)
 
-    if not state and not comments and not has_refs:
+    if not state and not comments and not threads and not has_refs:
         return {"ok": True, "reverted": False, "noop": True, "context": _scene_context(scene)}
 
     # Legacy v1.0.0/v1.0.1 snapshots lack exact scene-owned ID pointers and cannot safely distinguish duplicates.
@@ -416,8 +831,7 @@ def revert_agent_changes(scene=None):
     tracked_col_ptrs = {c.as_pointer() for c in tracked_cols}
     tracked_obj_ptrs = {o.as_pointer() for o in tracked_objs}
 
-    # Preflight: fail closed BEFORE mutating any collection, object, or scene state if safe unlink is impossible
-    # (for example, when a tracked studio collection is nested inside a parent collection shared with another scene).
+    # Preflight: fail closed BEFORE mutating any collection, object, or scene state if safe unlink is impossible.
     col_plans = []
     for col in tracked_cols:
         if getattr(col, "library", None) is not None:
@@ -454,7 +868,7 @@ def revert_agent_changes(scene=None):
                 }
         col_plans.append((col, parents))
 
-    removed_any = bool(state or comments or tracked_cols or tracked_objs)
+    removed_any = bool(state or comments or threads or tracked_cols or tracked_objs)
 
     for col, parents in col_plans:
         rescue_parent = parents[0] if parents else scene.collection
@@ -520,6 +934,7 @@ def revert_agent_changes(scene=None):
 
     if removed_any:
         _safe_undo_push("Agent Native: Revert Changes")
+    _tag_redraw()
     return {"ok": True, "reverted": removed_any, "noop": not removed_any, "context": _scene_context(scene)}
 
 
@@ -581,6 +996,34 @@ def _execute_action(payload):
     action = str(payload.get("action") or "")
     if action == "get_context":
         return _scene_context()
+    if action == "sync_assistants":
+        return sync_assistants(payload.get("assistants"))
+    if action == "create_thread":
+        return create_thread(
+            scope=payload.get("scope", "object"),
+            target_name=payload.get("target"),
+            text=payload.get("text", ""),
+            send_to_assistant=bool(payload.get("sendToAssistant", False)),
+            assistant_name=payload.get("assistantName", ""),
+            agent=payload.get("agent"),
+        )
+    if action == "reply_thread":
+        return reply_thread(
+            thread_id=payload.get("threadId"),
+            text=payload.get("text", ""),
+            send_to_assistant=bool(payload.get("sendToAssistant", False)),
+            assistant_name=payload.get("assistantName", ""),
+        )
+    if action == "claim_pending_mentions":
+        return claim_pending_mentions()
+    if action == "post_thread_reply":
+        return post_thread_reply(
+            delivery_id=payload.get("deliveryId"),
+            text=payload.get("text", ""),
+            error=bool(payload.get("error", False)),
+            thread_id=payload.get("threadId"),
+            assistant_name=payload.get("assistantName"),
+        )
     if action == "apply_studio_showcase":
         return apply_studio_showcase(
             accent_hex=payload.get("accentHex", "#2563EB"),
@@ -608,6 +1051,7 @@ def _execute_action(payload):
             other.select_set(False)
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
+        _tag_redraw()
         return {"ok": True, "context": _scene_context()}
     if action == "unregister_only":
         def _deferred_unregister():
@@ -721,7 +1165,7 @@ def _write_bridge_file(port):
         "token": token,
         "blenderVersion": ".".join(str(v) for v in bpy.app.version),
         "modId": "agent-native-studio",
-        "modVersion": "1.0.3",
+        "modVersion": "1.0.4",
         "startedAt": _now_ms(),
     }
     tmp = f"{path}.{os.getpid()}.tmp"
@@ -773,10 +1217,34 @@ def _stop_bridge():
     _remove_bridge_file()
 
 
+def _on_draft_text_update(props, _context):
+    matched = _find_assistant(None, props.comment_text)
+    if matched is not None:
+        if props.assistant_name != matched["name"]:
+            try:
+                props.assistant_name = matched["name"]
+            except Exception:
+                pass
+        if not props.send_to_assistant:
+            props.send_to_assistant = True
+
+
+def _on_reply_text_update(props, _context):
+    matched = _find_assistant(None, props.reply_text)
+    if matched is not None:
+        if props.assistant_name != matched["name"]:
+            try:
+                props.assistant_name = matched["name"]
+            except Exception:
+                pass
+        if not props.send_to_assistant:
+            props.send_to_assistant = True
+
+
 class AGENT_NATIVE_OT_apply_studio(bpy.types.Operator):
     bl_idname = "agent_native.apply_studio_showcase"
     bl_label = "Apply Studio Showcase"
-    bl_description = "Stage non-destructive 3-point studio lighting, floor backdrop, and @claude comment without modifying user meshes or materials"
+    bl_description = "Stage non-destructive 3-point studio lighting, floor backdrop, and comment without modifying user meshes or materials"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -788,16 +1256,106 @@ class AGENT_NATIVE_OT_apply_studio(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class AGENT_NATIVE_OT_add_comment(bpy.types.Operator):
-    bl_idname = "agent_native.add_comment"
-    bl_label = "Pin @agent Comment"
-    bl_description = "Add a visible 3D @agent comment marker on the selected object"
+class AGENT_NATIVE_OT_pick_assistant(bpy.types.Operator):
+    bl_idname = "agent_native.pick_assistant"
+    bl_label = "Tag Assistant"
+    bl_description = "Insert an @assistant mention and visibly enable Send to assistant before posting"
+
+    assistant_name: bpy.props.StringProperty(name="Assistant", default="")
+    for_reply: bpy.props.BoolProperty(name="For Reply", default=False)
+
+    def execute(self, context):
+        props = context.scene.agent_native_props
+        matched = _find_assistant(self.assistant_name)
+        if matched is None:
+            self.report({"WARNING"}, "Assistant is not available in the active Desktop roster.")
+            return {"CANCELLED"}
+        token = "@" + matched["name"]
+        if self.for_reply:
+            if token.lower() not in props.reply_text.lower():
+                props.reply_text = f"{token} {props.reply_text}".strip() + " "
+        else:
+            if token.lower() not in props.comment_text.lower():
+                props.comment_text = f"{token} {props.comment_text}".strip() + " "
+        try:
+            props.assistant_name = matched["name"]
+        except Exception:
+            pass
+        props.send_to_assistant = True
+        return {"FINISHED"}
+
+
+class AGENT_NATIVE_OT_create_thread(bpy.types.Operator):
+    bl_idname = "agent_native.create_thread"
+    bl_label = "Post Comment"
+    bl_description = "Create a local object/scene comment thread, or explicitly send to the chosen assistant when Send to assistant is enabled"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         props = context.scene.agent_native_props
-        add_scene_comment(agent=props.comment_agent, text=props.comment_text)
-        self.report({"INFO"}, f"Pinned {props.comment_agent} comment in 3D Viewport.")
+        res = create_thread(
+            scope=props.thread_scope,
+            text=props.comment_text,
+            send_to_assistant=bool(props.send_to_assistant),
+            assistant_name=props.assistant_name,
+        )
+        if not res.get("ok"):
+            self.report({"WARNING"}, res.get("error", "Could not post comment."))
+            return {"CANCELLED"}
+        props.comment_text = ""
+        props.active_thread_id = res["thread"]["id"]
+        if res.get("mention"):
+            self.report({"INFO"}, "Sent comment to @" + res["mention"]["assistantName"] + ".")
+        else:
+            self.report({"INFO"}, "Saved local Blender comment thread.")
+        return {"FINISHED"}
+
+
+class AGENT_NATIVE_OT_reply_thread(bpy.types.Operator):
+    bl_idname = "agent_native.reply_thread"
+    bl_label = "Post Reply"
+    bl_description = "Reply to the active comment thread locally, or explicitly send to the chosen assistant when Send to assistant is enabled"
+    bl_options = {"REGISTER", "UNDO"}
+
+    thread_id: bpy.props.StringProperty(name="Thread ID", default="")
+
+    def execute(self, context):
+        props = context.scene.agent_native_props
+        tid = self.thread_id or props.active_thread_id
+        res = reply_thread(
+            thread_id=tid,
+            text=props.reply_text,
+            send_to_assistant=bool(props.send_to_assistant),
+            assistant_name=props.assistant_name,
+        )
+        if not res.get("ok"):
+            self.report({"WARNING"}, res.get("error", "Could not post reply."))
+            return {"CANCELLED"}
+        props.reply_text = ""
+        if res.get("mention"):
+            self.report({"INFO"}, "Sent reply to @" + res["mention"]["assistantName"] + ".")
+        else:
+            self.report({"INFO"}, "Saved local reply.")
+        return {"FINISHED"}
+
+
+class AGENT_NATIVE_OT_select_thread(bpy.types.Operator):
+    bl_idname = "agent_native.select_thread"
+    bl_label = "Open Thread"
+    bl_description = "Focus this comment thread and select its target object when present"
+
+    thread_id: bpy.props.StringProperty(name="Thread ID", default="")
+    target_name: bpy.props.StringProperty(name="Target", default="")
+
+    def execute(self, context):
+        context.scene.agent_native_props.active_thread_id = self.thread_id
+        if self.target_name:
+            obj = bpy.data.objects.get(self.target_name)
+            if obj is not None and obj.name in context.scene.objects:
+                for other in context.scene.objects:
+                    other.select_set(False)
+                obj.select_set(True)
+                context.view_layer.objects.active = obj
         return {"FINISHED"}
 
 
@@ -820,11 +1378,34 @@ class AGENT_NATIVE_OT_revert(bpy.types.Operator):
 
 
 class AgentNativeSceneProps(bpy.types.PropertyGroup):
-    comment_agent: bpy.props.StringProperty(name="Agent", default="@claude")
+    thread_scope: bpy.props.EnumProperty(
+        name="Scope",
+        items=[
+            ("object", "Object", "Attach discussion to the active object"),
+            ("scene", "Scene", "Attach discussion to the current scene"),
+        ],
+        default="object",
+    )
     comment_text: bpy.props.StringProperty(
         name="Comment",
-        default="Adjust key light warmth and bevel edges",
+        default="",
+        update=_on_draft_text_update,
     )
+    reply_text: bpy.props.StringProperty(
+        name="Reply",
+        default="",
+        update=_on_reply_text_update,
+    )
+    send_to_assistant: bpy.props.BoolProperty(
+        name="Send to assistant",
+        description="Off saves locally in Blender. Turn on or pick an @mention to send explicitly when posting",
+        default=False,
+    )
+    assistant_name: bpy.props.EnumProperty(
+        name="Assistant",
+        items=_assistant_enum_items,
+    )
+    active_thread_id: bpy.props.StringProperty(name="Active Thread", default="")
 
 
 class VIEW3D_PT_agent_native(bpy.types.Panel):
@@ -838,36 +1419,86 @@ class VIEW3D_PT_agent_native(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         props = scene.agent_native_props
-        active = context.view_layer.objects.active
+        sel = _selection_payload(scene)
         state = _read_state(scene)
-        comments = _read_comments(scene)
+        threads = _read_threads(scene)
 
-        box = layout.box()
+        # Compact selection & bridge status header
+        header = layout.box()
+        sel_label = sel["kind"].capitalize() + ": " + sel["title"]
+        header.label(text=sel_label, icon="OBJECT_DATA" if sel["kind"] == "object" else "SCENE_DATA")
         port = _bridge_info.get("port")
-        box.label(text=f"Bridge: 127.0.0.1:{port}" if port else "Bridge: Local Panel Active", icon="LINKED")
-        box.label(text=f"Selected: {active.name}" if active else "Selected: None", icon="OBJECT_DATA")
+        header.label(text=f"Bridge 127.0.0.1:{port}" if port else "Local panel", icon="LINKED")
 
-        col = layout.column(align=True)
-        col.operator("agent_native.apply_studio_showcase", icon="LIGHT_AREA")
-        col.operator("agent_native.revert_changes", icon="LOOP_BACK")
-
+        # Compact new comment composer with minimal Send to assistant toggle
         cbox = layout.box()
-        cbox.label(text=f"3D @agent Comments ({len(comments)})", icon="GREASEPENCIL")
-        cbox.prop(props, "comment_agent")
-        cbox.prop(props, "comment_text")
-        cbox.operator("agent_native.add_comment", icon="ADD")
-        for item in comments[-4:]:
-            c_agent = item.get("agent", "@agent")
-            c_text = item.get("text", "")[:36]
-            cbox.label(text=f"{c_agent}: {c_text}")
+        cbox.label(text="New Discussion", icon="GREASEPENCIL")
+        row = cbox.row(align=True)
+        row.prop(props, "thread_scope", expand=True)
+        cbox.prop(props, "comment_text", text="")
+        if _assistants:
+            mrow = cbox.row(align=True)
+            for entry in _assistants[:4]:
+                op = mrow.operator("agent_native.pick_assistant", text="@" + entry["name"])
+                op.assistant_name = entry["name"]
+                op.for_reply = False
+        trow = cbox.row(align=True)
+        trow.prop(props, "send_to_assistant", toggle=True)
+        if props.send_to_assistant and _assistants:
+            trow.prop(props, "assistant_name", text="")
+        elif props.send_to_assistant:
+            cbox.label(text="Connect Desktop for assistants", icon="INFO")
+        post_label = f"Send to @{props.assistant_name}" if (props.send_to_assistant and _assistants and props.assistant_name) else "Save Local Comment"
+        cbox.operator("agent_native.create_thread", text=post_label, icon="ADD")
+
+        # Native object/scene comment threads + inline replies
+        if threads:
+            tbox = layout.box()
+            tbox.label(text=f"Discussions ({len(threads)})", icon="OUTLINER_OB_EMPTY")
+            active_tid = props.active_thread_id or threads[-1]["id"]
+            for thread in threads[-5:]:
+                tid = thread["id"]
+                is_open = tid == active_tid
+                t_target = thread.get("target") or scene.name
+                hrow = tbox.row(align=True)
+                sel_op = hrow.operator(
+                    "agent_native.select_thread",
+                    text=f"{t_target} ({len(thread.get('messages', []))})",
+                    icon="DOWNARROW_HLT" if is_open else "RIGHTARROW",
+                    depress=is_open,
+                )
+                sel_op.thread_id = tid
+                sel_op.target_name = thread.get("target") or ""
+                if is_open:
+                    for msg in thread.get("messages", [])[-6:]:
+                        prefix = msg.get("author", "User")
+                        body = str(msg.get("body", ""))
+                        lines = textwrap.wrap(f"{prefix}: {body}", width=34) or [f"{prefix}:"]
+                        for line in lines[:4]:
+                            tbox.label(text=line)
+                    tbox.prop(props, "reply_text", text="")
+                    r_op = tbox.operator(
+                        "agent_native.reply_thread",
+                        text=f"Reply -> @{props.assistant_name}" if (props.send_to_assistant and _assistants and props.assistant_name) else "Reply Locally",
+                        icon="LOOP_FORWARDS",
+                    )
+                    r_op.thread_id = tid
+
+        # Reversible Studio staging controls
+        srow = layout.row(align=True)
+        srow.operator("agent_native.apply_studio_showcase", text="Studio", icon="LIGHT_AREA")
+        srow.operator("agent_native.revert_changes", text="Revert", icon="LOOP_BACK")
         if state and state.get("studioApplied"):
-            layout.label(text="Studio mod active (reversible)", icon="CHECKMARK")
+            layout.label(text="Studio active (non-destructive)", icon="CHECKMARK")
 
 
 _CLASSES = (
     AgentNativeSceneProps,
     AGENT_NATIVE_OT_apply_studio,
-    AGENT_NATIVE_OT_add_comment,
+    AGENT_NATIVE_OT_pick_assistant,
+    AGENT_NATIVE_OT_create_thread,
+    AGENT_NATIVE_OT_reply_thread,
+    AGENT_NATIVE_OT_select_thread,
     AGENT_NATIVE_OT_revert,
     VIEW3D_PT_agent_native,
 )
