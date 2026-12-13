@@ -18,8 +18,16 @@ Follow the launcher's light and dark themes with color-scheme: light dark and
 
 Keep the app local and private. Preview and saved apps have separate storage.
 Restore saved data from localStorage before the first render. Use defaults only
-when no value is stored. Save changes as the user makes them. Reopening the app
-must show the last saved state without a click or a manual load step.
+when no value is stored. Call render() once on startup, outside event handlers,
+to replace HTML placeholders with the restored values. For an existing <output>:
+
+    const output = document.querySelector("output");
+    let value = localStorage.getItem("value") ?? "";
+    function render() { output.textContent = value; }
+    render();
+
+On each edit, save the new state and render again. Check that reopening shows
+the last saved value before the first click.
 Do not deploy, publish or push. Leave Preview and Save to the launcher.
 Only app.json and public/ are included in previews and version history.
 `;
