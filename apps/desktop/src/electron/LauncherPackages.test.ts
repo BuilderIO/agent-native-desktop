@@ -288,3 +288,128 @@ it("rejects unsafe archives and rechecks the digest of cached bytes before mount
     packages.close();
   }
 });
+
+it("retains the previous verified release across clean upgrades, supports rollback, and guards against re-applying rolled-back builds", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>v1' });
+  const v2 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>v2' });
+  const v3 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>v3' });
+  const app = { id: "figcraft", web: pin(v1, "0.19.0") };
+  let now = day;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    async verifyArchive({ readEntryText }) {
+      const html = await readEntryText("index.html");
+      if (!html.includes("figcraft_canvas")) throw new Error("Incompatible archive");
+    },
+  });
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2))
+    .mockResolvedValueOnce(new Response(v3));
+  try {
+    const first = await packages.ensure(app.id, "manual");
+    expect(await packages.status(app.id)).toEqual({ version: "0.19.0", canRollback: false });
+
+    app.web = pin(v2, "0.20.0");
+    now += day;
+    const upgraded = await packages.ensure(app.id, "now");
+    expect(upgraded).toEqual({ url: first.url, version: "0.20.0", checkedAt: now });
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v2");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: true,
+    });
+
+    // Rolling back restores v1 on the exact same origin and skips auto-reapplying v2.
+    const restored = await packages.rollback(app.id);
+    expect(restored).toEqual({ url: first.url, version: "0.19.0", checkedAt: now });
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+      skippedSha256: app.web.sha256,
+    });
+    now += 10 * day;
+    expect(await packages.ensure(app.id, "daily")).toEqual({
+      url: first.url,
+      version: "0.19.0",
+      checkedAt: day * 2,
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+
+    // A newer release (v3) clears the skipped digest and upgrades cleanly, retaining only v1 + v3.
+    app.web = pin(v3, "0.21.0");
+    const newest = await packages.ensure(app.id, "now");
+    expect(newest.version).toBe("0.21.0");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.21.0",
+      previousVersion: "0.19.0",
+      canRollback: true,
+    });
+    const dirEntries = await NodeFSP.readdir(NodePath.join(cache.path, app.id));
+    expect(dirEntries.filter((name) => name.endsWith(".zip")).length).toBe(2);
+  } finally {
+    packages.close();
+  }
+});
+
+it("keeps the working version intact when a new update is incompatible, conflicts during mod replay, or corrupts on disk", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v1' });
+  const incompatible = zip({ "index.html": "<div>renamed canvas</div>" });
+  const conflicting = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v2-conflict' });
+  const app = { id: "photocraft", web: pin(v1, "0.24.5") };
+  let now = day;
+  let shouldConflict = true;
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    async verifyArchive({ readEntryText }) {
+      const html = await readEntryText("index.html");
+      if (!html.includes("photocraft_canvas")) {
+        throw new Error("Incompatible photocraft package: missing #photocraft_canvas");
+      }
+    },
+    async onBeforeUpgrade() {
+      if (shouldConflict) throw new Error("Native mod patch conflict on upgrade");
+    },
+  });
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(incompatible))
+    .mockResolvedValueOnce(new Response(conflicting));
+  try {
+    const first = await packages.ensure(app.id, "manual");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+
+    // 1. Incompatible archive is rejected before activation; v1 stays active.
+    app.web = pin(incompatible, "0.24.6-bad");
+    await expect(packages.ensure(app.id, "now")).rejects.toThrow("missing #photocraft_canvas");
+    expect(packages.version(app.id)).toBe("0.24.5");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+
+    // 2. Conflicting mod/source replay aborts activation; v1 stays active and intact.
+    app.web = pin(conflicting, "0.24.6");
+    await expect(packages.ensure(app.id, "now")).rejects.toThrow("Native mod patch conflict");
+    expect(packages.version(app.id)).toBe("0.24.5");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+
+    // 3. Once conflict is resolved, upgrade succeeds using the staged verified archive; if v2 later corrupts offline, restart falls back to verified v1.
+    shouldConflict = false;
+    const upgraded = await packages.ensure(app.id, "now");
+    expect(upgraded.version).toBe("0.24.6");
+    expect(download).toHaveBeenCalledTimes(3);
+    packages.close();
+
+    await NodeFSP.writeFile(
+      NodePath.join(cache.path, app.id, app.web.sha256 + ".zip"),
+      "corrupted-v2-bytes",
+    );
+    const recovered = await packages.ensure(app.id, "manual");
+    expect(recovered.version).toBe("0.24.5");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+  } finally {
+    packages.close();
+  }
+});

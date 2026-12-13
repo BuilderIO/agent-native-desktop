@@ -11,12 +11,26 @@ class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   { message: Schema.String },
 ) {}
 
+const expectedCanvasIds: Readonly<Record<string, string>> = {
+  figcraft: "figcraft_canvas",
+  photocraft: "photocraft_canvas",
+};
+
 export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")(function* (
   directory: string,
   origin: string,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
-  const packages = createLauncherPackages(directory, origin, artcraftCatalog);
+  const packages = createLauncherPackages(directory, origin, artcraftCatalog, Date.now, {
+    async verifyArchive({ id, readEntryText }) {
+      const canvasId = expectedCanvasIds[id];
+      if (!canvasId) return;
+      const html = await readEntryText("index.html");
+      if (!html.includes(canvasId)) {
+        throw new Error(`Incompatible ${id} package: missing #${canvasId} entry surface.`);
+      }
+    },
+  });
   yield* Effect.addFinalizer(() => Effect.sync(() => packages.close()));
 
   // DesktopIpc verifies the app window and main frame. Also bind the operation to its document.
@@ -47,6 +61,31 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         checkedAt: Schema.Number,
       }),
       handler: ({ id, frequency }, event) => invoke(event, () => packages.ensure(id, frequency)),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.LAUNCHER_STATUS_CHANNEL,
+      payload: Schema.String,
+      result: Schema.Struct({
+        version: Schema.optional(Schema.String),
+        previousVersion: Schema.optional(Schema.String),
+        canRollback: Schema.Boolean,
+        skippedSha256: Schema.optional(Schema.String),
+      }),
+      handler: (id, event) => invoke(event, () => packages.status(id)),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
+      payload: Schema.String,
+      result: Schema.Struct({
+        url: Schema.String,
+        version: Schema.String,
+        checkedAt: Schema.Number,
+      }),
+      handler: (id, event) => invoke(event, () => packages.rollback(id)),
     }),
   );
   yield* ipc.handle(

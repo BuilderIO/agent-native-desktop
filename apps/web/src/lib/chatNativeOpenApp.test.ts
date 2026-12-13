@@ -8,6 +8,7 @@ const entry = (appId: string) => ({ appId, workspaceId: "beta" }) as unknown as 
 const makeDeps = (modalOpen: boolean) => {
   const calls = {
     dismissModal: vi.fn(),
+    releaseEditor: vi.fn(),
     openApp: vi.fn(),
     openAppSettings: vi.fn(),
     closeApp: vi.fn(),
@@ -52,6 +53,18 @@ describe("handleNativeOpenApp", () => {
     handleNativeOpenApp("mail", deps);
     expect(calls.openApp.mock.calls).toEqual([[deps.entries[1]]]);
     expect(calls.dismissModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the launcher editor before showing an app, voice settings or chat", () => {
+    for (const appId of ["mail", "voice-settings", "chat"]) {
+      const { deps, calls } = makeDeps(false);
+      handleNativeOpenApp(appId, deps);
+      expect(calls.releaseEditor).toHaveBeenCalledTimes(1);
+    }
+    const { deps, calls } = makeDeps(false);
+    handleNativeOpenApp("native-settings", deps);
+    handleNativeOpenApp("not-an-app", deps);
+    expect(calls.releaseEditor).not.toHaveBeenCalled();
   });
 
   it("closes the app host for chat and ignores an unknown app id", () => {
