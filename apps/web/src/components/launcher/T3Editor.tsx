@@ -633,7 +633,6 @@ export function T3Editor({
                         <div className="divide-y divide-border/70">
                           {catalog.mods?.map((mod) => (
                             <T3ModCard
-                              showPreview={false}
                               key={mod.name + mod.patch}
                               mod={mod}
                               installed={catalog.installedPatches?.includes(mod.patch) ?? false}
