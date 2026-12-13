@@ -334,14 +334,16 @@ async function verifyWebZipArchive(
   if (roots.length !== 1) {
     issues.push(`Expected 1 root index.html entry, found ${roots.length}.`);
   } else {
+    const { stdout: html } = await execFile("/usr/bin/unzip", ["-p", zipPath, roots[0]!], {
+      maxBuffer: 4 * 1024 * 1024,
+    });
     const expectedCanvas = EXPECTED_CANVAS_IDS[id];
     if (expectedCanvas) {
-      const { stdout: html } = await execFile("/usr/bin/unzip", ["-p", zipPath, roots[0]!], {
-        maxBuffer: 4 * 1024 * 1024,
-      });
       if (!html.includes(expectedCanvas)) {
         issues.push(`Entry ${roots[0]} does not contain expected #${expectedCanvas}.`);
       }
+    } else if (!/<canvas\b[^>]*\bid=["'][^"']+["']/i.test(html)) {
+      issues.push(`Entry ${roots[0]} is missing a <canvas id="..."> anchor.`);
     }
   }
   const hasLicense = entries.some((name) => /(?:^|\/)LICENSE(?:-MIT|-APACHE)?$/i.test(name));

@@ -29,7 +29,8 @@ async function makeRuntimeTarball(
         '  if [ "$1" = "--port" ]; then PORT="$2"; shift 2; continue; fi',
         "  shift",
         "done",
-        `printf 'Pairing URL: http://127.0.0.1:%s/pair#token=${version}\\n' "$PORT"`,
+        'if grep -q "kept-mod" "$(dirname "$0")/client/index.html" 2>/dev/null; then CLIENT_TAG="kept"; else CLIENT_TAG="stock"; fi',
+        `printf 'Pairing URL: http://127.0.0.1:%s/pair#token=${version}-%s\\n' "$PORT" "$CLIENT_TAG"`,
         "trap 'exit 0' TERM INT",
         "while true; do sleep 1; done",
         "",
@@ -182,10 +183,14 @@ it("upgrades cleanly while preserving user data and falls back to the verified p
     expect(host3Offline.activeVersion()).toBe("0.1.16");
     await host3Offline.stop();
 
-    // 4. Validly hashed v3 that crashes on boot cleans up broken runtime and falls back to v2.
+    // 4. Validly hashed v3 that crashes on boot cleans up broken runtime and falls back to v2,
+    // including when opening with a kept custom clientDir.
+    const keptClient = NodePath.join(work.path, "kept-client");
+    await NodeFSP.mkdir(keptClient, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(keptClient, "index.html"), "<!doctype html>kept-mod");
     download.mockResolvedValueOnce(new Response(new Uint8Array(v3Broken.tarball)));
-    const fallbackUrl2 = await host3Crash.open();
-    expect(fallbackUrl2).toContain("#token=0.1.16");
+    const fallbackUrl2 = await host3Crash.open(keptClient);
+    expect(fallbackUrl2).toContain("#token=0.1.16-kept");
     expect(host3Crash.activeVersion()).toBe("0.1.16");
     expect(await NodeFSP.readFile(userSettings, "utf8")).toBe('{"theme":"dark"}');
     expect(await NodeFSP.readFile(userNote, "utf8")).toBe("important user work");
@@ -194,6 +199,60 @@ it("upgrades cleanly while preserving user data and falls back to the verified p
     });
   } finally {
     await Promise.all([host1.stop(), host2.stop(), host3Offline.stop(), host3Crash.stop()]);
+    vi.unstubAllGlobals();
+    platform.mockRestore();
+    architecture.mockRestore();
+  }
+});
+
+it("migrates a legacy 0.2.859 runtime without installed.json on fallback and retains it on clean upgrade", async () => {
+  await using work = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-legacy-"));
+  const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const architecture = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
+  const download = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", download);
+  const root = NodePath.join(work.path, "host");
+  const tarDir = NodePath.join(work.path, "tarballs");
+  await NodeFSP.mkdir(tarDir, { recursive: true });
+  const legacy = await makeRuntimeTarball(tarDir, "0.1.16-nightly.20261212.6106");
+  const stable = await makeRuntimeTarball(tarDir, "0.1.16");
+  const legacyPin = {
+    version: legacy.spec.version,
+    executableHash: legacy.spec.executableHash,
+    clientHash: legacy.spec.clientHash,
+  };
+  const hostLegacy = createT3Host(root, legacy.spec, []);
+  const hostUpgradeOffline = createT3Host(root, stable.spec, [legacyPin]);
+  const hostUpgradeRetry = createT3Host(root, stable.spec, [legacyPin]);
+  try {
+    // Seed a 0.2.859-style install by booting legacy and removing runtime/installed.json.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(legacy.tarball)));
+    expect(await hostLegacy.open()).toContain("#token=0.1.16-nightly.20261212.6106");
+    await hostLegacy.stop();
+    await NodeFSP.rm(NodePath.join(root, "runtime", "installed.json"), { force: true });
+
+    // First upgrade hits HTTP 503 -> verifies legacy pin on disk and falls back cleanly.
+    download.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(await hostUpgradeOffline.open()).toContain("#token=0.1.16-nightly.20261212.6106");
+    expect(hostUpgradeOffline.activeVersion()).toBe("0.1.16-nightly.20261212.6106");
+    await hostUpgradeOffline.stop();
+
+    // Retry succeeds -> records legacy as previous in installed.json and preserves its folder.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(stable.tarball)));
+    expect(await hostUpgradeRetry.open()).toContain("#token=0.1.16");
+    expect(hostUpgradeRetry.activeVersion()).toBe("0.1.16");
+    const installedMeta = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(root, "runtime", "installed.json"), "utf8"),
+    );
+    expect(installedMeta.active.version).toBe("0.1.16");
+    expect(installedMeta.previous.version).toBe("0.1.16-nightly.20261212.6106");
+    expect(
+      (
+        await NodeFSP.lstat(NodePath.join(root, "runtime", "0.1.16-nightly.20261212.6106"))
+      ).isDirectory(),
+    ).toBe(true);
+  } finally {
+    await Promise.all([hostLegacy.stop(), hostUpgradeOffline.stop(), hostUpgradeRetry.stop()]);
     vi.unstubAllGlobals();
     platform.mockRestore();
     architecture.mockRestore();

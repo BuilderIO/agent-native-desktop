@@ -12,6 +12,7 @@ import {
   LAUNCHER_ENSURE_CHANNEL,
   LAUNCHER_REMOVE_CHANNEL,
   LAUNCHER_ROLLBACK_CHANNEL,
+  LAUNCHER_STATUS_CHANNEL,
 } from "./channels.ts";
 import { installLauncherPackages } from "./methods/launcherPackages.ts";
 
@@ -124,12 +125,20 @@ it.effect("keeps package operations bound to the trusted desktop document", () =
         "Untrusted launcher origin",
       );
       assert.include(
+        yield* invoke(LAUNCHER_STATUS_CHANNEL, url, "figcraft"),
+        "Untrusted launcher origin",
+      );
+      assert.include(
         yield* invoke(LAUNCHER_ROLLBACK_CHANNEL, url, "unknown"),
         "Untrusted launcher origin",
       );
     }
     assert.include(
       yield* invoke(LAUNCHER_REMOVE_CHANNEL, "t3code-dev://app/settings", "unknown"),
+      "Unknown launcher package",
+    );
+    assert.include(
+      yield* invoke(LAUNCHER_STATUS_CHANNEL, "t3code-dev://app/settings", "../bad"),
       "Unknown launcher package",
     );
     assert.include(

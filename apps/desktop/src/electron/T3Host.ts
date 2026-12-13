@@ -23,6 +23,12 @@ export interface T3RuntimeSpec extends T3RuntimePin {
 }
 
 export const version = t3Guest.version;
+// Signed 0.2.859 shipped this verified nightly without runtime/installed.json.
+export const legacyT3RuntimePin: T3RuntimePin = {
+  version: "0.1.16-nightly.20261212.6106",
+  executableHash: "c0532e6d0cde76c545d8de978a315c93594b3060a64f28bb18fc637c2642340f",
+  clientHash: "4ae2c9d21585ba2420f235a572edf686e1a9be56af3cf560e98b5437947b041f",
+};
 const host = "127.0.0.1";
 const maxArchiveBytes = 256 * 1024 * 1024;
 const sha256Pattern = /^[a-f0-9]{64}$/;
@@ -368,7 +374,11 @@ async function launch(
   }
 }
 
-export function createT3Host(root: string, spec: T3RuntimeSpec = t3Guest) {
+export function createT3Host(
+  root: string,
+  spec: T3RuntimeSpec = t3Guest,
+  legacyPins: readonly T3RuntimePin[] = [legacyT3RuntimePin],
+) {
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
@@ -387,29 +397,41 @@ export function createT3Host(root: string, spec: T3RuntimeSpec = t3Guest) {
     current = undefined;
     if (running) await running.shutdown();
   }
-  async function findFallbackRuntime(signal: AbortSignal) {
-    const installed = await readInstalledRuntimes(runtimeBase);
-    if (!installed) return undefined;
-    for (const candidate of [installed.active, installed.previous]) {
-      if (!candidate || candidate.version === spec.version) continue;
-      const runtime = await verifyInstalledRuntime(runtimeBase, candidate, signal);
-      if (runtime) return { runtime, pin: candidate };
+  async function findLegacyRuntime(signal: AbortSignal) {
+    for (const pin of legacyPins) {
+      if (pin.version === spec.version) continue;
+      const runtime = await verifyInstalledRuntime(runtimeBase, pin, signal);
+      if (runtime) return { runtime, pin };
     }
     return undefined;
   }
-  async function recordActiveRuntime() {
+  async function findFallbackRuntime(signal: AbortSignal) {
+    const installed = await readInstalledRuntimes(runtimeBase);
+    if (installed) {
+      for (const candidate of [installed.active, installed.previous]) {
+        if (!candidate || candidate.version === spec.version) continue;
+        const runtime = await verifyInstalledRuntime(runtimeBase, candidate, signal);
+        if (runtime) return { runtime, pin: candidate };
+      }
+    }
+    return findLegacyRuntime(signal);
+  }
+  async function recordActiveRuntime(signal: AbortSignal) {
     const existing = await readInstalledRuntimes(runtimeBase);
     const active: T3RuntimePin = {
       version: spec.version,
       executableHash: spec.executableHash,
       clientHash: spec.clientHash,
     };
-    const previous =
+    let previous =
       existing?.active.version && existing.active.version !== spec.version
         ? existing.active
         : existing?.previous && existing.previous.version !== spec.version
           ? existing.previous
           : undefined;
+    if (!previous && !existing) {
+      previous = (await findLegacyRuntime(signal))?.pin;
+    }
     await writeInstalledRuntimes(runtimeBase, {
       active,
       ...(previous ? { previous } : {}),
@@ -440,6 +462,8 @@ export function createT3Host(root: string, spec: T3RuntimeSpec = t3Guest) {
           throw new Error("Expected a built T3 web client.");
         if (current?.alive() && current.clientDir === clientDir) return current.url;
 
+        const existingMeta = await readInstalledRuntimes(runtimeBase);
+        const alreadyVerifiedActive = existingMeta?.active.version === spec.version;
         let runtime: string;
         let runtimeVersion = spec.version;
         let usingFallback = false;
@@ -461,18 +485,22 @@ export function createT3Host(root: string, spec: T3RuntimeSpec = t3Guest) {
         try {
           running = await launch(base, runtime, clientDir, signal);
         } catch (launchError) {
-          if (signal.aborted || usingFallback || clientDir !== undefined) throw launchError;
+          if (signal.aborted || usingFallback || alreadyVerifiedActive) throw launchError;
           const fallback = await findFallbackRuntime(signal);
           if (!fallback) throw launchError;
+          try {
+            running = await launch(base, fallback.runtime, clientDir, signal);
+          } catch {
+            throw launchError;
+          }
           await NodeFSP.rm(runtime, { recursive: true, force: true }).catch(() => {});
           runtimeVersion = fallback.pin.version;
           usingFallback = true;
-          running = await launch(base, fallback.runtime, clientDir, signal);
         }
 
         const active = { ...running, runtimeVersion };
         current = active;
-        if (!usingFallback) await recordActiveRuntime();
+        if (!usingFallback) await recordActiveRuntime(signal);
         void active.ended.then(() =>
           serial(async () => {
             if (current === active) await shutdown();

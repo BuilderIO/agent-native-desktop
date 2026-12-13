@@ -65,6 +65,19 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
+      channel: Channels.LAUNCHER_STATUS_CHANNEL,
+      payload: Schema.String,
+      result: Schema.Struct({
+        version: Schema.optional(Schema.String),
+        previousVersion: Schema.optional(Schema.String),
+        canRollback: Schema.Boolean,
+        skippedSha256: Schema.optional(Schema.String),
+      }),
+      handler: (id, event) => invoke(event, () => packages.status(id)),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
       channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
       payload: Schema.String,
       result: Schema.Struct({

@@ -327,7 +327,7 @@ export function createSourceLauncher(
           : frequency
             ? await updates.setSchedule(frequency)
             : await updates.status();
-      return { ...result, version };
+      return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
     if (action === "catalog") return catalog(mod);
@@ -378,7 +378,7 @@ export function createSourceLauncher(
         case "open":
           await production();
           void updates.onOpen(() => upgrade(true));
-          return { version };
+          return { version: host.activeVersion?.() ?? version };
         case "close":
           await close();
           return {};

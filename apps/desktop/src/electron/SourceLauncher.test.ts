@@ -8,6 +8,7 @@ import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const desktop = vi.hoisted(() => ({
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   stop: vi.fn(async () => {}),
@@ -457,4 +458,20 @@ it("keeps style drafts separate and refuses to apply one to a newly installed re
   } finally {
     await launcher.dispose();
   }
+});
+
+it("reports the host's active fallback runtime version on open and updates", async () => {
+  await using app = await fixture();
+  desktop.activeVersion.mockReturnValue("0.1.16-nightly.20261212.6106");
+  desktop.status.mockResolvedValueOnce({
+    checkedAt: 1,
+    available: null,
+    schedule: "weekly",
+  } as never);
+  expect(await app.handle({ action: "open" })).toEqual({
+    version: "0.1.16-nightly.20261212.6106",
+  });
+  expect(await app.handle({ action: "updates" })).toMatchObject({
+    version: "0.1.16-nightly.20261212.6106",
+  });
 });
