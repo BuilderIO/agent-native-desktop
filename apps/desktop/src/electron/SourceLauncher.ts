@@ -126,6 +126,10 @@ export function createSourceLauncher(
   origin = "t3code://app",
   installedVersion: (id: string) => string | undefined = () => undefined,
   t3Supported = true,
+  openExternal: (url: string) => Promise<void> = async (url) => {
+    const { shell } = await import("electron");
+    await shell.openExternal(url);
+  },
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -460,6 +464,13 @@ export function createSourceLauncher(
           if (action === "export") {
             await store.exportFile(item);
             return {};
+          }
+          if (team.proposalOnly) {
+            // Public contributors send the saved file from their own GitHub account.
+            if (!(await store.exportFile(item))) return {};
+            const location = await team.submit(item);
+            await openExternal(location);
+            return { location, proposal: true };
           }
           return { location: await team.submit(item) };
         }
