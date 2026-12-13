@@ -620,3 +620,328 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     packages.close();
   }
 });
+
+it("coordinates two-phase rollback with kept source editions, surfaces status blockers, and passes packageVersion to resolveEdition", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>stock-0.19.0' });
+  const v2 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>stock-0.20.0' });
+  const app = { id: "figcraft", web: pin(v1, "0.19.0") };
+  let now = day;
+
+  const edition19Dir = NodePath.join(cache.path, "edition-19");
+  const edition20Dir = NodePath.join(cache.path, "edition-20");
+  await NodeFSP.mkdir(edition19Dir, { recursive: true });
+  await NodeFSP.mkdir(edition20Dir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(edition19Dir, "index.html"),
+    '<body><canvas id="figcraft_canvas"></canvas>source-0.19.0</body>',
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(edition20Dir, "index.html"),
+    '<body><canvas id="figcraft_canvas"></canvas>source-0.20.0</body>',
+  );
+
+  let sourceVersion: string | undefined = "0.20.0";
+  let rollbackBlockedReason: string | undefined = "Keep or discard your active source preview.";
+  const events: string[] = [];
+  const resolveCalls: Array<{ id: string; packageVersion: string }> = [];
+
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    inspectStatus: async ({ previousVersion }) => ({
+      sourceVersion,
+      ...(previousVersion && rollbackBlockedReason ? { rollbackBlockedReason } : {}),
+    }),
+    resolveEdition: async (id, packageVersion) => {
+      resolveCalls.push({ id, packageVersion });
+      if (sourceVersion !== packageVersion) return undefined;
+      return sourceVersion === "0.19.0"
+        ? { dir: edition19Dir, id: "ed-19" }
+        : { dir: edition20Dir, id: "ed-20" };
+    },
+    onBeforeRollback: async ({ from, to }) => {
+      events.push(`preflight:${from.version}->${to.version}`);
+      if (rollbackBlockedReason) throw new Error(rollbackBlockedReason);
+      const before = sourceVersion;
+      return {
+        commit: async () => {
+          const meta = JSON.parse(
+            await NodeFSP.readFile(NodePath.join(cache.path, "figcraft", "installed.json"), "utf8"),
+          ) as Record<string, unknown>;
+          expect(meta.version).toBe("0.20.0");
+          expect(meta.pendingRollback).toEqual(to);
+          sourceVersion = to.version;
+          events.push(`commit:${to.version}`);
+        },
+        revert: async () => {
+          sourceVersion = before;
+          events.push(`revert:${before}`);
+        },
+        finalize: async () => {
+          events.push("finalize");
+        },
+      };
+    },
+  });
+
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2));
+
+  try {
+    // Even with no previousVersion, status() still surfaces sourceVersion for mismatch detection.
+    await packages.ensure("figcraft", "manual");
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+      sourceVersion: "0.20.0",
+    });
+
+    app.web = pin(v2, "0.20.0");
+    now += 1_000;
+    const upgraded = await packages.ensure("figcraft", "now");
+    expect(upgraded.version).toBe("0.20.0");
+
+    // 1. When blocked, status() disables canRollback while surfacing previousVersion, sourceVersion, and rollbackBlockedReason.
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: false,
+      sourceVersion: "0.20.0",
+      rollbackBlockedReason: "Keep or discard your active source preview.",
+    });
+    await expect(packages.rollback("figcraft")).rejects.toThrow("active source preview");
+    expect(packages.version("figcraft")).toBe("0.20.0");
+    expect(sourceVersion).toBe("0.20.0");
+
+    // 2. Unblock and execute coordinated two-phase rollback.
+    rollbackBlockedReason = undefined;
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: true,
+      sourceVersion: "0.20.0",
+    });
+    const rolled = await packages.rollback("figcraft");
+    expect(rolled.version).toBe("0.19.0");
+    expect(sourceVersion).toBe("0.19.0");
+    expect(events).toEqual([
+      "preflight:0.20.0->0.19.0",
+      "preflight:0.20.0->0.19.0",
+      "commit:0.19.0",
+      "finalize",
+    ]);
+
+    // 3. serve() passes packageVersion="0.19.0" to resolveEdition and serves the matching 0.19.0 source build.
+    const body = await (await packages.serve(new Request(rolled.url))).text();
+    expect(body).toContain("source-0.19.0");
+    expect(resolveCalls.at(-1)).toEqual({ id: "figcraft", packageVersion: "0.19.0" });
+
+    // 4. Clean stock install (onBeforeRollback returns void) rolls back directly without pendingRollback.
+    app.web = pin(v2, "0.20.0");
+    sourceVersion = undefined;
+    const stockPackages = createLauncherPackages(cache.path, origin, [app], () => now, {
+      onBeforeRollback: () => undefined,
+    });
+    try {
+      _download.mockResolvedValueOnce(new Response(v2));
+      await stockPackages.ensure("figcraft", "now");
+      expect((await stockPackages.rollback("figcraft")).version).toBe("0.19.0");
+      expect(_download).toHaveBeenCalledTimes(3);
+    } finally {
+      stockPackages.close();
+    }
+  } finally {
+    packages.close();
+  }
+});
+
+it("recovers cleanly from mid-commit failures, package write failures, and interrupted restores without losing either edition", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>stock-0.19.0' });
+  const v2 = zip({ "index.html": '<canvas id="figcraft_canvas"></canvas>stock-0.20.0' });
+  const v1Pin = pin(v1, "0.19.0");
+  const v2Pin = pin(v2, "0.20.0");
+  const app = { id: "figcraft", web: v1Pin };
+  let now = day;
+
+  let sourceVersion = "0.20.0";
+  let failCommit = true;
+  let blockFinalWrite = false;
+  let finalizeCount = 0;
+  let revertCount = 0;
+  let reconcileOutcome: "completed" | "reverted" = "reverted";
+  const pkgDir = NodePath.join(cache.path, "figcraft");
+
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    onBeforeRollback: async ({ to }) => {
+      const before = sourceVersion;
+      return {
+        commit: async () => {
+          if (failCommit) throw new Error("Simulated source commit failure");
+          sourceVersion = to.version;
+          if (blockFinalWrite) {
+            // Force Phase 3 writeMetadata() to fail on real disk before package metadata advances.
+            await NodeFSP.chmod(pkgDir, 0o500);
+          }
+        },
+        revert: async () => {
+          revertCount += 1;
+          sourceVersion = before;
+          if (blockFinalWrite) {
+            await NodeFSP.chmod(pkgDir, 0o700);
+          }
+        },
+        finalize: async () => {
+          finalizeCount += 1;
+        },
+      };
+    },
+    reconcileRollback: async () => reconcileOutcome,
+  });
+
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2));
+
+  try {
+    await packages.ensure("figcraft", "manual");
+    app.web = v2Pin;
+    now += 1_000;
+    await packages.ensure("figcraft", "now");
+
+    const metaPath = NodePath.join(cache.path, "figcraft", "installed.json");
+    const v1ZipPath = NodePath.join(cache.path, "figcraft", v1Pin.sha256 + ".zip");
+    const v2ZipPath = NodePath.join(cache.path, "figcraft", v2Pin.sha256 + ".zip");
+
+    // 1. Mid-commit failure leaves both package metadata and source on 0.20.0, clears pendingRollback, and keeps both ZIPs.
+    await expect(packages.rollback("figcraft")).rejects.toThrow("Simulated source commit failure");
+    const afterCommitFail = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(afterCommitFail.version).toBe("0.20.0");
+    expect(afterCommitFail.pendingRollback).toBeUndefined();
+    expect(afterCommitFail.previous).toEqual({ version: "0.19.0", sha256: v1Pin.sha256 });
+    expect(sourceVersion).toBe("0.20.0");
+    expect(finalizeCount).toBe(0);
+    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
+    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
+
+    // 2. Failure on final package writeMetadata AFTER source commit calls revert(), keeps both ZIPs, and leaves both sides on 0.20.0.
+    failCommit = false;
+    blockFinalWrite = true;
+    try {
+      await expect(packages.rollback("figcraft")).rejects.toThrow();
+    } finally {
+      blockFinalWrite = false;
+      await NodeFSP.chmod(pkgDir, 0o700).catch(() => {});
+    }
+    expect(revertCount).toBe(1);
+    expect(finalizeCount).toBe(0);
+    expect(sourceVersion).toBe("0.20.0");
+    const afterFinalFail = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(afterFinalFail.version).toBe("0.20.0");
+    expect(afterFinalFail.pendingRollback).toBeUndefined();
+    expect(afterFinalFail.previous).toEqual({ version: "0.19.0", sha256: v1Pin.sha256 });
+    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
+    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
+
+    // 3. Interrupted restore (crash after writing pendingRollback, before source committed): reconcileRollback="reverted" keeps 0.20.0 + previous 0.19.0 intact.
+    packages.close();
+    await NodeFSP.writeFile(
+      metaPath,
+      JSON.stringify({
+        version: "0.20.0",
+        sha256: v2Pin.sha256,
+        checkedAt: now,
+        previous: { version: "0.19.0", sha256: v1Pin.sha256 },
+        pendingRollback: { version: "0.19.0", sha256: v1Pin.sha256 },
+      }),
+    );
+    reconcileOutcome = "reverted";
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.20.0",
+      previousVersion: "0.19.0",
+      canRollback: true,
+    });
+    const afterRevertedReconcile = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(afterRevertedReconcile.pendingRollback).toBeUndefined();
+    expect(afterRevertedReconcile.version).toBe("0.20.0");
+    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
+    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
+
+    // 4. Interrupted restore (crash AFTER source committed 0.19.0, before package final rename): reconcileRollback="completed" finishes package rollback to 0.19.0.
+    await NodeFSP.writeFile(
+      metaPath,
+      JSON.stringify({
+        version: "0.20.0",
+        sha256: v2Pin.sha256,
+        checkedAt: now,
+        previous: { version: "0.19.0", sha256: v1Pin.sha256 },
+        pendingRollback: { version: "0.19.0", sha256: v1Pin.sha256 },
+      }),
+    );
+    reconcileOutcome = "completed";
+    expect(await packages.status("figcraft")).toEqual({
+      version: "0.19.0",
+      canRollback: false,
+      skippedSha256: v2Pin.sha256,
+    });
+    const afterCompletedReconcile = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(afterCompletedReconcile).toMatchObject({
+      version: "0.19.0",
+      sha256: v1Pin.sha256,
+      skippedSha256: v2Pin.sha256,
+    });
+    expect(afterCompletedReconcile.pendingRollback).toBeUndefined();
+    expect(afterCompletedReconcile.previous).toBeUndefined();
+    await expect(NodeFSP.stat(v2ZipPath)).rejects.toThrow();
+  } finally {
+    packages.close();
+  }
+});
+
+it("propagates inspectStatus failures instead of falling back to stock Restore", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "pkg-inspect-"));
+  const v1 = zip({ "index.html": '<!doctype html><canvas id="figcraft_canvas"></canvas>v1' });
+  const v2 = zip({ "index.html": '<!doctype html><canvas id="figcraft_canvas"></canvas>v2' });
+  const v1Pin = pin(v1, "0.19.0");
+  const v2Pin = pin(v2, "0.20.0");
+  const catalog = [{ id: "figcraft", web: v1Pin }];
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return new Response(new Uint8Array(url === v1Pin.url ? v1 : v2));
+  });
+  try {
+    const dir = NodePath.join(tmp.path, "packages");
+    const setup = createLauncherPackages(dir, origin, catalog, () => 1000);
+    await setup.ensure("figcraft", "weekly");
+    catalog[0] = { id: "figcraft", web: v2Pin };
+    await setup.ensure("figcraft", "now");
+    setup.close();
+
+    const checked = createLauncherPackages(dir, origin, catalog, () => 2000, {
+      inspectStatus: async () => {
+        throw new Error("Corrupted local source state");
+      },
+    });
+    try {
+      await expect(checked.status("figcraft")).rejects.toThrow("Corrupted local source state");
+    } finally {
+      checked.close();
+    }
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});

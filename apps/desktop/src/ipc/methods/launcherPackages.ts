@@ -22,7 +22,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition:
-    | ((id: string) => Promise<{ readonly dir: string; readonly id: string } | undefined>)
+    | ((
+        id: string,
+        packageVersion: string,
+      ) => Promise<{ readonly dir: string; readonly id: string } | undefined>)
     | undefined;
   let beforeEditorUpgrade:
     | ((context: {
@@ -31,9 +34,48 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         readonly to: { readonly version: string; readonly sha256: string };
       }) => Promise<void>)
     | undefined;
+  let beforeEditorRollback:
+    | ((context: {
+        readonly id: string;
+        readonly from: { readonly version: string; readonly sha256: string };
+        readonly to: { readonly version: string; readonly sha256: string };
+      }) => Promise<
+        | {
+            readonly commit: () => Promise<void>;
+            readonly revert?: () => Promise<void>;
+            readonly finalize?: () => Promise<void>;
+          }
+        | undefined
+      >)
+    | undefined;
+  let reconcileEditorRollback:
+    | ((context: {
+        readonly id: string;
+        readonly from: { readonly version: string; readonly sha256: string };
+        readonly to: { readonly version: string; readonly sha256: string };
+      }) => Promise<"completed" | "reverted">)
+    | undefined;
+  let inspectEditorStatus:
+    | ((context: {
+        readonly id: string;
+        readonly version: string;
+        readonly previousVersion?: string;
+      }) => Promise<
+        | {
+            readonly sourceVersion?: string;
+            readonly rollbackBlockedReason?: string;
+          }
+        | undefined
+      >)
+    | undefined;
   const packages = createLauncherPackages(directory, origin, artcraftCatalog, Date.now, {
-    resolveEdition: (id) => resolveEditorEdition?.(id) ?? Promise.resolve(undefined),
+    resolveEdition: (id, packageVersion) =>
+      resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
+    onBeforeRollback: (context) => beforeEditorRollback?.(context) ?? Promise.resolve(undefined),
+    reconcileRollback: (context) =>
+      reconcileEditorRollback?.(context) ?? Promise.resolve("reverted" as const),
+    inspectStatus: (context) => inspectEditorStatus?.(context) ?? Promise.resolve(undefined),
     async verifyArchive({ id, readEntryText }) {
       const canvasId = expectedCanvasIds[id];
       if (!canvasId) return;
@@ -84,6 +126,8 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         previousVersion: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),
+        sourceVersion: Schema.optional(Schema.String),
+        rollbackBlockedReason: Schema.optional(Schema.String),
       }),
       handler: (id, event) => invoke(event, () => packages.status(id)),
     }),
@@ -120,6 +164,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
+    beforeEditorRollback = launcher.beforeEditorRollback;
+    reconcileEditorRollback = launcher.reconcileEditorRollback;
+    inspectEditorStatus = launcher.inspectEditorStatus;
     yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({

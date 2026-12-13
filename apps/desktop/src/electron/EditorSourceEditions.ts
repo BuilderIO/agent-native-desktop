@@ -24,6 +24,7 @@ interface Checkout {
   id: string;
   revision: string;
   basePatchDigest: string;
+  version?: string | undefined;
 }
 
 interface State {
@@ -53,6 +54,7 @@ export interface EditorSourceStatus {
   readonly coldBuild?: boolean;
   readonly lastBuild?: EditorBuildSummary;
   readonly updatePending?: boolean;
+  readonly activeVersion?: string;
   readonly version: string;
   readonly revision: string;
 }
@@ -61,6 +63,18 @@ export interface EditorActiveDist {
   readonly dir: string;
   readonly id: string;
   readonly preview: boolean;
+  readonly version?: string;
+}
+
+export interface EditorPackageRollbackTransaction {
+  readonly commit: () => Promise<void>;
+  readonly revert: () => Promise<void>;
+  readonly finalize: () => Promise<void>;
+}
+
+export interface EditorPackageStatusInfo {
+  readonly sourceVersion?: string;
+  readonly rollbackBlockedReason?: string;
 }
 
 export interface EditorSourceEditionsOptions {
@@ -366,7 +380,8 @@ export function createEditorSourceEditions(
           ref !== undefined &&
           (!/^workspace(?:-[a-zA-Z0-9]{6})?$/.test(ref.id) ||
             !commit.test(ref.revision) ||
-            !/^[a-f0-9]{64}$/.test(ref.basePatchDigest))
+            !/^[a-f0-9]{64}$/.test(ref.basePatchDigest) ||
+            (ref.version !== undefined && (typeof ref.version !== "string" || !ref.version.trim())))
         ) {
           throw new Error(`Invalid local ${spec.name} workspace.`);
         }
@@ -390,7 +405,32 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function publish(old: State | undefined, next: State) {
+    async function cleanupRetired(old: State, next: State) {
+      for (const [ref, saved] of [
+        [old.active, old.saved],
+        [old.prior, old.previous],
+      ] as const) {
+        if (!ref || ref.id === next.active.id || ref.id === next.prior?.id) continue;
+        const retired = checkout(ref);
+        await retired
+          .assertClean(saved)
+          .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
+          .catch(() => undefined);
+      }
+      for (const item of [old.preview, old.saved, old.previous]) {
+        if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id)) {
+          await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
+            () => undefined,
+          );
+        }
+      }
+    }
+
+    async function publish(
+      old: State | undefined,
+      next: State,
+      opts: { readonly deferCleanup?: boolean } = {},
+    ) {
       const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
       try {
@@ -400,25 +440,8 @@ export function createEditorSourceEditions(
         await NodeFSP.rm(stage, { force: true });
         throw error;
       }
-      if (old) {
-        for (const [ref, saved] of [
-          [old.active, old.saved],
-          [old.prior, old.previous],
-        ] as const) {
-          if (!ref || ref.id === next.active.id || ref.id === next.prior?.id) continue;
-          const retired = checkout(ref);
-          await retired
-            .assertClean(saved)
-            .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
-            .catch(() => undefined);
-        }
-        for (const item of [old.preview, old.saved, old.previous]) {
-          if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id)) {
-            await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
-              () => undefined,
-            );
-          }
-        }
+      if (old && !opts.deferCleanup) {
+        await cleanupRetired(old, next);
       }
     }
 
@@ -842,6 +865,7 @@ export function createEditorSourceEditions(
         id: "workspace",
         revision: spec.revision,
         basePatchDigest: base.digest,
+        version: spec.version,
       };
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
       try {
@@ -985,6 +1009,7 @@ export function createEditorSourceEditions(
         id: NodePath.basename(stage),
         revision: spec.revision,
         basePatchDigest: base.digest,
+        version: spec.version,
       };
       let saved: Edition | undefined;
       try {
@@ -1024,6 +1049,138 @@ export function createEditorSourceEditions(
       }
     }
 
+    function checkoutVersion(ref: Checkout): string | undefined {
+      return ref.version ?? (ref.revision === spec.revision ? spec.version : undefined);
+    }
+
+    function hasMatchingPriorCheckout(
+      state: State,
+      fromVersion: string,
+      toVersion: string,
+    ): state is State & { readonly prior: Checkout; readonly previous: Edition } {
+      if (!state.prior || !state.previous) return false;
+      if (state.prior.version) return state.prior.version === toVersion;
+      const activeVer = checkoutVersion(state.active);
+      return state.prior.revision !== state.active.revision && activeVer === fromVersion;
+    }
+
+    function missingPriorMessage(
+      activeVersion: string | undefined,
+      fromVersion: string,
+      toVersion: string,
+    ) {
+      return `Your saved ${spec.name} edits are built for ${activeVersion ?? fromVersion} and have no saved ${toVersion} edition to restore with it. Keep ${fromVersion}, or roll back to stock in Mods before restoring ${toVersion}.`;
+    }
+
+    async function inspectPackageStatus(context: {
+      readonly version: string;
+      readonly previousVersion?: string;
+    }): Promise<EditorPackageStatusInfo | undefined> {
+      const state = await read();
+      if (!state) return undefined;
+      const hasPreview = previewing.has(id) && !!state.preview;
+      const sourceVersion = hasPreview || state.saved ? checkoutVersion(state.active) : undefined;
+      let rollbackBlockedReason: string | undefined;
+      if (context.previousVersion) {
+        if (hasPreview || state.preview) {
+          rollbackBlockedReason =
+            "Keep or discard your active source preview before restoring an earlier version.";
+        } else if (state.saved) {
+          const activeVer = checkoutVersion(state.active);
+          if (activeVer !== context.previousVersion) {
+            const clean = await checkout(state.active)
+              .assertClean(state.saved)
+              .then(
+                () => true,
+                () => false,
+              );
+            if (!clean) {
+              rollbackBlockedReason = `Discard or keep your ${spec.name} draft and clear staged changes before restoring an earlier version.`;
+            } else if (!hasMatchingPriorCheckout(state, context.version, context.previousVersion)) {
+              rollbackBlockedReason = missingPriorMessage(
+                activeVer,
+                context.version,
+                context.previousVersion,
+              );
+            } else {
+              const priorOk = await checkout(state.prior)
+                .assertClean(state.previous)
+                .then(
+                  () => true,
+                  () => false,
+                );
+              if (!priorOk) {
+                rollbackBlockedReason = missingPriorMessage(
+                  activeVer,
+                  context.version,
+                  context.previousVersion,
+                );
+              }
+            }
+          }
+        }
+      }
+      if (!sourceVersion && !rollbackBlockedReason) return undefined;
+      return {
+        ...(sourceVersion ? { sourceVersion } : {}),
+        ...(rollbackBlockedReason ? { rollbackBlockedReason } : {}),
+      };
+    }
+
+    async function preparePackageRollback(context: {
+      readonly fromVersion: string;
+      readonly toVersion: string;
+    }): Promise<EditorPackageRollbackTransaction | undefined> {
+      const state = await read();
+      if (!state || (!state.saved && !state.preview)) return undefined;
+      if (previewing.has(id) || state.preview) {
+        throw new Error(
+          "Keep or discard your active source preview before restoring an earlier version.",
+        );
+      }
+      if (!state.saved) return undefined;
+      await checkout(state.active).assertClean(state.saved);
+      const activeVer = checkoutVersion(state.active);
+      if (activeVer === context.toVersion) return undefined;
+      if (!hasMatchingPriorCheckout(state, context.fromVersion, context.toVersion)) {
+        throw new Error(missingPriorMessage(activeVer, context.fromVersion, context.toVersion));
+      }
+      await checkout(state.prior).assertClean(state.previous);
+      await verify(state.previous);
+      const nextState: State = {
+        active: { ...state.prior, version: context.toVersion },
+        saved: state.previous,
+        skipAutomatic: state.active.revision,
+      };
+      return {
+        commit: () =>
+          serial(id, async () => {
+            await publish(state, nextState, { deferCleanup: true });
+            previewing.delete(id);
+          }),
+        revert: () =>
+          serial(id, async () => {
+            await publish(nextState, state, { deferCleanup: true });
+          }),
+        finalize: () =>
+          serial(id, async () => {
+            await cleanupRetired(state, nextState);
+          }),
+      };
+    }
+
+    async function reconcilePackageRollback(context: {
+      readonly fromVersion: string;
+      readonly toVersion: string;
+    }): Promise<"completed" | "reverted"> {
+      const state = await read().catch(() => undefined);
+      if (!state) return "reverted";
+      const activeVer = checkoutVersion(state.active);
+      if (activeVer === context.toVersion) return "completed";
+      if (!state.prior && state.saved && activeVer !== context.fromVersion) return "completed";
+      return "reverted";
+    }
+
     async function status(): Promise<EditorSourceStatus> {
       const state = await read();
       const prepared = !!state && (await checkout(state.active).prepared());
@@ -1034,6 +1191,7 @@ export function createEditorSourceEditions(
       const job = activeJobs.get(id);
       const lastBuild = lastBuilds.get(id);
       const coldBuild = job ? job.cold : await isColdBuild();
+      const activeVersion = state ? checkoutVersion(state.active) : undefined;
       return {
         prepared,
         saved: !!state?.saved,
@@ -1044,6 +1202,7 @@ export function createEditorSourceEditions(
         coldBuild,
         ...(lastBuild ? { lastBuild } : {}),
         ...(updatePending ? { updatePending: true } : {}),
+        ...(activeVersion ? { activeVersion } : {}),
         version: spec.version,
         revision: spec.revision,
       };
@@ -1052,21 +1211,40 @@ export function createEditorSourceEditions(
     async function activeDist(): Promise<EditorActiveDist | undefined> {
       const state = await read().catch(() => undefined);
       if (!state) return undefined;
+      const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
         const ok = await verify(state.preview).then(
           () => true,
           () => false,
         );
-        if (ok) return { dir: paths.dist(state.preview), id: state.preview.id, preview: true };
+        if (ok) {
+          return {
+            dir: paths.dist(state.preview),
+            id: state.preview.id,
+            preview: true,
+            ...(activeVersion ? { version: activeVersion } : {}),
+          };
+        }
         previewing.delete(id);
       }
-      for (const edition of [state.saved, state.previous]) {
+      const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
+        [state.saved, activeVersion],
+        [state.previous, state.prior ? checkoutVersion(state.prior) : activeVersion],
+      ];
+      for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
         const ok = await verify(edition).then(
           () => true,
           () => false,
         );
-        if (ok) return { dir: paths.dist(edition), id: edition.id, preview: false };
+        if (ok) {
+          return {
+            dir: paths.dist(edition),
+            id: edition.id,
+            preview: false,
+            ...(editionVersion ? { version: editionVersion } : {}),
+          };
+        }
       }
       return undefined;
     }
@@ -1084,6 +1262,9 @@ export function createEditorSourceEditions(
       discard,
       rollback,
       upgrade,
+      inspectPackageStatus,
+      preparePackageRollback,
+      reconcilePackageRollback,
       status,
       activeDist,
     };
@@ -1118,6 +1299,18 @@ export function createEditorSourceEditions(
     rollback: (id: string, failedUpgrade?: string) =>
       serial(id, () => appManager(id).rollback(failedUpgrade)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    inspectPackageStatus: (
+      id: string,
+      context: { readonly version: string; readonly previousVersion?: string },
+    ) => appManager(id).inspectPackageStatus(context),
+    preparePackageRollback: (
+      id: string,
+      context: { readonly fromVersion: string; readonly toVersion: string },
+    ) => serial(id, () => appManager(id).preparePackageRollback(context)),
+    reconcilePackageRollback: (
+      id: string,
+      context: { readonly fromVersion: string; readonly toVersion: string },
+    ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
     status: (id: string) => appManager(id).status(),
     activeDist: (id: string) => appManager(id).activeDist(),
   };
