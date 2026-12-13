@@ -607,7 +607,7 @@ bpy.context = types.SimpleNamespace(
 sys.modules["bpy"] = bpy
 
 api = runpy.run_path(sys.argv[1], run_name="unit_test_only")
-api["sync_assistants"]([{"name": "Fixture", "handle": "fixture-local"}])
+api["sync_assistants"]([{"name": "Fixture", "handle": "fixture-local"}, {"name": "Beta", "handle": "beta-local"}])
 
 # 1. Explicit-only outbound prompt: local-only notes MUST NEVER leak into later sent replies
 t1 = api["create_thread"](scope="object", target_name="Cube", text="LOCAL_ONLY_1", send_to_assistant=False)["thread"]
@@ -632,6 +632,16 @@ assert "Explicit follow-up" in p2
 assert "Explicit synthetic reply" in p2
 assert "Assistant synthetic response" in p2
 assert "LOCAL_ONLY_1" not in p2 and "LOCAL_ONLY_2" not in p2 and "LOCAL_ONLY_3" not in p2
+
+# 1b. Cross-assistant recipient isolation: switching to Beta in the same thread MUST NOT send Fixture history
+r_beta = api["reply_thread"](tid, text="Explicit for Beta", send_to_assistant=True, assistant_name="Beta")
+assert r_beta["ok"]
+p_beta = r_beta["mention"]["prompt"]
+assert "Explicit for Beta" in p_beta
+assert "Explicit synthetic reply" not in p_beta
+assert "Assistant synthetic response" not in p_beta
+assert "Explicit follow-up" not in p_beta
+assert "LOCAL_ONLY_1" not in p_beta and "LOCAL_ONLY_3" not in p_beta
 
 # 2. User-owned threads & markers MUST survive repeated Studio Apply and Revert
 t_scene = api["create_thread"](scope="scene", text="SCENE_NOTE", send_to_assistant=False)["thread"]
