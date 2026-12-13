@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { directory } from "./SourceModStore.ts";
 
 // Only an operator-selected, dedicated bare repository. No URLs, user Git configuration,
-// network transports, checkouts or edits to main. A reviewer merges a proposal separately.
+// network transports or checkouts. Only the separate review command promotes a proposal.
 export function localModCatalog(root: string) {
   async function git(args: string[], input?: string, index?: string) {
     const cwd = await directory(root);
@@ -51,8 +51,7 @@ export function localModCatalog(root: string) {
       throw new Error("Expected a dedicated bare mod catalog.");
   }
 
-  async function submit(branch: string, path: string, content: string) {
-    await verify();
+  async function prepare(path: string, content: string) {
     const main = (await git(["rev-parse", "--verify", "refs/heads/main^{commit}"]))
       .toString()
       .trim();
@@ -69,6 +68,12 @@ export function localModCatalog(root: string) {
     const commit = (await git(["commit-tree", tree, "-p", main, "-m", "Submit T3 mod for review"]))
       .toString()
       .trim();
+    return { main, commit };
+  }
+
+  async function submit(branch: string, path: string, content: string) {
+    await verify();
+    const { commit } = await prepare(path, content);
     const ref = "refs/heads/" + branch;
     // Empty old value means create only, including on a racing retry.
     await git(["update-ref", ref, commit, ""]);
@@ -96,5 +101,12 @@ export function localModCatalog(root: string) {
       });
   }
 
-  return { verify, submit, files, blob: (id: string) => git(["cat-file", "blob", id]) };
+  return {
+    verify,
+    submit,
+    files,
+    prepare,
+    git,
+    blob: (id: string) => git(["cat-file", "blob", id]),
+  };
 }

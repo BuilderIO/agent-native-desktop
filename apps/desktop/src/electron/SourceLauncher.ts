@@ -138,6 +138,7 @@ export function createSourceLauncher(
   const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"), gitDir);
   const base = store.list()[0]!.base;
   let reviewed: SourceMod[] | undefined;
+  let installing: { item: SourceMod; patch: string } | undefined;
   let updating = false;
   let updateError: string | undefined;
   let disposed = false;
@@ -399,8 +400,11 @@ export function createSourceLauncher(
           if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
           if ((await editions.installedPatches([item.patch])).length)
             throw new Error("This mod is already installed.");
+          installing = undefined;
           const expected = await editions.apply(item.patch, true);
           const patch = await editions.diff();
+          if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
+            installing = { item, patch };
           return { patch, matchesMod: patch === expected };
         }
         case "preview": {
@@ -408,6 +412,7 @@ export function createSourceLauncher(
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           if (previewing) await production();
+          if (installing?.patch !== reviewedPatch) installing = undefined;
           const candidate = await editions.preview(reviewedPatch);
           try {
             await load(candidate);
@@ -421,15 +426,19 @@ export function createSourceLauncher(
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
           await editions.save();
+          if (installing) await team.installed(installing.item);
+          installing = undefined;
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
           previewing = false;
           break;
         case "rollback":
           await editions.rollback();
+          installing = undefined;
           await production();
           break;
         case "discard":
           await editions.discard(reviewedPatch);
+          installing = undefined;
           if (previewing) await production();
           break;
         case "pop":
