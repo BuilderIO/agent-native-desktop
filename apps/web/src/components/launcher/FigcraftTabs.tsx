@@ -93,9 +93,10 @@ type FrameProps = {
   url: string;
   unified: boolean;
   appearance: "light" | "dark" | null | undefined;
+  edition?: number;
 };
 
-export function EditorFrame({ photo, name, url, unified, appearance }: FrameProps) {
+export function EditorFrame({ photo, name, url, unified, appearance, edition = 0 }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [load, setLoad] = useState(0);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
@@ -120,6 +121,7 @@ export function EditorFrame({ photo, name, url, unified, appearance }: FrameProp
   return (
     <div className="absolute inset-0 overflow-hidden">
       <iframe
+        key={edition}
         ref={frame}
         title={name}
         data-figcraft-tabs={clipped ? "unified" : undefined}

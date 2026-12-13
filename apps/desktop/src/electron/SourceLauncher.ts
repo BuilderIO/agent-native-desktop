@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
+import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, version } from "./T3Host.ts";
@@ -48,6 +50,61 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
   return result.response === 0 && !owner?.isDestroyed();
 }
 
+async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebContents) {
+  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
+    import("electron"),
+    import("../i18n/messages.ts"),
+  ]);
+  if (owner?.isDestroyed()) return false;
+  const parent = owner && BrowserWindow.fromWebContents(owner);
+  const tools = plan.tools.length
+    ? m(msg("Download {tools} ({size} MB) for this app only."), {
+        tools: plan.tools.join(", "),
+        size: String(Math.ceil(plan.downloadBytes / 1_000_000)),
+      })
+    : "";
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    message: m(msg("Set up {name} for source editing?"), { name: plan.appName }),
+    detail: [
+      tools,
+      plan.checkout
+        ? m(msg("The source checkout and build cache need about 5 GB of free space during setup."))
+        : "",
+      m(msg("Your installed editor stays available if setup fails.")),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    buttons: [m(msg("Set up")), m(msg("Cancel"))],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const result = await (parent
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options));
+  return result.response === 0 && !owner?.isDestroyed();
+}
+
+function resolveBundledEditorDir(
+  kind: "editor-mods" | "editor-defaults",
+  id: string,
+): string | undefined {
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const candidates = [
+    ...(resources ? [NodePath.join(resources, kind, id)] : []),
+    ...(kind === "editor-mods"
+      ? [NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id)]
+      : [NodePath.resolve(import.meta.dirname, "../../prod-resources/editor-defaults", id)]),
+  ];
+  return candidates.find((dir) => {
+    try {
+      return NodeFS.statSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+}
+
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   action: Schema.Literals([
@@ -67,6 +124,14 @@ export const sourceRequest = Schema.Struct({
     "styleSave",
     "styleDiscard",
     "styleEnable",
+    "editorStatus",
+    "editorPrepare",
+    "editorReview",
+    "editorPreview",
+    "editorSave",
+    "editorDiscard",
+    "editorRollback",
+    "editorUpgrade",
     "upgrade",
     "create",
     "open",
@@ -129,6 +194,9 @@ export function createSourceLauncher(
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
+  const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
+  });
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
@@ -310,6 +378,67 @@ export function createSourceLauncher(
           throw new Error("Unknown style action.");
       }
       return styles.status(id, release);
+    }
+    if (action.startsWith("editor")) {
+      if (!id || !editorEditions.supported(id))
+        throw new Error("Source editing is not available for this editor.");
+      async function setupEditor(): Promise<"cancelled" | "failed" | undefined> {
+        let cancelled = false;
+        try {
+          await editorEditions.ensureTools(id!, async (plan) => {
+            const approved = !disposed && (await confirmEditorSetup(plan, owner));
+            cancelled = !approved || disposed;
+            return !cancelled;
+          });
+          return disposed ? "cancelled" : undefined;
+        } catch {
+          return cancelled ? "cancelled" : "failed";
+        }
+      }
+      async function prepareEditorSource() {
+        const setupIssue = await setupEditor();
+        if (setupIssue) return { setupIssue };
+        try {
+          const workspace = await editorEditions.prepare(id!);
+          return disposed ? { setupIssue: "cancelled" as const } : { workspace };
+        } catch {
+          return { setupIssue: "failed" as const };
+        }
+      }
+      switch (action) {
+        case "editorStatus":
+          return editorEditions.status(id);
+        case "editorPrepare":
+          return prepareEditorSource();
+        case "editorReview": {
+          if (await editorEditions.reviewNeedsTools(id)) {
+            const ready = await prepareEditorSource();
+            if (ready.setupIssue) return ready;
+          }
+          return { patch: await editorEditions.diff(id) };
+        }
+        case "editorPreview": {
+          if (!reviewedPatch) throw new Error("Review the changes before building.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return { setupIssue };
+          const built = await editorEditions.preview(id, reviewedPatch);
+          return { ...(await editorEditions.status(id)), editionId: built.editionId };
+        }
+        case "editorSave":
+          return editorEditions.save(id);
+        case "editorDiscard":
+          return editorEditions.discard(id, reviewedPatch);
+        case "editorRollback":
+          return editorEditions.rollback(id);
+        case "editorUpgrade": {
+          const setupIssue = await setupEditor();
+          if (setupIssue) return { setupIssue };
+          await editorEditions.upgrade(id, false);
+          return editorEditions.status(id);
+        }
+        default:
+          throw new Error("Unknown editor source action.");
+      }
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
@@ -506,6 +635,35 @@ export function createSourceLauncher(
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
+    async beforeEditorUpgrade(context: {
+      readonly id: string;
+      readonly from: { readonly version: string; readonly sha256: string };
+      readonly to: { readonly version: string; readonly sha256: string };
+    }) {
+      if (!editorEditions.supported(context.id)) return;
+      const current = await editorEditions.status(context.id);
+      if (!current.prepared && !current.saved) return;
+      if (current.previewing) {
+        throw new Error("Keep or discard your active source preview before updating this editor.");
+      }
+      if (current.version !== context.to.version) {
+        throw new Error(
+          `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,
+        );
+      }
+      await editorEditions.upgrade(context.id, true);
+    },
+    async editorEdition(id: string) {
+      if (editorEditions.supported(id)) {
+        const active = await editorEditions.activeDist(id);
+        if (active) return { dir: active.dir, id: active.id };
+      }
+      const fallback = resolveBundledEditorDir("editor-defaults", id);
+      if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
+        return { dir: fallback, id: "default" };
+      }
+      return undefined;
+    },
     async dispose() {
       disposed = true;
       unsubscribe();

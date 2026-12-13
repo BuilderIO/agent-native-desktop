@@ -35,6 +35,14 @@ type Request = {
     | "styleSave"
     | "styleDiscard"
     | "styleEnable"
+    | "editorStatus"
+    | "editorPrepare"
+    | "editorReview"
+    | "editorPreview"
+    | "editorSave"
+    | "editorDiscard"
+    | "editorRollback"
+    | "editorUpgrade"
     | "upgrade"
     | "create"
     | "open"
@@ -62,6 +70,8 @@ type Request = {
   reviewedUrl?: string;
   id?: string;
   version?: string;
+  revision?: string;
+  editionId?: string;
   enabled?: boolean;
   reviewedCss?: string;
   reviewedDigest?: string;

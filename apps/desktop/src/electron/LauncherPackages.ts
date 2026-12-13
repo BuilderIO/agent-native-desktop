@@ -135,11 +135,48 @@ async function download(directory: string, release: Release, cancel?: AbortSigna
   }
 }
 
+export interface LauncherEditionOverride {
+  readonly dir: string;
+  readonly id: string;
+}
+
+async function readEditionFile(
+  root: string,
+  name: string,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  if (name.includes("\0") || name.includes("\\")) return undefined;
+  const parts = name.split("/");
+  if (parts.some((part) => !part || part === "." || part === "..")) return undefined;
+  const rootStat = await NodeFSP.lstat(root).catch(() => undefined);
+  if (!rootStat?.isDirectory()) return undefined;
+  let current = root;
+  for (let i = 0; i < parts.length; i++) {
+    current = NodePath.join(current, parts[i]!);
+    const info = await NodeFSP.lstat(current).catch(() => undefined);
+    if (!info) return undefined;
+    if (i < parts.length - 1) {
+      if (!info.isDirectory()) return undefined;
+    } else {
+      if (!info.isFile() || info.nlink !== 1 || info.size > maxDownload) return undefined;
+      return Uint8Array.from(await NodeFSP.readFile(current));
+    }
+  }
+  return undefined;
+}
+
 export function createLauncherPackages(
   base: string,
   origin: string,
   catalog: readonly { readonly id: string; readonly web?: Release }[],
   now = Date.now,
+  options?: {
+    readonly resolveEdition?: (id: string) => Promise<LauncherEditionOverride | undefined>;
+    readonly onBeforeUpgrade?: (context: {
+      readonly id: string;
+      readonly from: { readonly version: string; readonly sha256: string };
+      readonly to: { readonly version: string; readonly sha256: string };
+    }) => void | Promise<void>;
+  },
 ) {
   const mounted = new Map<string, Mounted>();
   const pending = new Map<string, Promise<unknown>>();
@@ -227,6 +264,19 @@ export function createLauncherPackages(
         }
         if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
         const next = staged ?? (await download(directory, release));
+        if (current && current !== next && current.sha256 !== sha256 && options?.onBeforeUpgrade) {
+          try {
+            await options.onBeforeUpgrade({
+              id,
+              from: { version: current.version, sha256: current.sha256 },
+              to: { version, sha256 },
+            });
+          } catch (error) {
+            next.zip.close();
+            if (existing && frequency !== "now") return existing;
+            throw error;
+          }
+        }
         const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
         try {
           await NodeFSP.writeFile(temp, JSON.stringify({ version, sha256, checkedAt }), {
@@ -273,6 +323,37 @@ export function createLauncherPackages(
         Option.liftThrowable(decodeURIComponent)(url.pathname.slice(1) || "index.html"),
       );
       if (!name) return new Response(null, { status: 400 });
+      const headers = {
+        "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
+        "Content-Security-Policy": policy,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+        "Permissions-Policy":
+          "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
+      };
+      const injectIndex = (html: string) => {
+        const script =
+          editorStylesScript(origin) +
+          editorThemeScript(url, app, origin) +
+          (figcraftTabsScript(url, app, origin) ?? "") +
+          photoImportScript(url, app, origin);
+        return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
+      };
+      const edition = await options?.resolveEdition?.(id);
+      if (edition) {
+        let data = await readEditionFile(edition.dir, name);
+        if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
+          data = await readEditionFile(edition.dir, name.slice(4));
+        }
+        if (!data) return new Response(null, { status: 404 });
+        const content =
+          request.method === "HEAD"
+            ? null
+            : name === "index.html"
+              ? injectIndex(new TextDecoder("utf-8").decode(data))
+              : data;
+        return new Response(content, { headers });
+      }
       let entry = app.files.get(app.root + name);
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
@@ -285,26 +366,9 @@ export function createLauncherPackages(
           : (NodeStream.Readable.toWeb(
               await app.zip.openReadStreamPromise(entry),
             ) as ReadableStream<Uint8Array>);
-      const script =
-        body &&
-        name === "index.html" &&
-        editorStylesScript(origin) +
-          editorThemeScript(url, app, origin) +
-          (figcraftTabsScript(url, app, origin) ?? "") +
-          photoImportScript(url, app, origin);
-      const content = script
-        ? (await new Response(body).text()).replace(/<\/body>/i, () => script + "</body>")
-        : body;
-      return new Response(content, {
-        headers: {
-          "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
-          "Content-Security-Policy": policy,
-          "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "no-store",
-          "Permissions-Policy":
-            "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
-        },
-      });
+      const content =
+        body && name === "index.html" ? injectIndex(await new Response(body).text()) : body;
+      return new Response(content, { headers });
     },
 
     close() {

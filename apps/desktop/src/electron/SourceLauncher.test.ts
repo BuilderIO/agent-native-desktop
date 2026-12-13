@@ -458,3 +458,25 @@ it("keeps style drafts separate and refuses to apply one to a newly installed re
     await launcher.dispose();
   }
 });
+
+it("exposes editor source status for supported editors and rejects unknown editor ids", async () => {
+  await using app = await fixture();
+  await expect(app.handle({ action: "editorStatus", id: "figcraft" })).resolves.toMatchObject({
+    prepared: false,
+    saved: false,
+    canRollback: false,
+    previewing: false,
+    version: "0.20.0",
+  });
+  await expect(app.handle({ action: "editorStatus", id: "photocraft" })).resolves.toMatchObject({
+    prepared: false,
+    saved: false,
+    canRollback: false,
+    previewing: false,
+    version: "0.24.6",
+  });
+  await expect(app.handle({ action: "editorStatus", id: "unknown-app" })).rejects.toThrow(
+    "Source editing is not available",
+  );
+  await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
+});

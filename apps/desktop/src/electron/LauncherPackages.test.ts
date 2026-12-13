@@ -288,3 +288,81 @@ it("rejects unsafe archives and rechecks the digest of cached bytes before mount
     packages.close();
   }
 });
+
+it("serves verified built source editions with matching MIME types and never falls back to stock index.html", async () => {
+  await using cache = await tempCache();
+  const stock = zip({ "index.html": "<body>stock</body>", "stock.wasm": "stock-wasm" });
+  const app = { id: "figcraft", web: pin(stock, "0.20.0") };
+  const editionDir = NodePath.join(cache.path, "built-edition");
+  await NodeFSP.mkdir(editionDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "index.html"),
+    `<body><canvas id="figcraft_canvas"></canvas>custom-build</body>`,
+  );
+  await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web.js"), "export const v = 1;");
+  await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web_bg.wasm"), "wasm-bytes");
+
+  let active: { dir: string; id: string } | undefined = { dir: editionDir, id: "edition-123456" };
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    resolveEdition: async (id) => (id === "figcraft" ? active : undefined),
+  });
+  using _download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(stock));
+  try {
+    const { url } = await packages.ensure("figcraft", "manual");
+    const html = await packages.serve(new Request(url));
+    expect(html.status).toBe(200);
+    expect(html.headers.get("Content-Type")).toContain("text/html");
+    const htmlText = await html.text();
+    expect(htmlText).toContain("custom-build");
+    expect(htmlText).toContain("<script>");
+    expect(htmlText).not.toContain("stock");
+
+    const js = await packages.serve(new Request(url + "figcraft-web.js"));
+    expect(js.headers.get("Content-Type")).toContain("javascript");
+    expect(await js.text()).toBe("export const v = 1;");
+
+    const wasm = await packages.serve(new Request(url + "figcraft-web_bg.wasm"));
+    expect(wasm.headers.get("Content-Type")).toBe("application/wasm");
+    expect(await wasm.text()).toBe("wasm-bytes");
+
+    // Missing file in active user edition must 404 rather than leaking stock archive entries.
+    expect((await packages.serve(new Request(url + "stock.wasm"))).status).toBe(404);
+    expect((await packages.serve(new Request(url + "../installed.json"))).status).toBe(404);
+
+    // Reverting to stock clears the override and serves the verified stock archive again.
+    active = undefined;
+    expect(await (await packages.serve(new Request(url))).text()).toContain("stock");
+  } finally {
+    packages.close();
+  }
+});
+
+it("blocks package upgrade promotion when onBeforeUpgrade reports a source conflict and keeps the working edition", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": `<body><canvas id="figcraft_canvas"></canvas>v1</body>` });
+  const v2 = zip({ "index.html": `<body><canvas id="figcraft_canvas"></canvas>v2</body>` });
+  const app = { id: "figcraft", web: pin(v1, "0.20.0") };
+  let rejectUpgrade = true;
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    async onBeforeUpgrade() {
+      if (rejectUpgrade) throw new Error("Source mod conflict on upgrade");
+    },
+  });
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2));
+  try {
+    const first = await packages.ensure("figcraft", "manual");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+    app.web = pin(v2, "0.21.0");
+    await expect(packages.ensure("figcraft", "now")).rejects.toThrow("Source mod conflict");
+    expect(packages.version("figcraft")).toBe("0.20.0");
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+    rejectUpgrade = false;
+    await expect(packages.ensure("figcraft", "now")).resolves.toMatchObject({ version: "0.21.0" });
+    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v2");
+  } finally {
+    packages.close();
+  }
+});
