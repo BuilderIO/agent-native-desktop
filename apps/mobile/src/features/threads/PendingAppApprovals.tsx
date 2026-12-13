@@ -18,7 +18,7 @@ import { Button } from "../../components/ui/Button";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 
 export function PendingAppApprovals({
   threadRef,
@@ -160,7 +160,7 @@ function AppApprovalCard({
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const description = describeAppActionApproval(request);
+  const description = describeAppActionApproval(request, useMessages());
   const minutes = Math.max(0, Math.ceil((request.expiresAt - now) / 60_000));
   const submit = async (decision: "approve" | "deny") => {
     if (sending.current || !allowed) return;

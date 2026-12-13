@@ -65,12 +65,15 @@ function toHostedPendingApproval(
 ): HostedPendingApproval {
   const { app, tool, args } = extractToolPayload(request);
   const described = tool
-    ? describeAppActionApproval({
-        app: app || "Agent Native",
-        tool,
-        arguments: args,
-        kind: "desktop_action",
-      })
+    ? describeAppActionApproval(
+        {
+          app: app || "Agent Native",
+          tool,
+          arguments: args,
+          kind: "desktop_action",
+        },
+        m,
+      )
     : null;
 
   const rawTitle = request.title?.trim() ?? "";

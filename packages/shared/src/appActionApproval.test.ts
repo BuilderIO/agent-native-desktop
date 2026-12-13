@@ -2,12 +2,87 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   appActionApprovalHeadline,
   describeAppActionApproval,
+  describeAppTool,
   isMailSend,
+  needsReviewNotice,
   hidesCallText,
   readMailNotice,
   unlistedEvents,
   visibleText,
 } from "./appActionApproval.ts";
+
+describe("Team Chat draft approvals", () => {
+  const first = { to: "Ari, Jr. in #support", text: "Ready?", answering: "Which day?" };
+  const second = { to: "#ops", text: "A".repeat(230) + "\nFinal line.", answering: null };
+  const request = {
+    kind: "desktop_action",
+    app: "team-chat",
+    tool: "send-drafts",
+    arguments: { operation: "send", drafts: [first, second] },
+  } as const;
+
+  it.each(["team-chat", "workspace:slack-2", "slack"])(
+    "pairs every destination and full reply in order for %s",
+    (app) => {
+      const view = describeAppActionApproval({ ...request, app });
+      expect(appActionApprovalHeadline({ ...request, app })).toBe("Send 2 replies");
+      expect(view.headline).toBe("Send 2 replies");
+      expect(view.details).toEqual([
+        { label: "1. To", value: first.to },
+        { label: "1. Answering", value: first.answering },
+        { label: "1. Message", value: first.text },
+        { label: "2. To", value: second.to },
+        { label: "2. Message", value: second.text },
+      ]);
+    },
+  );
+
+  it("keeps the batch count and order when two drafts have the same destination", () => {
+    const batch = {
+      ...request,
+      arguments: { operation: "send", drafts: [first, { ...second, to: first.to }] },
+    };
+    expect(describeAppTool("agent_native_app_call", batch)?.title).toBe(
+      "Team Chat · Send 2 replies",
+    );
+    expect(describeAppActionApproval(batch).details.map(({ value }) => value)).toEqual([
+      first.to,
+      first.answering,
+      first.text,
+      first.to,
+      second.text,
+    ]);
+  });
+
+  it("keeps one reply unnumbered and reveals invisible characters", () => {
+    const view = describeAppActionApproval({
+      ...request,
+      arguments: { operation: "send", drafts: [{ to: "A\u200dB", text: "hi\u202e!" }] },
+    });
+    expect(view.headline).toBe("Send 1 reply");
+    expect(view.details).toEqual([
+      { label: "To", value: "A[U+200D]B" },
+      { label: "Message", value: "hi[U+202E]!" },
+    ]);
+  });
+
+  it("does not present a partial list as the complete send", () => {
+    const unreadable = {
+      ...request,
+      arguments: { operation: "send", drafts: [first, { text: "Missing destination" }] },
+    };
+    expect(describeAppActionApproval(unreadable).details).toEqual([]);
+    expect(needsReviewNotice(unreadable)).toBe(true);
+    expect(needsReviewNotice(request)).toBe(false);
+  });
+
+  it("describes undo separately and leaves other apps alone", () => {
+    const undo = { ...request, arguments: { operation: "undo", draftIds: ["a", "b"] } };
+    expect(appActionApprovalHeadline(undo)).toBe("Undo sending 2 replies");
+    expect(describeAppActionApproval(undo).details).toEqual([]);
+    expect(appActionApprovalHeadline({ ...request, app: "other" })).toBe("Send this item");
+  });
+});
 
 describe("app approval summary privacy", () => {
   it("ignores recipient-like fields inside message bodies and metadata", () => {

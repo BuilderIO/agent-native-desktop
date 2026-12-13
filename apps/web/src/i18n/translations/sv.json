@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, other {Ångra sändning av {count} svar}}",
+  "9971672ad8eb54b3": "{count, plural, other {Skicka {count} svar}}",
+  "5eab71314aec4467": "Till",
+  "27952e294c84580b": "Svar på",
+  "4ffb1ab9efe97b94": "Meddelande",
   "4bcfa3b976a421cf": "Sidochatt",
   "23be753133ae6950": "Tråd",
   "0001ae5846061bb6": "Tråd på {machine}",

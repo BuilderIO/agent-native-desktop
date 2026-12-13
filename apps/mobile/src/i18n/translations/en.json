@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, one {Undo sending {count} reply} other {Undo sending {count} replies}}",
+  "9971672ad8eb54b3": "{count, plural, one {Send {count} reply} other {Send {count} replies}}",
+  "5eab71314aec4467": "To",
+  "27952e294c84580b": "Answering",
+  "4ffb1ab9efe97b94": "Message",
   "4bcfa3b976a421cf": "Side chat",
   "23be753133ae6950": "Thread",
   "0001ae5846061bb6": "Thread on {machine}",

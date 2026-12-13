@@ -1,4 +1,9 @@
 {
+  "cb3005a3a9e110c7": "{count, plural, other {撤回 {count} 条回复}}",
+  "9971672ad8eb54b3": "{count, plural, other {发送 {count} 条回复}}",
+  "5eab71314aec4467": "发送至",
+  "27952e294c84580b": "回复对象",
+  "4ffb1ab9efe97b94": "消息",
   "4bcfa3b976a421cf": "侧聊",
   "23be753133ae6950": "会话",
   "0001ae5846061bb6": "{machine} 上的会话",

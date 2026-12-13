@@ -260,6 +260,72 @@ const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: str
 );
 
 describe("server-owned approval cards", () => {
+  it("shows both Team Chat replies and decides the exact batch once", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const drafts = [
+      { to: "Jordan (direct message)", text: "Can we add coverage?" },
+      { to: "Maya in #customers", text: "We can confirm SSO." },
+    ];
+    const request: PendingAppActionApproval = {
+      ...gate,
+      app: "team-chat",
+      tool: "send-drafts",
+      arguments: { operation: "send", drafts },
+    };
+    await using _screen = await render(
+      wrap(
+        context,
+        <TimelineAppApprovalCard request={request} threadRef={original} onRefresh={() => {}} />,
+      ),
+    );
+    const card = page.getByRole("group", { name: "Send 2 replies" });
+    await expect.element(card).toBeVisible();
+    expect(Array.from(card.element().querySelectorAll("dd"), (row) => row.textContent)).toEqual(
+      drafts.flatMap(({ to, text }) => [to, text]),
+    );
+    expect(serverDecision).not.toHaveBeenCalled();
+    await userEvent.click(card.getByRole("button", { name: "Approve", exact: true }));
+    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
+    expect(serverDecision.mock.calls[0]?.[0]).toMatchObject({
+      input: {
+        app: request.app,
+        tool: request.tool,
+        arguments: request.arguments,
+        decision: "approve",
+      },
+    });
+  });
+
+  it("offers only denial when one Team Chat reply is missing its destination", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const request: PendingAppActionApproval = {
+      ...gate,
+      app: "team-chat",
+      tool: "send-drafts",
+      arguments: {
+        operation: "send",
+        drafts: [{ to: "Jordan", text: "First reply" }, { text: "Second reply" }],
+      },
+    };
+    await using _screen = await render(
+      wrap(
+        context,
+        <TimelineAppApprovalCard request={request} threadRef={original} onRefresh={() => {}} />,
+      ),
+    );
+    const card = page.getByRole("group", { name: "Send 2 replies" });
+    await expect.element(card.getByRole("alert")).toBeVisible();
+    expect(card.getByRole("button", { name: "Approve", exact: true }).query()).toBeNull();
+    expect(card.element().textContent).not.toContain("First reply");
+    await userEvent.click(card.getByRole("button", { name: "Deny", exact: true }));
+    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
+    expect(serverDecision.mock.calls[0]?.[0]).toMatchObject({
+      input: { decision: "deny", arguments: request.arguments },
+    });
+  });
+
   it("keeps technical call data out of the rendered approval", async () => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
