@@ -48,3 +48,7 @@ export const revertCustomAppMod = createEnvironmentRpcCommand(connectionAtomRunt
   label: "custom-apps:revert-mod",
   tag: CUSTOM_APPS_WS_METHODS.customAppsRevertMod,
 });
+export const saveCustomAppMod = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:save-mod",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsSaveMod,
+});

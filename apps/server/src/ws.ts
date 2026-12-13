@@ -2904,6 +2904,7 @@ export const layerWsRpc = (
         [WS_METHODS.customAppsRevert]: ({ appId }) => customApps.revert(appId),
         [WS_METHODS.customAppsPublish]: ({ appId, summary, modTrailer }) =>
           customApps.publish(appId, summary, modTrailer),
+        [WS_METHODS.customAppsSaveMod]: (input) => customApps.saveMod(input),
         [WS_METHODS.customAppsListMods]: ({ appId }) => customApps.listMods(appId),
         [WS_METHODS.customAppsRevertMod]: ({ appId, commitSha }) =>
           customApps.revertMod(appId, commitSha),
