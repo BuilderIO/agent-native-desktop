@@ -55,6 +55,11 @@ export const runEditCommand = (command: EditCommand, platform: string) =>
     const focused = Electron.webContents.getFocusedWebContents();
     const host = strandedHost(focused);
     if (host) {
+      // A mounted guest can still report focus after the composer takes the caret.
+      // Chromium denies scripted paste, so use native paste only with the host frame focused.
+      if (command === "paste" && host.focusedFrame === host.mainFrame) {
+        return Effect.sync(() => host.paste());
+      }
       // WebContents.copy() and its siblings act on the focused frame, which is still the guest's.
       return Effect.tryPromise({
         try: () => host.executeJavaScript(EXEC_COMMAND_SCRIPTS[command], true),
