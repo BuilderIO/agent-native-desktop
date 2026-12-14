@@ -7,11 +7,18 @@ import {
   type ShellAppEntry,
   type WorkspaceAppMode,
 } from "@agent-native/shell";
-import { IconDots, IconLayoutSidebarLeftCollapse, IconRefresh } from "@tabler/icons-react";
+import {
+  IconBrush,
+  IconDots,
+  IconLayoutSidebarLeftCollapse,
+  IconRefresh,
+} from "@tabler/icons-react";
 import { useGT } from "gt-react";
+import { useState } from "react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useMailShortcutMenu } from "./useMailShortcutMenu";
 import { CustomAppMenu } from "../customApps/CustomAppMenu";
+import { AppStyleDialog } from "./AppStyleDialog";
+import { useMailShortcutMenu } from "./useMailShortcutMenu";
 
 /**
  * The app pane header's More menu (ENG-14731). It holds the pane actions that already existed
@@ -31,45 +38,55 @@ export function AppPaneMoreMenu({
   const gt = useGT();
   const mailShortcut = useMailShortcutMenu(entry);
   const environmentId = usePrimaryEnvironmentId();
+  const [styling, setStyling] = useState(false);
   return (
-    <Menu.Root onOpenChange={mailShortcut?.onOpenChange}>
-      {tab ? (
-        <Menu.Trigger render={tab} />
-      ) : (
-        <Menu.Trigger aria-label={gt("More")} className={triggerClassName}>
-          <ShellIcon icon={IconDots} />
-        </Menu.Trigger>
-      )}
-      <Menu.Portal>
-        <Menu.Positioner className="menu-positioner" side="bottom" align="end" sideOffset={4}>
-          <Menu.Popup className="menu-popup" data-variant="soft" data-color="gray">
-            {tab && ["voice", "clips", "meeting-notes", "calendar"].includes(entry.appId) ? (
-              <Menu.Item
-                className="menu-item"
-                onClick={() => void openWorkspaceAppSettings(entry, mode)}
-              >
-                {gt("App settings")}
-              </Menu.Item>
-            ) : null}
-            <Menu.Item className="menu-item" onClick={() => reloadWorkspaceApp()}>
-              <span className="menu-item-leading">
-                <ShellIcon icon={IconRefresh} />
-              </span>
-              {gt("Reload {appName}", { appName: entry.displayName })}
-            </Menu.Item>
-            {mode === "panel" ? (
-              <Menu.Item className="menu-item" onClick={() => toggleWorkspaceAppChat()}>
+    <>
+      <Menu.Root onOpenChange={mailShortcut?.onOpenChange}>
+        {tab ? (
+          <Menu.Trigger render={tab} />
+        ) : (
+          <Menu.Trigger aria-label={gt("More")} className={triggerClassName}>
+            <ShellIcon icon={IconDots} />
+          </Menu.Trigger>
+        )}
+        <Menu.Portal>
+          <Menu.Positioner className="menu-positioner" side="bottom" align="end" sideOffset={4}>
+            <Menu.Popup className="menu-popup" data-variant="soft" data-color="gray">
+              {tab && ["voice", "clips", "meeting-notes", "calendar"].includes(entry.appId) ? (
+                <Menu.Item
+                  className="menu-item"
+                  onClick={() => void openWorkspaceAppSettings(entry, mode)}
+                >
+                  {gt("App settings")}
+                </Menu.Item>
+              ) : null}
+              <Menu.Item className="menu-item" onClick={() => reloadWorkspaceApp()}>
                 <span className="menu-item-leading">
-                  <ShellIcon icon={IconLayoutSidebarLeftCollapse} />
+                  <ShellIcon icon={IconRefresh} />
                 </span>
-                {gt("Hide chat")}
+                {gt("Reload {appName}", { appName: entry.displayName })}
               </Menu.Item>
-            ) : null}
-            {mailShortcut?.items}
-            <CustomAppMenu environmentId={environmentId} entry={entry} />
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+              {mode === "panel" ? (
+                <Menu.Item className="menu-item" onClick={() => toggleWorkspaceAppChat()}>
+                  <span className="menu-item-leading">
+                    <ShellIcon icon={IconLayoutSidebarLeftCollapse} />
+                  </span>
+                  {gt("Hide chat")}
+                </Menu.Item>
+              ) : null}
+              <Menu.Item className="menu-item" onClick={() => setStyling(true)}>
+                <span className="menu-item-leading">
+                  <ShellIcon icon={IconBrush} />
+                </span>
+                {gt("Customize appearance")}
+              </Menu.Item>
+              {mailShortcut?.items}
+              <CustomAppMenu environmentId={environmentId} entry={entry} />
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+      <AppStyleDialog entry={entry} open={styling} onOpenChange={setStyling} />
+    </>
   );
 }
