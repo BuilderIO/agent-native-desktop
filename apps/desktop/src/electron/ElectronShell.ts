@@ -49,7 +49,7 @@ const isAgentShareUrl = (url: URL) =>
   [...url.searchParams.keys()].join() === "q" &&
   (url.searchParams.get("q") ?? "").length > 0;
 
-export function parseAgentShareUrl(rawUrl: unknown): Option.Option<string> {
+function parseAgentShareUrl(rawUrl: unknown): Option.Option<string> {
   if (typeof rawUrl !== "string") return Option.none();
   try {
     const url = new URL(rawUrl);
@@ -57,6 +57,18 @@ export function parseAgentShareUrl(rawUrl: unknown): Option.Option<string> {
   } catch {
     return Option.none();
   }
+}
+
+export function handleAgentShareNavigation(
+  rawUrl: unknown,
+  preventDefault: () => void,
+  openExternal: (url: string) => void,
+): boolean {
+  const agentShareUrl = parseAgentShareUrl(rawUrl);
+  if (Option.isNone(agentShareUrl)) return false;
+  preventDefault();
+  openExternal(agentShareUrl.value);
+  return true;
 }
 
 // Zed embeds [user@]host in the path; reject passwords and ports there.
