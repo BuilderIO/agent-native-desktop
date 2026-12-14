@@ -526,6 +526,23 @@ const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = 
       msg("Download the version that gives you the right balance of quality and file size."),
     ],
   ],
+  worldmonitor: [
+    [
+      msg("Interactive world map"),
+      msg("Zoom from a global view into a country or region you want to follow."),
+      msg("Choose layers to see events alongside weather, trade routes and infrastructure."),
+    ],
+    [
+      msg("News and context"),
+      msg("Read headlines from multiple sources and locate the places behind a story."),
+      msg("Compare developments in nearby regions without switching between separate maps."),
+    ],
+    [
+      msg("Public dashboard"),
+      msg("Open the live website in its own tab and choose the panels you want to see."),
+      msg("The tab starts fresh each time. Closing it clears your dashboard settings."),
+    ],
+  ],
   jsoncrack: [
     [
       msg("Interactive diagrams"),
