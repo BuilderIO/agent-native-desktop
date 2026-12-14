@@ -307,6 +307,7 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
 import { shouldDismissWorkspaceAppForSidebarClick } from "./Sidebar.logic";
 import {
   SidebarProjectFolderHeader,
@@ -3706,6 +3707,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           routeDraftId={routeDraftIdForRows}
                           onNavigateToDraft={navigateToDraft}
                           onDraftContextMenu={handleDraftContextMenu}
+                        />,
+                        <SidebarNeedsYou
+                          key="needs-you"
+                          projectByKey={projectByKey}
+                          projectDisplayNameByKey={projectDisplayNameByKey}
+                          onOpenThread={navigateToThread}
                         />,
                       ];
                       for (const item of sidebarListItems) {
