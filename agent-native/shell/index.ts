@@ -10,6 +10,7 @@ export {
 export { ICON_STROKE, ShellIcon } from "./icons";
 export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
+export * from "./appUserStyles";
 export * from "./connectedWorkspaces";
 
 export * from "./WorkspaceApps";
