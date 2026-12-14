@@ -18,6 +18,7 @@ import { useState } from "react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { CustomAppMenu } from "../customApps/CustomAppMenu";
 import { AppStyleDialog } from "./AppStyleDialog";
+import { useMailShortcutMenu } from "./useMailShortcutMenu";
 
 /**
  * The app pane header's More menu (ENG-14731). It holds the pane actions that already existed
@@ -35,11 +36,12 @@ export function AppPaneMoreMenu({
   tab?: React.ReactElement;
 }) {
   const gt = useGT();
+  const mailShortcut = useMailShortcutMenu(entry);
   const environmentId = usePrimaryEnvironmentId();
   const [styling, setStyling] = useState(false);
   return (
     <>
-      <Menu.Root>
+      <Menu.Root onOpenChange={mailShortcut?.onOpenChange}>
         {tab ? (
           <Menu.Trigger render={tab} />
         ) : (
@@ -78,6 +80,7 @@ export function AppPaneMoreMenu({
                 </span>
                 {gt("Customize appearance")}
               </Menu.Item>
+              {mailShortcut?.items}
               <CustomAppMenu environmentId={environmentId} entry={entry} />
             </Menu.Popup>
           </Menu.Positioner>
