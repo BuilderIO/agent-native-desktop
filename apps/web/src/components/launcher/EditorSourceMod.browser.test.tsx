@@ -119,6 +119,7 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   await button("Load patch for review").click();
   expect(mocks.chat).toHaveBeenCalledTimes(1);
   expect(onEditionChange).not.toHaveBeenCalled();
+  await screen.getByText("View code").click();
   await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
   await expect.element(screen.getByText(/Only build changes you trust/)).toBeVisible();
   await button("Build preview").click();
@@ -340,6 +341,9 @@ it("shows any existing edits before opening another idea", async () => {
     <Surface appId="photocraft" visible onEditionChange={vi.fn()} />,
   );
   await button("History wipe").click();
+  await expect.element(screen.getByText("1 file changed")).toBeVisible();
+  await expect.element(screen.getByText(/menus\.rs/)).not.toBeVisible();
+  await screen.getByText("View code").click();
   await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
   expect(mocks.chat).not.toHaveBeenCalled();
   await expect.element(button("History wipe")).not.toBeInTheDocument();

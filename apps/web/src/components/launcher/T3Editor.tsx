@@ -528,7 +528,7 @@ export function T3Editor({
                   </>
                 ) : review ? (
                   <>
-                    {busy ? null : <ModCode patch={review.patch} expanded />}
+                    {busy ? null : <ModCode patch={review.patch} />}
                     {warning}
                     <div className="flex flex-wrap gap-2">
                       <Button className="flex-1" onClick={() => void build()}>

@@ -14,6 +14,7 @@ import styles from "./launcher-art.module.css";
 import { galleryImages } from "./StoreGallery";
 import { descriptionFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
+import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Button } from "../ui/button";
 import { ModIcon, ModListing } from "./ModListing";
 import type { SourceMod } from "./sourceClient";
@@ -253,21 +254,18 @@ export function T3ModCard({
   );
 }
 
-export function ModCode({
-  patch,
-  expanded = false,
-}: {
-  readonly patch: string;
-  readonly expanded?: boolean;
-}) {
+export function ModCode({ patch }: { readonly patch: string }) {
   const gt = useGT();
   return (
-    <details className="group/code" open={expanded}>
-      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
-        {gt("View code")}
+    <details className="group/code">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <span className="flex items-center gap-1">
+          <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
+          {gt("View code")}
+        </span>
+        <ModPatchSummary patch={patch} />
       </summary>
-      <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-muted p-2 text-xs">{patch}</pre>
+      <ModPatchReview patch={patch} />
     </details>
   );
 }
