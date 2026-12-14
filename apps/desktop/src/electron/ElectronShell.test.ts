@@ -6,10 +6,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
-const { openExternalMock, writeTextMock } = vi.hoisted(() => ({
+const { execFileMock, openExternalMock, writeTextMock } = vi.hoisted(() => ({
+  execFileMock: vi.fn(),
   openExternalMock: vi.fn(),
   writeTextMock: vi.fn(),
 }));
+
+vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 
 vi.mock("electron", () => ({
   shell: {
@@ -250,6 +253,7 @@ describe("ElectronShell pinned QA browser profile", () => {
 
   beforeEach(() => {
     sockets.length = 0;
+    execFileMock.mockReset();
     profileDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "qa-chrome-"));
     vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_USER_DATA_DIR", profileDir);
   });
@@ -320,6 +324,88 @@ describe("ElectronShell pinned QA browser profile", () => {
       stubBrowser(browserPath);
 
       assert.equal(yield* open(authUrl), false);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }),
+  );
+
+  const stubListener = (pids: ReadonlyArray<string>, command: string) =>
+    execFileMock.mockImplementation(
+      (
+        file: string,
+        _args: ReadonlyArray<string>,
+        _options: unknown,
+        done: (error: Error | null, stdout: string) => void,
+      ) =>
+        done(
+          null,
+          file.endsWith("lsof") ? pids.map((pid) => `p${pid}\nf20\n`).join("") : `${command}\n`,
+        ),
+    );
+  const chromeCommand = (dir: string) =>
+    `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9455 --user-data-dir=${dir} --no-first-run`;
+
+  it.effect("opens a fixed-port profile with no DevToolsActivePort when the listener owns it", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_DEBUG_PORT", "9455");
+      stubListener(["4242"], chromeCommand(NodeFS.realpathSync(profileDir)));
+      stubBrowser(browserPath);
+
+      assert.equal(yield* open(authUrl), true);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+      assert.deepEqual(JSON.parse(sockets[0]!.sent[0]!).params, { url: authUrl });
+      assert.ok(execFileMock.mock.calls.every((call) => !call[1].join(" ").includes("builder.io")));
+    }),
+  );
+
+  it.effect("refuses a fixed-port listener running another profile or the default profile", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_DEBUG_PORT", "9455");
+      stubBrowser(browserPath);
+      stubListener(["4242"], chromeCommand("/Users/someone/personal-profile"));
+      assert.equal(yield* open(authUrl), false);
+
+      stubListener(
+        ["4242"],
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9455",
+      );
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(sockets.length, 0);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("refuses a fixed port with several listeners or no port configured", () =>
+    Effect.gen(function* () {
+      stubBrowser(browserPath);
+      stubListener(["4242", "4343"], chromeCommand(profileDir));
+      vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_DEBUG_PORT", "9455");
+      assert.equal(yield* open(authUrl), false);
+
+      vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_DEBUG_PORT", "");
+      stubListener(["4242"], chromeCommand(profileDir));
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(sockets.length, 0);
+    }),
+  );
+
+  it.effect("refuses the real user's Chrome profile even when HOME is isolated", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("HOME", profileDir);
+      vi.stubEnv(
+        "AGENT_NATIVE_EXTERNAL_BROWSER_USER_DATA_DIR",
+        NodePath.join(
+          NodeOS.userInfo().homedir,
+          "Library",
+          "Application Support",
+          "Google",
+          "Chrome",
+          "Default",
+        ),
+      );
+      stubBrowser(browserPath);
+
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(sockets.length, 0);
       assert.equal(openExternalMock.mock.calls.length, 0);
     }),
   );
