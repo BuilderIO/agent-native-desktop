@@ -1,12 +1,25 @@
-import { useId } from "react";
+import { lazy, Suspense, useId } from "react";
 import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+
+// Ordinary installs and the code viewer do not need the workspace and chat hooks.
+const AdaptMod = lazy(async () => ({ default: (await import("./AdaptMod")).AdaptMod }));
+
+export function AdaptationAction(props: { item: ReviewedMod; controller: ReviewedMods }) {
+  if (!props.item.canAdapt) return null;
+  return (
+    <Suspense fallback={null}>
+      <AdaptMod {...props} />
+    </Suspense>
+  );
+}
 
 export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods) {
   const gt = useGT();
   if (!item || !controller) return;
   const { id, phase } = item;
+  if (item.canAdapt) return { label: gt("Review changes") };
   if (phase === "failed" || phase === "cancelled")
     return { label: gt("Retry"), run: () => void controller.retry(id) };
   if (phase === "preparing" || phase === "waiting" || phase === "building")
@@ -71,9 +84,11 @@ export function ReviewedAction({
       className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden"
       role="status"
     >
+      <AdaptationAction item={item} controller={controller} />
       {error ? <span className="max-w-52 text-destructive">{error}</span> : null}
       {item.setupGB && !action.pending ? <span>~{item.setupGB} GB</span> : null}
       {!footer &&
+        !item.canAdapt &&
         (action.run ? (
           <Button
             size="sm-pill"

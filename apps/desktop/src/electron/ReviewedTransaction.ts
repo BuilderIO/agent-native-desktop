@@ -1,3 +1,9 @@
+import * as Schema from "effect/Schema";
+export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("ReviewedConflict", {
+  message: Schema.String,
+  cause: Schema.Unknown,
+}) {}
+
 export interface ReviewedState {
   pendingTree?: string | undefined;
   reviewedUndo?: readonly string[] | undefined;
@@ -80,10 +86,10 @@ export async function commitReviewed<
       try {
         await apply(patch, removing);
       } catch (cause) {
-        throw new Error(
-          `${name} conflicts with the other changes. Review the selection and try again.`,
-          { cause },
-        );
+        throw new ReviewedConflict({
+          message: `${name} conflicts with the other changes. Review the selection and try again.`,
+          cause,
+        });
       }
     }
     after = await repo.tree();

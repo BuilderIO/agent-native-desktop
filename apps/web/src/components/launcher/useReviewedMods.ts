@@ -5,6 +5,7 @@ export type ReviewedMod = {
   name: string;
   description: string;
   setupGB?: number;
+  canAdapt?: boolean;
   installed: boolean;
   disabledReason?: string;
   canUndo: boolean;

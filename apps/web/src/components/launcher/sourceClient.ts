@@ -63,6 +63,10 @@ export type SourceStatus = {
 type Request = {
   ids?: readonly string[];
   action:
+    | "reviewedAdapt"
+    | "reviewedInspect"
+    | "reviewedStage"
+    | "reviewedDiscard"
     | "reviewedList"
     | "reviewedInstall"
     | "reviewedRemove"
@@ -148,6 +152,8 @@ type Request = {
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
 type Reply = Partial<SourceStatus> & {
+  prompt?: string;
+  staged?: boolean;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;

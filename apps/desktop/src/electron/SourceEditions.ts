@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
@@ -656,6 +657,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     };
   }
   return {
+    adapt: serial(async (request: AdaptationRequest) => {
+      const state = await read();
+      if (!state || state.preview || state.pendingTree)
+        throw new Error("Finish the current source change first.");
+      const repo = checkout(state.active);
+      const original = await repo.assertClean(state.saved);
+      return adaptSource(state, repo, state.active.revision, original, request);
+    }),
     reviewedUndo: async () => (await read()).reviewedUndo,
     applyReviewed: serial(async (change: ReviewedChange) => {
       const state = await read();

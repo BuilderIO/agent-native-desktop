@@ -1575,5 +1575,36 @@ it("retains both reviewed editor listings over saved changes and protects an uns
   expect((await mgr.batchPatch(id, fixture.extra))?.installed).toBe(true);
   expect(await NodeFSP.readFile(path, "utf8")).toContain("Other");
   fixture.setRelease("a".repeat(40), "0.21.0");
-  expect((await mgr.batchPatch(id, fixture.extra))?.blocked).toContain("adaptation");
+  expect(await mgr.batchPatch(id, fixture.extra)).toMatchObject({
+    blocked: expect.stringContaining("adaptation"),
+    drift: true,
+  });
+  const mods = [
+    {
+      version: 1 as const,
+      app: "figcraft" as const,
+      base: "a".repeat(40),
+      name: "Header",
+      instructions: "Preserve both saved edits.",
+      patch: second.text,
+    },
+  ];
+  const { candidate, prompt } = await mgr.adapt(id, { action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    expect(prompt).toContain("Preserve both saved edits.");
+    const before = await NodeFSP.readFile(path, "utf8");
+    const copy = NodePath.join(candidate.workspace, "apps/figcraft-web/src/web.rs");
+    expect(await NodeFSP.readFile(copy, "utf8")).toBe(before);
+    await NodeFSP.appendFile(copy, "\n// header\n");
+    const result = await mgr.adapt(id, { action: "reviewedInspect", candidate, mods });
+    expect(result.patch).toContain("+// header");
+    expect(await NodeFSP.readFile(path, "utf8")).toBe(before);
+    await mgr.adapt(id, { action: "reviewedStage", candidate, mods, expected: result.patch });
+    expect(await NodeFSP.readFile(path, "utf8")).toBe(before + "\n// header\n");
+    await mgr.discard(id, result.patch!);
+    expect(await NodeFSP.readFile(path, "utf8")).toBe(before);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
 });
