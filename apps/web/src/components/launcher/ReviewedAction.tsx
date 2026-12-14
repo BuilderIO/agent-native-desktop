@@ -22,8 +22,11 @@ export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods)
   if (item.canAdapt) return { label: gt("Review changes") };
   if (phase === "failed" || phase === "cancelled")
     return { label: gt("Retry"), run: () => void controller.retry(id) };
-  if (phase === "preparing" || phase === "waiting" || phase === "building")
+  if (phase === "preparing" || phase === "waiting" || phase === "building") {
+    if (item.operation === "remove") return { label: gt("Removing…"), pending: true };
+    if (item.operation === "undo") return { label: gt("Undoing…"), pending: true };
     return { label: phase === "building" ? gt("Adding…") : gt("Preparing…"), pending: true };
+  }
   if (item.installed) return { label: gt("Ready") };
   return { label: gt("Add"), run: () => void controller.install([id]) };
 }

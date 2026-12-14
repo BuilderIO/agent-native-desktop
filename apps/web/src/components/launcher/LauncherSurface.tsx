@@ -206,6 +206,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         return next;
       });
       setTabEdition(id, nextUrl, nextVersion);
+    } else if (currentTab?.pendingMods?.size) {
+      setTabEdition(id, currentTab.url);
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   };
@@ -237,7 +239,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       >
         <div className="relative flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            {tabs.map(({ app, url, version, photo }) => (
+            {tabs.map(({ app, url, version, photo, pendingMods }) => (
               <div
                 key={app.id}
                 data-style-tab={app.id}
@@ -308,6 +310,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 {!photo && (app.web || isSourceEditableEditor(app.id)) && hasSource ? (
                   isSourceEditableEditor(app.id) ? (
                     <EditorSourceMod
+                      needsReopen={!!pendingMods?.size}
                       appId={app.id}
                       name={app.name}
                       version={version}

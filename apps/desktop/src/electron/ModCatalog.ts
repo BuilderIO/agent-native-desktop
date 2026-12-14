@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The team catalog delegates sign-in and requests to the installed GitHub CLI.
 import { T3_GUEST_PREVIEW_CAPABILITY } from "./T3GuestPreviewContract.ts";
+import { reviewedT3Mods } from "./ReviewedT3Mods.ts";
 import { localModCatalog } from "./LocalModCatalog.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
@@ -339,8 +340,17 @@ export function createModCatalog(
       const mods = items.map(validate);
       if (new Set(mods.map(key)).size !== mods.length) return [];
       return mods.filter((item) => item.base === t3Guest.revision);
-    } catch {
-      return [];
+    } catch (error) {
+      // First public launch is a local read. Even an empty refreshed page supersedes
+      // the bundled snapshot. Never seed a private catalog or write a download receipt.
+      if (!proposalOnly || (error as NodeJS.ErrnoException).code !== "ENOENT") return [];
+      const initial: SourceMod[] = [];
+      for (const [id, { payload, capability }] of reviewedT3Mods) {
+        if (capability && !hostCapabilities.includes(capability)) continue;
+        const mod = validate(payload);
+        if (mod.base === t3Guest.revision && key(mod) === id) initial.push(mod);
+      }
+      return initial;
     }
   }
 

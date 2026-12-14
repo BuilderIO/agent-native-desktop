@@ -12,6 +12,7 @@ import {
 } from "./library";
 import { Switch } from "../ui/switch";
 import { ModIcon, ModListing } from "./ModListing";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { ModArt } from "./StoreArt";
 
 const RecipeTools = lazy(async () => ({
@@ -37,7 +38,7 @@ export function T3AppearanceMod() {
       <ModIcon id={id} />
       <div className="min-w-0 flex-1">
         <h3 className="text-sm leading-tight font-semibold tracking-tight">{name}</h3>
-        <p className="mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
+        <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
       </div>
       <Switch
         aria-label={name}
@@ -108,6 +109,7 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
           <XIcon />
         </Button>
       </header>
+      <ModReopenNotice appId={app.id} />
       {detail ? (
         <div className="space-y-4 p-4">
           <p className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</p>

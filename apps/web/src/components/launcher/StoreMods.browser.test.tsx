@@ -4,9 +4,9 @@ import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { StoreMods } from "./StoreMods";
-import { editors } from "./library";
+import { acquire, closeEditor, editors, setEditor, setTabEdition, t3App } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => {
@@ -181,4 +181,139 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await screen.getByRole("button", { name: "Remove Compact rows" }).click();
   await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
+});
+
+it("shows removal and keeps the reopen instruction on a stale T3 tab until undo or close", async () => {
+  await page.viewport(960, 510);
+  const base = "1".repeat(40);
+  const mod = { base, name: "Inbox", instructions: "See pending requests.", patch: "inbox" };
+  const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(base + mod.patch)));
+  let operation: "remove" | "undo" | undefined;
+  let installed = true;
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "catalog") return { base, mods: [mod] };
+    if (action === "open") return { version: "0.1.16" };
+    if (action === "reviewedRemove") operation = "remove";
+    if (action === "reviewedUndo") operation = "undo";
+    return {
+      reviewedStatus: {
+        busy: !!operation,
+        canRetry: false,
+        items: [
+          {
+            id,
+            appId: "t3",
+            name: mod.name,
+            description: mod.instructions,
+            installed,
+            canUndo: !installed,
+            operation,
+            phase: operation ? "building" : installed ? "installed" : "idle",
+          },
+        ],
+      },
+    };
+  });
+  const view = (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="bg-background text-foreground p-8">
+        <StoreMods query="pending requests" onManage={vi.fn()} />
+      </div>
+    </GTProvider>
+  );
+  await acquire(t3App, "open");
+  try {
+    await using screen = await render(view);
+    const remove = screen.getByRole("button", { name: "Remove Inbox" });
+    const notice = screen.getByText(/Save your work, then close and reopen T3/);
+    const finish = async () => {
+      installed = operation === "undo";
+      operation = undefined;
+      await act(() => {
+        window.dispatchEvent(new Event("launcher-mods-changed"));
+      });
+    };
+    await expect.element(remove).toBeEnabled();
+    await expect.element(notice).not.toBeInTheDocument();
+    await remove.click();
+    await expect.element(screen.getByText("Removing…")).toBeVisible();
+    await expect.element(screen.getByText("Adding…")).not.toBeInTheDocument();
+    await finish();
+    await expect.element(notice).toBeVisible();
+    await screen.rerender(<div />);
+    setEditor(null);
+    setEditor(t3App.id);
+    await screen.rerender(view);
+    await expect.element(notice).toBeVisible();
+    await screen.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(screen.getByText("Undoing…")).toBeVisible();
+    await finish();
+    await expect.element(remove).toBeEnabled();
+    await expect.element(notice).not.toBeInTheDocument();
+    await remove.click();
+    await expect.element(screen.getByText("Removing…")).toBeVisible();
+    await finish();
+    await expect.element(notice).toBeVisible();
+    await act(() => closeEditor(t3App.id));
+    await act(() => acquire(t3App, "open"));
+    await expect.element(notice).not.toBeInTheDocument();
+    // Undo now changes the reopened client, unlike Undo on the original tab.
+    await screen.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(screen.getByText("Undoing…")).toBeVisible();
+    await finish();
+    await expect.element(notice).toBeVisible();
+  } finally {
+    closeEditor(t3App.id);
+  }
+});
+
+it("only flags an open editor whose build changed and clears the warning when it loads that edition", async () => {
+  const app = editors.find((editor) => editor.id === "squoosh")!;
+  const item = {
+    appId: app.id,
+    id: "squoosh:batch",
+    name: "Batch compression",
+    description: "Batch",
+  };
+  let installed = false;
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "catalog") return { base: "2".repeat(40), mods: [], editorPatches: [app.id] };
+    if (!action.startsWith("reviewed")) return {};
+    if (action === "reviewedInstall") installed = true;
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [
+          {
+            ...item,
+            installed,
+            canUndo: installed,
+            phase: installed ? "installed" : "idle",
+          },
+        ],
+      },
+    };
+  });
+  await acquire(t3App, "open");
+  await acquire(app, "open");
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StoreMods query="" onManage={vi.fn()} />
+      </GTProvider>,
+    );
+    const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
+    await screen.getByRole("button", { name: "Add Batch compression" }).click();
+    await expect.element(notice).toBeVisible();
+    await expect.element(screen.getByText(/close and reopen T3/)).not.toBeInTheDocument();
+    await act(() => setTabEdition(app.id, "t3code://squoosh.artcraft.invalid/"));
+    await expect.element(notice).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Remove Batch compression" }))
+      .toBeVisible();
+  } finally {
+    closeEditor(t3App.id);
+    closeEditor(app.id);
+  }
 });

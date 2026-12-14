@@ -1,3 +1,4 @@
+import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
@@ -7,13 +8,13 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { BlenderDetailMods } from "./BlenderSurface";
-import { descriptionFor } from "./storeDescriptions";
+import { summaryFor } from "./storeDescriptions";
 import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
-import { SourceMods } from "./StoreMods";
 import {
   canLaunch,
   canMatchTheme,
@@ -57,12 +58,10 @@ function guestArt(id: string) {
 function ReviewedCards({
   mods,
   app,
-  open,
   children,
 }: {
   mods: ReviewedMods;
   app: ArtcraftApp;
-  open: boolean;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -76,6 +75,8 @@ function ReviewedCards({
   const undoable = items.filter((item) => item.canUndo);
   return (
     <>
+      {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
+      <ModReopenNotice appId={app.id} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span className="min-w-0 wrap-anywhere">{mods.error}</span>
@@ -92,7 +93,7 @@ function ReviewedCards({
           )}
         </p>
       )}
-      {!children && !items.length && !mods.error && (
+      {!children && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
       )}
       <div className="grid gap-x-6 gap-y-7 empty:hidden @2xl:grid-cols-2">
@@ -102,13 +103,6 @@ function ReviewedCards({
         {children}
       </div>
       <ReviewedGroupUndo controller={mods} appId={app.id} />
-      {open && undoable.length > 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {gt("If {app} was already open, save your work and reopen it to apply the change.", {
-            app: app.name,
-          })}
-        </p>
-      )}
     </>
   );
 }
@@ -138,12 +132,7 @@ function ReviewedCard({
       : pin && id === appId + ":" + pin
         ? screenshots.get(appId)
         : undefined;
-  const summary =
-    kind === "simple-sidebar"
-      ? gt("Keep pinned chats in place and spot replies at a glance.")
-      : kind === "browser-element-picker"
-        ? gt("Point to a page element to show your agent what to change.")
-        : (kind && descriptionFor(kind)) || item.description;
+  const summary = (kind && summaryFor(kind)) || item.description;
   return (
     <article className="min-w-0 space-y-2.5" aria-label={name}>
       {capture && <ModScreenshot id={capture} name={name} />}
@@ -212,7 +201,9 @@ function ReviewedCard({
           </Button>
         )}
       </div>
-      <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
+      <p className="line-clamp-1 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+        {summary}
+      </p>
       {capture === "figcraft-classic" && (
         <p className="text-xs text-muted-foreground">
           {gt(
@@ -285,7 +276,7 @@ export function AppDetailMods({
         <ModIcon id={id} />
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold">{name}</h3>
-          <p className="text-sm text-muted-foreground">{summary}</p>
+          <p className="line-clamp-1 text-sm text-muted-foreground">{summary}</p>
         </div>
         {installed ? (
           <Switch
@@ -305,7 +296,7 @@ export function AppDetailMods({
   return (
     <>
       {reviewed ? (
-        <ReviewedCards mods={reviewed} app={app} open={!!current}>
+        <ReviewedCards mods={reviewed} app={app}>
           {included}
         </ReviewedCards>
       ) : (

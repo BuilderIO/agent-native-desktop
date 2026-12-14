@@ -33,6 +33,40 @@ const mcpSession = {
 };
 
 describe("pi T3 MCP injection", () => {
+  it.each([
+    ["/state/launcher-packages/editor-source/excalidraw/workspace", "editor"],
+    ["/state/launcher-packages/editor-source/figcraft/workspace-Xy3R42", "editor"],
+    ["/state/launcher-packages/t3-source/workspace", "t3"],
+    ["/state/launcher-packages/t3-source/workspace-xY0z23", "t3"],
+    ["/other/launcher-packages/editor-source/excalidraw/workspace", undefined],
+    ["/state/launcher-packages/editor-styles/excalidraw/workspace", undefined],
+    ["/state/launcher-packages/editor-source/x/workspace/subfolder", undefined],
+    ["/state/launcher-packages/projects/app-1/workspace", undefined],
+    ["/state/launcher-packages/editor-source/../workspace", undefined],
+    ["/state/launcher-packages/t3-source/workspace-copy", undefined],
+    ["/projects/excalidraw", undefined],
+  ] as const)("limits source mode to the bound checkout at %s", (cwd, expected) => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { T3_PI_SOURCE_WORKSPACE: "inherited" },
+      extensionPath: "/extension.ts",
+      mcpSession,
+      workspace: { cwd, stateDir: "/state" },
+    });
+    assert.equal(launch.env.T3_PI_SOURCE_WORKSPACE, expected);
+    if (expected) {
+      const scratch = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: launch.env,
+        extensionPath: "/extension.ts",
+        mcpSession,
+        noProject: true,
+        workspace: { cwd, stateDir: "/state" },
+      });
+      assert.isUndefined(scratch.env.T3_PI_SOURCE_WORKSPACE);
+    }
+  });
+
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
       "--extension=/home/user/.pi/agent/extensions/demo.ts --session-dir=/tmp/pi-sessions --provider=anthropic --model=claude-sonnet --tools='' --name=-review --extension-flag=kept",

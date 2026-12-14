@@ -38,6 +38,7 @@ type Props = {
   name: string;
   version: string;
   visible: boolean;
+  needsReopen?: boolean;
   pendingSwitch?: EditionSwitchPending | undefined;
   onEditionChange: () => void;
 };
@@ -114,7 +115,15 @@ export function EditorSourceMod(props: Props) {
   return <SourceSession key={props.appId + ":" + props.version} {...props} />;
 }
 
-function SourceSession({ appId, name, version, visible, pendingSwitch, onEditionChange }: Props) {
+function SourceSession({
+  appId,
+  name,
+  version,
+  visible,
+  needsReopen,
+  pendingSwitch,
+  onEditionChange,
+}: Props) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const chat = useSourceChat(true);
@@ -502,7 +511,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           <ModIcon id="custom" />
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
-            {status?.saved && !status.previewing && !isRunningBuild ? (
+            {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
               status.activeVersion && version && status.activeVersion !== version ? (
                 <p role="status" className="text-xs text-muted-foreground">
                   {status.canRollback

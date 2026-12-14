@@ -59,6 +59,7 @@ function activatesOnRegistration(tool: RegisteredTool) {
 
 export async function loadMcpBridge(
   options: {
+    readonly sourceWorkspace?: string;
     readonly workspaceAppsFile?: string;
     readonly modern?: boolean;
     readonly result?: unknown;
@@ -118,6 +119,7 @@ export async function loadMcpBridge(
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
         T3_PI_WORKSPACE_APPS_FILE: options.workspaceAppsFile,
+        T3_PI_SOURCE_WORKSPACE: options.sourceWorkspace,
       },
     },
     AbortSignal,

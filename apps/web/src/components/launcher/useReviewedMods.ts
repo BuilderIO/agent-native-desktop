@@ -7,6 +7,7 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   installed: boolean;
+  operation?: "install" | "remove" | "undo";
   disabledReason?: string;
   canUndo: boolean;
   phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
@@ -15,6 +16,7 @@ export type ReviewedMod = {
 export type ReviewedMods = {
   items: readonly ReviewedMod[];
   busy: boolean;
+  loading?: boolean;
   error?: string;
   canRetry: boolean;
   install(ids: readonly string[]): Promise<void>;
@@ -27,10 +29,14 @@ export type ReviewedMods = {
 
 import { useSyncExternalStore } from "react";
 import { useMessages } from "gt-react";
+import { noteModChanges } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 
-export type ReviewedStatus = Pick<ReviewedMods, "items" | "busy" | "canRetry" | "error">;
+export type ReviewedStatus = Pick<
+  ReviewedMods,
+  "items" | "busy" | "canRetry" | "error" | "loading"
+>;
 type Command =
   | "reviewedList"
   | "reviewedInstall"
@@ -39,7 +45,7 @@ type Command =
   | "reviewedRetry"
   | "reviewedCancel";
 const subscribers = new Set<() => void>();
-let state: ReviewedStatus = { items: [], busy: false, canRetry: false };
+let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
@@ -66,10 +72,24 @@ async function request(action: Command, ids: readonly string[] = []) {
   const token = ++sequence;
   clearTimeout(timer);
   const wasBusy = state.busy;
+  if (action === "reviewedList" && !state.items.length && !state.loading)
+    update({ ...state, loading: true });
   if (action !== "reviewedList") update({ ...state, busy: true });
   try {
     const { reviewedStatus } = await source({ action, ids });
-    if (token !== sequence || !reviewedStatus) return;
+    if (token !== sequence) return;
+    if (!reviewedStatus) {
+      if (state.loading) update({ ...state, loading: false });
+      return;
+    }
+    if (state.busy) {
+      const previous = new Map(state.items.map((item) => [item.id, item.installed]));
+      noteModChanges(
+        reviewedStatus.items.filter(
+          (item) => previous.has(item.id) && previous.get(item.id) !== item.installed,
+        ),
+      );
+    }
     update(reviewedStatus);
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
@@ -77,7 +97,12 @@ async function request(action: Command, ids: readonly string[] = []) {
     }
   } catch (error) {
     if (token === sequence) {
-      update({ ...state, busy: wasBusy && action !== "reviewedList", error: String(error) });
+      update({
+        ...state,
+        loading: false,
+        busy: wasBusy && action !== "reviewedList",
+        error: String(error),
+      });
       if (state.busy) timer = setTimeout(() => void refresh(), 600);
     }
   }

@@ -60,6 +60,20 @@ describe("durable shell layout", () => {
     expect(layout.getItem("agent-native:workspace-app-mode")).toBeNull();
   });
 
+  it("lets Mail resolve the current mailbox before opening an account-bound page again", () => {
+    const base = "https://labs.example.test/mail-2";
+    for (const path of [
+      "/home?account=one%40example.test",
+      "/home?account=one%40example.test&folder=all&filters=unread",
+      "/one%40example.test/inbox",
+    ]) {
+      expect(savedAppPage(base + path, base)).toBe(base + "/home");
+    }
+    expect(savedAppPage(base + "/home?split=other", base)).toBe(base + "/home?split=other");
+    const docs = "https://labs.example.test/content-2";
+    expect(savedAppPage(docs + "/home?account=qa", docs)).toBe(docs + "/home?account=qa");
+  });
+
   it("restores only app pages within the current app, rebased onto its deployment", () => {
     expect(
       savedAppPage("https://old.example/app/inbox?q=hello#today", "https://new.example/app"),
