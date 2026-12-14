@@ -243,3 +243,42 @@ it("rejects invalid projects and changes to the candidate itself without affecti
   const response = await apps.serve(new Request(await apps.open(id)));
   expect(await response.text()).toBe("first");
 });
+
+it("exports only the saved edition and imports it back as an unsaved draft", async () => {
+  await using root = await temp();
+  await using target = await temp();
+  const { apps, id, index } = await setup(root.path);
+  await expect(apps.export(id, target.path)).rejects.toThrow("Save");
+  await apps.save(id, await apps.preview(id));
+  await NodeFSP.writeFile(index, "unsaved edit");
+  const first = await apps.export(id, target.path);
+  const second = await apps.export(id, target.path);
+  expect([first, second]).toEqual([join(target.path, "planner"), join(target.path, "planner-2")]);
+  expect(await NodeFSP.readFile(join(first, "public/index.html"), "utf8")).toBe("first");
+  expect((await NodeFSP.readdir(first)).sort()).toEqual(["app.json", "public"]);
+  const imported = await apps.create(first);
+  expect(await apps.list()).toMatchObject([
+    { id: imported.id, name: "Planner", draft: true },
+    { id, name: "Planner" },
+  ]);
+  await expect(apps.open(imported.id)).rejects.toThrow("Save");
+  await apps.save(imported.id, await apps.preview(imported.id));
+  expect(await (await apps.serve(new Request(await apps.open(imported.id)))).text()).toBe("first");
+});
+
+it("refuses to import folders that are not plain, valid apps and leaves nothing behind", async () => {
+  await using root = await temp();
+  await using source = await temp();
+  const apps = launcher(root.path);
+  await expect(apps.create(source.path)).rejects.toThrow();
+  await NodeFSP.mkdir(join(source.path, "public"));
+  await NodeFSP.writeFile(join(source.path, "app.json"), '{"name":"Imported"}');
+  await NodeFSP.writeFile(join(source.path, "public/index.html"), "<p>hi</p>");
+  await NodeFSP.symlink("/etc/hosts", join(source.path, "public/link"));
+  await expect(apps.create(source.path)).rejects.toThrow();
+  await NodeFSP.rm(join(source.path, "public/link"));
+  await NodeFSP.writeFile(join(source.path, "public/.secret"), "x");
+  await expect(apps.create(source.path)).rejects.toThrow();
+  expect(await apps.list()).toEqual([]);
+  expect(await NodeFSP.readdir(join(root.path, "projects"))).toEqual([]);
+});

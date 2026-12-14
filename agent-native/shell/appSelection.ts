@@ -37,7 +37,9 @@ export function readAppSelection(value: unknown): AppSelection | null {
   }
   return { id, title, documentId, kind, metadata };
 }
-const items = new Map<string, SelectedItem>();
+// A document can be open with no selection. Null is an explicit start screen,
+// undefined means the guest has not identified its context.
+const contexts = new Map<string, { documentId: string | null; item: SelectedItem | null }>();
 const listeners = new Set<() => void>();
 export function subscribeAppSelection(listener: () => void) {
   listeners.add(listener);
@@ -46,13 +48,25 @@ export function subscribeAppSelection(listener: () => void) {
   };
 }
 export function currentAppSelection(key: string) {
-  return items.get(key) ?? null;
+  return contexts.get(key)?.item ?? null;
 }
-export function publishAppSelection(key: string, appId: string, appName: string, value: unknown) {
+export function currentAppDocument(key: string) {
+  return contexts.get(key)?.documentId;
+}
+export function publishAppSelection(
+  key: string,
+  appId: string,
+  appName: string,
+  value: unknown,
+  documentId?: string | null,
+) {
   const selection = readAppSelection(value);
-  const next = selection ? { ...selection, appId, appName, key } : null;
-  if (JSON.stringify(currentAppSelection(key)) === JSON.stringify(next)) return;
-  if (next) items.set(key, next);
-  else items.delete(key);
+  const item = selection ? { ...selection, appId, appName, key } : null;
+  const id = documentId === undefined ? item?.documentId : documentId;
+  const next =
+    id !== undefined && (!item || item.documentId === id) ? { documentId: id, item } : undefined;
+  if (JSON.stringify(contexts.get(key)) === JSON.stringify(next)) return;
+  if (next) contexts.set(key, next);
+  else contexts.delete(key);
   for (const listener of listeners) listener();
 }

@@ -8,6 +8,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const AlwaysOnBotId = TrimmedNonEmptyString.pipe(Schema.brand("AlwaysOnBotId"));
@@ -351,6 +352,7 @@ export const AlwaysOnBotMentionInput = Schema.Struct({
   app: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)),
   handle: AlwaysOnBotHandle,
   deliveryId: AlwaysOnDiscussionMention.fields.deliveryId,
+  editorProvider: Schema.optionalKey(ProviderInstanceId),
   sender: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   /** Set only by a trusted connector after verifying the workspace sender is the owner. */
   senderIsOwner: Schema.optionalKey(Schema.Boolean),

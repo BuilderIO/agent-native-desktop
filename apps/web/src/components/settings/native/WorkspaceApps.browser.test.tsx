@@ -1496,9 +1496,9 @@ it("keeps chat on the left when switching between launcher and classic widths", 
   const previous = layoutStorage.getItem(key);
   layoutStorage.removeItem(key);
   try {
-    function split(compact: boolean) {
+    function split(compact: boolean, width = 970) {
       return (
-        <div style={{ display: "flex", width: 970, height: 520 }}>
+        <div style={{ display: "flex", width, height: 520 }}>
           <WorkspaceAppLayout compactChat={compact}>
             <div data-app-split-chat="true" data-testid="chat-pane" />
             <div data-testid="app-pane" />
@@ -1531,8 +1531,12 @@ it("keeps chat on the left when switching between launcher and classic widths", 
         );
     });
     expect(bounds().width).toBe(380);
+    await screen.rerender(split(true, 640));
+    await vi.waitFor(() => expect(bounds().width).toBe(320));
+    expect(app.getBoundingClientRect().width).toBe(320);
+    expect(bounds().right).toBe(app.getBoundingClientRect().left);
     await screen.rerender(split(false));
-    expect(bounds().width).toBe(380);
+    await vi.waitFor(() => expect(bounds().width).toBe(380));
     expect(chat.getBoundingClientRect().right).toBe(app.getBoundingClientRect().left);
     expect(app.isConnected).toBe(true);
   } finally {

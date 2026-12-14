@@ -86,8 +86,8 @@ export function FeaturedMods() {
   const gt = useGT();
   if (!catalog || catalog === "error") return null;
   const picks = orderedT3Mods(catalog.mods ?? [])
-    .filter(({ kind }) => guestCrops.has(kind))
-    .slice(0, 2);
+    .filter(({ kind }) => guestCrops.has(kind) || kind === "agent-inbox")
+    .slice(0, 3);
   if (!picks.length) return null;
   return (
     <section className="space-y-3">
@@ -104,7 +104,7 @@ export function FeaturedMods() {
             <T3ModCard
               kind={kind}
               mod={mod}
-              featured
+              featured={guestCrops.has(kind)}
               installed={catalog.installedPatches?.includes(mod.patch) ?? false}
               onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
             />

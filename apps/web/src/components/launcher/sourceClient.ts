@@ -43,6 +43,8 @@ type Request = {
     | "localDiscard"
     | "localRollback"
     | "localRemove"
+    | "localExport"
+    | "localImport"
     | "styleStatus"
     | "styleDraftDigest"
     | "styleWorkspace"

@@ -5,6 +5,9 @@ import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   AlwaysOnFeedItemId,
   DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+  ProviderDriverKind,
+  ServerProvider,
   type ProactiveCard,
   ThreadId,
 } from "@t3tools/contracts";
@@ -254,7 +257,11 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
               if (threadId === THREAD) return shell;
               const opened = all.find((launch) => launch.threadId === threadId);
               return opened
-                ? { ...liveThreadShell(threadId), runtimeMode: opened.runtimeMode }
+                ? {
+                    ...liveThreadShell(threadId),
+                    modelSelection: opened.modelSelection,
+                    runtimeMode: opened.runtimeMode,
+                  }
                 : null;
             }),
           ),
@@ -271,13 +278,70 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         namedProjectsRoot: "/unused",
         ensureScratchProject: Effect.succeed({ projectId: shell.projectId }),
       }),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        streamChanges: Stream.empty,
+        getProviders: Effect.succeed([
+          ServerProvider.make({
+            instanceId: ProviderInstanceId.make("pi"),
+            driver: ProviderDriverKind.make("pi"),
+            displayName: "Local",
+            enabled: true,
+            installed: true,
+            version: null,
+            status: "ready",
+            auth: { status: "unknown" },
+            checkedAt: "2026-11-30T15:00:00.000Z",
+            models: [{ slug: "local", name: "Local", isCustom: false, capabilities: null }],
+            slashCommands: [],
+            skills: [],
+          }),
+        ]),
+      }),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
       Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
     );
     yield* Effect.gen(function* () {
       const assistants = yield* AlwaysOnService;
       const store = yield* AlwaysOnStore;
+      const editor = {
+        app: "figcraft",
+        sender: "Desktop",
+        senderIsOwner: true,
+        source: { conversationId: "session:1:2", label: "FigCraft" },
+        handle: "editor-pi",
+        editorProvider: ProviderInstanceId.make("pi"),
+        deliveryId: "post",
+        text: "Suggest a color.",
+      } as const;
+      for (const invalid of [
+        { ...editor, app: "mail" },
+        { ...editor, senderIsOwner: false },
+        { ...editor, handle: "editor-claude" },
+        { ...editor, editorProvider: ProviderInstanceId.make("removed") },
+      ])
+        yield* Effect.flip(assistants.receiveMention(invalid));
+      assert.lengthOf(yield* Ref.get(launches), 0);
+      const discussion = yield* assistants.receiveMention(editor);
+      assert.strictEqual(
+        yield* assistants.receiveMention({ ...editor, deliveryId: "reply", text: "Another?" }),
+        discussion,
+      );
+      assert.notStrictEqual(
+        yield* assistants.receiveMention({ ...editor, app: "photocraft" }),
+        discussion,
+      );
+      assert.lengthOf((yield* assistants.state).bots, 0);
+      assert.lengthOf(yield* Ref.get(launches), 2);
+      for (const launch of yield* Ref.get(launches)) {
+        assert.strictEqual(launch.runtimeMode, "approval-required");
+        assert.deepEqual(launch.modelSelection, {
+          instanceId: editor.editorProvider,
+          model: "local",
+        });
+      }
+      assert.lengthOf(yield* Ref.get(sends), 3);
+      yield* Ref.set(launches, []);
+      yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({
         name: "Claude",
         handle: "claude",

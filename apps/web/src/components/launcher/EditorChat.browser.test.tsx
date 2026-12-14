@@ -1,4 +1,4 @@
-import { publishAppSelection } from "@agent-native/shell";
+import { currentAppSelection, publishAppSelection } from "@agent-native/shell";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import {
   createMemoryHistory,
@@ -226,6 +226,37 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-10");
+    // Start and two open documents all have an empty layer selection.
+    const showPhoto = (documentId: string | null) =>
+      act(() => publishAppSelection("editor:" + photo.id, photo.id, photo.name, null, documentId));
+    await switchSeparately(fig.name);
+    await showPhoto(null);
+    await switchSeparately(photo.name);
+    await click("Chat");
+    await at("/draft/chat-12");
+    drafts.setPrompt(created[11]!, "start screen");
+    await switchSeparately(fig.name);
+    await switchSeparately(photo.name);
+    await click("Chat");
+    await at("/draft/chat-12");
+    expect(currentAppSelection("editor:" + photo.id)).toBeNull();
+    await showPhoto("1");
+    await at("/");
+    await click("Chat");
+    await at("/draft/chat-10");
+    await select(photo.id, "1");
+    await showPhoto("1");
+    await at("/draft/chat-10");
+    await showPhoto("2");
+    await at("/");
+    await click("Chat");
+    await at("/draft/chat-13");
+    await showPhoto(null);
+    await at("/");
+    await click("Chat");
+    await at("/draft/chat-12");
+    expect(drafts.getComposerDraft(created[11]!)?.prompt).toBe("start screen");
+    expect(currentAppSelection("editor:" + photo.id)).toBeNull();
     await click("New tab");
     await at("/");
   } finally {

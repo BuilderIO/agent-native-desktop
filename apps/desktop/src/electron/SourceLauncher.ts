@@ -22,6 +22,29 @@ import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from 
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
+async function chooseFolder(
+  title: string,
+  buttonLabel: string,
+  owner?: Electron.WebContents,
+  createDirectory = false,
+) {
+  const { BrowserWindow, dialog } = await import("electron");
+  const parent = owner && BrowserWindow.fromWebContents(owner);
+  const options: Electron.OpenDialogOptions = {
+    title,
+    buttonLabel,
+    properties: [
+      "openDirectory",
+      "noResolveAliases",
+      ...(createDirectory ? (["createDirectory"] as const) : []),
+    ],
+  };
+  const result = await (parent
+    ? dialog.showOpenDialog(parent, options)
+    : dialog.showOpenDialog(options));
+  return result.canceled ? undefined : result.filePaths[0];
+}
+
 async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
   const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
     import("electron"),
@@ -124,6 +147,8 @@ export const sourceRequest = Schema.Struct({
     "localDiscard",
     "localRollback",
     "localRemove",
+    "localExport",
+    "localImport",
     "styleStatus",
     "styleDraftDigest",
     "styleWorkspace",
@@ -381,9 +406,17 @@ export function createSourceLauncher(
     if (action === "blenderRemove") return { blender: await blender.remove() };
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
+    if (action === "localImport") {
+      const folder = await chooseFolder("Import app", "Import", owner);
+      return folder ? apps.create(folder) : {};
+    }
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localExport": {
+          const parent = await chooseFolder("Export app", "Export here", owner, true);
+          return parent ? { path: await apps.export(id, parent) } : {};
+        }
         case "localWorkspace":
           return { workspace: await apps.workspace(id) };
         case "localOpen":
