@@ -14,11 +14,17 @@ import { changeModStatus, type ModState } from "../mods/modState";
 
 const { installer } = vi.hoisted(() => ({ installer: vi.fn() }));
 vi.mock("../mods/useStarterModInstaller", () => ({ useStarterModInstaller: installer }));
-vi.mock("./sourceClient", () => ({ hasT3: false, hasSource: false, source: vi.fn() }));
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: false,
+  hasSource: false,
+  source: vi.fn(),
+}));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
 const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
-const listing = (name: string) => page.getByRole("button", { name: name + " Labs", exact: true });
+const listing = (name: string) =>
+  page.getByRole("button", { name: name + " Agent Native", exact: true });
 const open = vi.fn();
 function store() {
   return (
@@ -45,6 +51,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   }));
   await page.viewport(1120, 800);
   await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Mail").click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
@@ -81,6 +88,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   };
   installer.mockReturnValue(current);
   await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   const back = screen.getByRole("button", { name: "Back", exact: true });
   await listing("Calendar").click();
   await expect.element(screen.getByRole("button", { name: "Preview Focus Blocks" })).toBeVisible();
@@ -147,6 +155,7 @@ it("disables saving while the workspace is unavailable and hides stale opt-in li
     refresh: vi.fn(),
   });
   await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Calendar").click();
   await expect.element(screen.getByRole("status")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
@@ -175,9 +184,15 @@ it("filters the Mod Store by required app and restores all features", async () =
     </GTProvider>,
   );
   await expect.element(screen.getByText("Priority Feed")).toBeVisible();
-  await page.getByRole("button", { name: "Mail", exact: true }).click();
+  const filter = page.getByRole("combobox", { name: "Filter by app" });
+  await expect.element(filter).toHaveTextContent("All apps");
+  await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
+  await filter.click();
+  await page.getByRole("option", { name: "Mail", exact: true }).click();
+  await expect.element(filter).toHaveTextContent("Mail");
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
-  await page.getByRole("button", { name: "All apps", exact: true }).click();
+  await filter.click();
+  await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByText("Priority Feed")).toBeVisible();
 });

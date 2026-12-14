@@ -7,14 +7,20 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
-import { createT3Host, configureFirstLaunch, type T3RuntimeSpec } from "./T3Host.ts";
+import {
+  createT3Host,
+  configureFirstLaunch,
+  sanitizeT3Output,
+  T3LaunchError,
+  type T3RuntimeSpec,
+} from "./T3Host.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 async function makeRuntimeTarball(
   dir: string,
   version: string,
-  options?: { crashOnBoot?: boolean },
+  options?: { crashOnBoot?: boolean; profileLock?: boolean },
 ): Promise<{ tarball: Buffer; spec: T3RuntimeSpec }> {
   const pkgDir = NodePath.join(dir, `t3-${version}`);
   await NodeFSP.mkdir(NodePath.join(pkgDir, "client"), { recursive: true });
@@ -24,6 +30,17 @@ async function makeRuntimeTarball(
     ? "#!/bin/sh\necho 'boom' >&2\nexit 1\n"
     : [
         "#!/bin/sh",
+        ...(options?.profileLock
+          ? [
+              'LOCK="$T3CODE_HOME/userdata.lock"',
+              'mkdir -p "$T3CODE_HOME"',
+              'if ! mkdir "$LOCK" 2>/dev/null; then',
+              '  echo "ServerAlreadyRunningError: A T3 Code server already owns $T3CODE_HOME/userdata. token=secret-pairing-value" >&2',
+              "  exit 78",
+              "fi",
+              `trap 'rmdir "$LOCK"; exit 0' TERM INT`,
+            ]
+          : []),
         'PORT=""',
         'while [ "$#" -gt 0 ]; do',
         '  if [ "$1" = "--port" ]; then PORT="$2"; shift 2; continue; fi',
@@ -31,7 +48,7 @@ async function makeRuntimeTarball(
         "done",
         'if grep -q "kept-mod" "$(dirname "$0")/client/index.html" 2>/dev/null; then CLIENT_TAG="kept"; else CLIENT_TAG="stock"; fi',
         `printf 'Pairing URL: http://127.0.0.1:%s/pair#token=${version}-%s\\n' "$PORT" "$CLIENT_TAG"`,
-        "trap 'exit 0' TERM INT",
+        ...(options?.profileLock ? [] : ["trap 'exit 0' TERM INT"]),
         "while true; do sleep 1; done",
         "",
       ].join("\n");
@@ -253,6 +270,132 @@ it("migrates a legacy 0.2.859 runtime without installed.json on fallback and ret
     ).toBe(true);
   } finally {
     await Promise.all([hostLegacy.stop(), hostUpgradeOffline.stop(), hostUpgradeRetry.stop()]);
+    vi.unstubAllGlobals();
+    platform.mockRestore();
+    architecture.mockRestore();
+  }
+});
+
+it("reports why T3 stopped, with output that is bounded and safe to share", async () => {
+  await using work = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-crash-"));
+  const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const architecture = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
+  const download = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", download);
+  try {
+    const crash = await makeRuntimeTarball(work.path, "0.1.20", { crashOnBoot: true });
+    download.mockResolvedValueOnce(new Response(new Uint8Array(crash.tarball)));
+    const host = createT3Host(NodePath.join(work.path, "host"), crash.spec, []);
+    const error = await host.open().catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(T3LaunchError);
+    expect(error).toMatchObject({ code: "exited" });
+    expect((error as T3LaunchError).detail).toBe("Exit code 1\nboom");
+    expect((error as Error).message).toBe(
+      "T3 stopped before it finished starting.\n\nDetails:\nExit code 1\nboom",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    platform.mockRestore();
+    architecture.mockRestore();
+  }
+});
+
+it("scrubs tokens, user names and install paths and keeps only the last lines", () => {
+  const output = [
+    ...Array.from({ length: 30 }, (_, index) => `line ${index}`),
+    "\x1b[31mError\x1b[0m at /Users/someone/Library/App/t3 failed",
+    "Pairing URL: http://127.0.0.1:1/pair#token=abc123 Authorization: Bearer sk-ant-0123456789abcdef0123456789abcdef",
+    `x${"a".repeat(2000)}`,
+    "opened /private/root/profile/userdata",
+  ].join("\n");
+  const clean = sanitizeT3Output(output, "/private/root");
+  const lines = clean.split("\n");
+  expect(lines).toHaveLength(12);
+  expect(clean).not.toMatch(/someone|abc123|sk-ant|\x1b|private\/root/);
+  expect(clean).toContain("Error at /Users/…/Library/App/t3 failed");
+  expect(clean).toContain("<app data>/profile/userdata");
+  expect(lines.every((line) => line.length <= 300)).toBe(true);
+});
+
+it("offers Retry for its own orphaned server, closes it gracefully then, and never touches one it does not own", async () => {
+  await using work = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-orphan-"));
+  const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const architecture = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
+  const download = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", download);
+  const root = NodePath.join(work.path, "host");
+  const locked = await makeRuntimeTarball(work.path, "0.1.21", { profileLock: true });
+  const host = createT3Host(root, locked.spec, []);
+  const foreign = createT3Host(NodePath.join(work.path, "foreign"), locked.spec, []);
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const detach = async (executable: string) => {
+    // Detach it from this process so launchd or init adopts it, like a server an earlier session left behind.
+    const { stdout } = await execFile(
+      "/bin/sh",
+      [
+        "-c",
+        `T3CODE_HOME='${root}/profile' '${executable}' serve --no-browser --host 127.0.0.1 --port 1 >/dev/null 2>&1 </dev/null & echo $!`,
+      ],
+      { cwd: NodePath.join(root, "Workspace") },
+    );
+    const pid = Number(stdout.trim());
+    await vi.waitFor(async () => {
+      const { stdout: ps } = await execFile("/bin/ps", ["-o", "ppid=", "-p", String(pid)]);
+      expect(Number(ps.trim())).toBe(1);
+    });
+    return pid;
+  };
+  let orphan = 0;
+  let stranger = 0;
+  try {
+    download.mockResolvedValueOnce(new Response(new Uint8Array(locked.tarball)));
+    await host.open();
+    await host.stop();
+    orphan = await detach(NodePath.join(root, "runtime", "0.1.21", "t3"));
+    await vi.waitFor(() => expect(alive(orphan)).toBe(true));
+
+    // The first launch fails with a specific, actionable message and leaves the other session alone.
+    await expect(host.open()).rejects.toMatchObject({
+      code: "already-running",
+      message: expect.stringContaining("Retry"),
+    });
+    expect(alive(orphan)).toBe(true);
+
+    // Retry asks that proven leftover to close (SIGTERM), then starts.
+    await expect(host.open()).rejects.toMatchObject({ code: "already-running" });
+    expect(alive(orphan)).toBe(true);
+    await expect(host.open(undefined, true)).resolves.toContain("#token=0.1.21");
+    await vi.waitFor(() => expect(alive(orphan)).toBe(false));
+    orphan = 0;
+    await host.stop();
+
+    // A server from a different root holding the same profile is not ours to stop.
+    download.mockResolvedValueOnce(new Response(new Uint8Array(locked.tarball)));
+    await foreign.open();
+    await foreign.stop();
+    stranger = await detach(NodePath.join(work.path, "foreign", "runtime", "0.1.21", "t3"));
+    await vi.waitFor(() => expect(alive(stranger)).toBe(true));
+    for (let attempt = 0; attempt < 2; attempt += 1)
+      await expect(host.open()).rejects.toMatchObject({
+        code: "already-running",
+        message: expect.not.stringContaining("Retry to close"),
+      });
+    expect(alive(stranger)).toBe(true);
+  } finally {
+    if (orphan && alive(orphan)) process.kill(orphan, "SIGTERM");
+    if (stranger) {
+      try {
+        process.kill(stranger, "SIGTERM");
+      } catch {}
+    }
+    await Promise.all([host.stop(), foreign.stop()]);
     vi.unstubAllGlobals();
     platform.mockRestore();
     architecture.mockRestore();

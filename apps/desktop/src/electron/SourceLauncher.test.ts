@@ -7,6 +7,10 @@ import type { SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const desktop = vi.hoisted(() => ({
+  buildMac: vi.fn(async () => ({})),
+  macExists: vi.fn(async () => false),
+  syncMac: vi.fn(async () => {}),
+  openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
@@ -39,13 +43,25 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
-vi.mock("electron", () => ({ dialog: desktop, BrowserWindow: { fromWebContents: vi.fn() } }));
+vi.mock("electron", () => ({
+  dialog: desktop,
+  shell: { openPath: desktop.openPath },
+  BrowserWindow: { fromWebContents: vi.fn() },
+}));
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
 vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
 vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
+vi.mock("./T3Standalone.ts", () => ({
+  buildT3Standalone: desktop.buildMac,
+  isT3Standalone: desktop.macExists,
+  hostElectronApp: () => "/Applications/Agent-Native.app",
+  writeT3StandaloneConfig: desktop.syncMac,
+}));
 vi.mock("./T3Shortcut.ts", () => ({
+  standaloneDataRoot: () => "/fixture/app-data",
+  standaloneAppPath: () => "/fixture/Applications/T3 Code (Custom).app",
   setT3ShortcutPreference: vi.fn(),
   listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
     desktop.shortcut.mockImplementation(open);
@@ -384,6 +400,17 @@ it("restores the working version if an upgrade builds but the guest cannot load"
   expect(desktop.load).toHaveBeenLastCalledWith("previous");
   expect(await app.handle({ action: "status" })).toHaveProperty("updateError", expect.any(String));
 });
+it("leaves a kept edition in place when the profile is locked and forwards explicit retry", async () => {
+  await using app = await fixture();
+  desktop.current.mockResolvedValueOnce("saved").mockResolvedValueOnce("saved");
+  desktop.open.mockRejectedValueOnce(
+    Object.assign(new Error("profile locked"), { code: "already-running" }),
+  );
+  await expect(app.handle({ action: "open" })).rejects.toThrow("profile locked");
+  expect(desktop.rollback).not.toHaveBeenCalled();
+  await app.handle({ action: "open", retryStartup: true });
+  expect(desktop.open).toHaveBeenLastCalledWith("saved", true);
+});
 it("falls back to stock if the saved guest cannot launch and protects the draft", async () => {
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("saved");
@@ -597,4 +624,21 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(desktop.prepare).not.toHaveBeenCalled();
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.preview).not.toHaveBeenCalled();
+});
+
+it("installs the kept edition separately and never replaces a missing app on Open", async () => {
+  await using app = await fixture();
+  desktop.current.mockResolvedValueOnce("kept");
+  await app.handle({ action: "standaloneInstall" });
+  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.syncMac).toHaveBeenCalledWith("/fixture/app-data", {
+    clientDir: "kept",
+  });
+  expect(desktop.openPath).not.toHaveBeenCalled();
+  await expect(app.handle({ action: "standaloneOpen" })).rejects.toThrow("Install");
+  desktop.macExists.mockResolvedValueOnce(true);
+  await app.handle({ action: "standaloneOpen" });
+  expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 Code (Custom).app");
+  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.popOut).not.toHaveBeenCalled();
 });

@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..a4926c4
+index 0000000..23e1665
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,265 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -102,6 +102,13 @@ index 0000000..a4926c4
 +      if (!connection || !bytes.length || bytes.length > 24000000) return false;
 +      const file = new File([bytes], "Selection.png", { type: "image/png" });
 +      connection.postMessage({ type: "photo", file }, []);
++      return true;
++    },
++    // A user click asks the desktop for a native paste: the embedded page may not read the system
++    // clipboard, so the host re-issues it and the focused frame receives an ordinary paste event.
++    requestPaste() {
++      if (!connection) return false;
++      connection.postMessage({ type: "paste" }, []);
 +      return true;
 +    },
 +    selection(item) {
@@ -276,7 +283,7 @@ index 9d55537..955e388 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
    <title>FigCraft</title>
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index b741a54..c9cb223 100644
+index b741a54..5044483 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
 @@ -5,6 +5,83 @@ use figcraft_engine::cmd::file::FileSnapshot;
@@ -379,7 +386,7 @@ index b741a54..c9cb223 100644
          // The fonts on this computer that text asked for this frame are read; once one is in,
          // auto-sizing text measured in a fallback fits it.
          crate::local_fonts::load_wanted(ui.ctx());
-@@ -380,11 +459,30 @@ impl Services for WebServices {
+@@ -380,11 +459,36 @@ impl Services for WebServices {
          if let Some(bridge) = &self.host {
              return bridge.post_document(name, bytes, file, now_ms(), &self.ctx);
          }
@@ -400,6 +407,12 @@ index b741a54..c9cb223 100644
 +        notify_assistant(name, &doc.to_string(), &thread.to_string(), text);
 +    }
 +    fn preview_layout(&self, doc: u64, id: u64) { preview_layout(&doc.to_string(), &id.to_string()); }
++    fn request_system_paste(&mut self) -> bool {
++        let Some(window) = web_sys::window() else { return false };
++        let Ok(api) = js_sys::Reflect::get(&window, &"agentNative".into()) else { return false };
++        let Ok(method) = js_sys::Reflect::get(&api, &"requestPaste".into()) else { return false };
++        method.dyn_ref::<js_sys::Function>().and_then(|ask| ask.call0(&api).ok()).and_then(|ok| ok.as_bool()).unwrap_or(false)
++    }
 +    fn edit_photo(&mut self, png: &[u8]) {
 +        let Some(window) = web_sys::window() else { return };
 +        let Ok(api) = js_sys::Reflect::get(&window, &"agentNative".into()) else { return };
@@ -499,10 +512,20 @@ index 527de58..922214a 100644
                          app.ui.comments.editing = None;
                          app.ui.comments.mention = MentionPick::default();
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index bdd11ae..30ac00f 100644
+index bdd11ae..782d86c 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -634,6 +634,30 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+@@ -234,6 +234,9 @@ pub fn invoke(app: &mut FigApp, id: &str) {
+                 app.ui.text_copy = rich;
+             }
+         }
++        // Nothing of ours to paste: only the system clipboard can have something, and the web page
++        // cannot read it, so the desktop pastes natively and the paste event does the rest.
++        "edit.paste" if !app.control_synthetic && app.session.clipboard.nodes.is_empty() && app.session.clipboard.props.is_none() && app.session.clipboard.paint.is_none() && app.services.request_system_paste() => {}
+         "edit.paste" => paste(app, None, None),
+         "edit.pasteReplace" => clipboard::paste_replace(app),
+         "file.close" if app.session.ds().is_ok_and(|d| d.is_dirty() && d.branch_of.is_none()) => {
+@@ -634,6 +637,30 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                          separator(ui);
                          continue;
                      }
@@ -534,10 +557,10 @@ index bdd11ae..30ac00f 100644
                          let copy_items = [
                              (tr("Copy as CSS"), "edit.copyAsCss"),
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
-index f0defc5..2c85f03 100644
+index f0defc5..4a53d0d 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
-@@ -47,6 +47,11 @@ pub trait Services {
+@@ -47,6 +47,14 @@ pub trait Services {
      fn pick_folder(&mut self, _title: &str) -> DialogFuture {
          Box::pin(std::future::ready(None))
      }
@@ -546,6 +569,9 @@ index f0defc5..2c85f03 100644
 +    fn mention_assistant(&self, _name: &str, _doc: u64, _thread: u64, _text: &str) {}
 +    fn preview_layout(&self, _doc: u64, _id: u64) {}
 +    fn edit_photo(&mut self, _png: &[u8]) {}
++    /// Ask the embedding desktop to run a native paste for this user click, so the browser's own
++    /// paste event carries the system clipboard. False when there is no embedding desktop.
++    fn request_system_paste(&mut self) -> bool { false }
      fn clipboard_set_text(&mut self, _s: &str) {}
      /// Give native services access to the window context for platform clipboard output.
      fn set_egui_context(&mut self, _ctx: &egui::Context) {}

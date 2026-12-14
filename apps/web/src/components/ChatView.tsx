@@ -1,3 +1,4 @@
+import { ModChatStatus } from "./launcher/ModActivity";
 import { AppSelectionChip } from "./chat/AppSelectionChip";
 import { IS_AGENT_NATIVE } from "../branding";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
@@ -166,6 +167,8 @@ import {
   useState,
 } from "react";
 import { lazy, Suspense } from "react";
+import { useSideToolBridge } from "./launcher/sideTools";
+import { setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
@@ -533,7 +536,9 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const embedded = parentPanel !== undefined;
   const launcherChat = use(LauncherSideChatContext) && !embedded;
-  const compactComposer = workspaceCompact || launcherChat;
+  // A library editor whose app pane is hidden leaves this chat as the only pane.
+  const editorPaneHidden = useLibrary().appPaneHidden && launcherChat;
+  const compactComposer = workspaceCompact || (launcherChat && !editorPaneHidden);
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -3195,6 +3200,22 @@ export default function ChatView(props: ChatViewProps) {
                 ? gt("Available once the thread's worktree is set up.")
                 : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
+  useSideToolBridge({
+    enabled: launcherPreview && !embedded,
+    offered: {
+      browser: canOperatePreview && browserAvailable,
+      terminal: activeProject !== null && canOperateTerminal,
+      "side-chat": sideChatsOffered && !sideChatDisabledReason,
+      device: activeThreadRef !== null,
+    },
+    ready: !compactComposer,
+    open: {
+      browser: () => createBrowserSurface(),
+      terminal: addTerminalSurfaceStable,
+      "side-chat": openSideChatStable,
+      device: addDeviceSurfaceStable,
+    },
+  });
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
@@ -3724,16 +3745,23 @@ export default function ChatView(props: ChatViewProps) {
       showRightPanelControl={!compactComposer && !browserApp}
     />
   );
-  const chatBesideAppControls = workspaceCompact ? (
-    <PanelLayoutControls
-      {...panelToggleControlProps}
-      showThreadPanelControl={false}
-      showTerminalControl={false}
-      showRightPanelControl={false}
-      onNewChatBesideApp={isDraftHeroState ? undefined : startNewChatBesideApp}
-      onCloseChatBesideApp={toggleWorkspaceAppChat}
-    />
-  ) : null;
+  const chatBesideAppControls =
+    workspaceCompact || launcherChat ? (
+      <PanelLayoutControls
+        {...panelToggleControlProps}
+        showThreadPanelControl={false}
+        showTerminalControl={false}
+        showRightPanelControl={false}
+        onNewChatBesideApp={
+          launcherChat ? handleNewThreadInActiveProjectStable : startNewChatBesideApp
+        }
+        newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty}
+        onCloseChatBesideApp={
+          launcherChat ? (editorPaneHidden ? undefined : toggleEditorChat) : toggleWorkspaceAppChat
+        }
+        onOpenAppPane={editorPaneHidden ? () => setAppPaneHidden(false) : undefined}
+      />
+    ) : null;
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const browserChatCloseControl = (
     <ThreadPanelHeaderControl
@@ -3826,12 +3854,10 @@ export default function ChatView(props: ChatViewProps) {
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
             {brandedHeader && appearance ? (
               <SidebarBrand
+                iconOnly={isServerThread}
                 appearance={appearance}
                 showAcp={showAcp}
                 provider={override ? selectedProviderEntry?.displayName : undefined}
-                newChat={
-                  !isServerThread && launcherChat ? handleNewThreadInActiveProjectStable : undefined
-                }
               />
             ) : null}
             {!brandedHeader || !appearance || isServerThread ? (
@@ -3882,6 +3908,12 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+            {launcherPreview && (
+              <ModChatStatus
+                environmentId={activeThread.environmentId}
+                threadId={activeThread.id}
+              />
+            )}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}

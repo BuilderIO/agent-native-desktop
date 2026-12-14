@@ -1,10 +1,23 @@
-import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
+import { ModNotifications } from "./ModActivity";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
+import { useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
+import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
@@ -15,9 +28,12 @@ import {
   isAppTab,
   isLocalApp,
   isNativeApp,
+  setPickerOpen,
   setTabEdition,
   useLibrary,
 } from "./library";
+import { AppPanePicker } from "./AppPanePicker";
+import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -31,6 +47,113 @@ import { T3Editor } from "./T3Editor";
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
+
+const CHAT_PANE_MIN_WIDTH = 300;
+const CHAT_PANE_MAX_WIDTH = 640;
+const CHAT_PANE_DEFAULT_WIDTH = 360;
+// The editor beside the chat keeps this much room however wide the chat is dragged.
+const EDITOR_MIN_WIDTH = 320;
+
+/** The chat column beside an editor tab. Drag its right edge to resize; the width is remembered. */
+function LauncherChatPane({
+  split,
+  hidden,
+  children,
+}: {
+  split: boolean;
+  hidden: boolean;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const [maxWidth, setMaxWidth] = useState(CHAT_PANE_MAX_WIDTH);
+  const [defaultWidth, setDefaultWidth] = useState(CHAT_PANE_DEFAULT_WIDTH);
+  const { width, setWidth, handlers } = useResizableWidth({
+    storageKey: "agent-native:launcher-chat-width:v1",
+    defaultWidth,
+    minWidth: CHAT_PANE_MIN_WIDTH,
+    maxWidth,
+    edge: "right",
+  });
+  const hostRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the width limits in step with the row's measured size through a ResizeObserver.
+  useEffect(() => {
+    const row = hostRef.current?.parentElement;
+    if (!row || !split) return;
+    const measure = () => {
+      setMaxWidth(
+        Math.max(
+          CHAT_PANE_MIN_WIDTH,
+          Math.min(CHAT_PANE_MAX_WIDTH, row.clientWidth - EDITOR_MIN_WIDTH),
+        ),
+      );
+      // Matches the pane's previous fixed size: a quarter of the window, 300px to 360px.
+      setDefaultWidth(
+        Math.max(
+          CHAT_PANE_MIN_WIDTH,
+          Math.min(CHAT_PANE_DEFAULT_WIDTH, Math.round(window.innerWidth * 0.25)),
+        ),
+      );
+    };
+    measure();
+    return observeResize(row, measure);
+  }, [split]);
+  return (
+    <div
+      ref={hostRef}
+      className={cn(
+        "min-h-0 min-w-0 flex-1",
+        hidden && "hidden",
+        // Keep fixed thread controls inside the chat pane.
+        split && "relative max-w-full flex-none border-r bg-background [contain:layout]",
+      )}
+      style={
+        split
+          ? ({
+              [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
+              width: `var(${RESIZABLE_WIDTH_PROPERTY})`,
+            } as CSSProperties)
+          : undefined
+      }
+      data-app-split-chat={split ? "true" : undefined}
+    >
+      {children}
+      {split ? (
+        <RightPanelResizeHandle
+          handlers={handlers}
+          label={gt("Resize chat")}
+          className="right-0 left-auto any-pointer-coarse:right-0 any-pointer-coarse:left-auto"
+          tabIndex={0}
+          aria-valuenow={width}
+          aria-valuemin={CHAT_PANE_MIN_WIDTH}
+          aria-valuemax={maxWidth}
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            let nextWidth: number;
+            switch (event.key) {
+              case "ArrowRight":
+                nextWidth = width + 16;
+                break;
+              case "ArrowLeft":
+                nextWidth = width - 16;
+                break;
+              case "Home":
+                nextWidth = CHAT_PANE_MIN_WIDTH;
+                break;
+              case "End":
+                nextWidth = maxWidth;
+                break;
+              default:
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setWidth(nextWidth);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 function ReviewResult({ text }: { text: string }) {
   const gt = useGT();
@@ -84,7 +207,8 @@ function AppTab({
 }
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
-  const { tabs, active, sideChat, library, panel } = useLibrary();
+  const { tabs, active, sideChat, library, panel, pickerOpen, appPaneHidden } = useLibrary();
+  const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
   const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
@@ -184,22 +308,16 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
-  const show = enabled && !!tab && (home || sideChat);
+  // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
+  const show = enabled && !!tab && !appPaneHidden && (home || sideChat);
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
-      <div
-        className={cn(
-          "min-h-0 min-w-0 flex-1",
-          show && panel !== "chat" && "hidden",
-          // Keep fixed thread controls inside the chat pane.
-          show &&
-            sideChat &&
-            "w-(--launcher-pane) max-w-full flex-none border-r bg-background [contain:layout]",
-        )}
-        data-app-split-chat={show && sideChat ? "true" : undefined}
-      >
-        <LauncherSideChatContext value={show && sideChat}>{children}</LauncherSideChatContext>
-      </div>
+      {enabled && <ModNotifications />}
+      <LauncherChatPane split={show && sideChat} hidden={show && panel !== "chat"}>
+        <LauncherSideChatContext value={enabled && !!tab && sideChat}>
+          {children}
+        </LauncherSideChatContext>
+      </LauncherChatPane>
 
       <section
         className={cn(
@@ -208,6 +326,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         )}
         aria-label={gt("Editor")}
       >
+        {show && !workspaceApp ? <LauncherTabs /> : null}
         <div className="relative flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {tabs.map(({ app, url, version, photo }) => (
@@ -309,6 +428,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id)) &&
           tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
+          ) : null}
+          {show && pickerOpen ? (
+            <div className="absolute inset-0 z-10 bg-background">
+              <AppPanePicker onDismiss={() => setPickerOpen(false)} />
+            </div>
           ) : null}
         </div>
       </section>

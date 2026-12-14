@@ -71,9 +71,6 @@ const descriptions: Readonly<Record<string, string>> = {
   mailcraft: msg(
     "MailCraft is a desktop email client that brings messages, appointments, contacts and tasks into one window. A familiar folder list, message list and reading pane let you move through a busy inbox while keeping the current conversation in view.",
   ),
-  artcraft: msg(
-    "ArtCraft is a creative studio for making images and videos with generative AI. You can start with a written idea or arrange the scene yourself before generating a shot. Placing the subjects and camera first gives you direct control over framing and composition.",
-  ),
   anicraft: msg(
     "AniCraft is a 2D animation studio for cartoons, characters and motion graphics. Draw with vector tools, arrange artwork on a stage and bring it to life on a timeline. You can draw each frame yourself or let the app create the movement between key poses.",
   ),

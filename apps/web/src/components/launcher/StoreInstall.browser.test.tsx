@@ -14,7 +14,12 @@ const { source, ensure, remove } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure, remove });
   return { source: vi.fn().mockResolvedValue({ apps: [] }), ensure, remove };
 });
-vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
 
 const confirmRemoval = vi.hoisted(() => vi.fn());
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
@@ -57,6 +62,31 @@ it("retries the same editor after a failed first download without installing ext
     closeEditor(app.id);
     await removeEditor(app);
   }
+});
+
+it("shows a failed T3 start with its safe detail behind Show details and keeps Retry", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  ensure.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'desktop:launcher-ensure': Error: T3 stopped before it finished starting.\n\nDetails:\nT3 exited with code 78.",
+    ),
+  );
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+  await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
+  await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
+  await screen.getByText("Show details").click();
+  await expect.element(screen.getByText("T3 exited with code 78.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Copy help draft" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  closeEditor(app.id);
+  await removeEditor(app);
 });
 
 it("links the unofficial T3 listing to the guest README and repository", async () => {
@@ -232,6 +262,7 @@ it.each([
         </TooltipProvider>
       </GTProvider>,
     );
+    await screen.getByRole("tab", { name: "Apps" }).click();
     await screen.getByRole("button", { name: button, exact: true }).click();
     await expect.element(screen.getByText("App unavailable")).toBeVisible();
     expect(activeEditor()).toBeNull();
@@ -256,6 +287,7 @@ it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
         </TooltipProvider>
       </GTProvider>,
     );
+    await screen.getByRole("tab", { name: "Apps" }).click();
     await screen
       .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
       .first()
@@ -273,3 +305,61 @@ it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
       .not.toBeInTheDocument();
   },
 );
+
+const renderStore = (initialPage: "home" | "store" | "mods" | "updates") =>
+  render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome
+          entries={[]}
+          initialPage={initialPage}
+          onOpenApp={vi.fn()}
+          onOpenMods={vi.fn()}
+        />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+
+it("opens the Store on Discover with its four tabs and a My Apps link", async () => {
+  await using screen = await renderStore("store");
+  await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
+  expect(
+    [...screen.container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent),
+  ).toEqual(["Discover", "Apps", "Mods", "Installed"]);
+  await expect
+    .element(screen.getByRole("tab", { name: "Discover" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("button", { name: "My Apps" })).toBeVisible();
+});
+
+it("sends each Discover See all link to its full list", async () => {
+  await using screen = await renderStore("store");
+  await screen.getByRole("button", { name: "See all mods" }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Mods" }))
+    .toHaveAttribute("aria-selected", "true");
+  await screen.getByRole("tab", { name: "Discover" }).click();
+  await screen
+    .getByRole("button", { name: /^See all .* apps$/ })
+    .first()
+    .click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Apps" }))
+    .toHaveAttribute("aria-selected", "true");
+});
+
+it.each([
+  ["mods", "Mods"],
+  ["updates", "Installed"],
+] as const)("opens the legacy %s page on the %s tab", async (page, tab) => {
+  await using screen = await renderStore(page);
+  await expect
+    .element(screen.getByRole("tab", { name: tab }))
+    .toHaveAttribute("aria-selected", "true");
+});
+
+it("keeps My Apps outside the Store tabs", async () => {
+  await using screen = await renderStore("home");
+  await expect.element(screen.getByRole("heading", { name: "My Apps", level: 1 })).toBeVisible();
+  expect(screen.container.querySelector('[role="tab"]')).toBeNull();
+});

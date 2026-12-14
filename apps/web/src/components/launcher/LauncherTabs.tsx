@@ -1,3 +1,4 @@
+import { AppWindowMenu } from "./AppWindowMenu";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -17,12 +18,10 @@ import { type ContextMenuItem, APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/cont
 import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
@@ -32,18 +31,19 @@ import {
   registerMenuAction,
 } from "~/shortcuts/dispatcher";
 import { toggleChatBesideApp } from "~/lib/revealChatPane";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
 import { Button } from "../ui/button";
-import { SidebarTrigger } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
-  selectLauncherPage,
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
+  setAppPaneHidden,
   setEditor,
+  setPickerOpen,
   toggleDrawer,
   useLibrary,
 } from "./library";
@@ -51,21 +51,23 @@ import { hasSource } from "./sourceClient";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 
-const brand = "Agent Native";
+/**
+ * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
+ * Mods and the pane's close X. The chat column and the sidebar own their own headers, so this never
+ * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
+ * the app column in `_chat` for workspace apps), never in both.
+ */
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, panel, sideChat, styleWorkspace } = useLibrary();
+  const { active, tabs, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const router = useRouter();
-  const home = useNavigateToLauncher();
   const thread = useThreadRouteTarget();
   const index = useLocation({ select: isLauncherIndex });
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
-  const activeTab =
-    !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active) : undefined;
+  const activeTab = !selected ? tabs.find((t) => t.app.id === active) : undefined;
   const current = activeTab?.app;
-  const atHome = index && !current && !selected;
 
   const selectedKey = selected ? shellAppKey(selected) : current?.id;
   const figcraft = useFigcraftTabs();
@@ -80,9 +82,9 @@ export function LauncherTabs() {
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedTab]);
+  // The + opens My Apps inside this pane; the sidebar and the chat stay as they are.
   function newTab() {
-    selectLauncherPage("home");
-    void home();
+    setPickerOpen(true);
   }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
@@ -153,6 +155,7 @@ export function LauncherTabs() {
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
+    setPickerOpen(false);
     // Keep the current conversation mounted. Source edits belong to their own checkout.
     const follow = thread !== null && !styleWorkspace && (selected || current ? chatVisible : true);
     if ("appId" in app) {
@@ -264,12 +267,13 @@ export function LauncherTabs() {
         ? doc.name
         : app.name;
     const id = workspace ? shellAppKey(app) : app.id;
-    const focused = selectedKey === id && (!doc || doc.active);
+    const focused = !pickerOpen && selectedKey === id && (!doc || doc.active);
     const trigger = (
       <button
         type="button"
         onClick={() => {
           if (selectedKey !== id) switchTo(app);
+          else if (pickerOpen) setPickerOpen(false);
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
         }}
         aria-label={doc ? name : undefined}
@@ -336,14 +340,18 @@ export function LauncherTabs() {
     <nav
       ref={bindShortcuts}
       aria-label={gt("Open apps")}
-      className="group/launcher-tabs drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--launcher-controls-left) pr-(--workspace-controls-right)"
+      className={cn(
+        "drag-region @container flex bg-sidebar h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1 border-b border-border px-2 wco:pr-(--workspace-native-controls-inset)",
+        // With the chat hidden this header is the first visible column, so it clears the sidebar toggle.
+        !chatVisible && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+      )}
     >
-      {selected || current ? (
+      {!chatVisible && (selected || current) && (
         <Button
           size="icon-sm"
           variant="ghost"
           title={chatLabel}
-          aria-expanded={chatVisible}
+          aria-expanded={false}
           aria-label={chatLabel}
           onClick={() => {
             if (selected) toggleChatBesideApp();
@@ -352,41 +360,33 @@ export function LauncherTabs() {
             else toggleChat();
           }}
         >
-          <PanelLeftIcon className="size-4" />
+          <MessageCircleIcon className="size-4" />
         </Button>
-      ) : (
-        <SidebarTrigger aria-label={gt("Toggle main sidebar")} title={gt("Toggle main sidebar")} />
       )}
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        title={gt("Home", { $context: "the home screen" })}
-        aria-label={gt("Home", { $context: "the home screen" })}
-        aria-current={atHome ? "page" : undefined}
-        onClick={newTab}
-      >
-        <img alt={brand} src={brandArt} className="w-6 dark:invert" />
-      </Button>
-      <div className="mx-1 h-5 border-l" />
       <div
         ref={strip}
         className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
       >
         {ordered.map(tab)}
       </div>
-      <span className="shrink-0 transition-opacity pointer-fine:opacity-0 group-hover/launcher-tabs:opacity-100 group-focus-within/launcher-tabs:opacity-100 motion-reduce:transition-none">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button variant="ghost" size="icon-sm" aria-label={gt("New tab")} onClick={newTab} />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipPopup>{gt("New tab")}</TooltipPopup>
-        </Tooltip>
-      </span>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant={pickerOpen ? "secondary" : "ghost"}
+              size="icon-sm"
+              aria-label={gt("New tab")}
+              aria-expanded={pickerOpen}
+              onClick={newTab}
+            />
+          }
+        >
+          <PlusIcon />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("New tab")}</TooltipPopup>
+      </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
+      {current && <AppWindowMenu appId={current.id} />}
       {supportsMods && (
         <Tooltip>
           <TooltipTrigger
@@ -403,6 +403,31 @@ export function LauncherTabs() {
             <PuzzleIcon />
           </TooltipTrigger>
           <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
+        </Tooltip>
+      )}
+      {(selected || sideChat || supportsChat) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt("Close app pane")}
+                onClick={() => {
+                  setPickerOpen(false);
+                  // Tabs stay mounted; the chat takes the whole window until the pane is reopened.
+                  if (selected) hideWorkspaceApp();
+                  else {
+                    if (!sideChat) toggleChat();
+                    setAppPaneHidden(true);
+                  }
+                }}
+              />
+            }
+          >
+            <XIcon />
+          </TooltipTrigger>
+          <TooltipPopup>{gt("Close app pane")}</TooltipPopup>
         </Tooltip>
       )}
     </nav>

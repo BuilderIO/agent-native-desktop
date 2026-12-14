@@ -84,7 +84,7 @@ it.each([
       </GTProvider>
     );
     await using screen = await render(card(false));
-    await expect.element(screen.getByText("Featured")).toBeVisible();
+    await expect.element(screen.getByText("Featured")).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: `Get ${name}` });
     await expect.element(get).toBeVisible();
     expect(get.element().scrollWidth).toBeLessThanOrEqual(310);

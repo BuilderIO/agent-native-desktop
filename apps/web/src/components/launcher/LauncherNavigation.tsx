@@ -1,12 +1,6 @@
 import { useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  CompassIcon,
-  LayoutGridIcon,
-  PuzzleIcon,
-  RefreshCwIcon,
-  SquarePenIcon,
-} from "lucide-react";
+import { LayoutGridIcon, SquarePenIcon, StoreIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { isLauncherIndex } from "~/lib/appLauncher";
@@ -23,9 +17,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
   const { isMobile, setOpenMobile } = useSidebar();
   const destinations = [
     ["home", gt("My Apps"), LayoutGridIcon],
-    ["store", gt("App Store"), CompassIcon],
-    ["mods", gt("Mod Store"), PuzzleIcon],
-    ["updates", gt("Updates"), RefreshCwIcon],
+    ["store", gt("Store"), StoreIcon],
   ] as const;
   return (
     <div className="shrink-0 px-2 pt-1.5 pb-3">
@@ -37,7 +29,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
           </SidebarMenuButton>
         </SidebarMenuItem>
         {destinations.map(([id, label, Icon]) => {
-          const current = index && !active && page === id;
+          const current = index && !active && (id === "home" ? page === id : page !== "home");
           return (
             <SidebarMenuItem key={id}>
               <SidebarMenuButton

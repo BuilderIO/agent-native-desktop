@@ -152,7 +152,7 @@ describe("sidebar apps section", () => {
     expect(recent.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       rows[1]!.getBoundingClientRect().top,
     );
-    for (const name of ["App Store", "Mod Store", "Updates", "My Apps"]) {
+    for (const name of ["Store", "My Apps"]) {
       const button = screen.getByRole("button", { name, exact: true });
       await button.click();
       await expect.element(button).toHaveAttribute("aria-current", "page");

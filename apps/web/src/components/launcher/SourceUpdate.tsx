@@ -1,3 +1,5 @@
+import { beginReplay } from "./ModActivity";
+import { modJobStore } from "./modJobs";
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -37,10 +39,14 @@ export function SourceUpdate() {
       ))
     )
       return;
+    beginReplay();
     setBusy(true);
     setIssue(false);
     try {
       const next = await source({ action: "upgrade" });
+      modJobStore.finishT3Update(
+        next.setupIssue ?? (next.updateError || next.updatePending ? "failed" : "succeeded"),
+      );
       if (next.setupIssue) {
         setIssue(next.setupIssue === "failed");
       } else {
@@ -48,6 +54,7 @@ export function SourceUpdate() {
         window.dispatchEvent(new Event("launcher-source-updated"));
       }
     } catch {
+      modJobStore.finishT3Update("failed");
       setIssue(true);
     }
     setBusy(false);

@@ -2,7 +2,7 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 
 const mocks = vi.hoisted(() => ({
@@ -19,7 +19,8 @@ vi.mock("@tanstack/react-router", async (original) => ({
 vi.mock("~/confirmDialog", () => ({
   requestConfirmDialog: mocks.confirm,
 }));
-vi.mock("~/hooks/useTheme", () => ({
+vi.mock("~/hooks/useTheme", async (original) => ({
+  ...(await original<typeof import("~/hooks/useTheme")>()),
   useRenderedAppearance: () => "light",
   getRenderedAppearance: () => "light",
   subscribeRenderedAppearance: () => () => {},
@@ -30,7 +31,8 @@ vi.mock("~/lib/appLauncher", async (original) => ({
   useLauncherPreview: () => true,
   LauncherSideChatContext: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock("../ui/toast", () => ({
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
   toastManager: { add: mocks.toastAdd },
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -68,7 +70,7 @@ vi.mock("./FigcraftTabs", async (original) => ({
   },
 }));
 
-import { acquire, closeEditor, editors, toggleDrawer } from "./library";
+import { acquire, closeEditor, editors, setEditor, toggleDrawer } from "./library";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -403,5 +405,52 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
     expect(mocks.confirm).not.toHaveBeenCalled();
   } finally {
     closeEditor("hyperframes");
+  }
+});
+
+it("keeps the editor chat pane resizable by keyboard within its limits and remembers the width", async () => {
+  vi.clearAllMocks();
+  const key = "agent-native:launcher-chat-width:v1";
+  const previous = localStorage.getItem(key);
+  localStorage.removeItem(key);
+  const board = editors.find((app) => app.id === "excalidraw")!;
+  await acquire(board, "open");
+  setEditor("excalidraw", true);
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+
+  try {
+    const pane = () => screen.container.querySelector<HTMLElement>("[data-app-split-chat]")!;
+    const handle = page.getByRole("separator", { name: "Resize chat" });
+    const width = () => Math.round(pane().getBoundingClientRect().width);
+    // The editor keeps at least 320px, so the chat never grows over it.
+    const limit = () => Math.max(300, Math.min(640, pane().parentElement!.clientWidth - 320));
+    await expect.element(handle).toBeVisible();
+    const start = width();
+    expect(start).toBeGreaterThanOrEqual(300);
+    expect(start).toBeLessThanOrEqual(limit());
+
+    handle.element().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() => expect(width()).toBe(Math.min(start + 16, limit())));
+
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(width()).toBe(300));
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(width()).toBe(300);
+
+    await userEvent.keyboard("{End}");
+    await vi.waitFor(() => expect(width()).toBe(limit()));
+    expect(Number(localStorage.getItem(key))).toBe(width());
+  } finally {
+    closeEditor("excalidraw");
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
   }
 });

@@ -28,6 +28,9 @@ import { useSyncExternalStore } from "react";
 import { useMessages } from "gt-react";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
+import { attachModJobChat } from "./modJobChat";
+import { modJobGateway, resumeModJobs } from "./modJobGateway";
+import { modJobStore } from "./modJobs";
 
 export type ReviewedStatus = Pick<ReviewedMods, "items" | "busy" | "canRetry" | "error">;
 type Command =
@@ -49,6 +52,7 @@ function subscribe(notify: () => void) {
   subscribers.add(notify);
   if (subscribers.size === 1) {
     void refresh();
+    resumeModJobs();
     window.addEventListener("launcher-source-updated", refresh);
     window.addEventListener("launcher-mods-changed", refresh);
   }
@@ -65,16 +69,28 @@ async function request(action: Command, ids: readonly string[] = []) {
   const token = ++sequence;
   clearTimeout(timer);
   const wasBusy = state.busy;
+  // An explicit install (or retry of a failed one) is a job with its own conversation.
+  const job =
+    action === "reviewedInstall"
+      ? modJobStore.begin(ids, state.items)
+      : action === "reviewedRetry"
+        ? modJobStore.resume(ids)
+        : undefined;
+  if (job) void attachModJobChat(modJobStore, job.id, modJobGateway);
   if (action !== "reviewedList") update({ ...state, busy: true });
   try {
     const { reviewedStatus } = await source({ action, ids });
     if (token !== sequence || !reviewedStatus) return;
     update(reviewedStatus);
+    modJobStore.observe(reviewedStatus);
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
   } catch (error) {
+    if (job) {
+      modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
+    }
     if (token === sequence) {
       update({ ...state, busy: wasBusy && action !== "reviewedList", error: String(error) });
       if (state.busy) timer = setTimeout(() => void refresh(), 600);
@@ -98,7 +114,7 @@ export function useReviewedMods(enabled = true): ReviewedMods {
   return {
     ...actions,
     ...current,
-    items: current.items.map((item) => {
+    items: (enabled ? current.items : []).map((item) => {
       const pinned = editorSourceById(item.appId)?.reviewedPatchSha256;
       const idea =
         pinned && item.id === item.appId + ":" + pinned ? editorPatchIdea(item.appId) : undefined;

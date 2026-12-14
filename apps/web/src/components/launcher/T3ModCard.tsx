@@ -64,13 +64,23 @@ const priority: readonly Artwork[] = [
 ];
 
 export function orderedT3Mods(mods: readonly SourceMod[]) {
-  return mods
-    .map((mod) => {
-      const kind = modArtwork(mod);
-      const index = priority.indexOf(kind);
-      return { mod, kind, rank: index === -1 ? priority.length : index };
-    })
-    .sort((a, b) => a.rank - b.rank);
+  return (
+    mods
+      .map((mod) => {
+        const kind = modArtwork(mod);
+        const index = priority.indexOf(kind);
+        return { mod, kind, rank: index === -1 ? priority.length : index };
+      })
+      // Keep private imports available while retiring the older public demos.
+      .filter(
+        ({ kind }) =>
+          kind === "custom" ||
+          kind === "simple-sidebar" ||
+          kind === "browser-element-picker" ||
+          kind === "agent-inbox",
+      )
+      .sort((a, b) => a.rank - b.rank)
+  );
 }
 
 export function T3ModComparison({ name }: { name: string }) {
@@ -241,7 +251,6 @@ export function T3ModCard({
         >
           <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
             <T3ModArtwork kind={kind} />
-            {gt("Featured")}
           </span>
           <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
             {mod.name}

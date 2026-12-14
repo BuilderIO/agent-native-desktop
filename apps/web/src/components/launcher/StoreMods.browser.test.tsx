@@ -1,12 +1,12 @@
 import "~/index.css";
-import { page } from "vite-plus/test/browser";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { StoreMods } from "./StoreMods";
-import { editors } from "./library";
+import { acquire, editors, removeEditor } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => {
@@ -163,4 +163,59 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await screen.getByRole("button", { name: "Remove" }).first().click();
   await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
   expect(started.size).toBe(2);
+});
+
+it("narrows the Store to one source app from the app dropdown without syncing", async () => {
+  source.mockResolvedValueOnce({
+    mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
+    editorPatches: ["squoosh", "pdfcraft"],
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  const filter = page.getByRole("combobox", { name: "Filter by app" });
+  await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
+  await filter.click();
+  await expect.element(page.getByRole("option", { name: "T3", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "Squoosh", exact: true }).click();
+  await expect.element(filter).toHaveTextContent("Squoosh");
+  await expect
+    .element(screen.getByRole("button", { name: "Open Squoosh for Batch compression" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Welcome question")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compare OCR")).not.toBeInTheDocument();
+  await filter.click();
+  await page.getByRole("option", { name: "All apps", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
+  expect(source.mock.calls.every(([call]) => call.action === "catalog")).toBe(true);
+});
+
+it("places installed apps before other downloads without starting setup", async () => {
+  const app = editors.find((item) => item.id === "squoosh")!;
+  const { web: _web, ...hosted } = app;
+  await acquire({ ...hosted, url: "about:blank" }, "get");
+  try {
+    source.mockClear();
+    source.mockResolvedValueOnce({
+      mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
+      editorPatches: ["squoosh", "pdfcraft"],
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StoreMods query="" onManage={vi.fn()} />
+      </GTProvider>,
+    );
+    const mine = screen.getByRole("heading", { name: "For your apps" });
+    const more = screen.getByRole("heading", { name: "Discover more mods" });
+    await expect.element(mine).toBeVisible();
+    await expect.element(more).toBeVisible();
+    expect(mine.element().closest("section")?.textContent).toContain("Batch compression");
+    expect(more.element().closest("section")?.textContent).toContain("Compare OCR");
+    expect(more.element().closest("section")?.textContent).toContain("Welcome question");
+    expect(source.mock.calls.every(([call]) => call.action === "catalog")).toBe(true);
+  } finally {
+    await removeEditor(app);
+  }
 });

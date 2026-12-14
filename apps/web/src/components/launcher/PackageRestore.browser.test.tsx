@@ -15,7 +15,12 @@ const runtime = vi.hoisted(() => {
   return api;
 });
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
-vi.mock("./sourceClient", () => ({ hasT3: false, hasSource: false, source: vi.fn() }));
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: false,
+  hasSource: false,
+  source: vi.fn(),
+}));
 vi.unstubAllGlobals();
 
 function renderLauncher() {
@@ -51,7 +56,8 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
   preferences(app.id, { schedule: "manual" });
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await screen.getByRole("button", { name: "Retry version history" }).click();
     await expect.element(screen.getByText("Close FigCraft to restore 0.19.0.")).toBeVisible();
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });
@@ -89,7 +95,8 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
   await acquire(app, "check", "alignment-grid");
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     const mismatch = screen.getByText(
       `Package 0.19.0 and custom build ${sourceVersion} differ. Use Check now to reactivate your custom build or review your edits in Mods.`,
     );
@@ -141,7 +148,8 @@ it("hides the recovered version until Check now installs a different release", a
   closeEditor(app.id);
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await expect.element(screen.getByText("0.19.0", { exact: true })).toBeVisible();
     await act(async () => pending.resolve(history));
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });
@@ -174,7 +182,8 @@ it("shows both recovered versions in Updates before either editor opens", async 
   const calls = runtime.ensure.mock.calls.length;
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     for (const [id, [, version]] of Object.entries(releases)) {
       await expect.element(screen.getByText(version, { exact: true })).toBeVisible();
       expect(
@@ -211,7 +220,8 @@ it("strips launcher IPC wrappers on Updates Check now errors and keeps Retry wor
 
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await screen.getByRole("button", { name: "Check now" }).click();
     const conflictText =
       "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.";
@@ -245,7 +255,8 @@ it("strips launcher IPC wrappers when Restore fails so blocked rollback advice i
 
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Updates", exact: true }).click();
+    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
     await screen.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect

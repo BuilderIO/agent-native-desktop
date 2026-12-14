@@ -157,12 +157,12 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
   expect(open).not.toHaveBeenCalled();
   saved = "0";
   events.dispatchEvent(new Event("storage"));
-  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
-  await expect(bridge.source({ action: "shortcut" })).rejects.toThrow("Labs");
+  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
+  await expect(bridge.source({ action: "shortcut" })).rejects.toThrow("app launcher");
   saved = "1";
   events.dispatchEvent(new Event("t3code:local_storage_change"));
   await expect(bridge.source({ action: "shortcutPreference", enabled: true })).rejects.toThrow(
-    "Labs",
+    "app launcher",
   );
   expect(preferences).toEqual([true, false, true]);
   expect(open).not.toHaveBeenCalled();
@@ -178,9 +178,9 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
   app.dispatchT3Shortcut([flag]);
   expect(open).toHaveBeenCalledTimes(2);
   saved = "invalid";
-  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
+  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
   saved = "blocked";
-  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
+  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
   app.dispatchT3Shortcut([flag]);
   expect(open).toHaveBeenCalledTimes(2);
   expect(preferences.at(-1)).toBe(false);
@@ -483,5 +483,67 @@ it.runIf(process.platform === "darwin")(
     await NodeFSP.appendFile(plist, " ");
     await expect(installT3Shortcut()).rejects.toThrow();
     expect((await NodeFSP.readFile(plist, "utf8")).endsWith(" ")).toBe(true);
+  },
+);
+
+it("refuses to add or remove a Desktop item it does not own", async () => {
+  await using home = await tempHome();
+  const shortcut = await preview(home.path);
+  await expect(shortcut.addT3DesktopShortcut()).rejects.toThrow("Desktop folder");
+  expect(await NodeFSP.readdir(home.path)).toEqual([]);
+  const desktop = NodePath.join(home.path, "Desktop");
+  const link = NodePath.join(desktop, "T3 (Agent Native).app");
+  const elsewhere = NodePath.join(home.path, "elsewhere");
+  await NodeFSP.mkdir(desktop);
+  await NodeFSP.mkdir(elsewhere);
+  await NodeFSP.mkdir(link);
+  await NodeFSP.writeFile(NodePath.join(link, "keep"), "mine");
+  await expect(shortcut.addT3DesktopShortcut()).rejects.toThrow("already exists");
+  await expect(shortcut.removeT3DesktopShortcut()).rejects.toThrow("left alone");
+  expect(await shortcut.hasT3DesktopShortcut()).toBe(false);
+  expect(await NodeFSP.readdir(link)).toEqual(["keep"]);
+  await NodeFSP.rm(link, { recursive: true });
+  await NodeFSP.symlink(elsewhere, link);
+  await expect(shortcut.addT3DesktopShortcut()).rejects.toThrow("already exists");
+  await expect(shortcut.removeT3DesktopShortcut()).rejects.toThrow("left alone");
+  expect(await NodeFSP.readlink(link)).toBe(elsewhere);
+  expect(await NodeFSP.readdir(elsewhere)).toEqual([]);
+  expect(await NodeFSP.readdir(home.path)).toEqual(["Desktop", "elsewhere"]);
+});
+
+it("removes nothing when the Desktop shortcut is already absent or the launcher is off", async () => {
+  await using home = await tempHome();
+  const shortcut = await preview(home.path);
+  await shortcut.removeT3DesktopShortcut();
+  expect(await shortcut.hasT3DesktopShortcut()).toBe(false);
+  vi.stubEnv("AGENT_NATIVE_LAUNCHER", undefined);
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+  await expect(shortcut.addT3DesktopShortcut()).rejects.toThrow();
+  await expect(shortcut.removeT3DesktopShortcut()).rejects.toThrow();
+  expect(await shortcut.hasT3DesktopShortcut()).toBe(false);
+  expect(await NodeFSP.readdir(home.path)).toEqual([]);
+});
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- The native applet compiler is only available on macOS.
+it.runIf(process.platform === "darwin")(
+  "links the Desktop item to the Applications shortcut and removes only that link",
+  async () => {
+    await using home = await tempHome();
+    const root = await NodeFSP.realpath(home.path);
+    const shortcut = await preview(root);
+    await NodeFSP.mkdir(NodePath.join(root, "Desktop"));
+    const applet = NodePath.join(root, "Applications", "T3 (Agent Native).app");
+    const link = NodePath.join(root, "Desktop", "T3 (Agent Native).app");
+    const [added, again] = await Promise.all([
+      shortcut.addT3DesktopShortcut(),
+      shortcut.addT3DesktopShortcut(),
+    ]);
+    expect([added, again]).toEqual([link, link]);
+    expect(await NodeFSP.readlink(link)).toBe(applet);
+    expect(await shortcut.hasT3DesktopShortcut()).toBe(true);
+    await shortcut.removeT3DesktopShortcut();
+    expect(await shortcut.hasT3DesktopShortcut()).toBe(false);
+    expect(await NodeFSP.readdir(NodePath.join(root, "Desktop"))).toEqual([]);
+    expect((await NodeFSP.lstat(applet)).isDirectory()).toBe(true);
   },
 );

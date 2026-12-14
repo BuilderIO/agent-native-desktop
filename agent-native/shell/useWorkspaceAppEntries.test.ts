@@ -41,24 +41,28 @@ it("filters newly observed catalogue entries under smoke overrides", () => {
   ).toEqual([{ ...mail!, url: "http://127.0.0.1:4885" }]);
 });
 
-it("keeps Builder-only apps in the live launcher, out of the persisted agent catalog", () => {
+it("hides retired Labs tiles for everyone without breaking authorized links", () => {
   try {
     const apps = [
       { path: "/mail-2", name: "Mail" },
       { path: "/analytics-2", name: "Analytics" },
+      { path: "/meeting-notes-2", name: "Meetings" },
+      { path: "/voice-2", name: "Dictation" },
+      { path: "/forms-2", name: "Forms" },
       { path: "/crm-2", name: "CRM" },
       { path: "/merge-2", name: "Merge" },
     ];
     applyDispatchCatalog({ apps, builder: true });
-    expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual([
-      "mail",
-      "merge",
-      "analytics",
+    expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(["mail", "merge"]);
+    expect(workspaceAppLinkEntries().some((entry) => entry.appId === "analytics")).toBe(true);
+    expect(currentCatalogRows().map((row) => row.path)).toEqual([
+      "/mail-2",
+      "/merge-2",
+      "/forms-2",
     ]);
-    expect(currentCatalogRows().map((row) => row.path)).toEqual(["/mail-2", "/merge-2"]);
     applyDispatchCatalog({ apps, builder: false });
     expect(workspaceAppLinkEntries().some((entry) => entry.appId === "analytics")).toBe(false);
-    expect(workspaceAppEntries().some((entry) => entry.appId === "crm")).toBe(false);
+    expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(["mail", "merge"]);
   } finally {
     applyDispatchCatalog(
       DESKTOP_WORKSPACES[0]!.apps.map((app) => ({ path: app.startPath, name: app.displayName })),

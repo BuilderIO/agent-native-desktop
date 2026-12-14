@@ -79,10 +79,15 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       operation?.action === "close" || (operation?.action === "bounds" && operation.rect === null);
     if (
       operation?.action === "shortcutPreference" ||
-      (operation?.action === "shortcut" && !t3ShortcutSupported) ||
+      ((operation?.action === "shortcut" ||
+        operation?.action === "desktopShortcut" ||
+        operation?.action === "standaloneStatus" ||
+        operation?.action === "standaloneInstall" ||
+        operation?.action === "standaloneOpen") &&
+        !t3ShortcutSupported) ||
       (!cleanup && !launcherEnabled())
     )
-      return Promise.reject(new Error("Enable App launcher in Labs."));
+      return Promise.reject(new Error("Enable the app launcher in Settings."));
     return ipcRenderer.invoke(channel, payload);
   }
   contextBridge.exposeInMainWorld("launcherPackages", {
@@ -99,6 +104,17 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);
+    },
+    onT3Update: (listener: (phase: "running" | "succeeded" | "failed") => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, phase: unknown) => {
+        if (
+          launcherEnabled() &&
+          (phase === "running" || phase === "succeeded" || phase === "failed")
+        )
+          listener(phase);
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
     },
     onT3WindowChange: (listener: (separate: boolean) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, separate: unknown) => {
