@@ -117,7 +117,7 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   currentPatch = samplePatch;
   await button("Review changes").click();
   await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
-  await expect.element(screen.getByText(/2 to 5 minutes/)).toBeVisible();
+  await expect.element(screen.getByText(/Only build changes you trust/)).toBeVisible();
   await button("Build preview").click();
   await expect.element(button("Keep")).toBeVisible();
   expect(onEditionChange).toHaveBeenCalledTimes(1);
@@ -132,7 +132,7 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   expect(onEditionChange).toHaveBeenCalledTimes(3);
 });
 
-it("explains cold-build duration and preserves in-flight build progress and result across navigation", async () => {
+it("explains the first build and preserves in-flight build progress and result across navigation", async () => {
   vi.clearAllMocks();
   const buildGate = Promise.withResolvers<Record<string, unknown>>();
   const state = {
@@ -166,7 +166,7 @@ it("explains cold-build duration and preserves in-flight build progress and resu
 
   await button("Review changes").click();
   await button("Build preview").click();
-  await expect.element(screen.getByText(/First build compiles from source/)).toBeVisible();
+  await expect.element(screen.getByText(/first build compiles the app from source/)).toBeVisible();
   await expect.element(screen.getByText(/keep working and return here anytime/)).toBeVisible();
 
   // Simulate closing the drawer and switching away to another tab/chat mid-build.
@@ -301,6 +301,8 @@ it.each([
   ["figcraft", "FigCraft", "Classic tools", "labeled toolbar"],
   ["photocraft", "PhotoCraft", "History wipe", "drag a divider"],
   ["excalidraw", "Excalidraw", "Code window", "syntax colors"],
+  ["pdfcraft", "PdfCraft", "Compare OCR", "embedded text"],
+  ["hyperframes", "HyperFrames", "Linked narration", "next cue"],
 ])("drafts a scoped %s change without applying a patch", async (appId, name, label, content) => {
   vi.clearAllMocks();
   const workspace = "/managed/" + appId;
