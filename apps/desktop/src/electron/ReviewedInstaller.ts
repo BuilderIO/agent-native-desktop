@@ -62,6 +62,7 @@ export function createReviewedInstaller(driver: {
           const task = tasks.get(item.id);
           return {
             ...item,
+            ...(task ? { operation: task.operation } : {}),
             canAdapt: !item.installed && !!(item.drift || task?.conflicts),
             phase: task?.phase ?? (item.installed ? "installed" : "idle"),
             ...(task?.error ? { error: task.error } : {}),
