@@ -30,6 +30,7 @@ import { SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
+  canOpenSourceEdition,
   clearError,
   selectLauncherPage,
   editors,
@@ -124,13 +125,19 @@ function Title({
 function isHosted(app: ArtcraftApp) {
   return Boolean(app.url) && !localPackage(app);
 }
+function hostedEdition(app: ArtcraftApp, tabs: ReturnType<typeof useLibrary>["tabs"]) {
+  if (!canOpenSourceEdition(app)) return "website";
+  const tabUrl = packageTab(tabs, app.id)?.url;
+  if (tabUrl === app.url) return "website";
+  return tabUrl ? "local" : "unknown";
+}
 function editableSource(app: ArtcraftApp) {
   return app.id === t3App.id
     ? canLaunch(app)
     : hasSource && localPackage(app) && isSourceEditableEditor(app.id);
 }
 function AppAction({ app }: { readonly app: ArtcraftApp }) {
-  const { library, busy } = useLibrary();
+  const { library, busy, tabs } = useLibrary();
   const installed = library.installed[app.id];
   const gt = useGT();
   const publisherURL = publisherLink(app);
@@ -158,15 +165,16 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
       </a>
     );
   const hosted = isHosted(app);
+  const website = hosted && hostedEdition(app, tabs) === "website";
   const open = !!installed || hosted;
-  const action = hosted ? gt("Open website") : open ? gt("Open") : gt("Get");
+  const action = website ? gt("Open website") : open ? gt("Open") : gt("Get");
   return (
     <Button
       size="sm-pill"
       variant={open ? "outline" : "default"}
       disabled={!!busy}
       aria-label={
-        hosted
+        website
           ? gt("Open {name} website", { name: app.name })
           : gt("{action} {name}", { action, name: app.name })
       }
@@ -404,6 +412,13 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
   const hosted = isHosted(app);
+  const edition = hostedEdition(app, tabs);
+  const editionLabel =
+    edition === "local"
+      ? gt("Local app")
+      : edition === "unknown"
+        ? gt("Editable source")
+        : gt("Hosted app");
   async function remove() {
     if (
       await requestConfirmDialog(
@@ -479,7 +494,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
                     : publisherLink(app)
                       ? gt("External desktop app")
                       : app.url
-                        ? gt("Hosted app")
+                        ? editionLabel
                         : app.web
                           ? gt("Requires Agent Native desktop")
                           : gt("Source only")}
