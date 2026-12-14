@@ -864,7 +864,7 @@ export function createEditorSourceEditions(
                 "--no-sri=true",
                 "--locked",
               ],
-              { env: buildEnv, timeout: 900_000 },
+              { env: buildEnv, timeout: 1_800_000 },
             );
           }
           const indexHtmlPath = NodePath.join(outDir, "index.html");

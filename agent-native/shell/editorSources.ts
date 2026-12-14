@@ -1,6 +1,6 @@
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft";
+  readonly id: "figcraft" | "photocraft" | "pdfcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -68,6 +68,23 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "pdfcraft",
+    name: "PdfCraft",
+    source: "https://github.com/storytold/pdfcraft",
+    version: "0.23.2",
+    revision: "1955e5635f37405e001a086eb00f06762d3296a7",
+    webDir: "apps/pdfcraft-web",
+    cargoBin: "pdfcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "pdfcraft",
+    editableRoots: ["apps/pdfcraft-web/", "crates/"],
   },
   {
     kind: "node-vite",

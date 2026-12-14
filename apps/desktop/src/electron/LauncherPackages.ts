@@ -452,6 +452,12 @@ export interface LauncherEditionOverride {
   readonly id: string;
 }
 
+function isSafePdfcraftModelPath(name: string): boolean {
+  if (!name.startsWith("models/") || name.includes("\0") || name.includes("\\")) return false;
+  const parts = name.split("/");
+  return parts.length >= 2 && !parts.some((part) => !part || part === "." || part === "..");
+}
+
 async function readEditionFile(
   root: string,
   name: string,
@@ -873,23 +879,41 @@ export function createLauncherPackages(
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
           data = await readEditionFile(edition.dir, name.slice(4));
         }
-        if (!data) return new Response(null, { status: 404 });
-        let content: Uint8Array<ArrayBuffer> | string | null = null;
-        if (request.method !== "HEAD") {
-          if (name === "index.html") {
-            const decoded = new TextDecoder("utf-8").decode(data);
-            const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
-            content = injectIndex(localized);
-          } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
-            const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
-            content = rewriteExcalidrawLocalCss(new TextDecoder("utf-8").decode(data), (fileName) =>
-              bundledAssistant.has(fileName),
-            );
-          } else {
-            content = data;
+        if (data) {
+          let content: Uint8Array<ArrayBuffer> | string | null = null;
+          if (request.method !== "HEAD") {
+            if (name === "index.html") {
+              const decoded = new TextDecoder("utf-8").decode(data);
+              const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
+              content = injectIndex(localized);
+            } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
+              const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
+              content = rewriteExcalidrawLocalCss(
+                new TextDecoder("utf-8").decode(data),
+                (fileName) => bundledAssistant.has(fileName),
+              );
+            } else {
+              content = data;
+            }
+          }
+          return new Response(content, { headers });
+        }
+        // PdfCraft source builds emit index/JS/WASM without duplicating the 12 MB ONNX OCR models.
+        // Fall back to the verified pinned stock ZIP strictly for normalized models/* assets;
+        // never fall back to stock index.html or app JS/WASM while a managed edition is active.
+        if (id === "pdfcraft" && app && isSafePdfcraftModelPath(name)) {
+          const modelEntry = app.files.get(app.root + name);
+          if (modelEntry) {
+            const body =
+              request.method === "HEAD"
+                ? null
+                : (NodeStream.Readable.toWeb(
+                    await app.zip.openReadStreamPromise(modelEntry),
+                  ) as ReadableStream<Uint8Array>);
+            return new Response(body, { headers });
           }
         }
-        return new Response(content, { headers });
+        return new Response(null, { status: 404 });
       }
       if (!app) return new Response(null, { status: 404 });
       let entry = app.files.get(app.root + name);
