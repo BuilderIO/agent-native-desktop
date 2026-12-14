@@ -52,6 +52,18 @@ export const openApps: readonly ArtcraftApp[] = [
     source: "https://github.com/GoogleChromeLabs/squoosh",
   },
   {
+    id: "worldmonitor",
+    name: "World Monitor",
+    get summary() {
+      return m(msg("Explore the public news dashboard. Settings reset on close."));
+    },
+    get category() {
+      return m(msg("Data", { $context: "application category" }));
+    },
+    url: "https://www.worldmonitor.app/dashboard",
+    source: "https://github.com/koala73/worldmonitor",
+  },
+  {
     id: "jsoncrack",
     name: "JSON Crack",
     get summary() {

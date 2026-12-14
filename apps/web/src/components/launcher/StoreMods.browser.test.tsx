@@ -7,7 +7,7 @@ import { editors } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => vi.fn());
-vi.mock("./sourceClient", () => ({ hasT3: true, source }));
+vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
   source
