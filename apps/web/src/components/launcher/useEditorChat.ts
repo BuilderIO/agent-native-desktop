@@ -1,4 +1,4 @@
-import { currentAppSelection, subscribeAppSelection } from "@agent-native/shell";
+import { currentAppDocument, subscribeAppSelection } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
@@ -42,9 +42,10 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
   const environment = usePrimaryEnvironmentId();
   const { sideChat, styleWorkspace, panel } = useLibrary();
   const documentId = useSyncExternalStore(subscribeAppSelection, () =>
-    id ? (currentAppSelection("editor:" + id)?.documentId ?? null) : null,
+    id ? currentAppDocument("editor:" + id) : undefined,
   );
-  const key = environment && documentId ? JSON.stringify([environment, documentId]) : null;
+  const key =
+    environment && documentId !== undefined ? JSON.stringify([environment, documentId]) : null;
   const attached = useRef<{
     id: string;
     chats: Map<string, ThreadRouteTarget>;
