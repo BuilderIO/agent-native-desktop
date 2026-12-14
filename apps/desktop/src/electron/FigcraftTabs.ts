@@ -126,6 +126,9 @@ function installTabs(origin: string) {
   for (const event of ["pointerup", "keyup", "change", "drop", "paste", "focus"]) {
     window.addEventListener(event, refresh, true);
   }
+  // A native save can finish after the last input or focus event. FigCraft applies
+  // its snapshot before the next doc.list, preserving edits made during the write.
+  window.addEventListener("agentNative.download", refresh);
   // WASM removes its loading element when ready and appends a stop notice on failure.
   const loading = document.getElementById("figcraft_loading");
   new MutationObserver((changes) => {
