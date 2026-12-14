@@ -92,6 +92,19 @@ async function createTestHarness(basePath: string) {
     ].join("\n"),
   );
 
+  const optionalPatch = [
+    "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+    "--- a/crates/ui-egui/src/menus.rs",
+    "+++ b/crates/ui-egui/src/menus.rs",
+    "@@ -1,2 +1,2 @@",
+    ' pub const MENU: &str = "Edit copy in PhotoCraft";',
+    '-pub const FOOTER: &str = "Default";',
+    '+pub const FOOTER: &str = "Custom V1";',
+    "",
+  ].join("\n");
+  await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"));
+  const reviewedFile = NodePath.join(patchesDir, "reviewed", rev1 + ".patch");
+  await NodeFSP.writeFile(reviewedFile, optionalPatch);
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
@@ -104,6 +117,7 @@ async function createTestHarness(basePath: string) {
           source: currentSource,
           version: currentVersion,
           revision: currentRev,
+          reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
           webDir: "apps/figcraft-web",
           cargoBin: "figcraft-web",
           cargoProfile: "web-release",
@@ -133,6 +147,7 @@ async function createTestHarness(basePath: string) {
 
   return {
     upstreamDir,
+    reviewedFile,
     setRelease(rev: string, version: string, source = upstreamDir) {
       currentSource = source;
       currentRev = rev;
@@ -202,7 +217,25 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
   }
 });
 
-it("supports base patches, edit, preview, keep, cold restart, discard and rollback to stock", async () => {
+it("leaves a dirty draft intact and rejects changed bundled source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const path = NodePath.join(workspace, "apps/figcraft-web/src/web.rs");
+  await NodeFSP.writeFile(path, "user edit");
+  await expect(mgr.stageReviewed("figcraft")).rejects.toThrow("Discard or keep");
+  expect(await NodeFSP.readFile(path, "utf8")).toBe("user edit");
+  await mgr.discard("figcraft", await mgr.diff("figcraft"));
+  await NodeFSP.appendFile(harness.reviewedFile, "tampered");
+  expect(await mgr.reviewedIds()).toEqual([]);
+  expect((await mgr.status("figcraft")).hasReviewedPatch).toBeFalsy();
+  await expect(mgr.stageReviewed("figcraft")).rejects.toThrow("stock edition");
+  expect(await mgr.diff("figcraft")).toBe("");
+});
+
+it("supports base patches, reviewed edits, preview, keep, cold restart, discard and rollback to stock", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);
   const mgr = harness.makeManager();
@@ -217,11 +250,9 @@ it("supports base patches, edit, preview, keep, cold restart, discard and rollba
   await expect(mgr.diff("figcraft")).rejects.toThrow("Cargo.toml");
   await NodeFSP.writeFile(NodePath.join(workspace, "Cargo.toml"), "[workspace]\n");
 
-  await NodeFSP.writeFile(
-    menusPath,
-    `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Custom V1";\n`,
-  );
-  const diff1 = await mgr.diff("figcraft");
+  expect((await mgr.status("figcraft")).hasReviewedPatch).toBe(true);
+  const diff1 = await mgr.stageReviewed("figcraft");
+  expect(await mgr.diff("figcraft")).toBe(diff1);
   expect(diff1).toContain("Custom V1");
   expect(diff1).not.toContain("Copy");
 
@@ -233,6 +264,8 @@ it("supports base patches, edit, preview, keep, cold restart, discard and rollba
 
   await mgr.save("figcraft");
   const relaunched = harness.makeManager();
+  expect((await relaunched.status("figcraft")).hasReviewedPatch).toBeFalsy();
+  await expect(relaunched.stageReviewed("figcraft")).rejects.toThrow("stock edition");
   const afterRelaunch = await relaunched.activeDist("figcraft");
   expect(afterRelaunch?.preview).toBe(false);
   expect(

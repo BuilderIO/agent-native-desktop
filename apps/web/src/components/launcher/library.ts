@@ -306,6 +306,10 @@ export function setEditor(
     error: "",
   });
 }
+export async function openEditorMods(app: ArtcraftApp) {
+  await acquire(app, "open");
+  if (session.active === app.id) patch({ panel: "mods" });
+}
 export function toggleDrawer() {
   patch({ panel: session.panel === "mods" ? null : "mods" });
 }

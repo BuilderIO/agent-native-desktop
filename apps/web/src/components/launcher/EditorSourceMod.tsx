@@ -270,6 +270,22 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
     );
   }
 
+  function loadPatch() {
+    void run(
+      gt("Preparing {name} source…", { name }),
+      "prepare",
+      async () => {
+        const reply = await source({ action: "editorStageReviewed", id: appId });
+        if (setupInterrupted(reply)) return;
+        updateSession(appId, {
+          status: { ...readSession(appId).status, prepared: true },
+          reviewPatch: reply.patch ?? null,
+        });
+      },
+      gt("Could not load the patch. Review any existing edits before trying again."),
+    );
+  }
+
   function inspect() {
     void run(
       gt("Reading changes…"),
@@ -386,6 +402,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           note: action === "editorSave" ? gt("Saved version") : "",
         });
         editionCallbacks.get(appId)?.();
+        window.dispatchEvent(new Event("launcher-mods-changed"));
       },
       action === "editorSave"
         ? gt("Could not keep this preview. Review changes and build again.")
@@ -506,6 +523,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           <SourceModIdeas
             appId={appId}
             appName={name}
+            onLoadPatch={status.hasReviewedPatch ? loadPatch : undefined}
             onChoose={({ instructions }) => edit(instructions)}
           />
         ) : null}

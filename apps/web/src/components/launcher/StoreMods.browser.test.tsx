@@ -11,7 +11,7 @@ vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
   source
-    .mockResolvedValueOnce({ mods: [] })
+    .mockResolvedValueOnce({ mods: [], editorPatches: ["excalidraw"] })
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce({
       mods: [
@@ -27,6 +27,11 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(screen.getByText("Canvas tools")).not.toBeInTheDocument();
   const empty = screen.getByText("No results found.");
   await expect.element(empty).toBeVisible();
+  await screen.rerender(store("code window"));
+  await expect
+    .element(screen.getByRole("button", { name: "Open Excalidraw for Code window" }))
+    .toBeVisible();
+  await expect.element(empty).not.toBeVisible();
   await screen.rerender(store("welcome question"));
   await expect.element(empty).toBeVisible();
   expect(source.mock.calls).toEqual([[{ action: "catalog" }]]);
