@@ -254,6 +254,7 @@ it("keeps prior edits intact and requires another review if the patch changed", 
   await using screen = await render(<Surface />);
   await button("Compact rows").click();
   await button("Adapt with agent").click();
+  await screen.getByText("View code").click();
   await expect.element(screen.getByText("existing work")).toBeVisible();
   expect(mocks.chat).not.toHaveBeenCalled();
   await button("Back to mods").click();
@@ -268,6 +269,7 @@ it("keeps prior edits intact and requires another review if the patch changed", 
   expect(state.patch).toBe("existing work");
   state.patch = "new agent work";
   await button("Discard").click();
+  await screen.getByText("View code").click();
   await expect.element(screen.getByText("new agent work")).toBeVisible();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "discard" }));
   await button("Discard").click();
@@ -466,6 +468,7 @@ it("retains a failed build for retry and a changed preview for fresh review", as
   await expect.element(screen.getByRole("alert")).toBeVisible();
   state.fail = "";
   await button("Review changes").click();
+  await screen.getByText("View code").click();
   await expect.element(screen.getByText(state.patch)).toBeVisible();
   await button("Build preview").click();
   await button("Keep").click();
