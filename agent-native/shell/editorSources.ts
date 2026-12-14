@@ -179,3 +179,19 @@ export function editorSourceById(id: string): EditorSourceSpec | undefined {
 export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"] {
   return editorSourceSpecs.some((spec) => spec.id === id);
 }
+
+// Shared by the editable idea and the matching pinned patch when adapting it.
+export const editorPatchIntents = {
+  figcraft:
+    "Move the floating tools into a labeled toolbar above the canvas, with layers docked on the left and properties on the right. Reuse the existing tool actions and flyouts. Keep the selected artwork in place, preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
+  photocraft:
+    "Let me pin a History state or snapshot and drag a divider over the canvas to compare it with the live image. Align both sides through zoom and pan, including at 200%. Escape should exit comparison without changing history, layers, pixels or selection. Verify that Undo still reverses the last real edit.",
+  pdfcraft:
+    "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.",
+  hyperframes:
+    "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
+  squoosh:
+    "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
+  excalidraw:
+    "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
+} as const;

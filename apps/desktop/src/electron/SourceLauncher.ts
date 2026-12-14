@@ -5,8 +5,13 @@ import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
+import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
-import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
+import {
+  editorPatchIntents,
+  editorSourceById,
+  editorSourceSpecs,
+} from "@agent-native/shell/editorSources";
 import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
@@ -142,6 +147,10 @@ export const sourceRequest = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
   action: Schema.Literals([
+    "reviewedAdapt",
+    "reviewedInspect",
+    "reviewedStage",
+    "reviewedDiscard",
     "reviewedList",
     "reviewedInstall",
     "reviewedRemove",
@@ -356,7 +365,13 @@ export function createSourceLauncher(
   }
   // Public cache names and instructions are editable. Only these reviewed payloads and the
   // bundled starters can cross the one-click boundary. Imports continue through manual review.
+  const candidates = new Map<
+    string,
+    { copy: NonNullable<AdaptationRequest["candidate"]>; ids: string[] }
+  >();
+  const adapting = new Set<string>();
   const approved = new Map([
+    ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
     ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "Simple Sidebar"],
     ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
   ]);
@@ -388,6 +403,7 @@ export function createSourceLauncher(
           id,
           name,
           description: mod.instructions,
+          drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed: installedPatches.includes(mod.patch),
           canUndo: !!undo?.includes(id),
@@ -414,6 +430,7 @@ export function createSourceLauncher(
             name: patch.name,
             description: patch.description,
             patch: entry.text,
+            drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
             ...(!entry.prepared ? { setupGB: 5 } : {}),
@@ -519,6 +536,89 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    if (
+      action === "reviewedAdapt" ||
+      action === "reviewedInspect" ||
+      action === "reviewedStage" ||
+      action === "reviewedDiscard"
+    ) {
+      if (!owner || owner.isDestroyed() || !id || adapting.has(id))
+        throw new Error("Open the Store and try again.");
+      adapting.add(id);
+      try {
+        const previous = candidates.get(id);
+        if (
+          action !== "reviewedAdapt" &&
+          (!previous || previous.copy.workspace !== expectedWorkspace)
+        )
+          throw new Error("This suggestion is no longer available.");
+        if (action === "reviewedDiscard") {
+          if (previous)
+            await NodeFS.promises.rm(previous.copy.workspace, { recursive: true, force: true });
+          candidates.delete(id);
+          return {};
+        }
+        if (action === "reviewedAdapt" && previous)
+          throw new Error("Review or discard the existing suggestion.");
+        const selected = previous?.ids ?? installer.adaptationIds(id);
+        if (!selected || !selected.includes(id))
+          throw new Error("Refresh the catalog and try again.");
+        const rows = await trustedMods();
+        const target = rows.find((row) => row.id === id);
+        if (!target || target.installed || installer.active(target.appId))
+          throw new Error("The app changed. Refresh the catalog.");
+        const spec = editorSourceById(target.appId);
+        const app = spec?.id ?? "t3";
+        const mods = [
+          target,
+          ...rows.filter(
+            (row) =>
+              row.appId === app && row !== target && (selected.includes(row.id) || row.installed),
+          ),
+        ];
+        if (selected.some((key) => !mods.some((m) => m.id === key)))
+          throw new Error("The mod selection changed.");
+        const request: AdaptationRequest = {
+          action,
+          candidate: previous?.copy,
+          expected: reviewedPatch,
+          mods: mods.map((row) => {
+            const packaged =
+              app === "t3"
+                ? reviewed?.find((m) => m.base === base && m.patch === row.patch)
+                : undefined;
+            return {
+              ...packaged,
+              version: 1,
+              app,
+              base: spec?.revision ?? base,
+              name: row.name,
+              instructions:
+                spec && row.id === spec.id + ":" + spec.reviewedPatchSha256
+                  ? editorPatchIntents[spec.id]
+                  : row.description || row.name,
+              patch: row.patch,
+            };
+          }),
+        };
+        const result =
+          app === "t3" ? await editions.adapt(request) : await editorEditions.adapt(app, request);
+        if (result.candidate) {
+          candidates.set(id, { copy: result.candidate, ids: selected });
+          return { workspace: result.candidate.workspace, prompt: result.prompt };
+        }
+        if (result.staged && previous) {
+          installer.clearFailure(selected);
+          candidates.delete(id);
+          await NodeFS.promises
+            .rm(previous.copy.workspace, { recursive: true, force: true })
+            .catch(() => undefined);
+        }
+        return { patch: result.patch, staged: result.staged };
+      } finally {
+        adapting.delete(id);
+      }
+    }
     if (
       action === "reviewedList" ||
       action === "reviewedInstall" ||
@@ -1007,6 +1107,11 @@ export function createSourceLauncher(
     async dispose() {
       disposed = true;
       installer.close();
+      await Promise.allSettled(
+        [...candidates.values()].map(({ copy }) =>
+          NodeFS.promises.rm(copy.workspace, { recursive: true, force: true }),
+        ),
+      );
       unsubscribe();
       closeRequested = true;
       await Promise.all([close(), ...Array.from(tabs.values(), (tab) => tab.close())]);

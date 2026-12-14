@@ -25,6 +25,8 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  reviewedUndo: vi.fn(async () => undefined),
+  adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
   upgrade: vi.fn(async () => {}),
   rollback: vi.fn(async (_failed?: string): Promise<string | undefined> => undefined),
@@ -597,4 +599,47 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(desktop.prepare).not.toHaveBeenCalled();
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.preview).not.toHaveBeenCalled();
+});
+
+it("limits drift proposals to exact trusted packages and the workspace returned for this item", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const catalog = await app.handle({ action: "catalog" });
+  if (!("mods" in catalog) || !Array.isArray(catalog.mods)) throw new Error("Missing starters");
+  const first: SourceMod = catalog.mods[0]!;
+  const changed = {
+    ...first,
+    name: "Inbox",
+    patch: first.patch.replaceAll("Sidebar.tsx", "Changed.tsx") + "\n",
+  };
+  desktop.list.mockResolvedValueOnce([changed]);
+  await app.handle({ action: "sync" });
+  desktop.status.mockResolvedValue({ saved: true, updatePending: true });
+  try {
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw new Error("No reviewed catalog");
+    const rows = result.reviewedStatus.items.filter((row) => row.appId === "t3");
+    expect(rows).toHaveLength(catalog.mods.length);
+    expect(rows.every((row) => row.canAdapt)).toBe(true);
+    const id = rows[0]!.id;
+    const workspace = NodePath.join(app.root, "copy");
+    desktop.adapt.mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" });
+    await expect(app.handle({ action: "reviewedAdapt", id: "t3:unknown" }, owner)).rejects.toThrow(
+      "Refresh",
+    );
+    expect(await app.handle({ action: "reviewedAdapt", id }, owner)).toEqual({
+      workspace,
+      prompt: "Adapt",
+    });
+    expect(desktop.adapt.mock.calls[0]![0].mods[0]?.instructions).toBe(rows[0]?.description);
+    await expect(
+      app.handle({ action: "reviewedDiscard", id, workspace: "wrong" }, owner),
+    ).rejects.toThrow("no longer");
+    expect(await app.handle({ action: "reviewedDiscard", id, workspace }, owner)).toEqual({});
+    await expect(app.handle({ action: "reviewedInspect", id, workspace }, owner)).rejects.toThrow(
+      "no longer",
+    );
+  } finally {
+    desktop.status.mockResolvedValue({ saved: false, updatePending: false });
+  }
 });

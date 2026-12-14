@@ -1,3 +1,4 @@
+import { AdaptMod } from "./AdaptMod";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
@@ -232,6 +233,7 @@ function ReviewedCard({
           )}
         </p>
       )}
+      {item.canAdapt && <AdaptMod item={item} controller={mods} />}
       {item.error ? (
         <p role="alert" className="text-sm wrap-anywhere text-destructive">
           {item.error}

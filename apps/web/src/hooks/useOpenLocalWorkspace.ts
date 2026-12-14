@@ -7,7 +7,10 @@ import { useAtomValue } from "@effect/atom-react";
 import type { DesktopAppActivationRequest } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
-import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
+import {
+  handleDesktopAppActivationRequest,
+  type DesktopAppActivationDependencies,
+} from "../desktopAppActivation";
 import { m } from "../i18n/messages";
 import { newProjectId } from "../lib/utils";
 import { readProjects, waitForProject } from "../state/entities";
@@ -39,7 +42,10 @@ export function useOpenLocalWorkspace() {
     localEnvironment.serverConfig !== null &&
     shellHasSnapshot;
 
-  const open = (request: DesktopAppActivationRequest, startThread = openThread) =>
+  const open = (
+    request: DesktopAppActivationRequest,
+    startThread: DesktopAppActivationDependencies["openThread"] = openThread,
+  ) =>
     handleDesktopAppActivationRequest(request, {
       getTarget: () => {
         if (

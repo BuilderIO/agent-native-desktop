@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
   type ReviewedChange,
@@ -1228,6 +1229,7 @@ export function createEditorSourceEditions(
         installed,
         prepared: !!state,
         undo: state?.reviewedUndo,
+        drift: !!mismatch && !state?.preview,
         blocked: mismatch
           ? "This change needs adaptation to the current source."
           : state?.preview
@@ -1698,6 +1700,14 @@ export function createEditorSourceEditions(
     }
 
     return {
+      adapt: async (request: AdaptationRequest) => {
+        const state = await read();
+        if (!state || state.preview || state.pendingTree)
+          throw new Error("Finish the current source change first.");
+        const repo = checkout(state.active);
+        const original = await repo.assertClean(state.saved);
+        return adaptSource(state, repo, state.active.revision, original, request);
+      },
       batchPatch,
       applyReviewed,
       ensureTools,
@@ -1744,6 +1754,8 @@ export function createEditorSourceEditions(
     prepare: (id: string) => serial(id, () => appManager(id).prepare()),
     ensureReviewed: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
       serial(id, () => appManager(id).ensureTools(confirm, true)),
+    adapt: (id: string, request: AdaptationRequest) =>
+      serial(id, () => appManager(id).adapt(request)),
     batchPatch: (id: string, digest?: string) =>
       serial(id, () => appManager(id).batchPatch(digest)),
     applyReviewed: (id: string, change: ReviewedChange) =>

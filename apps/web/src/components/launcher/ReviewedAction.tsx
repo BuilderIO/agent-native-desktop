@@ -1,3 +1,4 @@
+import { AdaptMod } from "./AdaptMod";
 import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
@@ -6,6 +7,7 @@ export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods)
   const gt = useGT();
   if (!item || !controller) return;
   const { id, phase } = item;
+  if (item.canAdapt) return { label: gt("Review changes") };
   if (phase === "failed" || phase === "cancelled")
     return { label: gt("Retry"), run: () => void controller.retry(id) };
   if (phase === "preparing" || phase === "waiting" || phase === "building")
@@ -31,9 +33,11 @@ export function ReviewedAction({
       className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground"
       role="status"
     >
+      {item.canAdapt && <AdaptMod item={item} controller={controller} />}
       {error ? <span className="max-w-52 text-destructive">{error}</span> : null}
       {item.setupGB && !action.pending ? <span>~{item.setupGB} GB</span> : null}
       {!footer &&
+        !item.canAdapt &&
         (action.run ? (
           <Button
             size="sm-pill"

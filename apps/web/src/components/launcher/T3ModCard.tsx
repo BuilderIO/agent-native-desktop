@@ -220,7 +220,7 @@ export function T3ModCard({
   );
   const action = useReviewedAction(item, reviewed);
   const select =
-    action && !item?.installed
+    action && !item?.installed && !item?.canAdapt
       ? () => {
           if (!item?.disabledReason) action.run?.();
         }
