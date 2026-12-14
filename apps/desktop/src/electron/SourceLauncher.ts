@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { createAppTab } from "./AppTab.ts";
+import { captureAppView } from "./AppViewCapture.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
@@ -171,7 +172,12 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
+    "captureView",
   ]),
+  captureKind: Schema.optional(
+    Schema.Literals(["editor-frame", "app-tab", "t3-view", "workspace-webview"]),
+  ),
+  guestWebContentsId: Schema.optional(Schema.Finite),
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   page: Schema.optional(Schema.Literals(["next", "previous"])),
   workspace: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
@@ -359,10 +365,33 @@ export function createSourceLauncher(
       reviewedDigest,
       blenderAction,
       blenderParams,
+      captureKind,
+      guestWebContentsId,
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    if (action === "captureView") {
+      if (!captureKind) {
+        return {
+          capture: {
+            ok: false as const,
+            code: "unsupported" as const,
+            message: "Choose a supported app view to capture.",
+          },
+        };
+      }
+      return {
+        capture: await captureAppView(
+          owner,
+          { kind: captureKind, id, rect, guestWebContentsId },
+          {
+            appTab: (tabId, targetOwner) => tabs.get(tabId)?.capture(targetOwner),
+            t3View: (targetOwner) => view?.capture?.(targetOwner),
+          },
+        ),
+      };
+    }
     if (action === "shortcutPreference") {
       if (owner && t3Supported) setT3ShortcutPreference(owner, enabled === true);
       return {};
@@ -811,6 +840,11 @@ export function createSourceLauncher(
         return { dir: fallback, id: "default" };
       }
       return undefined;
+    },
+    captureSources: {
+      appTab: (tabId: string, targetOwner: Electron.WebContents) =>
+        tabs.get(tabId)?.capture(targetOwner),
+      t3View: (targetOwner: Electron.WebContents) => view?.capture?.(targetOwner),
     },
     async dispose() {
       disposed = true;

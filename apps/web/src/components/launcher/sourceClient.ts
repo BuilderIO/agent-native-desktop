@@ -1,5 +1,33 @@
 import type { BlenderStatus } from "./blenderClient";
 
+export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
+
+export type AppViewCaptureErrorCode =
+  | "unsupported"
+  | "unavailable"
+  | "minimized"
+  | "hidden"
+  | "invalid-rect"
+  | "empty"
+  | "oversized"
+  | "failed";
+
+export type AppViewCaptureReply =
+  | {
+      readonly ok: true;
+      readonly dataUrl: string;
+      readonly mimeType: "image/png";
+      readonly width: number;
+      readonly height: number;
+      readonly byteLength: number;
+      readonly capturedAt: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: AppViewCaptureErrorCode;
+      readonly message: string;
+    };
+
 export type SourceMod = {
   version: 1;
   app: "t3";
@@ -88,7 +116,10 @@ type Request = {
     | "blenderLaunch"
     | "blenderSetMod"
     | "blenderAction"
-    | "blenderRemove";
+    | "blenderRemove"
+    | "captureView";
+  captureKind?: AppViewCaptureKind;
+  guestWebContentsId?: number;
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   workspace?: string;
@@ -143,6 +174,7 @@ type Reply = Partial<SourceStatus> & {
   item?: SourceMod;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
+  capture?: AppViewCaptureReply;
 };
 const bridge = (
   globalThis as typeof globalThis & {

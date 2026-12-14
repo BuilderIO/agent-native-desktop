@@ -1,3 +1,4 @@
+import { AppCaptureChip } from "./chat/AppCaptureChip";
 import { AppSelectionChip } from "./chat/AppSelectionChip";
 import { IS_AGENT_NATIVE } from "../branding";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
@@ -149,7 +150,11 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+import {
+  formatModelSlugName,
+  modelSupportsImages,
+  resolveSelectableModel,
+} from "@t3tools/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -1542,6 +1547,27 @@ export default function ChatView(props: ChatViewProps) {
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+  const activeComposerModelSlug =
+    activeUsageModel ??
+    (activeProjectDefaultModelSelection?.instanceId === activeProviderInstanceId
+      ? activeProjectDefaultModelSelection.model
+      : null) ??
+    selectedProviderEntry?.models[0]?.slug ??
+    null;
+  const selectedComposerCatalogModelSlug =
+    selectedProviderEntry && activeComposerModelSlug
+      ? resolveSelectableModel(
+          selectedProviderEntry.driverKind,
+          activeComposerModelSlug,
+          selectedProviderEntry.models,
+        )
+      : null;
+  const selectedComposerCatalogModel = selectedComposerCatalogModelSlug
+    ? selectedProviderEntry?.models.find((model) => model.slug === selectedComposerCatalogModelSlug)
+    : undefined;
+  const selectedModelSupportsImages = modelSupportsImages(
+    selectedComposerCatalogModel?.capabilities,
+  );
   const brandedHeader =
     launcherChat || (launcherPreview && workspaceCompact && !embedded && IS_AGENT_NATIVE);
   const { appearance, showAcp, override } = sidebarAppearance(
@@ -4148,12 +4174,23 @@ export default function ChatView(props: ChatViewProps) {
                             !activePendingApproval &&
                             !activePendingUserInput &&
                             (launcherChat || (workspaceAppMode === "panel" && workspaceApp)) ? (
-                              <AppSelectionChip
-                                key={routeThreadKey}
-                                scope={routeThreadKey}
-                                launcher={launcherChat}
-                                workspaceKey={workspaceApp ? shellAppKey(workspaceApp) : null}
-                              />
+                              <div className="flex min-w-0 flex-wrap items-center">
+                                <AppSelectionChip
+                                  key={`selection:${routeThreadKey}`}
+                                  scope={routeThreadKey}
+                                  launcher={launcherChat}
+                                  workspaceKey={workspaceApp ? shellAppKey(workspaceApp) : null}
+                                />
+                                <AppCaptureChip
+                                  key={`capture:${routeThreadKey}`}
+                                  scope={routeThreadKey}
+                                  launcher={launcherChat}
+                                  workspaceKey={workspaceApp ? shellAppKey(workspaceApp) : null}
+                                  canSendImages={
+                                    supportsAttachmentUploads && selectedModelSupportsImages
+                                  }
+                                />
+                              </div>
                             ) : null}
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar

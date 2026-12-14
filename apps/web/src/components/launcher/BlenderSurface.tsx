@@ -1,3 +1,4 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
   BoxIcon,
@@ -10,7 +11,7 @@ import {
   SunIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -131,8 +132,21 @@ export function BlenderDetailMods() {
   );
 }
 
-export function BlenderSurface() {
+export function BlenderSurface({ visible = true }: { readonly visible?: boolean } = {}) {
   const gt = useGT();
+  const externalCaptureReason = gt("Blender runs in its own window and cannot be captured here.");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that external native Blender windows are not captured via Electron.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    return registerAppCaptureTarget({
+      key: "editor:blender",
+      appId: "blender",
+      appName: "Blender",
+      kind: "unsupported",
+      token: "blender:external",
+      unsupportedReason: externalCaptureReason,
+    });
+  }, [visible, externalCaptureReason]);
   const [state, setState] = useState<BlenderStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");

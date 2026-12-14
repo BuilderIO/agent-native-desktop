@@ -3,6 +3,7 @@ import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { createLauncherPackages } from "../../electron/LauncherPackages.ts";
+import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 
@@ -43,6 +44,7 @@ export interface DesktopLauncherHandoffRuntime {
 export interface InstalledLauncherPackages {
   readonly serve: (request: Request) => Promise<Response>;
   readonly handoff: DesktopLauncherHandoffRuntime;
+  readonly captureSources?: AppViewCaptureSources;
 }
 
 export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")(function* (
@@ -219,6 +221,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         : packages.serve(request);
     return {
       serve,
+      captureSources: launcher.captureSources,
       handoff: {
         packages,
         source: {

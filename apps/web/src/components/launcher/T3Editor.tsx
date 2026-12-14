@@ -1,3 +1,4 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
@@ -117,6 +118,30 @@ export function T3Editor({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
+  const separateCaptureReason = gt("Move T3 back to this tab to capture its screen.");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register embedded T3 WebContentsView for explicit active-app capture.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (separate) {
+      return registerAppCaptureTarget({
+        key: "editor:t3",
+        appId: "t3",
+        appName: t3App.name,
+        kind: "unsupported",
+        token: "t3:separate",
+        unsupportedReason: separateCaptureReason,
+      });
+    }
+    return registerAppCaptureTarget({
+      key: "editor:t3",
+      appId: "t3",
+      appName: t3App.name,
+      kind: "t3-view",
+      routeKind: "local",
+      token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
+      autoFallback: false,
+    });
+  }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
   const refresh = useStableCallback(() => {
     setCatalog(null);
