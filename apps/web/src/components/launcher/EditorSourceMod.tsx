@@ -15,9 +15,11 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ModIcon } from "./ModListing";
+import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
+import { modDetails } from "./modDetails";
 import { source, type SourceStatus } from "./sourceClient";
 import { EditorModShare } from "./EditorModShare";
 import { SourceModIdeas } from "./SourceModIdeas";
@@ -41,6 +43,8 @@ type Props = {
 type SessionState = {
   status: Partial<SourceStatus> | null;
   reviewPatch: string | null;
+  /** What a file-imported mod says it is for; shown only while its patch is the one under review. */
+  importReview: { patch: string; name: string; details: IntentDetails | undefined } | null;
   previewPatch: string;
   busy: string;
   busyKind: "prepare" | "build" | "upgrade" | "other" | null;
@@ -52,6 +56,7 @@ type SessionState = {
 const emptyState: SessionState = {
   status: null,
   reviewPatch: null,
+  importReview: null,
   previewPatch: "",
   busy: "",
   busyKind: null,
@@ -169,7 +174,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
 
   if (!target) return null;
 
-  const { status, reviewPatch, busy, busyKind, error, note } = state;
+  const { status, reviewPatch, importReview, busy, busyKind, error, note } = state;
   const coldBuild = status?.coldBuild !== false;
   const working = Boolean(
     status?.prepared ||
@@ -324,6 +329,9 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
         updateSession(appId, {
           status: { ...readSession(appId).status, prepared: true },
           reviewPatch: reply.patch ?? null,
+          importReview: reply.patch
+            ? { patch: reply.patch, name: reply.item.name, details: modDetails(reply.item) }
+            : null,
           note: gt("Imported from a file. The team has not reviewed it."),
         });
       },
@@ -567,6 +575,12 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
 
         {reviewPatch ? (
           <>
+            {importReview?.patch === reviewPatch ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{importReview.name}</p>
+                <ModIntent details={importReview.details} importing={false} />
+              </div>
+            ) : null}
             {isRunningBuild ? null : <ModCode patch={reviewPatch} />}
             <p className="text-xs leading-relaxed text-muted-foreground">
               {gt("Preview builds and runs this code locally. Only build changes you trust.")}
