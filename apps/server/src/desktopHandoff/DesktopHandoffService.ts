@@ -83,9 +83,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     ),
   );
 
-  const getStatus: DesktopHandoffService["Service"]["getStatus"] = Effect.fn(
-    "DesktopHandoffService.getStatus",
-  )(function* () {
+  const getStatus: DesktopHandoffService["Service"]["getStatus"] = Effect.gen(function* () {
     yield* requireAvailable;
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -124,7 +122,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
           ),
       }),
     );
-  })();
+  }).pipe(Effect.withSpan("DesktopHandoffService.getStatus"));
 
   const subscribe: DesktopHandoffService["Service"]["subscribe"] = Stream.unwrap(
     Effect.gen(function* () {
