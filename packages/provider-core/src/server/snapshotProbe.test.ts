@@ -163,6 +163,28 @@ describe("ProviderCommandNotFoundError", () => {
   });
 });
 
+describe("isCommandMissingCause", () => {
+  it("recognises a PlatformError-shaped NotFound from another effect copy", () => {
+    expect(isCommandMissingCause({ _tag: "PlatformError", reason: { _tag: "NotFound" } })).toBe(
+      true,
+    );
+    expect(
+      isCommandMissingCause({
+        _tag: "PlatformError",
+        reason: { _tag: "Unknown", cause: { code: "ENOENT" } },
+      }),
+    ).toBe(true);
+  });
+
+  it("does not treat other spawn failures as a missing binary", () => {
+    expect(
+      isCommandMissingCause({ _tag: "PlatformError", reason: { _tag: "PermissionDenied" } }),
+    ).toBe(false);
+    expect(isCommandMissingCause(new Error("boom"))).toBe(false);
+    expect(isCommandMissingCause(null)).toBe(false);
+  });
+});
+
 describe("resolveProviderProbeTimeoutMs", () => {
   it.each([
     "codex",
