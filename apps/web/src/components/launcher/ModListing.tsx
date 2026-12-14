@@ -84,7 +84,7 @@ export function ModListing({
           <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:underline">
             {name}
           </span>
-          <span className="mt-1 line-clamp-2 text-xs leading-4 wrap-anywhere text-muted-foreground">
+          <span className="mt-1 line-clamp-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
             {summary}
           </span>
         </span>

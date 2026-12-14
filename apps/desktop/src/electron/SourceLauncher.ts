@@ -434,7 +434,7 @@ export function createSourceLauncher(
           appId: "t3",
           id,
           name,
-          description: mod.instructions,
+          description: mod.intent ?? mod.instructions,
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed: installedPatches.includes(mod.patch),
