@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import {
@@ -395,6 +396,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
         );
         if (setupInterrupted(reply)) return;
+        if (action === "editorSave") markStoreStep("customization-kept");
         updateSession(appId, {
           status: reply,
           reviewPatch: null,

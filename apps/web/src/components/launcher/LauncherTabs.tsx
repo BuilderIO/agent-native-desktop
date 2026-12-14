@@ -17,6 +17,7 @@ import { FilePlus2Icon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucid
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
@@ -44,9 +45,10 @@ import { AppTile } from "./StoreArt";
 const brand = "Agent Native";
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, panel, sideChat } = useLibrary();
+  const { active, tabs, panel, sideChat, styleWorkspace } = useLibrary();
   const router = useRouter();
   const home = useNavigateToLauncher();
+  const thread = useThreadRouteTarget();
   const index = useLocation({ select: isLauncherIndex });
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
@@ -105,13 +107,19 @@ export function LauncherTabs() {
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
+    // Keep the current conversation mounted. Source edits belong to their own checkout.
+    const follow = thread !== null && !styleWorkspace && (selected || current ? chatVisible : true);
     if ("appId" in app) {
       setEditor(null);
-      void openWorkspaceApp(app, "fullPage", { persist: false }).catch(() =>
+      void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
         reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
       );
     } else {
       hideWorkspaceApp();
+      if (follow && !isLocalApp(app)) {
+        setEditor(app.id, true);
+        return;
+      }
       setEditor(app.id);
       if (!index) void router.navigate({ to: "/", search: {} });
     }

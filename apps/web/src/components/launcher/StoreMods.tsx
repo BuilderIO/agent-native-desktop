@@ -79,6 +79,41 @@ function useSourceCatalog(enabled: boolean) {
   }, [loading, enabled]);
   return { catalog, busy, library, refresh, offline, syncing, loading };
 }
+// Show only recognized patches that can be reviewed on this installation.
+// Opening the Store must never trigger a network sync or install a mod.
+export function FeaturedMods() {
+  const { catalog, busy } = useSourceCatalog(true);
+  const gt = useGT();
+  if (!catalog || catalog === "error") return null;
+  const picks = orderedT3Mods(catalog.mods ?? [])
+    .filter(({ kind }) => guestCrops.has(kind))
+    .slice(0, 2);
+  if (!picks.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+        <AppTile app={t3App} small />
+        {gt("Mods for {name}", { name: t3App.name })}
+      </h2>
+      <fieldset
+        disabled={!!busy}
+        className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
+      >
+        {picks.map(({ mod, kind }) => (
+          <div key={mod.name + mod.patch} className="@container">
+            <T3ModCard
+              kind={kind}
+              mod={mod}
+              featured
+              installed={catalog.installedPatches?.includes(mod.patch) ?? false}
+              onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
+            />
+          </div>
+        ))}
+      </fieldset>
+    </section>
+  );
+}
 export function SourceMods({ query }: { readonly query: string }) {
   const state = useSourceCatalog(true);
   return <SourceList query={query} state={state} active="t3" />;

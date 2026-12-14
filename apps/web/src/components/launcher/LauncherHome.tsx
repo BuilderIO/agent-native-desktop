@@ -12,7 +12,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
@@ -26,7 +26,7 @@ import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt, publisherApps, publisherLink } from "./StoreArt";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { SourceUpdate } from "./SourceUpdate";
-import { SourceMods, StoreMods } from "./StoreMods";
+import { FeaturedMods, SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -537,6 +537,62 @@ export function LauncherHome(props: Props) {
   const { visit } = useLibrary();
   return <LauncherPageContent key={visit} {...props} />;
 }
+function FeaturedRail({ children }: { children: ReactNode }) {
+  const gt = useGT();
+  const rail = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ first: true, last: false });
+  function scrollCards(direction: number) {
+    const track = rail.current;
+    if (!track) return;
+    const slot = track.children[1]?.getBoundingClientRect().left;
+    const start = track.firstElementChild?.getBoundingClientRect().left;
+    if (slot === undefined || start === undefined) return;
+    track.scrollBy({ left: (slot - start) * direction });
+  }
+  return (
+    <section aria-label={gt("Featured")} className="space-y-3">
+      <Title
+        action={
+          <div className="flex gap-1">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.first}
+              aria-label={gt("Previous featured app")}
+              onClick={() => scrollCards(-1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.last}
+              aria-label={gt("Next featured app")}
+              onClick={() => scrollCards(1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
+        }
+      >
+        <T>Featured</T>
+      </Title>
+      <div
+        ref={rail}
+        onScroll={(event) => {
+          const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+          const first = Math.abs(scrollLeft) < 1;
+          const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
+          if (first !== edges.first || last !== edges.last) setEdges({ first, last });
+        }}
+        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
   const { library, busy, error, active, retry } = useLibrary();
@@ -690,10 +746,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     figcraft: gt("Design screens with reusable components."),
     orca: gt("Give each coding agent its own branch and terminal."),
   };
-  const featured = picks.length ? (
-    <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
+  const cards = (
+    <>
+      {" "}
       {picks.map((app) => (
-        <article key={app.id} className="@container min-w-0">
+        <article key={app.id} className="@container min-w-0 snap-start">
           <div className={styles.cover} data-art={app.id}>
             <button
               type="button"
@@ -731,7 +788,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </div>
         </article>
       ))}
-    </section>
+    </>
+  );
+  const featured = picks.length ? (
+    page === "store" && picks.length > 1 ? (
+      <FeaturedRail>{cards}</FeaturedRail>
+    ) : (
+      <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
+        {cards}
+      </section>
+    )
   ) : null;
   return (
     <div
@@ -884,6 +950,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
+              {hasT3 ? <FeaturedMods /> : null}
               {otherApps.length ? (
                 <section>
                   <Title

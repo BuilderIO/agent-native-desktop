@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -398,6 +399,7 @@ export function forgetLocalApp(app: LocalApp) {
 }
 
 export function recordLaunch(id: string) {
+  markStoreStep("app-opened");
   const library = session.library;
   patch({
     library: { ...library, recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16) },

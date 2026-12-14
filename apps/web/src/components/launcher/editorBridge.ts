@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
@@ -48,7 +49,9 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
     item !== currentAppSelection(item.key)
   )
     return false;
-  return send(input);
+  const applied = await send(input);
+  if (applied) markStoreStep("selection-applied");
+  return applied;
 }
 
 export function attachEditorBridge(guest: Window, id: string, name: string, url: string) {

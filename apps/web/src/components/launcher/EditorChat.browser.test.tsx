@@ -16,7 +16,13 @@ import { SidebarProvider } from "../ui/sidebar";
 import { TooltipProvider } from "../ui/tooltip";
 import { forgetEditorChats } from "./useEditorChat";
 import { LauncherTabs } from "./LauncherTabs";
-import { acquire, closeEditor, editors, setEditor, toggleDrawer } from "./library";
+import { acquire, closeEditor, editors, setEditor, t3App, toggleDrawer } from "./library";
+
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasT3: true,
+  source: vi.fn(async () => ({})),
+}));
 
 const fixture = vi.hoisted(() => ({ environment: "local", archived: false }));
 vi.mock("~/state/environments", async (original) => ({
@@ -65,6 +71,10 @@ it("returns each editor document to its own draft or promoted conversation", asy
   };
   const unregister = registerMenuAction("chat.new", start);
   const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+  const switchSeparately = async (name: string) => {
+    if (screen.container.querySelector('button[aria-label="Hide chat"]')) await click("Hide chat");
+    await click(name);
+  };
   const at = (path: string) => vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
   const select = (id: string, documentId: string, layer = "1") =>
     act(() =>
@@ -86,11 +96,11 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await click("Chat");
     await at("/draft/chat-1");
     drafts.setPrompt(created[0]!, "photo follow-up");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     await click("Chat");
     await at("/draft/chat-2");
     drafts.setPrompt(created[1]!, "fig draft");
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await select(photo.id, "1", "2");
     await click("Chat");
     await at("/draft/chat-1");
@@ -98,7 +108,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await click("Hide chat");
     await click("Chat");
     await at("/draft/chat-1");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     drafts.markDraftThreadPromoting(created[0]!, {
       environmentId: EnvironmentId.make("local"),
       threadId: ThreadId.make("photo-turn"),
@@ -108,7 +118,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
     expect(drafts.getComposerDraft(created[1]!)?.prompt).toBe("fig draft");
     drafts.finalizePromotedDraftThread(created[0]!);
     expect(drafts.getDraftSession(created[0]!)).toBeNull();
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/local/photo-turn");
     const thread = {
@@ -126,8 +136,8 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await at("/local/photo-turn");
     expect(drafts.getComposerDraft(thread)?.prompt).toBe("unsent after the reply");
     fixture.archived = true;
-    await click(fig.name);
-    await click(photo.name);
+    await switchSeparately(fig.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-4");
 
@@ -139,8 +149,8 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await act(start);
     await at("/draft/chat-6");
     await act(() => setEditor(photo.id, true, "/source"));
-    await click(fig.name);
-    await click(photo.name);
+    await switchSeparately(fig.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-5");
 
@@ -150,35 +160,55 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await select(copy.id, "1");
     await click("Chat");
     await at("/draft/chat-7");
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-5");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     fixture.environment = "other";
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-8");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     fixture.environment = "local";
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-5");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     forgetEditorChats(photo.id);
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-9");
-    await click(fig.name);
+    await switchSeparately(fig.name);
     drafts.clearDraftThread(created[8]!);
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-10");
+
+    await click(fig.name);
+    await at("/draft/chat-10");
+    await expect.element(screen.getByRole("button", { name: "Hide chat" })).toBeVisible();
+    await click(photo.name);
+    await at("/draft/chat-10");
+    expect(created).toHaveLength(10);
+    drafts.setPrompt(created[9]!, "photo draft before opening T3");
+
+    await click("New tab");
+    await at("/");
+    await act(() => acquire(t3App, "open"));
+    await click("Chat");
+    await at("/draft/chat-11");
+    await click("Hide chat");
+    await click("Chat");
+    await at("/draft/chat-11");
+    await expect.element(screen.getByRole("button", { name: "Hide chat" })).toBeVisible();
+    await click(photo.name);
+    await at("/draft/chat-11");
 
     // Focused guest webviews forward the new-tab shortcut as a menu action.
     await act(() => dispatchMenuAction("workspaceApp.newTab"));
     await at("/");
     await click("Toggle main sidebar");
-    await click(photo.name);
+    await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-10");
     await click("New tab");
@@ -187,7 +217,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
     unregister();
     await act(() => {
       setEditor(null);
-      for (const app of [photo, fig, copy]) {
+      for (const app of [photo, fig, copy, t3App]) {
         forgetEditorChats(app.id);
         closeEditor(app.id);
         publishAppSelection("editor:" + app.id, app.id, app.name, null);

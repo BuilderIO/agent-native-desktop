@@ -160,8 +160,8 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const chat = screen.getByRole("button", { name: "Chat", exact: true });
     const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
     const buttons = bar.element().querySelectorAll("button");
-    expect(buttons[0]).toBe(screen.getByRole("button", { name: "Home", exact: true }).element());
-    expect(buttons[1]).toBe(chat.element());
+    expect(buttons[0]).toBe(chat.element());
+    expect(buttons[1]).toBe(screen.getByRole("button", { name: "Home", exact: true }).element());
     expect(buttons[buttons.length - 1]).toBe(modsButton.element());
     const rightEdge = bar.element().getBoundingClientRect().right;
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
@@ -227,7 +227,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     expect(frame!.contentDocument).toBe(document);
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     expect(frame!.contentDocument).toBe(document);
-    await expect.element(closeTab).not.toBeInTheDocument();
+    await expect.element(closeTab).toBeInTheDocument();
     await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Full")).toBeVisible();
     const second = { ...app, id: "second", name: "Sketch two" };

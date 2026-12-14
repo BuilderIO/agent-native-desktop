@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
@@ -8,7 +9,7 @@ import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutoma
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import { finishStoreOnboarding } from "../lib/appLauncher";
+import { finishStoreOnboarding, hasDesktopStore, readLauncherPreview } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import {
   resolvePreferredModelSelectionForPlan,
@@ -60,6 +61,8 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
   const handleDone = async (connectedPlan?: OnboardingPlanId) => {
+    if (hasDesktopStore() && readLauncherPreview())
+      markStoreStep(connectedPlan ? "ai-connected" : "explore");
     await completeOnboarding().catch(() => undefined);
     if (connectedPlan !== undefined) {
       const preferredModel = resolvePreferredModelSelectionForPlan(
@@ -78,7 +81,11 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
   return (
     <>
       <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
-      <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />
+      <SimpleOnboardingPage
+        environmentId={environmentId}
+        onDone={handleDone}
+        directToStore={hasDesktopStore() && readLauncherPreview()}
+      />
     </>
   );
 }
