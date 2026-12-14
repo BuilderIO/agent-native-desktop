@@ -61,25 +61,33 @@ it("keeps Home beyond the native Mac window controls as zoom changes", async () 
 
 it("opens navigation over a half-screen window and restores the wide sidebar", async () => {
   using _launcher = enableLauncher();
-  await page.viewport(640, 600);
-  await using screen = await render(<Shell />, { router: "/" });
-  const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
-  const home = screen.getByRole("button", { name: "Home", exact: true });
-  await expect.element(trigger).toBeVisible();
-  const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
-  expect(bar.getBoundingClientRect().width).toBe(640);
-  await trigger.click();
-  const sheet = page.getByRole("dialog");
-  await expect.element(sheet).toBeVisible();
-  expect(sheet.element().getBoundingClientRect().width).toBeLessThanOrEqual(640);
-  expect(bar.getBoundingClientRect().width).toBe(640);
-  await userEvent.keyboard("{Escape}");
-  await expect.element(sheet).not.toBeInTheDocument();
-  await expect.element(home).toBeVisible();
-  await page.viewport(1280, 800);
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[data-app-sidebar]")).not.toBeNull(),
-  );
+  const root = document.documentElement;
+  const wasMac = root.classList.contains("electron-macos");
+  root.classList.add("electron-macos");
+  try {
+    await page.viewport(640, 600);
+    await using screen = await render(<Shell />, { router: "/" });
+    const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
+    const home = screen.getByRole("button", { name: "Home", exact: true });
+    await expect.element(trigger).toBeVisible();
+    const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
+    expect(bar.getBoundingClientRect().width).toBe(640);
+    await trigger.click();
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet).toBeVisible();
+    expect(sheet.element().getBoundingClientRect().width).toBe(320);
+    expect(parseFloat(getComputedStyle(sheet.element()).paddingTop)).toBeGreaterThanOrEqual(46);
+    expect(bar.getBoundingClientRect().width).toBe(640);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(sheet).not.toBeInTheDocument();
+    await expect.element(home).toBeVisible();
+    await page.viewport(1280, 800);
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("[data-app-sidebar]")).not.toBeNull(),
+    );
+  } finally {
+    root.classList.toggle("electron-macos", wasMac);
+  }
 });
 
 it("defaults to desktop tabs without writing a preference and keeps the sidebar on opt-out", async () => {
