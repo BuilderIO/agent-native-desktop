@@ -1,5 +1,9 @@
 // @effect-diagnostics globalConsole:off cryptoRandomUUID:off - The isolated guest uses a browser console wake-up with a per-document nonce.
-import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
+import {
+  decodeAlwaysOnDiscussionMention,
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 
 export interface WorkspaceAppChatRequest {
   readonly prompt: string;
@@ -10,6 +14,7 @@ export interface WorkspaceAppChatRequest {
 export type WorkspaceAppAssistantMention = ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
   readonly response?: { signal: AbortSignal; send: (text: string) => void };
   readonly prompt: string;
+  readonly editorProvider?: ProviderInstanceId;
 };
 
 type AssistantAddress = {
@@ -21,6 +26,9 @@ interface AssistantMentionTarget {
   readonly environmentId: EnvironmentId;
   readonly editorsOnly?: boolean;
   readonly assistants: readonly AssistantAddress[];
+  readonly editorRecipients?: readonly (AssistantAddress & {
+    readonly editorProvider: ProviderInstanceId;
+  })[];
   readonly deliver: (
     appId: string,
     appKey: string,

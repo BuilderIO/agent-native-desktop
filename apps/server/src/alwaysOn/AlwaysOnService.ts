@@ -12,7 +12,7 @@ import {
   isConsumerExternalProvider,
   AlwaysOnBotMentionInput,
   type AlwaysOnBot,
-  type AlwaysOnBotId,
+  AlwaysOnBotId,
   type AlwaysOnFeedActionInput,
   type AlwaysOnFeedActionResult,
   type AlwaysOnMemoryDocument,
@@ -38,6 +38,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  editorRecipients,
   alwaysOnFriendlyName,
   decideAlwaysOnDelivery,
   isSafeAlwaysOnAppPath,
@@ -457,6 +458,7 @@ const make = Effect.gen(function* () {
     bot: AlwaysOnBot,
     threadId: ThreadId,
     label: string,
+    editorProvider?: AlwaysOnBotMentionInput["editorProvider"],
   ) {
     const shell = yield* threads
       .getThreadShell(threadId)
@@ -464,7 +466,12 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => failure("Could not read the app discussion chat.", { cause })),
       );
     if (!shell) return yield* launchThread(bot, { threadId, label });
-    if (shell.deletedAt || shell.archivedAt || shell.runtimeMode !== "approval-required") {
+    if (
+      shell.deletedAt ||
+      shell.archivedAt ||
+      shell.runtimeMode !== "approval-required" ||
+      (editorProvider && shell.modelSelection.instanceId !== editorProvider)
+    ) {
       return yield* failure("This discussion chat is unavailable for app mentions.");
     }
     return { threadId, projectId: shell.projectId };
@@ -476,7 +483,42 @@ const make = Effect.gen(function* () {
     function* (input) {
       const current = yield* getSettings;
       const bots = yield* store.listBots;
-      const bot = bots.find((entry) => entry.handle === input.handle);
+      let bot = bots.find((entry) => entry.handle === input.handle);
+      if (input.editorProvider !== undefined) {
+        if (
+          !input.source ||
+          input.senderIsOwner !== true ||
+          (input.app !== "figcraft" && input.app !== "photocraft")
+        ) {
+          return yield* failure("Provider mentions require an editor discussion.");
+        }
+        const available = yield* providers.getProviders;
+        const address = editorRecipients(available, bots).find(
+          (a) => a.editorProvider === input.editorProvider && a.handle === input.handle,
+        );
+        const provider = available.find((p) => p.instanceId === address?.editorProvider);
+        if (!address || !provider)
+          return yield* failure("This editor assistant is no longer connected.");
+        const configured = current.defaultModelSelection;
+        const modelSelection =
+          configured?.instanceId === provider.instanceId &&
+          provider.models.some((m) => m.slug === configured.model)
+            ? configured
+            : selectNativeAssistantModel(null, [provider]);
+        if (!modelSelection) return yield* failure("No model is ready for this editor assistant.");
+        bot = {
+          ...defaultAgentBot(yield* nowIso),
+          id: AlwaysOnBotId.make("editor:" + provider.instanceId),
+          name: address.name,
+          handle: address.handle,
+          isDefault: false,
+          proactive: false,
+          wakes: [],
+          modelSelection,
+          instructions:
+            "Reply briefly to this editor comment. Only the addressed comment and attached metadata are shared. You have no direct canvas editing tools in this discussion. Do not claim changes.",
+        };
+      }
       if (
         bot === undefined ||
         (!current.alwaysOnAgentEnabled &&
@@ -508,7 +550,12 @@ const make = Effect.gen(function* () {
         return existingThreadId;
       const { threadId, projectId } =
         discussionThreadId !== null && input.source
-          ? yield* ensureDiscussionThread(bot, discussionThreadId, input.source.label)
+          ? yield* ensureDiscussionThread(
+              bot,
+              discussionThreadId,
+              input.source.label,
+              input.editorProvider,
+            )
           : yield* ensureBotLocked(bot.id);
       if (threadId === null || projectId === null)
         return yield* failure("The Assistant chat is unavailable.");
