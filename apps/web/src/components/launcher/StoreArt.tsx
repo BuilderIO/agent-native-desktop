@@ -14,7 +14,7 @@ import frameArt from "./frame.svg";
 import styles from "./launcher-art.module.css";
 
 // Publisher links are for discovery only. A catalog entry always takes precedence.
-export const publisherApps = [
+const publisherApps = [
   {
     id: "orca",
     name: "Orca",
