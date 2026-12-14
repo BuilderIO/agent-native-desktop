@@ -20,7 +20,12 @@ import {
   readDispatchCatalog,
   readWorkspaceAppPane,
 } from "@agent-native/shell";
-import { WorkspaceAppPaneInput, type EnvironmentId } from "@t3tools/contracts";
+import { editVisibleSelection } from "../launcher/editorBridge";
+import {
+  EditorSelectionRequest,
+  WorkspaceAppPaneInput,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
@@ -30,6 +35,7 @@ import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
+    EditorSelectionRequest,
     Schema.Struct({
       app: Schema.String,
       baseUrl: Schema.String,
@@ -77,7 +83,11 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            if (input.operation === "liveContext") {
+            if (input.operation === "editSelection") {
+              response = {
+                applied: await editVisibleSelection(input, () => isVisible(request.threadId)),
+              };
+            } else if (input.operation === "liveContext") {
               const visiblePane = () =>
                 effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;
               const claimed =

@@ -1,3 +1,4 @@
+import { activeCraftChat } from "../launcher/library";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
@@ -221,6 +222,7 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  readonly launcherChat: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -457,6 +459,8 @@ export function useComposerSend(input: ComposerSendInput) {
     source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
+    const editor =
+      input.launcherChat && source === "composer" && !detachedOverride ? activeCraftChat() : null;
     const sendingSelection =
       source === "composer" && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
@@ -1026,7 +1030,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
     const routing =
-      source === "composer" && submissionIntent === "foreground" && !directAnnotation
+      !editor && source === "composer" && submissionIntent === "foreground" && !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1054,7 +1058,7 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
-      { selectedItem: sendingSelection },
+      { selectedItem: sendingSelection, editor },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({

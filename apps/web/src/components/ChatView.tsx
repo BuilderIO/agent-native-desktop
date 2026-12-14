@@ -3260,6 +3260,7 @@ export default function ChatView(props: ChatViewProps) {
     setThreadError,
   });
   const { onSend, captureDetachedSend } = useComposerSend({
+    launcherChat,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,

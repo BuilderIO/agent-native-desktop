@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..e4a037b
+index 0000000..aacbce9
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,222 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -40,6 +40,7 @@ index 0000000..e4a037b
 +  let sequence = 0;
 +  const pending = new Map();
 +  let revision = 0;
++  let pendingEdit;
 +  let wake;
 +  function changed() {
 +    revision++;
@@ -83,6 +84,20 @@ index 0000000..e4a037b
 +      return result;
 +    },
 +    revision: () => revision,
++    takeEdit() {
++      const edit = pendingEdit;
++      if (!edit || edit.started) return;
++      if (Date.now() > edit.expires || selected?.metadata.editTarget !== edit.target) {
++        api.finishEdit(false);
++        return;
++      }
++      edit.started = true;
++      return JSON.stringify(edit.payload);
++    },
++    finishEdit(ok) {
++      pendingEdit?.reply(ok);
++      pendingEdit = undefined;
++    },
 +    setWake(callback) {
 +      wake = callback;
 +    },
@@ -143,6 +158,10 @@ index 0000000..e4a037b
 +    },
 +    selection(item) {
 +      selected = item;
++      if (item?.metadata.count === 1) {
++        item.metadata.editTarget = crypto.randomUUID();
++        item.metadata.editTool = "agent_native_edit_selection";
++      }
 +      connection?.postMessage({ type: "selection", item }, []);
 +    },
 +    mention(mention) {
@@ -175,6 +194,22 @@ index 0000000..e4a037b
 +    connection?.close();
 +    connection = event.ports[0];
 +    connection.onmessage = ({ data }) => {
++      if (data.type === "editSelection") {
++        const reply = (ok) => connection.postMessage({ type: "editResult", id: data.id, ok });
++        if (!selected || !data.target || selected.metadata.editTarget !== data.target ||
++            selected.metadata.count !== 1 || Date.now() > data.expires) return reply(false);
++        const props = {};
++        if (typeof data.name === "string" && data.name.trim() && data.name.length <= 96)
++          props.name = data.name;
++        if (Number.isFinite(data.opacity) && data.opacity >= 0 && data.opacity <= 1)
++          props.opacity = data.opacity;
++        if (!Object.keys(props).length) return reply(false);
++        if (pendingEdit) return reply(false);
++        pendingEdit = { target: data.target, expires: data.expires, reply,
++          payload: { doc: selected.documentId, layer: selected.id, ...props } };
++        wake?.();
++        return;
++      }
 +      if (data.type === "assistants") {
 +        api.assistants = data.assistants;
 +        changed();
@@ -205,7 +240,7 @@ index a608d4b..ae27379 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
    <title>PhotoCraft</title>
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index fe25657..6872d18 100644
+index fe25657..118b3a4 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -95,6 +95,9 @@ pub fn start() {
@@ -237,10 +272,14 @@ index fe25657..6872d18 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,54 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,85 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
++        if let Some(edit) = take_edit() {
++            finish_edit(apply_selection_edit(&mut self.app, &edit));
++            ui.ctx().request_repaint();
++        }
 +        publish_layer(&self.app);
          self.save_presets(ui.ctx());
      }
@@ -262,10 +301,37 @@ index fe25657..6872d18 100644
 +    fn send_note(name: &str, doc: &str, thread: &str, text: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
 +    fn report_selection(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = takeEdit)]
++    fn take_edit() -> Option<String>;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = finishEdit)]
++    fn finish_edit(ok: bool);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = takePhoto)]
 +    fn take_photo() -> Option<Vec<u8>>;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
 +    fn response(doc: &str, thread: &str) -> String;
++}
++
++// Re-resolve inside the same UI frame as the history step. Never edit a fallback layer.
++fn apply_selection_edit(app: &mut PhotocraftApp, raw: &str) -> bool {
++    let Ok(edit) = serde_json::from_str::<serde_json::Value>(raw) else { return false };
++    let Some(st) = app.session.active() else { return false };
++    let Some(id) = st.active_layer() else { return false };
++    if st.selected_layers().len() != 1 || edit["doc"] != st.doc.id.0.to_string()
++        || edit["layer"] != id.0.to_string() || st.doc.layer(id).is_none_or(|l| l.locks.all) {
++        return false;
++    }
++    let mut args = serde_json::json!({"layer":id.0});
++    if let Some(name) = edit["name"].as_str().filter(|s| !s.trim().is_empty() && s.chars().count() <= 96) {
++        args["name"] = serde_json::json!(name);
++    }
++    if let Some(opacity) = edit["opacity"].as_f64().filter(|x| (0.0..=1.0).contains(x)) {
++        args["opacity"] = serde_json::json!(opacity);
++    }
++    if args["name"].is_null() && args["opacity"].is_null() { return false; }
++    if app.session.execute("layer.setProps", args).is_err() { return false; }
++    let Some(layer) = app.session.active().and_then(|st| st.doc.layer(id)) else { return false };
++    edit["name"].as_str().is_none_or(|name| name == layer.name)
++        && edit["opacity"].as_f64().is_none_or(|opacity| (f64::from(layer.opacity) - opacity).abs() < 0.0001)
 +}
 +
 +fn publish_layer(app: &PhotocraftApp) {
@@ -292,7 +358,7 @@ index fe25657..6872d18 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +652,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +683,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),

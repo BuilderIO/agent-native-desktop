@@ -873,6 +873,51 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
 });
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
+  agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
+      );
+      const { limits } = yield* loadCaller();
+      if (limits.interactionMode !== "default")
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Editing a selection is unavailable in plan mode.",
+        });
+      if (
+        (input.name !== undefined && !input.name.trim()) ||
+        (input.name === undefined && input.opacity === undefined && input.fill === undefined)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Provide a name, opacity or FigCraft fill.",
+        });
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const result = yield* broker
+        .invoke<unknown>({
+          scope,
+          operation: "workspaceApp",
+          input: {
+            ...input,
+            operation: "editSelection",
+            confirm:
+              limits.runtimeMode !== "full-access" ||
+              (scope.runtimeModeCeiling !== undefined &&
+                scope.runtimeModeCeiling !== "full-access"),
+          },
+          timeoutMs: 65000,
+          updateCurrentTab: false,
+        })
+        .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
+      const applied = asRecord(result)?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Edited the selection. Use Undo in the editor to revert."
+          : "Edit not confirmed. Check the visible selection and approval before trying again.",
+      };
+    }),
+  ),
   agent_native_apps: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

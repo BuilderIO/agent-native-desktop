@@ -16,12 +16,16 @@ function editor(id: string) {
     .map((line) => line.slice(1))
     .join("\n");
   const win = new EventTarget();
+  const parent = {};
+  const request = vi.fn<(command: string, input: unknown) => Promise<unknown>>();
+  Object.assign(win, { figcraft: { request } });
   let now = 0;
   const clicked: string[] = [];
   const revokeObjectURL = vi.fn();
   NodeVM.runInNewContext(script, {
     window: win,
-    location: { search: "" },
+    location: { search: "", protocol: "t3code:" },
+    parent,
     crypto,
     Blob,
     performance: { now: () => now },
@@ -42,10 +46,41 @@ function editor(id: string) {
       agentNative: {
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
+        selection: (item: unknown) => void;
+        takeEdit: () => string | undefined;
+        finishEdit: (ok: boolean) => void;
       };
     }
   ).agentNative;
   return {
+    connect() {
+      const postMessage = vi.fn();
+      const port = { postMessage, onmessage: (_event: { data: unknown }) => {} };
+      win.dispatchEvent(
+        Object.assign(new Event("message"), {
+          source: parent,
+          origin: "t3code://app",
+          ports: [port],
+          data: { channel: "agent-native:editor" },
+        }),
+      );
+      const select = (documentId: string) => {
+        const metadata: { count: number; editTarget?: string } = { count: 1 };
+        api.selection({ documentId, id: "2", metadata });
+        return metadata.editTarget;
+      };
+      const send = (target: string | undefined, fields: object) =>
+        port.onmessage({
+          data: {
+            type: "editSelection",
+            id: "edit",
+            target,
+            expires: Number.MAX_SAFE_INTEGER,
+            ...fields,
+          },
+        });
+      return { select, send, postMessage, request, api };
+    },
     begin: () => api.saveDocument("same-name", new Uint8Array([42])),
     result: api.saveResult,
     done: (url: string, state: string) =>
@@ -87,4 +122,45 @@ it.each(editors)(`%s fails closed without a host and ignores late success`, (id)
   expect(e.begin()).toBe(true);
   e.done(e.clicked[0]!, "completed");
   expect(e.result()).toBe("");
+});
+
+it("requires a verified FigCraft fill, even when the engine accepted the command", async () => {
+  const { select, send, postMessage, request } = editor("figcraft").connect();
+  const target = select("7");
+  const node = (color: string) => ({
+    id: 2,
+    width: 250,
+    height: 175,
+    fills: [{ type: "solid", color }],
+  });
+  for (const color of ["#D9D9D9", "#800080"]) {
+    postMessage.mockClear();
+    request.mockResolvedValueOnce({}).mockResolvedValueOnce(node(color));
+    send(target, { fill: "#800080" });
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith({
+        type: "editResult",
+        id: "edit",
+        ok: color === "#800080",
+      }),
+    );
+    expect(request).toHaveBeenLastCalledWith("node.get", { document: 7, id: 2, depth: 0 });
+  }
+  select("8");
+  send(target, { fill: "#800080" });
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: false });
+});
+
+it("rechecks PhotoCraft's selection on the draw frame and consumes an edit once", () => {
+  const { select, send, postMessage, api } = editor("photocraft").connect();
+  send(select("7"), { opacity: 0.45 });
+  const target = select("8");
+  expect(api.takeEdit()).toBeUndefined();
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: false });
+  send(target, { name: "Sky", opacity: 0.45 });
+  expect(JSON.parse(api.takeEdit()!)).toEqual({ doc: "8", layer: "2", name: "Sky", opacity: 0.45 });
+  expect(api.takeEdit()).toBeUndefined();
+  api.finishEdit(true);
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: true });
 });

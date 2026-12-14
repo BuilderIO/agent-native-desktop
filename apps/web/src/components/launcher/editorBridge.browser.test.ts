@@ -1,0 +1,101 @@
+import { bindSelectedItem } from "~/lib/selectedItem";
+import { currentAppSelection } from "@agent-native/shell";
+import { expect, it, vi } from "vite-plus/test";
+import { attachEditorBridge, editVisibleSelection } from "./editorBridge";
+import { setEditor, toggleEditorChat } from "./library";
+import { requestConfirmDialog } from "~/confirmDialog";
+
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+
+const target = "12345678-abcd-4000-8012-123456789012";
+const edit = {
+  operation: "editSelection",
+  name: "Hero",
+  opacity: 0.4,
+  target,
+  confirm: false,
+} as const;
+const visible = () => true;
+
+it.each(["figcraft", "photocraft", "photo-copy-1"])(
+  "edits only the live selected document in %s side chat",
+  async (id) => {
+    const app = id.startsWith("photo-copy-") ? "photocraft" : id;
+    const delivered: unknown[] = [];
+    let port!: MessagePort;
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+        port.onmessage = ({ data }) => {
+          if (data.type === "editSelection") {
+            delivered.push(data);
+            port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+          }
+        };
+      },
+    } as unknown as Window;
+    const detach = attachEditorBridge(
+      guest,
+      id,
+      app,
+      location.protocol + "//" + app + ".artcraft.invalid/",
+    )!;
+    let unbind: (() => void) | undefined;
+    const select = async (doc: string, token: string) => {
+      port.postMessage(
+        {
+          type: "selection",
+          item: {
+            id: "2",
+            documentId: doc,
+            kind: "layer",
+            title: "Cover",
+            metadata: { count: 1, editTarget: token },
+          },
+        },
+        [],
+      );
+      await vi.waitFor(() => expect(currentAppSelection("editor:" + id)?.documentId).toBe(doc));
+      unbind?.();
+      unbind = bindSelectedItem("side-chat", currentAppSelection("editor:" + id)!);
+    };
+    try {
+      setEditor(id, true);
+      await select("a", target);
+      if (app === "photocraft")
+        expect(await editVisibleSelection({ ...edit, fill: "#800080" }, visible)).toBe(false);
+      expect(await editVisibleSelection(edit, () => false)).toBe(false);
+      toggleEditorChat();
+      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      setEditor("other", true);
+      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      setEditor(id, true);
+      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(false);
+      expect(await editVisibleSelection({ ...edit, confirm: true }, visible)).toBe(false);
+      vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+        await select("b", "12345678-abcd-4000-8012-123456789013");
+        return true;
+      });
+      expect(await editVisibleSelection({ ...edit, confirm: true }, visible)).toBe(false);
+      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      expect(delivered).toEqual([]);
+      const fresh = currentAppSelection("editor:" + id)!.metadata.editTarget as string;
+      expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(true);
+      unbind?.();
+      expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
+      expect(delivered).toEqual([
+        expect.objectContaining({ name: "Hero", opacity: 0.4, target: fresh }),
+      ]);
+    } finally {
+      unbind?.();
+      detach();
+      port.close();
+      setEditor(null);
+    }
+    expect(currentAppSelection("editor:" + id)).toBeNull();
+  },
+);
