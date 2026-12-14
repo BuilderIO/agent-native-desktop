@@ -25,12 +25,13 @@ function fixture() {
     exited: exit.promise,
   };
   const contents = Object.assign(new NodeEvents.EventEmitter(), {
+    session: { webRequest: { onHeadersReceived: vi.fn() } },
     loadURL: vi.fn(async () => {}),
     isDestroyed: () => false,
     close: vi.fn(),
   });
   const tab = {
-    view: { webContents: contents },
+    view: { webContents: contents, setVisible: vi.fn() },
     place: vi.fn(),
     detach: vi.fn(),
     focused: () => false,
@@ -109,5 +110,40 @@ it("closes only the failed dashboard when Studio is still running", async () => 
   expect(contents.close).not.toHaveBeenCalled();
   expect(server.stop).not.toHaveBeenCalled();
   await studio.close();
+  expect(server.stop).toHaveBeenCalledOnce();
+});
+
+it("returns local review feedback to the owner once, then removes only the idle runtime", async () => {
+  const { owner, server, contents, tab } = fixture();
+  const done = Promise.withResolvers<string>();
+  const remove = vi.fn(async () => {});
+  const review = createAppTab({
+    id: "plannotator",
+    start: async () => ({ ...server, exited: done.promise }),
+    remove,
+  });
+  await review.open(owner);
+  expect(() => review.remove()).toThrow();
+  expect(contents.loadURL).toHaveBeenCalledWith(server.url);
+  const handle = contents.session.webRequest.onHeadersReceived.mock.calls[0]![0];
+  const resume = vi.fn();
+  const submit = { method: "POST", url: server.origin + "/api/feedback" };
+  handle({ ...submit, statusCode: 409 }, resume);
+  handle({ ...submit, statusCode: 200, url: server.origin + "/api/plan" }, resume);
+  expect(tab.view.setVisible).not.toHaveBeenCalled();
+  handle({ ...submit, statusCode: 200 }, resume);
+  expect(tab.view.setVisible).toHaveBeenCalledExactlyOnceWith(false);
+  expect(resume).toHaveBeenCalledTimes(3);
+  expect(owner.send).not.toHaveBeenCalled();
+  done.resolve("Check the distance.");
+  await vi.waitFor(() =>
+    expect(owner.send).toHaveBeenCalledExactlyOnceWith(
+      "desktop:launcher-tab-stopped",
+      "plannotator",
+      "Check the distance.",
+    ),
+  );
+  await review.remove();
+  expect(remove).toHaveBeenCalledOnce();
   expect(server.stop).toHaveBeenCalledOnce();
 });

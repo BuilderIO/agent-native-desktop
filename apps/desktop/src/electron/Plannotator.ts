@@ -1,0 +1,169 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Desktop owns the pinned CLI, private review directory and foreground process.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeUtil from "node:util";
+import { createAppTab } from "./AppTab.ts";
+import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
+
+const version = "0.29.29";
+const binary = "plannotator-darwin-arm64";
+const release = {
+  title: "Plannotator",
+  url: `https://github.com/backnotprop/plannotator/releases/download/v${version}/${binary}.tar.xz`,
+  bytes: 49_731_184,
+  hash: "f486f102b6f2173ad4a4df1b7c555569455a19bdc1987be27bf5ff54a3824614",
+};
+const digest = "6a9318c2fbe18260f6dd9afc1b31400978f7fbe3009ddd3f020ceeb33a6bef32";
+const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+
+// A single local Markdown review. No agent, browser, external resources or CLI hooks.
+const policy = `(version 1)
+(allow default)
+(deny network-outbound)
+(deny process-fork)
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private"))
+(allow file-read* (subpath "/private/etc") (subpath "/private/var/db/timezone") (subpath "/private/var/select") (subpath (param "ROOT")))
+(deny file-write*)
+(allow file-write* (subpath (param "DATA")) (literal "/dev/null"))`;
+
+async function directory(dir: string) {
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  if (!(await NodeFSP.lstat(dir)).isDirectory()) throw new Error("Invalid review directory.");
+  return NodeFSP.realpath(dir);
+}
+
+async function install(root: string, signal: AbortSignal) {
+  const runtime = await directory(NodePath.join(root, "runtime"));
+  const tool = NodePath.join(runtime, version);
+  try {
+    await verifyTool(tool, digest);
+  } catch {
+    const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
+    try {
+      await unpackPinnedTool(stage, release, [binary], signal);
+      const extracted = NodePath.join(stage, binary);
+      await verifyTool(extracted, digest);
+      await NodeFSP.chmod(extracted, 0o700);
+      await NodeFSP.rename(extracted, tool);
+    } finally {
+      await NodeFSP.rm(stage, { recursive: true, force: true });
+    }
+  }
+  return tool;
+}
+
+export function reviewFeedback(output: string, target: string) {
+  try {
+    const result = JSON.parse(output);
+    if (result.target !== target) return;
+    if (
+      result.decision === "dismissed" ||
+      (result.decision === "annotated" && result.nothingToSend === true)
+    )
+      return "";
+    if (
+      result.decision === "annotated" &&
+      typeof result.feedback === "string" &&
+      result.feedback.trim()
+    )
+      return result.feedback;
+  } catch {
+    // Missing or malformed output is a failure, never a successful review.
+  }
+}
+
+async function start(base: string, signal: AbortSignal) {
+  const root = await directory(base);
+  const tool = await install(root, AbortSignal.any([signal, AbortSignal.timeout(180_000)]));
+  const data = await directory(NodePath.join(root, "data"));
+  const tmp = await directory(NodePath.join(data, "tmp"));
+  const project = await directory(NodePath.join(data, "reviews"));
+  const plan = NodePath.join(project, "Plan.md");
+  const file = await NodeFSP.open(plan, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  if (file) {
+    try {
+      await file.writeFile(
+        "# Plan\n\nChoose Edit to replace this text with your Markdown. Save, then select a passage to comment.\n\nSend returns your feedback to this tab for copying. No agent is connected.\n",
+      );
+    } finally {
+      await file.close();
+    }
+  }
+  if (!(await NodeFSP.lstat(plan)).isFile()) throw new Error("Invalid review file.");
+  signal.throwIfAborted();
+  const child = NodeChildProcess.spawn(
+    "/usr/bin/sandbox-exec",
+    ["-D", "ROOT=" + root, "-D", "DATA=" + data, "-p", policy, tool, "annotate", "--json", plan],
+    {
+      cwd: project,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: data,
+        TMPDIR: tmp,
+        PLANNOTATOR_DATA_DIR: data,
+        PLANNOTATOR_INBOX_CONNECT: "0",
+        PLANNOTATOR_INBOX_NOTES: "0",
+        PLANNOTATOR_INBOX_TAILSCALE: "0",
+        NO_ANON_PING: "1",
+        PLANNOTATOR_AI: "disabled",
+        PLANNOTATOR_SHARE: "disabled",
+        PLANNOTATOR_BROWSER: "none",
+        PLANNOTATOR_REMOTE: "0",
+        PLANNOTATOR_JINA: "0",
+        CI: "1",
+      },
+    },
+  );
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    if (output.length < 8_388_608) output += chunk;
+    else child.kill();
+  });
+  const exited = new Promise<string | undefined>((resolve) => {
+    child.once("error", () => resolve(undefined));
+    child.once("close", (code) => resolve(code === 0 ? reviewFeedback(output, plan) : undefined));
+  });
+  async function stop() {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill();
+    // @effect-diagnostics-next-line globalTimers:off -- Only force the foreground process we spawned.
+    const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
+    await exited;
+    clearTimeout(timer);
+  }
+  try {
+    const ready = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+    const lines = NodeReadline.createInterface({ input: child.stderr, signal: ready });
+    for await (const line of lines) {
+      const port = /session ready: http:\/\/localhost:(\d+)\b/.exec(line)?.[1];
+      if (!port || !child.pid) continue;
+      const { stdout } = await exec(
+        "/usr/sbin/lsof",
+        ["-nP", "-a", "-p", String(child.pid), "-iTCP", "-sTCP:LISTEN", "-Fn"],
+        { signal: ready },
+      );
+      if (stdout.replace(/^f[0-9]+\n/gm, "").trim() !== `p${child.pid}\nn127.0.0.1:${port}`)
+        throw new Error("Unexpected review listener.");
+      child.stderr.resume();
+      const origin = "http://127.0.0.1:" + port;
+      return { origin, url: origin + "/", version, exited, stop };
+    }
+    throw new Error("Review stopped before opening.");
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+export function createPlannotator(root: string) {
+  return createAppTab({
+    id: "plannotator",
+    start: (signal) => start(root, signal),
+    remove: () => NodeFSP.rm(NodePath.join(root, "runtime"), { recursive: true, force: true }),
+  });
+}
