@@ -1863,6 +1863,14 @@ describe("DesktopWindow", () => {
 
         assert.equal(preventDefault.mock.calls.length, 1);
         assert.deepEqual(openedExternalUrls, [url]);
+
+        const rejectedNavigation = vi.fn();
+        willNavigate(
+          { preventDefault: rejectedNavigation },
+          "claude://evil.example/new?q=not-a-share",
+        );
+        assert.equal(rejectedNavigation.mock.calls.length, 0);
+        assert.deepEqual(openedExternalUrls, [url]);
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -1,20 +1,20 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeTest from "node:test";
 
 import * as Option from "effect/Option";
 
-import { parseAgentShareUrl } from "./ElectronShell.ts";
+import { parseSafeExternalUrl } from "./ElectronShell.ts";
 
-test("allows only exact Agent-Native share links", () => {
+NodeTest.test("allows only exact Agent-Native share links", () => {
   const allowed = [
     "claude://claude.ai/new?q=hello%20world",
     "claude://code/new?q=hello%20world",
     "codex://threads/new?q=hello%20world",
   ];
   for (const url of allowed) {
-    const parsed = parseAgentShareUrl(url);
-    assert.equal(Option.isSome(parsed), true);
-    if (Option.isSome(parsed)) assert.equal(parsed.value, url);
+    const parsed = parseSafeExternalUrl(url);
+    NodeAssert.equal(Option.isSome(parsed), true);
+    if (Option.isSome(parsed)) NodeAssert.equal(parsed.value, url);
   }
 
   const rejected = [
@@ -36,6 +36,6 @@ test("allows only exact Agent-Native share links", () => {
     "cursor://threads/new?q=a",
   ];
   for (const url of rejected) {
-    assert.equal(Option.isNone(parseAgentShareUrl(url)), true, url);
+    NodeAssert.equal(Option.isNone(parseSafeExternalUrl(url)), true, url);
   }
 });
