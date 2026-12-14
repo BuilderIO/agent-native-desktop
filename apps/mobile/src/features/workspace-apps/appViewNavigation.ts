@@ -43,7 +43,14 @@ export function decideAppViewRequest(input: {
   readonly navigationType?: string;
   readonly canOpenExternal: boolean;
 }): AppViewRequestDecision {
-  if (allowsAppViewNavigation(input.url, input.baseUrl, input.isTopFrame)) return "allow";
+  if (allowsAppViewNavigation(input.url, input.baseUrl, input.isTopFrame)) {
+    // The GitHub callback runs in the system browser. Start there too so the
+    // flow cookie never has to cross from the WebView into the browser.
+    if (new URL(input.url).pathname.endsWith("/_agent-native/connections/oauth/github/start")) {
+      return input.canOpenExternal && input.isTopFrame === true ? "open-external" : "block";
+    }
+    return "allow";
+  }
   if (input.isTopFrame === false || input.navigationType !== "click") return "block";
   if (!input.canOpenExternal) return "block";
   return isWorkspaceAppLink(input.url) ? "open-external" : "notice";
