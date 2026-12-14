@@ -1,5 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
+import { Image } from "expo-image";
+import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,7 +17,26 @@ import { launcherEnabled } from "./launcherEnabled";
 import { editors } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
-export function LauncherEditorScreen({ route }: StaticScreenProps<{ id: string }>) {
+async function chooseReference() {
+  const end = beginForegroundHandoff();
+  try {
+    const picker = await import("expo-image-picker");
+    const result = await picker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      base64: false,
+      exif: false,
+    });
+    return result.canceled ? null : result.assets[0]?.uri;
+  } catch {
+    return false;
+  } finally {
+    end();
+  }
+}
+
+export function LauncherEditorScreen({
+  route,
+}: StaticScreenProps<{ id: string; reference?: boolean }>) {
   const navigation = useNavigation();
   const gt = useGT();
   const top = useBarOverlap();
@@ -26,6 +47,19 @@ export function LauncherEditorScreen({ route }: StaticScreenProps<{ id: string }
     : undefined;
   const mode = editor && apps[editor.id];
   const guides = mode === "guides";
+  const [showReference, setShowReference] = useState(route.params.reference ?? false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState(false);
+  const [picking, setPicking] = useState(false);
+  async function pickPhoto() {
+    if (picking) return;
+    setPicking(true);
+    setPhotoError(false);
+    const result = await chooseReference();
+    if (result === false) setPhotoError(true);
+    else if (result) setPhoto(result);
+    setPicking(false);
+  }
   const [unavailable, setUnavailable] = useState(false);
 
   return (
@@ -37,6 +71,14 @@ export function LauncherEditorScreen({ route }: StaticScreenProps<{ id: string }
         actions={
           editor && mode
             ? [
+                {
+                  accessibilityLabel: showReference
+                    ? gt("Hide reference photo")
+                    : gt("Show reference photo"),
+                  icon: "photo",
+                  selected: showReference,
+                  onPress: () => setShowReference(!showReference),
+                },
                 {
                   accessibilityLabel: guides
                     ? gt("Hide composition guides")
@@ -73,6 +115,43 @@ export function LauncherEditorScreen({ route }: StaticScreenProps<{ id: string }
           </View>
         ) : (
           <View className="flex-1">
+            {showReference ? (
+              <View className="gap-2 bg-card px-3 py-2">
+                {photo ? (
+                  <Image
+                    source={{ uri: photo }}
+                    contentFit="contain"
+                    style={{ height: 138 }}
+                    accessibilityLabel={gt("Reference photo")}
+                  />
+                ) : null}
+                {photoError ? (
+                  <AppText className="text-sm text-danger">
+                    <T>Could not open that photo. Try another image.</T>
+                  </AppText>
+                ) : null}
+                <View className="flex-row items-center justify-between">
+                  <AppText className="text-sm font-t3-medium text-foreground">
+                    <T>Reference photo</T>
+                  </AppText>
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    disabled={picking}
+                    label={photo ? gt("Replace") : gt("Choose photo")}
+                    onPress={() => void pickPhoto()}
+                  />
+                  {photo ? (
+                    <Button
+                      size="compact"
+                      tone="text"
+                      label={gt("Remove")}
+                      onPress={() => setPhoto(null)}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
             {/* Third-party editors never receive the workspace bridge, chat context or sign-in headers. */}
             <WebView<object>
               source={{ uri: editor.url }}

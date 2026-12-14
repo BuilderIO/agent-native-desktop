@@ -53,6 +53,7 @@ type Request = {
     | "editorStatus"
     | "editorPrepare"
     | "editorReview"
+    | "sourceDraft"
     | "editorStageReviewed"
     | "editorPreview"
     | "editorSave"
@@ -90,6 +91,7 @@ type Request = {
     | "blenderRemove";
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
+  workspace?: string;
   reviewedPatch?: string;
   reviewedUrl?: string;
   id?: string;

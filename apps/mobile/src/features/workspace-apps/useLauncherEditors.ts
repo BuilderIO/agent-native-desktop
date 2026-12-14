@@ -14,7 +14,7 @@ export function useLauncherEditors() {
   const apps: LauncherApps = AsyncResult.isSuccess(prefs) ? (prefs.value.launcherApps ?? {}) : {};
   const disabled = saving || !AsyncResult.isSuccess(prefs) || prefs.waiting;
   const change = async (id: string, mode: EditorMode | null) => {
-    if (disabled) return;
+    if (disabled) return false;
     setSaving(true);
     setFailed(false);
     const result = await save({
@@ -24,6 +24,7 @@ export function useLauncherEditors() {
     });
     setFailed(result._tag === "Failure");
     setSaving(false);
+    return result._tag === "Success";
   };
   return { apps, disabled, failed: failed || AsyncResult.isFailure(prefs), change };
 }

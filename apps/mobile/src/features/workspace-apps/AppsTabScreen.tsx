@@ -24,7 +24,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { LauncherCatalog, matchesT3, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -102,6 +104,12 @@ function RunningAppCard(props: {
  * control, and clean workspace-grouped semantic app grids across Labs and connected workspaces.
  */
 export function AppsTabScreen() {
+  const workspace = useWorkspaceTabs();
+  const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
+  const openT3 = () => {
+    workspace?.dispatch({ type: "select", tab: "threads" });
+    openWorkspaceTab("threads", { columns: false });
+  };
   const gt = useGT();
   const open = useOpenWorkspaceApp();
   const pinnedIds = usePinnedAppIds();
@@ -173,8 +181,14 @@ export function AppsTabScreen() {
     tab === "store" ? [] : pinnedIds,
     keepConnectedWorkspaces,
   );
-  const hasWorkspaceResults = pinnedApps.length > 0 || unpinnedGroups.length > 0;
+  const showT3 = launcherEnabled && tab === "library" && matchesT3(trimmed);
+  const hasWorkspaceResults = showT3 || pinnedApps.length > 0 || unpinnedGroups.length > 0;
   const hasMultipleWorkspaces = groups.length > 1;
+  const singleGrid =
+    launcherEnabled && tab === "library" && !hasMultipleWorkspaces && groups[0]?.isLabs;
+  const gridApps = singleGrid
+    ? [...pinnedApps, ...unpinnedGroups.flatMap((group) => group.apps)]
+    : pinnedApps;
 
   return (
     <>
@@ -205,41 +219,26 @@ export function AppsTabScreen() {
             />
           ) : null}
           {!launcherEnabled ? recipeCard : null}
-          {tab !== "mods" ? (
-            <View className="flex-row items-center gap-2">
-              <SearchField
-                autoFocus={false}
-                inputRef={searchRef}
-                accessibilityLabel={gt("Search apps")}
-                clearAccessibilityLabel={gt("Clear search")}
-                placeholder={gt("Search apps")}
-                value={query}
-                onChangeText={setQuery}
-              />
-              {tab === "library" ? (
-                <Button
-                  label={gt("Connect")}
-                  icon="plus"
-                  size="compact"
-                  tone="secondary"
-                  accessibilityLabel={gt("Connect workspace")}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => {});
-                    setConnectOpen(true);
-                  }}
-                />
-              ) : null}
-            </View>
-          ) : null}
+          <View className="flex-row items-center gap-2">
+            <SearchField
+              autoFocus={false}
+              inputRef={searchRef}
+              accessibilityLabel={tab === "mods" ? gt("Search mods") : gt("Search apps")}
+              clearAccessibilityLabel={gt("Clear search")}
+              placeholder={tab === "mods" ? gt("Search mods") : gt("Search apps")}
+              value={query}
+              onChangeText={setQuery}
+            />
+          </View>
           {launcherEnabled ? (
             <LauncherCatalog
+              openT3={openT3}
               tab={tab}
               query={trimmed}
               tileWidth={tileWidth}
               hasWorkspaceResults={hasWorkspaceResults}
             />
           ) : null}
-          {tab === "mods" ? recipeCard : null}
 
           {tab === "library" && runningApps.length > 0 && trimmed.length === 0 ? (
             <View className="gap-2.5">
@@ -280,88 +279,29 @@ export function AppsTabScreen() {
             )
           ) : (
             <>
-              {pinnedApps.length > 0 ? (
+              {gridApps.length > 0 || showT3 ? (
                 <View className="gap-3">
-                  <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-                    <T>Pinned</T>
-                  </Text>
+                  {!singleGrid && gridApps.length > 0 ? (
+                    <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
+                      <T>Pinned</T>
+                    </Text>
+                  ) : null}
                   <View className="-mx-1.5 flex-row flex-wrap">
-                    {pinnedApps.map((app) => (
-                      <View
-                        key={app.app}
-                        style={{ width: tileWidth }}
-                        className="items-center py-2.5"
-                      >
+                    {showT3 ? (
+                      <View style={{ width: tileWidth }} className="items-center py-2.5">
                         <AppTile
-                          app={app}
-                          pinned
-                          onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
-                          onOpen={open}
+                          app={{
+                            app: "t3",
+                            name: "T3 Code",
+                            baseUrl: "",
+                            icon: "code",
+                            ready: true,
+                          }}
+                          onOpen={openT3}
                         />
                       </View>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-              {unpinnedGroups.map((group, groupIndex) => (
-                <View key={group.workspaceId} className="gap-3">
-                  <View className="flex-row items-center justify-between">
-                    <Text
-                      className="min-w-0 flex-1 text-xs font-t3-bold uppercase text-foreground-muted"
-                      numberOfLines={1}
-                    >
-                      {group.isLabs && !hasMultipleWorkspaces ? (
-                        <T>Workspace apps</T>
-                      ) : (
-                        group.workspaceName
-                      )}
-                    </Text>
-                    <View className="flex-row items-center gap-2">
-                      {groupIndex === 0 && group.apps.length > 0 ? (
-                        <Text className="text-2xs text-foreground-muted">
-                          <T>Hold for options</T>
-                        </Text>
-                      ) : null}
-                      {!group.isLabs && group.origin ? (
-                        <Menu
-                          shouldOpenOnLongPress={false}
-                          actions={[
-                            {
-                              id: "disconnect",
-                              title: gt("Disconnect workspace"),
-                              image: "trash",
-                              attributes: { destructive: true as const },
-                            },
-                          ]}
-                          onPressAction={({ nativeEvent }) => {
-                            if (nativeEvent.event === "disconnect" && group.origin) {
-                              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
-                                () => {},
-                              );
-                              connectedWorkspacesStore.removeWorkspace(group.origin);
-                            }
-                          }}
-                        >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={gt("Workspace options")}
-                            hitSlop={8}
-                            onPress={() => {}}
-                            className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
-                          >
-                            <SymbolView
-                              name="ellipsis"
-                              size={13}
-                              tintColorClassName="accent-icon"
-                              type="monochrome"
-                            />
-                          </Pressable>
-                        </Menu>
-                      ) : null}
-                    </View>
-                  </View>
-                  <View className="-mx-1.5 flex-row flex-wrap">
-                    {group.apps.map((app) => (
+                    ) : null}
+                    {gridApps.map((app) => (
                       <View
                         key={app.app}
                         style={{ width: tileWidth }}
@@ -377,9 +317,110 @@ export function AppsTabScreen() {
                     ))}
                   </View>
                 </View>
-              ))}
+              ) : null}
+              {singleGrid
+                ? null
+                : unpinnedGroups.map((group, groupIndex) => (
+                    <View key={group.workspaceId} className="gap-3">
+                      <View className="flex-row items-center justify-between">
+                        <Text
+                          className="min-w-0 flex-1 text-xs font-t3-bold uppercase text-foreground-muted"
+                          numberOfLines={1}
+                        >
+                          {group.isLabs && !hasMultipleWorkspaces ? (
+                            <T>Workspace apps</T>
+                          ) : (
+                            group.workspaceName
+                          )}
+                        </Text>
+                        <View className="flex-row items-center gap-2">
+                          {groupIndex === 0 && group.apps.length > 0 ? (
+                            <Text className="text-2xs text-foreground-muted">
+                              <T>Hold for options</T>
+                            </Text>
+                          ) : null}
+                          {!group.isLabs && group.origin ? (
+                            <Menu
+                              shouldOpenOnLongPress={false}
+                              actions={[
+                                {
+                                  id: "disconnect",
+                                  title: gt("Disconnect workspace"),
+                                  image: "trash",
+                                  attributes: { destructive: true as const },
+                                },
+                              ]}
+                              onPressAction={({ nativeEvent }) => {
+                                if (nativeEvent.event === "disconnect" && group.origin) {
+                                  void Haptics.impactAsync(
+                                    Haptics.ImpactFeedbackStyle.Medium,
+                                  ).catch(() => {});
+                                  connectedWorkspacesStore.removeWorkspace(group.origin);
+                                }
+                              }}
+                            >
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={gt("Workspace options")}
+                                hitSlop={8}
+                                onPress={() => {}}
+                                className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
+                              >
+                                <SymbolView
+                                  name="ellipsis"
+                                  size={13}
+                                  tintColorClassName="accent-icon"
+                                  type="monochrome"
+                                />
+                              </Pressable>
+                            </Menu>
+                          ) : null}
+                        </View>
+                      </View>
+                      <View className="-mx-1.5 flex-row flex-wrap">
+                        {group.apps.map((app) => (
+                          <View
+                            key={app.app}
+                            style={{ width: tileWidth }}
+                            className="items-center py-2.5"
+                          >
+                            <AppTile
+                              app={app}
+                              pinned={pinnedIds.includes(app.app)}
+                              onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
+                              onOpen={open}
+                            />
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
             </>
           )}
+          {tab === "library" ? (
+            <View className="flex-row flex-wrap items-center justify-center gap-2 pt-4">
+              <Button
+                label={gt("Connect workspace")}
+                icon="plus"
+                size="compact"
+                tone="text"
+                accessibilityLabel={gt("Connect workspace")}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  setConnectOpen(true);
+                }}
+              />
+              {launcherEnabled && !trimmed ? (
+                <Button
+                  size="compact"
+                  tone="text"
+                  label={gt("Recipes")}
+                  accessibilityLabel={gt("Open Recipes")}
+                  onPress={() => setShowRecipes(true)}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
       {connectOpen ? (

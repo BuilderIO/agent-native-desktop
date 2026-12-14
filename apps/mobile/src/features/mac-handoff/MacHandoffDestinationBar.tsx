@@ -41,7 +41,7 @@ export function MacHandoffDestinationBar() {
         ? gt("Offline · Reconnect {name} to send requests", { name: selectedDestination.name })
         : selectedDestination.availability === "read_only"
           ? gt("Read-only access · Grant maintain permission to send requests")
-          : gt("Update Agent Native on {name} to enable mobile handoff", {
+          : gt("Connect to the latest Agent-Native desktop app on {name} for Mac mods.", {
               name: selectedDestination.name,
             });
 

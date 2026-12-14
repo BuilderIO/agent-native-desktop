@@ -208,7 +208,7 @@ export function T3Editor({
         setDescription("");
         setReview(null);
         setStatus((prev) => ({ ...prev, prepared: true }));
-        setEditor("t3", true);
+        setEditor("t3", true, { source: workspace });
       },
       gt("Could not open the mod chat. Check your local server and try again."),
     );

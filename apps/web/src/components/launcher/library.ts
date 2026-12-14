@@ -195,6 +195,7 @@ type Session = {
   // The draft route stays attached when both panels are closed or Mods is open.
   sideChat: boolean;
   styleWorkspace: string | null;
+  sourceChat: boolean;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
 };
@@ -236,6 +237,7 @@ let session: Session = {
   error: "",
   sideChat: false,
   styleWorkspace: null,
+  sourceChat: false,
   panel: null,
   requestedMod: null,
 };
@@ -250,6 +252,11 @@ function subscribe(fn: () => void) {
 }
 function snapshot() {
   return session;
+}
+export function activeSourceChat(workspace: string) {
+  return session.sideChat && session.sourceChat && session.styleWorkspace === workspace
+    ? session.active
+    : null;
 }
 export function activeEditorChat() {
   return session.sideChat && session.panel === "chat" && !session.styleWorkspace
@@ -275,6 +282,7 @@ function patch(next: Partial<Session>) {
   if ("active" in next) {
     selection++;
     next.styleWorkspace ??= null;
+    next.sourceChat ??= false;
   }
   session = { ...session, ...next };
   if (next.library) {
@@ -295,13 +303,14 @@ export function selectSourceMod(mod: SourceMod | null) {
 export function setEditor(
   id: string | null,
   sideChat = false,
-  styleWorkspace: string | null = null,
+  workspace: string | { source: string } | null = null,
 ) {
   patch({
     active: id,
     requestedMod: null,
     sideChat,
-    styleWorkspace,
+    styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
+    sourceChat: !!workspace && typeof workspace === "object",
     panel: sideChat ? "chat" : null,
     error: "",
   });

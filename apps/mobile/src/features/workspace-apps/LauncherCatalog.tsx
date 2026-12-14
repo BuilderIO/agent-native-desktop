@@ -1,18 +1,15 @@
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { Linking, View } from "react-native";
+import { Fragment, useState } from "react";
+import { Linking, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { ListToggleRow } from "../../components/ui/ListToggleRow";
+import { ModGallery } from "./ModGallery";
 import { Menu } from "../../components/ui/Menu";
-import { SettingsSection } from "../settings/components/SettingsSection";
-import {
-  MacHandoffAppAction,
-  MacHandoffDestinationBar,
-  MacHandoffModsSection,
-} from "../mac-handoff";
+
+import { MacHandoffAppAction, MacHandoffDestinationBar } from "../mac-handoff";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { desktopOnlyApps, editors } from "./launcherEditors";
@@ -20,13 +17,19 @@ import { useLauncherEditors } from "./useLauncherEditors";
 
 export type LauncherTab = "library" | "store" | "mods";
 
+export function matchesT3(query: string) {
+  return "t3 code".includes(query);
+}
+
 export function LauncherCatalog(props: {
   readonly tab: LauncherTab;
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
   readonly hasWorkspaceResults: boolean;
+  readonly openT3: () => void;
 }) {
   const gt = useGT();
+  const [expanded, setExpanded] = useState<string | null>(null);
   const navigation = useNavigation();
   const { apps, change, disabled, failed } = useLauncherEditors();
   const open = (id: string) => navigation.navigate("LauncherEditor", { id });
@@ -34,8 +37,10 @@ export function LauncherCatalog(props: {
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
   const installed = matches.filter((app) => apps[app.id]);
-  const desktopMatches = desktopOnlyApps.filter((app) =>
-    [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+  const desktopMatches = desktopOnlyApps.filter(
+    (app) =>
+      app.id !== "t3" &&
+      [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
   const error = failed ? (
     <Text className="text-sm text-danger">
@@ -86,65 +91,13 @@ export function LauncherCatalog(props: {
   if (props.tab === "mods") {
     return (
       <>
-        <View className="gap-3 rounded-2xl border border-border bg-card p-4">
-          <View className="gap-1">
-            <Text className="text-xl font-t3-bold text-foreground">
-              <T>Make your own mod</T>
-            </Text>
-            <Text className="text-sm leading-normal text-foreground-muted">
-              <T>
-                Describe a change to Agent Native. This opens a new chat with the request filled in,
-                and nothing is sent until you send it.
-              </T>
-            </Text>
-          </View>
-          <Button
-            label={gt("Ask Advisor")}
-            icon="robot"
-            tone="primary"
-            accessibilityLabel={gt("Ask Advisor to help make a mod")}
-            onPress={() =>
-              navigation.navigate("NewTaskProject", {
-                prompt: gt(
-                  "Help me make a mod for Agent Native. Ask what I want to change, propose the smallest change that does it, and show me the result before applying it.",
-                ),
-              })
-            }
-          />
-        </View>
-        <MacHandoffModsSection query={props.query} />
         {error}
-        <SettingsSection title={gt("Composition guides")}>
-          {matches.map((editor) => (
-            <View key={editor.id} className="flex-row items-center pr-3">
-              <View className="min-w-0 flex-1">
-                <ListToggleRow
-                  label={editor.name}
-                  value={apps[editor.id] === "guides"}
-                  disabled={disabled}
-                  onValueChange={(enabled) =>
-                    void change(editor.id, enabled ? "guides" : "standard")
-                  }
-                />
-              </View>
-              {apps[editor.id] ? (
-                <Button
-                  size="compact"
-                  tone="text"
-                  label={gt("Open")}
-                  accessibilityLabel={gt("Open {name}", { name: editor.name })}
-                  onPress={() => open(editor.id)}
-                />
-              ) : null}
-            </View>
-          ))}
-        </SettingsSection>
-        <Text className="-mt-3 px-1 text-xs leading-normal text-foreground-muted">
-          <T>
-            Show a rule-of-thirds grid over an app without changing your file. Turning it on adds
-            the app to My Apps.
-          </T>
-        </Text>
+        <ModGallery
+          query={props.query}
+          apps={apps}
+          disabled={disabled}
+          add={(id) => change(id, "standard")}
+        />
       </>
     );
   }
@@ -152,7 +105,28 @@ export function LauncherCatalog(props: {
   return (
     <>
       {error}
-      {matches.length === 0 && desktopMatches.length === 0 && !props.hasWorkspaceResults ? (
+      {matchesT3(props.query) ? (
+        <View className="flex-row items-center gap-3 py-2">
+          <AppArtwork id="t3" size={46} />
+          <View className="flex-1 gap-1">
+            <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
+            <Text className="text-sm text-foreground-muted">
+              <T>Open native chats and approvals. Custom desktop layouts stay on your Mac.</T>
+            </Text>
+          </View>
+          <Button
+            label={gt("Open")}
+            tone="secondary"
+            size="compact"
+            accessibilityLabel={gt("Open T3 chats")}
+            onPress={props.openT3}
+          />
+        </View>
+      ) : null}
+      {!matchesT3(props.query) &&
+      matches.length === 0 &&
+      desktopMatches.length === 0 &&
+      !props.hasWorkspaceResults ? (
         <Text className="py-8 text-center text-sm text-foreground-muted">
           <T>No matching apps</T>
         </Text>
@@ -228,32 +202,59 @@ export function LauncherCatalog(props: {
               <T>On desktop</T>
             </Text>
             <Text className="mb-1 mt-1 text-sm text-foreground-muted">
-              <T>These apps run in the Agent Native desktop app and can't be added on mobile.</T>
+              <T>Tap an app for details and available Mac actions.</T>
             </Text>
           </View>
           <MacHandoffDestinationBar />
-          {desktopMatches.map((app) => (
-            <View
-              key={app.id}
-              className="flex-row items-center gap-3 border-b border-border-subtle py-3 last:border-b-0"
-            >
-              <AppArtwork id={app.id} size={46} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-t3-medium text-foreground">{app.name}</Text>
-                <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-                  {app.summary}
-                </Text>
-              </View>
-              <MacHandoffAppAction appId={app.id} appName={app.name} />
-              <Button
-                size="compact"
-                tone="text"
-                label={gt("Source")}
-                accessibilityLabel={gt("View {name} source", { name: app.name })}
-                onPress={() => void Linking.openURL(app.source).catch(() => {})}
-              />
-            </View>
-          ))}
+          <View className="-mx-1.5 flex-row flex-wrap">
+            {desktopMatches.map((app, index) => {
+              const columns = props.tileWidth === "20%" ? 5 : 4;
+              const row = index - (index % columns);
+              const selected = desktopMatches
+                .slice(row, row + columns)
+                .find((item) => item.id === expanded);
+              return (
+                <Fragment key={app.id}>
+                  <View style={{ width: props.tileWidth }} className="py-2">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={gt("About {name}", { name: app.name })}
+                      accessibilityState={{ expanded: app.id === expanded }}
+                      className="items-center gap-1.5 active:opacity-75"
+                      onPress={() => setExpanded(expanded === app.id ? null : app.id)}
+                    >
+                      <AppArtwork id={app.id} size={52} />
+                      <Text
+                        className="text-center text-2xs font-t3-medium text-foreground"
+                        numberOfLines={2}
+                      >
+                        {app.name}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {selected &&
+                  (index % columns === columns - 1 || index === desktopMatches.length - 1) ? (
+                    <View className="w-full px-1.5 py-2">
+                      <View className="gap-2 rounded-2xl bg-card p-3">
+                        <Text className="font-t3-bold text-foreground">{selected.name}</Text>
+                        <Text className="text-sm text-foreground-muted">{selected.summary}</Text>
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <MacHandoffAppAction appId={selected.id} appName={selected.name} />
+                          <Button
+                            size="compact"
+                            tone="text"
+                            label={gt("Source")}
+                            accessibilityLabel={gt("View {name} source", { name: selected.name })}
+                            onPress={() => void Linking.openURL(selected.source).catch(() => {})}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  ) : null}
+                </Fragment>
+              );
+            })}
+          </View>
         </View>
       ) : null}
     </>

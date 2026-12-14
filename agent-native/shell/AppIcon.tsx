@@ -1,3 +1,4 @@
+import { LABS_WORKSPACE_ID } from "./appProfile";
 import {
   IconActivity,
   IconAlertTriangle,
@@ -239,6 +240,43 @@ export function appIconTone(entry: ShellAppEntry): AppIconToneClasses {
   return key ? tones[key] : tones.neutral;
 }
 
+const labsArtwork = new Map([
+  ["mail-2", new URL("./artwork/mail.svg", import.meta.url).href],
+  ["mail", new URL("./artwork/mail.svg", import.meta.url).href],
+  ["calendar-2", new URL("./artwork/calendar.svg", import.meta.url).href],
+  ["calendar", new URL("./artwork/calendar.svg", import.meta.url).href],
+  ["content-2", new URL("./artwork/docs.svg", import.meta.url).href],
+  ["content", new URL("./artwork/docs.svg", import.meta.url).href],
+  ["slack-2", new URL("./artwork/team-chat.svg", import.meta.url).href],
+  ["team-chat", new URL("./artwork/team-chat.svg", import.meta.url).href],
+  ["clips", new URL("./artwork/clips.svg", import.meta.url).href],
+  ["design", new URL("./artwork/design.svg", import.meta.url).href],
+  ["tasks-2", new URL("./artwork/tasks.svg", import.meta.url).href],
+  ["tasks", new URL("./artwork/tasks.svg", import.meta.url).href],
+  ["merge-2", new URL("./artwork/merge.svg", import.meta.url).href],
+  ["merge", new URL("./artwork/merge.svg", import.meta.url).href],
+  ["analytics-2", new URL("./artwork/analytics.svg", import.meta.url).href],
+  ["analytics", new URL("./artwork/analytics.svg", import.meta.url).href],
+  ["meeting-notes-2", new URL("./artwork/meetings.svg", import.meta.url).href],
+  ["meeting-notes", new URL("./artwork/meetings.svg", import.meta.url).href],
+  ["voice-2", new URL("./artwork/dictation.svg", import.meta.url).href],
+  ["voice", new URL("./artwork/dictation.svg", import.meta.url).href],
+  ["decks-2", new URL("./artwork/decks.svg", import.meta.url).href],
+  ["slides", new URL("./artwork/decks.svg", import.meta.url).href],
+  ["brain-2", new URL("./artwork/brain.svg", import.meta.url).href],
+  ["brain", new URL("./artwork/brain.svg", import.meta.url).href],
+  ["forms-2", new URL("./artwork/forms.svg", import.meta.url).href],
+  ["forms", new URL("./artwork/forms.svg", import.meta.url).href],
+]);
+export function workspaceAppArtwork(id: string) {
+  return labsArtwork.get(id);
+}
+function artworkFor(entry: ShellAppEntry) {
+  return entry.workspaceId === LABS_WORKSPACE_ID
+    ? workspaceAppArtwork(entry.catalogId ?? entry.appId)
+    : undefined;
+}
+
 export function AppIcon({
   entry,
   size = 18,
@@ -250,6 +288,19 @@ export function AppIcon({
   stroke?: number | undefined;
   className?: string | undefined;
 }) {
+  const artwork = artworkFor(entry);
+  if (artwork)
+    return (
+      <img
+        alt=""
+        src={artwork}
+        data-app-icon={resolveAppIconKey(entry.icon, entry.appId)}
+        width={size}
+        height={size}
+        className={["shrink-0 object-contain", className].filter(Boolean).join(" ")}
+      />
+    );
+
   const key = resolveAppIconKey(entry.icon, entry.appId);
   const Icon = icons[key as keyof typeof icons] ?? IconApps;
   return (
@@ -272,6 +323,19 @@ export function AppIconBadge({
   size?: "sm" | "md" | undefined;
   className?: string | undefined;
 }) {
+  const artwork = artworkFor(entry);
+  if (artwork)
+    return (
+      <img
+        alt=""
+        src={artwork}
+        data-app-icon={resolveAppIconKey(entry.icon, entry.appId)}
+        width={size === "md" ? 32 : 20}
+        height={size === "md" ? 32 : 20}
+        className={["shrink-0 object-contain", className].filter(Boolean).join(" ")}
+      />
+    );
+
   const tone = appIconTone(entry);
   const frameClass =
     size === "md"
@@ -318,6 +382,19 @@ export function AppMark({
   framed?: boolean | undefined;
   className?: string | undefined;
 }) {
+  const artwork = artworkFor(entry);
+  if (artwork)
+    return (
+      <img
+        alt=""
+        src={artwork}
+        data-app-icon={resolveAppIconKey(entry.icon, entry.appId)}
+        width={size}
+        height={size}
+        className={["shrink-0 object-contain", className].filter(Boolean).join(" ")}
+      />
+    );
+
   const spec = APP_MARK_SIZES[size];
   const style: CSSProperties & Record<"--app-mark-color", string | undefined> = {
     width: size,

@@ -264,7 +264,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
         });
-        setEditor(appId, true, reply.workspace);
+        setEditor(appId, true, { source: reply.workspace });
       },
       gt("Could not open the mod chat. Check your local server and try again."),
     );

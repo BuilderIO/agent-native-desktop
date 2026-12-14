@@ -90,7 +90,20 @@ excalidraw.png
 Copyright (c) 2020 Excalidraw
 https://github.com/excalidraw/excalidraw/blob/3eeb6026bc7f25884491fbadc1941aaffe0ed104/public/apple-touch-icon.png
 
-artcraft.png, craft-launcher.png, jspaint.png, notecraft.png and solidcraft.png
+markmap.png
+Copyright (c) 2020 Gerald
+https://github.com/markmap/markmap/blob/f5c2f161f2ad1d02da48a5fedfe3a0fc0cf9e772/packages/page/src/client/brand.ts
+
+opencut.png
+Copyright 2025-2026 OpenCut
+https://github.com/OpenCut-app/opencut-classic/blob/cf5e79e919144200294fb9fed22a222592a0aeea/apps/web/public/icons/android-icon-192x192.png
+
+Workspace icons come from agent-native/shell/artwork. The T3 guest uses the
+original guestIcon artwork from agent-native/shell/t3Guest.ts. Plannotator
+uses the desktop launcher PNG. All other hosted app icons are derived from
+the corresponding desktop artwork.
+
+artcraft.png, jspaint.png, notecraft.png and solidcraft.png
 Rasterized from the corresponding desktop launcher artwork in
 apps/web/src/components/launcher/icons/hosted/ for mobile display.
 

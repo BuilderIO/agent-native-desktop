@@ -684,10 +684,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
       return undefined;
     },
-    diff: serial(async () => {
+    diff: serial(async (expectedWorkspace?: string) => {
       const state = await read();
       const active = checkout(state.active);
-      if (!(await exists(active.workspace))) return "";
+      if (
+        !(await exists(active.workspace)) ||
+        (expectedWorkspace !== undefined && active.workspace !== expectedWorkspace)
+      ) {
+        if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
+        return "";
+      }
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
     }),

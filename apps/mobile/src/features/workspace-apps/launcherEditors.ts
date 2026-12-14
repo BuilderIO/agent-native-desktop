@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { Preferences } from "../../persistence/mobile-preferences";
@@ -64,6 +66,125 @@ export function updateEditor(
 const touchIds = new Set(editors.map(({ id }) => id));
 
 /** Shared catalog entries with no mobile launch URL. They are listed for discovery only. */
-export const desktopOnlyApps = artcraftCatalog
-  .filter(({ id }) => !touchIds.has(id))
-  .map(({ id, name, category, summary, source }) => ({ id, name, category, summary, source }));
+const desktopTools = [
+  {
+    id: "t3",
+    name: "T3",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Customize the code editor and agent workspace."));
+    },
+    source: "https://github.com/pingdotgg/t3code",
+  },
+  {
+    id: "blender",
+    name: "Blender",
+    category: "3D",
+    get summary() {
+      return m(msg("Model, animate and render 3D scenes."));
+    },
+    source: "https://github.com/blender/blender",
+  },
+  {
+    id: "hyperframes",
+    name: "HyperFrames",
+    category: "Video",
+    get summary() {
+      return m(msg("Edit a video on a timeline and preview it locally."));
+    },
+    source: "https://github.com/heygen-com/hyperframes",
+  },
+  {
+    id: "plannotator",
+    name: "Plannotator",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Review and annotate a local Markdown plan."));
+    },
+    source: "https://github.com/backnotprop/plannotator",
+  },
+  {
+    id: "markmap",
+    name: "Markmap",
+    category: "Diagrams",
+    get summary() {
+      return m(msg("Turn Markdown outlines into interactive mind maps."));
+    },
+    source: "https://github.com/markmap/markmap",
+  },
+  {
+    id: "opencut",
+    name: "OpenCut Classic",
+    category: "Video",
+    get summary() {
+      return m(msg("Trim clips and arrange video, audio and titles on a timeline."));
+    },
+    source: "https://github.com/OpenCut-app/opencut-classic",
+  },
+  {
+    id: "mermaid",
+    name: "Mermaid Live Editor",
+    category: "Diagrams",
+    get summary() {
+      return m(msg("Turn text into flowcharts and sequence diagrams."));
+    },
+    source: "https://github.com/mermaid-js/mermaid-live-editor",
+  },
+  {
+    id: "squoosh",
+    name: "Squoosh",
+    category: "Photography",
+    get summary() {
+      return m(msg("Compress images and compare quality side by side."));
+    },
+    source: "https://github.com/GoogleChromeLabs/squoosh",
+  },
+  {
+    id: "worldmonitor",
+    name: "World Monitor",
+    category: "Data",
+    get summary() {
+      return m(msg("Explore the public news dashboard. Settings reset on close."));
+    },
+    source: "https://github.com/koala73/worldmonitor",
+  },
+  {
+    id: "jsoncrack",
+    name: "JSON Crack",
+    category: "Data",
+    get summary() {
+      return m(msg("Explore JSON as an interactive graph."));
+    },
+    source: "https://github.com/AykutSarac/jsoncrack.com",
+  },
+  {
+    id: "stackedit",
+    name: "StackEdit",
+    category: "Writing",
+    get summary() {
+      return m(msg("Write Markdown with a live preview."));
+    },
+    source: "https://github.com/benweet/stackedit",
+  },
+  {
+    id: "svgedit",
+    name: "SVG-Edit",
+    category: "Drawing",
+    get summary() {
+      return m(msg("Draw vector icons and edit SVG files."));
+    },
+    source: "https://github.com/SVG-Edit/svgedit",
+  },
+  {
+    id: "graphviz",
+    name: "Graphviz Online",
+    category: "Diagrams",
+    get summary() {
+      return m(msg("Render DOT graphs and export diagrams."));
+    },
+    source: "https://github.com/dreampuf/GraphvizOnline",
+  },
+];
+export const desktopOnlyApps = [...desktopTools, ...artcraftCatalog].filter(
+  ({ id }) => !touchIds.has(id),
+);
