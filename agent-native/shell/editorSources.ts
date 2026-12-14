@@ -46,10 +46,11 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
-export type EditorSourceSpec =
+export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
-  | BunViteEditorSourceSpec;
+  | BunViteEditorSourceSpec
+) & { readonly reviewedPatchSha256?: string };
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
@@ -59,6 +60,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/figcraft",
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
+    reviewedPatchSha256: "d3e535127e0351008db7e3d4831a545ba812fb23434b8048de66f2c2bfa7cf0a",
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -76,6 +78,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/photocraft",
     version: "0.24.6",
     revision: "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
+    reviewedPatchSha256: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
     webDir: "apps/photocraft-web",
     cargoBin: "photocraft-web",
     cargoProfile: "wasm-release",
@@ -111,6 +114,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/excalidraw/excalidraw",
     version: "0.18.1",
     revision: "a2ec2889babf7d2295469c6d90ebe77fae57df84",
+    reviewedPatchSha256: "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
     webDir: "excalidraw-app",
     nodeMajor: 22,
     yarnVersion: "1.22.22",
@@ -124,6 +128,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/heygen-com/hyperframes",
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
+    reviewedPatchSha256: "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",

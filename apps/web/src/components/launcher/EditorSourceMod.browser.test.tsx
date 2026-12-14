@@ -68,6 +68,7 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
     preview: false,
     previewing: false,
     coldBuild: true,
+    hasReviewedPatch: true,
   };
   let currentPatch = "";
 
@@ -75,6 +76,9 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
     switch (request.action) {
       case "editorStatus":
         return { ...state };
+      case "editorStageReviewed":
+        currentPatch = samplePatch;
+        return { patch: currentPatch };
       case "editorPrepare":
         state.prepared = true;
         return { workspace: "/local/editor-source/figcraft/workspace" };
@@ -114,8 +118,9 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   );
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/local/editor-source/figcraft/workspace", "");
 
-  currentPatch = samplePatch;
-  await button("Review changes").click();
+  await button("Load patch for review").click();
+  expect(mocks.chat).toHaveBeenCalledTimes(1);
+  expect(onEditionChange).not.toHaveBeenCalled();
   await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
   await expect.element(screen.getByText(/Only build changes you trust/)).toBeVisible();
   await button("Build preview").click();

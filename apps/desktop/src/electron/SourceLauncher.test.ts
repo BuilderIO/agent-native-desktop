@@ -250,6 +250,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     previousPage: true,
     base: starter.base,
     mods: [...result.mods, mod],
+    editorPatches: ["figcraft", "photocraft", "excalidraw", "hyperframes"],
     installedPatches: [],
   });
   expect(desktop.list).toHaveBeenCalledWith("next");

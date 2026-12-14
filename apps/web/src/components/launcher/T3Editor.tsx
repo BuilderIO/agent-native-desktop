@@ -610,6 +610,11 @@ export function T3Editor({
                             onChoose={(idea) => void edit(idea)}
                           />
                         )}
+                        {catalog.mods?.length ? (
+                          <h3 className="text-xs font-medium text-muted-foreground">
+                            {gt("Source patches")}
+                          </h3>
+                        ) : null}
                         <div className="divide-y divide-border/70">
                           {orderedT3Mods(catalog.mods ?? []).map(({ mod, kind }) => (
                             <T3ModCard
@@ -620,6 +625,11 @@ export function T3Editor({
                               onSelect={() => choose(mod)}
                             />
                           ))}
+                        </div>
+                        <div className="border-t pt-3">
+                          <h3 className="text-xs font-medium text-muted-foreground">
+                            {gt("Built-in options")}
+                          </h3>
                           <T3AppearanceMod />
                         </div>
                         <Button variant="outline" className="w-full" onClick={() => void edit()}>

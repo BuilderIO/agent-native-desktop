@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
-import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  editorSourceById,
+  editorSourceSpecs,
+  type EditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -64,6 +68,7 @@ export interface EditorBuildSummary {
 
 export interface EditorSourceStatus {
   readonly prepared: boolean;
+  readonly hasReviewedPatch?: boolean;
   readonly saved: boolean;
   readonly canRollback: boolean;
   readonly rollbackUnavailableReason?: string;
@@ -231,6 +236,22 @@ function defaultBasePatchesDir(id: string): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resources) return NodePath.join(resources, "editor-mods", id);
   return undefined;
+}
+
+async function loadReviewedPatch(spec: EditorSourceSpec, dir?: string) {
+  if (!spec.reviewedPatchSha256 || !dir) return;
+  const reviewed = NodePath.join(dir, "reviewed");
+  if (!(await exists(reviewed))?.isDirectory()) return;
+  const file = NodePath.join(reviewed, spec.revision + ".patch");
+  const info = await exists(file);
+  if (!info?.isFile() || info.nlink !== 1 || info.size > maxPatch) return;
+  const text = await NodeFSP.readFile(file, "utf8");
+  if (
+    NodeCrypto.hash("sha256", text) === spec.reviewedPatchSha256 &&
+    validEditorPatch(spec, text)
+  ) {
+    return text;
+  }
 }
 
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
@@ -758,6 +779,16 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
+      async function stageReviewedPatch(state: State, text: string) {
+        const before = await assertClean();
+        await indexed(["read-tree", before]);
+        await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
+        const after = await tree();
+        const review = await patch(before, after);
+        await replace(before, after, state);
+        return review;
+      }
+
       async function assertClean(saved?: Edition, restoring = false) {
         if (!restoring || !saved?.sourceDigest) await verify(saved);
         const draft = await snapshot();
@@ -995,6 +1026,7 @@ export function createEditorSourceEditions(
         savedTree,
         replace,
         assertClean,
+        stageReviewedPatch,
         replay,
         build,
       };
@@ -1099,6 +1131,28 @@ export function createEditorSourceEditions(
       } finally {
         await NodeFSP.rm(stage, { recursive: true, force: true });
       }
+    }
+
+    async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
+      if (!spec.reviewedPatchSha256 || state?.saved || state?.preview) return;
+      const dir = basePatchesDir(id);
+      if (
+        state &&
+        (state.active.revision !== spec.revision ||
+          state.active.basePatchDigest !==
+            (baseDigest ?? (await loadBasePatches(spec, dir)).digest))
+      )
+        return;
+      return loadReviewedPatch(spec, dir);
+    }
+
+    async function stageReviewed() {
+      const state = await read();
+      const text = await reviewedPatchFor(state);
+      if (!state || !text) {
+        throw new Error("This source patch requires the current stock edition.");
+      }
+      return checkout(state.active).stageReviewedPatch(state, text);
     }
 
     async function diff() {
@@ -1462,6 +1516,7 @@ export function createEditorSourceEditions(
       const rb = await rollbackTargetHealth(state);
       return {
         prepared,
+        ...((await reviewedPatchFor(state, base.digest)) ? { hasReviewedPatch: true } : {}),
         saved: !!state?.saved,
         canRollback: rb.canRollback,
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
@@ -1525,6 +1580,8 @@ export function createEditorSourceEditions(
         return !!state && (await checkout(state.active).prepared()) && !(await tools.hasGit());
       },
       prepare,
+      stageReviewed,
+      hasReviewedPatch: async () => Boolean(await reviewedPatchFor(await read())),
       diff,
       preview,
       save,
@@ -1559,6 +1616,22 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).ensureTools(confirm)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
     prepare: (id: string) => serial(id, () => appManager(id).prepare()),
+    async reviewedIds() {
+      const ids = await Promise.all(
+        editorSourceSpecs
+          .filter((spec) => spec.reviewedPatchSha256)
+          .map(async ({ id }) => {
+            const available =
+              resolveSpec(id) &&
+              (await appManager(id)
+                .hasReviewedPatch()
+                .catch(() => false));
+            return available ? id : undefined;
+          }),
+      );
+      return ids.filter((id) => id !== undefined);
+    },
+    stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
     diff: (id: string) => serial(id, () => appManager(id).diff()),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),

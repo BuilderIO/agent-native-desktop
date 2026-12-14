@@ -36,6 +36,7 @@ const ideas = new Map(
     figcraft: [
       {
         name: msg("Classic tools"),
+        patchSummary: msg("Move labeled tools above the canvas with flyouts that open below."),
         icon: PanelsTopLeftIcon,
         instructions:
           "Move the floating tools into a labeled toolbar above the canvas, with layers docked on the left and properties on the right. Reuse the existing tool actions and flyouts. Keep the selected artwork in place, preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
@@ -56,6 +57,7 @@ const ideas = new Map(
     photocraft: [
       {
         name: msg("History wipe"),
+        patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions:
           "Let me pin a History state or snapshot and drag a divider over the canvas to compare it with the live image. Align both sides through zoom and pan, including at 200%. Escape should exit comparison without changing history, layers, pixels or selection. Verify that Undo still reverses the last real edit.",
@@ -84,6 +86,7 @@ const ideas = new Map(
     hyperframes: [
       {
         name: msg("Linked narration"),
+        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
         icon: AudioLinesIcon,
         instructions:
           "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
@@ -92,6 +95,9 @@ const ideas = new Map(
     excalidraw: [
       {
         name: msg("Code window"),
+        patchSummary: msg(
+          "Add editable code blocks with syntax colors and optional window controls.",
+        ),
         icon: BracesIcon,
         instructions:
           "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
@@ -112,22 +118,46 @@ const ideas = new Map(
   }),
 );
 
+export function editorPatchIdea(appId: string) {
+  for (const idea of ideas.get(appId) ?? []) {
+    if ("patchSummary" in idea) return idea;
+  }
+  return null;
+}
+
 export function SourceModIdeas({
   appId,
   appName,
   onChoose,
+  onLoadPatch,
 }: {
   appId: string;
   appName: string;
+  onLoadPatch?: (() => void) | undefined;
   onChoose: (idea: { name: string; instructions: string }) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const options = ideas.get(appId);
   if (!options) return null;
-
+  const patch = editorPatchIdea(appId);
   return (
     <section className="space-y-1">
+      {patch && onLoadPatch ? (
+        <div className="mb-3 space-y-2 border-b pb-3">
+          <h3 className="text-xs font-medium text-muted-foreground">
+            {gt("Reviewed source patch")}
+          </h3>
+          <div className="flex items-center gap-2 font-medium">
+            <patch.icon className="size-4" />
+            {m(patch.name)}
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">{m(patch.patchSummary)}</p>
+          <Button size="compact" variant="outline" className="w-full" onClick={onLoadPatch}>
+            {gt("Load patch for review")}
+          </Button>
+        </div>
+      ) : null}
       <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
       {options.map(({ name, icon: Icon, instructions }) => (
         <Button
