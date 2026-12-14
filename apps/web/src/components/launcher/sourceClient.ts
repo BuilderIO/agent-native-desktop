@@ -11,6 +11,7 @@ export type SourceMod = {
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
   prepared: boolean;
+  hasReviewedPatch?: boolean;
   saved: boolean;
   canRollback: boolean;
   rollbackUnavailableReason?: string;
@@ -52,6 +53,7 @@ type Request = {
     | "editorStatus"
     | "editorPrepare"
     | "editorReview"
+    | "editorStageReviewed"
     | "editorPreview"
     | "editorSave"
     | "editorDiscard"
@@ -111,6 +113,7 @@ type Reply = Partial<SourceStatus> & {
   workspace?: string;
   base?: string;
   installedPatches?: string[];
+  editorPatches?: string[];
   previousPage?: boolean;
   nextPage?: boolean;
   id?: string;

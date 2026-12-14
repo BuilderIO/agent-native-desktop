@@ -133,6 +133,7 @@ export const sourceRequest = Schema.Struct({
     "editorStatus",
     "editorPrepare",
     "editorReview",
+    "editorStageReviewed",
     "editorPreview",
     "editorSave",
     "editorDiscard",
@@ -304,7 +305,8 @@ export function createSourceLauncher(
     // adding the imported recipe to the catalog or its offline cache.
     if (selected?.base === base) seen.add(validate(selected).patch);
     const installedPatches = updating ? [] : await editions.installedPatches([...seen]);
-    return { mods, installedPatches, base, ...team.navigation() };
+    const editorPatches = await editorEditions.reviewedIds();
+    return { mods, installedPatches, editorPatches, base, ...team.navigation() };
   }
   function requireMod(mod: SourceMod | undefined) {
     if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3.");
@@ -465,6 +467,11 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
+        case "editorStageReviewed": {
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          return { patch: await editorEditions.stageReviewed(id) };
+        }
         case "editorReview": {
           if (await editorEditions.reviewNeedsTools(id)) {
             const ready = await prepareEditorSource();

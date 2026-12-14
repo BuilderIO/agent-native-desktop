@@ -10,7 +10,8 @@ import {
   toggleMod,
   useLibrary,
 } from "./library";
-import { ModIcon, ModAction, ModListing } from "./ModListing";
+import { Switch } from "../ui/switch";
+import { ModIcon, ModListing } from "./ModListing";
 import { ModArt } from "./StoreArt";
 
 const RecipeTools = lazy(async () => ({
@@ -38,10 +39,10 @@ export function T3AppearanceMod() {
         <h3 className="text-sm leading-tight font-semibold tracking-tight">{name}</h3>
         <p className="mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
       </div>
-      <ModAction
-        name={name}
-        installed={installed}
-        onChange={(enable) => toggleMod("t3", id, !enable)}
+      <Switch
+        aria-label={name}
+        checked={installed}
+        onCheckedChange={(enable) => toggleMod("t3", id, !enable)}
       />
     </article>
   );
@@ -79,10 +80,10 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
   function action({ id, name, defaultOn }: (typeof mods)[number]) {
     const installed = !!library.installed[app.id]?.mods.includes(id) !== defaultOn;
     return (
-      <ModAction
-        name={name}
-        installed={installed}
-        onChange={(enable) => toggleMod(app.id, id, enable !== defaultOn)}
+      <Switch
+        aria-label={name}
+        checked={installed}
+        onCheckedChange={(enable) => toggleMod(app.id, id, enable !== defaultOn)}
       />
     );
   }
@@ -109,6 +110,7 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
       </header>
       {detail ? (
         <div className="space-y-4 p-4">
+          <p className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</p>
           <div className="flex items-center gap-3">
             <ModIcon id={detail.id} />
             <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{detail.name}</h3>
@@ -119,6 +121,11 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
         </div>
       ) : null}
       <div className="flex flex-col px-4 pb-5" hidden={!!detail}>
+        {mods.length > 0 ? (
+          <h3 className="pt-3 text-xs font-medium text-muted-foreground">
+            {gt("Built-in options")}
+          </h3>
+        ) : null}
         <div className="divide-y divide-border/65">
           {mods.map((mod) => (
             <ModListing
@@ -133,13 +140,13 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
         </div>
         <div
           data-style-controls={app.id}
-          className="not-empty:pt-1 has-[[data-style-edit]]:order-first has-[[data-style-edit]]:border-b has-[[data-style-edit]]:py-4"
+          className="not-empty:pt-3 has-[[data-style-edit]]:order-first has-[[data-style-edit]]:border-b has-[[data-style-edit]]:py-4"
         />
         {recipes && (
           <details className="group/recipes mt-4 border-t pt-3">
             <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
               <ChevronRightIcon className="size-3.5 group-open/recipes:rotate-90" />
-              {gt("Mod recipes")}
+              {gt("Overlay recipes")}
             </summary>
             <div className="pt-3">
               <Suspense fallback={null}>
