@@ -34,7 +34,7 @@ vi.mock("../ui/toast", () => ({
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
-  hasT3: false,
+  hasT3: true,
   source: mocks.source,
   subscribeToTabStop: () => () => {},
 }));
@@ -315,5 +315,91 @@ it("shows Excalidraw-appropriate source folder guidance instead of Rust crate co
     expect(screen.container.textContent).not.toContain("crate");
   } finally {
     closeEditor("excalidraw");
+  }
+});
+
+it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website-origin prompt", async () => {
+  vi.clearAllMocks();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const hyperframes = editors.find((app) => app.id === "hyperframes")!;
+  const actions: string[] = [];
+  let previewing = false;
+  let saved = false;
+
+  mocks.source.mockImplementation(async (request) => {
+    if (request.id === "hyperframes" && typeof request.action === "string") {
+      actions.push(request.action);
+    }
+    if (request.action === "open" && request.id === "hyperframes") {
+      return { version: "0.10.42" };
+    }
+    if (request.action === "close" && request.id === "hyperframes") {
+      return {};
+    }
+    if (request.action === "bounds") return {};
+    if (request.action === "editorStatus" && request.id === "hyperframes") {
+      return {
+        prepared: true,
+        saved,
+        canRollback: saved,
+        preview: previewing,
+        previewing,
+        version: "0.10.42",
+        revision: "929059f380980ee733dcf44edc1784ac25eabab1",
+      };
+    }
+    if (request.action === "editorReview" && request.id === "hyperframes") {
+      return { patch: "diff --git a/packages/studio/src/a.ts b/packages/studio/src/a.ts\n" };
+    }
+    if (request.action === "editorPreview" && request.id === "hyperframes") {
+      previewing = true;
+      return {
+        prepared: true,
+        saved,
+        canRollback: saved,
+        preview: true,
+        previewing: true,
+        editionId: "edition-hf1234",
+      };
+    }
+    if (request.action === "editorSave" && request.id === "hyperframes") {
+      previewing = false;
+      saved = true;
+      return {
+        prepared: true,
+        saved: true,
+        canRollback: true,
+        preview: false,
+        previewing: false,
+      };
+    }
+    return {};
+  });
+
+  await acquire(hyperframes, "open");
+  toggleDrawer();
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+
+  try {
+    expect(screen.container.querySelector('[data-style-controls="hyperframes"]')).not.toBeNull();
+    await button("Review changes").click();
+    await button("Build preview").click();
+    await expect.element(button("Keep")).toBeVisible();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(actions.filter((a) => a === "close").length).toBeGreaterThanOrEqual(1);
+    expect(actions.filter((a) => a === "open").length).toBeGreaterThanOrEqual(2);
+
+    await button("Keep").click();
+    await expect.element(button("Roll back")).toBeVisible();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  } finally {
+    closeEditor("hyperframes");
   }
 });

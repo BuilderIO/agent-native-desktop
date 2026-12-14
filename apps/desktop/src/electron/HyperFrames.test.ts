@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Model Electron's real event lifecycle without starting a browser or downloading binaries.
 import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { startStudio } from "./HyperFramesRuntime.ts";
@@ -109,6 +112,66 @@ it("closes only the failed dashboard when Studio is still running", async () => 
   expect(web.contents.close).toHaveBeenCalledOnce();
   expect(contents.close).not.toHaveBeenCalled();
   expect(server.stop).not.toHaveBeenCalled();
+  await studio.close();
+  expect(server.stop).toHaveBeenCalledOnce();
+});
+
+it("serves a verified frontend edition through the loopback gateway and stops both together", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "hf-edition-tab-"),
+  );
+  const distDir = NodePath.join(root.path, "dist");
+  await NodeFSP.mkdir(distDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(distDir, "index.html"),
+    "<!doctype html><html><head><title>HyperFrames Studio</title></head><body>edition</body></html>",
+  );
+
+  const { owner, server, contents } = fixture();
+  const studio = createHyperFrames(root.path, {
+    activeFrontendDist: async () => ({
+      dir: distDir,
+      id: "edition-abc123",
+      preview: true,
+      version: "0.10.42",
+    }),
+  });
+
+  const info = await studio.open(owner);
+  expect(info.version).toBe("0.10.42");
+  const firstCall = contents.loadURL.mock.calls[0] as unknown[] | undefined;
+  const loadedUrl = typeof firstCall?.[0] === "string" ? firstCall[0] : "";
+  expect(loadedUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#project\/project$/);
+  expect(loadedUrl).not.toBe(server.url);
+  const gatewayOrigin = new URL(loadedUrl).origin;
+  expect(createLocalTab).toHaveBeenLastCalledWith(gatewayOrigin);
+
+  // @effect-diagnostics-next-line globalFetch:off -- Verify live gateway serves the edition shell before close.
+  const res = await fetch(`${gatewayOrigin}/`);
+  expect(res.status).toBe(200);
+  expect(await res.text()).toContain("edition");
+
+  await studio.close();
+  expect(server.stop).toHaveBeenCalledOnce();
+  // @effect-diagnostics-next-line globalFetch:off -- Confirm gateway listener closed along with the pinned server.
+  await expect(fetch(`${gatewayOrigin}/`)).rejects.toThrow();
+});
+
+it("falls back cleanly to unmodified stock when an edition directory fails validation", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "hf-edition-fallback-"),
+  );
+  const { owner, server, contents } = fixture();
+  const studio = createHyperFrames(root.path, {
+    activeFrontendDist: async () => ({
+      dir: NodePath.join(root.path, "missing-dist"),
+      id: "edition-broken",
+      preview: false,
+    }),
+  });
+
+  await studio.open(owner);
+  expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(server.url);
   await studio.close();
   expect(server.stop).toHaveBeenCalledOnce();
 });

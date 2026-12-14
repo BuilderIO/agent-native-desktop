@@ -1193,3 +1193,137 @@ it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editab
   expect(validEditorPatch(spec, allowedPatch)).toBe(true);
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
+
+it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
+  const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const storeRoot = NodePath.join(tmp.path, "store");
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  const writeExe = (name: string, script: string) =>
+    NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeExe("node", `echo "v22.24.0"`);
+  await writeExe("bun", `echo "1.4.5"`);
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "package.json": `{"name":"hyperframes-monorepo"}\n`,
+    "bun.lock": "# bun lockfile\n",
+    "packages/studio/index.html": `<!doctype html><head><title>HyperFrames Studio</title></head><body><div id="root"></div></body>\n`,
+    "packages/studio/src/components/panels/LinkedNarrationPanel.tsx": `export const mode = "stock";\n`,
+    "packages/studio-server/src/index.ts": `export const server = "pinned";\n`,
+  });
+
+  const spec: EditorSourceSpec = {
+    kind: "bun-vite",
+    id: "hyperframes",
+    name: "HyperFrames",
+    source: upstreamDir,
+    version: "0.10.42",
+    revision: rev,
+    webDir: "packages/studio",
+    nodeMajor: 22,
+    bunVersion: "1.4.5",
+    entryMarker: "hyperframes",
+    editableRoots: ["packages/studio/src/"],
+    workspacePrereqFilters: [],
+  };
+
+  const validStudioDiff = [
+    "diff --git a/packages/studio/src/utils/linkedNarration.ts b/packages/studio/src/utils/linkedNarration.ts",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/packages/studio/src/utils/linkedNarration.ts",
+    "@@ -0,0 +1 @@",
+    `+export const WORD_TIMING_METHOD = "proportional-estimate";`,
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, validStudioDiff)).toBe(true);
+
+  const bundledTimelinePatch = await NodeFSP.readFile(
+    new URL("../../../../agent-native/mods/hyperframes/001-timeline.patch", import.meta.url),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundledTimelinePatch)).toBe(true);
+
+  for (const forbidden of [
+    "package.json",
+    "bun.lock",
+    "bunfig.toml",
+    "packages/studio/package.json",
+    "packages/studio/vite.config.ts",
+    "packages/studio/tsconfig.check.json",
+    "packages/studio/dist/index.html",
+    "packages/studio-server/src/index.ts",
+    "packages/cli/src/server/studioServer.ts",
+  ]) {
+    const blocked = [
+      `diff --git a/${forbidden} b/${forbidden}`,
+      `--- a/${forbidden}`,
+      `+++ b/${forbidden}`,
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+      "",
+    ].join("\n");
+    expect(validEditorPatch(spec, blocked)).toBe(false);
+  }
+
+  const makeEditions = () =>
+    createEditorSourceEditions(storeRoot, {
+      resolveSpec: (id) => (id === "hyperframes" ? spec : undefined),
+      env: { PATH: binDir },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(NodePath.join(distDir, "assets"), { recursive: true });
+        const html = await NodeFSP.readFile(
+          NodePath.join(workspace, "packages/studio/index.html"),
+          "utf8",
+        );
+        const panel = await NodeFSP.readFile(
+          NodePath.join(
+            workspace,
+            "packages/studio/src/components/panels/LinkedNarrationPanel.tsx",
+          ),
+          "utf8",
+        );
+        await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+        await NodeFSP.writeFile(NodePath.join(distDir, "assets/studio.js"), panel);
+      },
+    });
+
+  let editions = makeEditions();
+  expect(await editions.activeDist("hyperframes")).toBeUndefined();
+
+  await editions.ensureTools("hyperframes", async () => true);
+  const ws = await editions.prepare("hyperframes");
+  await NodeFSP.writeFile(
+    NodePath.join(ws, "packages/studio/src/components/panels/LinkedNarrationPanel.tsx"),
+    `export const mode = "linked-narration-v2";\n`,
+  );
+  const patch = await editions.diff("hyperframes");
+  expect(patch).toContain("linked-narration-v2");
+
+  // Preview produces a verified separate frontend dist
+  await editions.preview("hyperframes", patch);
+  const previewDist = await editions.activeDist("hyperframes");
+  expect(previewDist?.preview).toBe(true);
+  expect(
+    await NodeFSP.readFile(NodePath.join(previewDist!.dir, "assets/studio.js"), "utf8"),
+  ).toContain("linked-narration-v2");
+
+  // Keep + cold reopen retains the verified edition
+  await editions.save("hyperframes");
+  editions = makeEditions();
+  const keptDist = await editions.activeDist("hyperframes");
+  expect(keptDist?.preview).toBe(false);
+  expect(
+    await NodeFSP.readFile(NodePath.join(keptDist!.dir, "assets/studio.js"), "utf8"),
+  ).toContain("linked-narration-v2");
+
+  // Roll back clears activeDist back to unmodified stock and restores clean workspace
+  const rolled = await editions.rollback("hyperframes");
+  expect(rolled.saved).toBe(false);
+  expect(await editions.activeDist("hyperframes")).toBeUndefined();
+  expect(await editions.diff("hyperframes")).toBe("");
+});

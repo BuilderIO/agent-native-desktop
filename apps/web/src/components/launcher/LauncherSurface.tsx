@@ -95,6 +95,18 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEdition = async (id: string) => {
+    if (id === "hyperframes") {
+      try {
+        await source({ action: "close", id: "hyperframes" });
+        const reply = await source({ action: "open", id: "hyperframes" });
+        if (reply.version) setTabEdition("hyperframes", "", reply.version);
+      } catch {
+        closeEditor("hyperframes", gt("HyperFrames stopped. Reopen it to continue editing."));
+        return;
+      }
+      setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+      return;
+    }
     const currentTab = tabs.find((entry) => entry.app.id === id);
     if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
       let reply: Awaited<ReturnType<typeof source>>;
@@ -214,7 +226,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : isNativeApp(app) ? (
                   <BlenderSurface />
                 ) : isAppTab(app.id) ? (
-                  <AppTab id={app.id} visible={show && active === app.id} />
+                  <AppTab
+                    key={editions[app.id] ?? 0}
+                    id={app.id}
+                    visible={show && active === app.id}
+                  />
                 ) : app.id === "t3" ? (
                   <T3Editor
                     visible={show && active === app.id}
@@ -287,7 +303,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           tab &&
           !isLocalApp(tab.app) &&
           !isNativeApp(tab.app) &&
-          !isAppTab(tab.app.id) &&
+          (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id)) &&
           tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
