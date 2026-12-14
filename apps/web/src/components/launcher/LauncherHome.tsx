@@ -414,11 +414,13 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const hosted = isHosted(app);
   const edition = hostedEdition(app, tabs);
   const editionLabel =
-    edition === "local"
-      ? gt("Local app")
-      : edition === "unknown"
-        ? gt("Editable source")
-        : gt("Hosted app");
+    edition === "local" ? (
+      gt("Local app")
+    ) : edition === "unknown" ? (
+      <T>Editable source</T>
+    ) : (
+      gt("Hosted app")
+    );
   async function remove() {
     if (
       await requestConfirmDialog(
