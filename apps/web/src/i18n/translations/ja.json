@@ -14383,5 +14383,9 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "6b3e8da6ad7df38b": "{host} を離れる前に、残しておきたい画像をダウンロードしてください。",
+  "ec1785e14cea3ef5": "一括圧縮",
+  "d9d9445741304472": "複数の画像のサイズを比較し、JPEG 形式でダウンロードできます。",
+  "e08f91aa1a3ab847": "埋め込みテキストと新しいスキャン結果を比較し、置換する領域を選択します。"
 }

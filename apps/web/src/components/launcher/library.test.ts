@@ -335,7 +335,10 @@ it("strips known launcher IPC and package wrappers while preserving details and 
   expect(formatLauncherError("unexpected", fallback)).toBe(fallback);
 });
 
-it("keeps Excalidraw on its hosted fallback until a local managed edition is active", async () => {
+it.each([
+  ["excalidraw", "0.18.1"],
+  ["squoosh", "2.0.0-e8d35e0"],
+])("keeps %s on its hosted fallback until a managed edition is active", async (id, version) => {
   const store = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => store.get(k) ?? null,
@@ -348,8 +351,8 @@ it("keeps Excalidraw on its hosted fallback until a local managed edition is act
     canRollback: Boolean(editionUrl),
     preview: false,
     previewing: false,
-    version: "0.18.1",
-    ...(editionUrl ? { editionUrl, activeVersion: "0.18.1" } : {}),
+    version,
+    ...(editionUrl ? { editionUrl, activeVersion: version } : {}),
   }));
   vi.stubGlobal("launcherPackages", {
     ensure: vi.fn(),
@@ -358,23 +361,23 @@ it("keeps Excalidraw on its hosted fallback until a local managed edition is act
   });
 
   const library = await import("./library");
-  const excalidraw = library.editors.find((app) => app.id === "excalidraw")!;
+  const editor = library.editors.find((app) => app.id === id)!;
 
-  // Without a local edition, Excalidraw opens its hosted website fallback.
-  await library.acquire(excalidraw, "open");
+  // Without a local edition, the app opens its hosted website fallback.
+  await library.acquire(editor, "open");
   expect(library.useLibrary).toBeDefined();
-  expect(library.activeEditor()).toBe("excalidraw");
-  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("web");
+  expect(library.activeEditor()).toBe(id);
+  expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe("web");
 
   // Switching tab edition updates version/url cleanly, and cold reopen uses the active editionUrl.
-  library.setTabEdition("excalidraw", "t3code://excalidraw.artcraft.invalid/", "0.18.1");
-  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("0.18.1");
-  library.closeEditor("excalidraw");
+  library.setTabEdition(id, `t3code://${id}.artcraft.invalid/`, version);
+  expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe(version);
+  library.closeEditor(id);
 
-  editionUrl = "t3code://excalidraw.artcraft.invalid/";
-  await library.acquire(excalidraw, "open");
-  expect(library.activeEditor()).toBe("excalidraw");
-  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("0.18.1");
+  editionUrl = `t3code://${id}.artcraft.invalid/`;
+  await library.acquire(editor, "open");
+  expect(library.activeEditor()).toBe(id);
+  expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe(version);
 });
 
 it("opens one Studio tab, keeps it on tab switches and closes only its own runtime", async () => {
@@ -424,9 +427,9 @@ it.each(["worldmonitor", "drawdb"])(
     expect(site).toBeDefined();
     await library.acquire(site, "open");
     expect(library.activeEditor()).toBe(site.id);
-    const squoosh = library.editors.find((app) => app.id === "squoosh")!;
-    await library.acquire(squoosh, "open");
-    expect(library.activeEditor()).toBe(squoosh.id);
+    const markmap = library.editors.find((app) => app.id === "markmap")!;
+    await library.acquire(markmap, "open");
+    expect(library.activeEditor()).toBe(markmap.id);
     await library.acquire(site, "open");
     library.closeEditor(site.id);
     expect(source.mock.calls).toEqual([

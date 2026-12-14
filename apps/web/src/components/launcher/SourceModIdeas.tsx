@@ -78,6 +78,9 @@ const ideas = new Map(
     pdfcraft: [
       {
         name: msg("Compare OCR"),
+        patchSummary: msg(
+          "Compare embedded text with a new scan and choose which regions to replace.",
+        ),
         icon: ScanTextIcon,
         instructions:
           "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.",
@@ -90,6 +93,15 @@ const ideas = new Map(
         icon: AudioLinesIcon,
         instructions:
           "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
+      },
+    ],
+    squoosh: [
+      {
+        name: msg("Batch compression"),
+        patchSummary: msg("Compare sizes and download JPEGs from a batch of images."),
+        icon: LayersIcon,
+        instructions:
+          "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
       },
     ],
     excalidraw: [
