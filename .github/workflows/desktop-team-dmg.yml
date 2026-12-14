@@ -294,6 +294,18 @@ jobs:
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
           app=$(ls -d "$mount"/*.app | head -1)
           codesign --verify --deep --strict --verbose=2 "$app"
+          # Validate the files the installed app reads outside app.asar, including hashed chunks.
+          resources="$app/Contents/Resources"
+          for editor in figcraft photocraft; do
+            mods="$resources/editor-mods/$editor"
+            dist="$resources/editor-defaults/$editor"
+            test -s "$mods/001-native.patch"
+            test -s "$dist/index.html"
+            test -s "$dist/agent-native.js"
+            test -s "$dist"/*.wasm
+            diff -rq "agent-native/mods/$editor" "$mods"
+            diff -rq "apps/desktop/prod-resources/editor-defaults/$editor" "$dist"
+          done
           node --test agent-native/brand/desktopOnboarding.test.ts
           node agent-native/brand/verifyDesktopOnboardingPlist.ts "$app/Contents/Info.plist" --deployed
           codesign -dvv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
