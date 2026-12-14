@@ -12,6 +12,12 @@ In the Store, choose **Add** on each source patch you want. The first Add prepar
 
 Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
 
+## Change how a workspace app looks
+
+For any hosted workspace app, open the app's **More** menu and choose **Customize appearance**. Paste CSS and choose **Apply**. This changes colors, spacing and type only. It does not change what the app does, who you are signed in as, what you can access, or the data it shows. **Undo** restores the previous look, and **Reset to original** removes your CSS. It stays on this device across quits and relaunches, per app.
+
+Styles never load files or addresses from the network (`@import` and remote `url()` are rejected, up to 64 KiB), and they are not applied on sign-in or consent pages or on pages outside the app's own origin.
+
 ## What travels and per-app limits
 
 | Kind                         | Package, source pipeline, and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

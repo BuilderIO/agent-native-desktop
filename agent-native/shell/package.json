@@ -18,6 +18,7 @@
     "./appIconKeys": "./appIconKeys.ts",
     "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",
     "./appShortcuts": "./appShortcuts.ts",
+    "./appUserStyles": "./appUserStyles.ts",
     "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
     "./authPolicy": "./authPolicy.ts",
     "./firstPaint": "./firstPaint.ts",
