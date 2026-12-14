@@ -74,6 +74,8 @@ export function sanitizeT3Output(text: string, root: string): string {
     .join("\n");
 }
 
+// Capture the native ps dialect before tests simulate a macOS guest on a Linux host.
+const darwinPs = HostProcess.Platform.defaultValue() === "darwin";
 const processTable = ["-axww", "-o", "pid=,ppid=,command="];
 
 async function psOutput(args: string[]) {
@@ -103,7 +105,7 @@ async function findLeftoverServers(root: string): Promise<number[]> {
   const leftovers: number[] = [];
   for (const pid of candidates) {
     const environment = await psOutput([
-      HostProcess.Platform.defaultValue() === "darwin" ? "-Eww" : "eww",
+      darwinPs ? "-Eww" : "eww",
       "-p",
       String(pid),
       "-o",
@@ -112,11 +114,7 @@ async function findLeftoverServers(root: string): Promise<number[]> {
 
     const exact = new RegExp(`(?:^| )T3CODE_HOME=${escapeRegExp(profile)}(?:\\s|$)`);
     if (exact.test(environment.trim())) leftovers.push(pid);
-    else if (
-      environment &&
-      !environment.includes("T3CODE_HOME=") &&
-      HostProcess.Platform.defaultValue() === "darwin"
-    ) {
+    else if (environment && !environment.includes("T3CODE_HOME=") && darwinPs) {
       // macOS can suppress process environments. Require the private working directory as well as the exact launch command.
       const workspace = await NodeFSP.realpath(NodePath.join(root, "Workspace")).catch(() => null);
       const cwd = await execFile("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {

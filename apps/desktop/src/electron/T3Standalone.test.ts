@@ -7,7 +7,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
   buildT3Standalone,
   createAsar,
@@ -107,6 +107,18 @@ it("derives the host app from the running executable", () => {
     "/Applications/Agent-Native.app",
   );
   expect(() => hostElectronApp("/usr/local/bin/node")).toThrow();
+});
+
+it("validates specs on Linux without building a macOS app", async () => {
+  const spec = await fixture();
+  const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("linux");
+  try {
+    await expect(buildT3Standalone({ ...spec, name: "../x" })).rejects.toThrow("name");
+    await expect(buildT3Standalone(spec)).rejects.toThrow("macOS only");
+    expect(await NodeFSP.readdir(temp)).not.toContain("Apps");
+  } finally {
+    platform.mockRestore();
+  }
 });
 
 it("refuses unsafe specs before touching anything", async () => {

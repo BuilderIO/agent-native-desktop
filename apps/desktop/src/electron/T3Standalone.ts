@@ -286,9 +286,9 @@ async function assertReplaceable(appPath: string, bundleId: string) {
  * Replacing an earlier standalone build swaps the whole bundle; quit a running copy first.
  */
 export async function buildT3Standalone(spec: T3StandaloneSpec) {
+  const cfg = validate(spec);
   if (HostProcess.Platform.defaultValue() !== "darwin")
     throw new Error("Standalone T3 apps are macOS only.");
-  const cfg = validate(spec);
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
   const sourceContents = NodePath.join(cfg.electronApp, "Contents");
   const sourcePlist = await readPlist(NodePath.join(sourceContents, "Info.plist")).catch(() => {
