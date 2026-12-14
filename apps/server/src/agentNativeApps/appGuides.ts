@@ -34,7 +34,18 @@ Several events=ONE manage-event {operation:"update",updates:[{eventId,startAt,en
     tools: ["search-workspace", "get-project", "navigate", "view-screen"],
   },
   content: {
-    text: `content (Docs). Use agent_native_app_call with app "content" for Docs pages. To turn open notes into tasks, to-dos, action items, next steps or a checklist, call view-screen for currentPage.id, then get-content-page {pageId}. Use append-content-checklist {pageId,expectedTitle:title,expectedBodyRevision:bodyRevision,tasks:string[]} from that read. One plain text line per unchecked item with stated owners and dates. Preserve notes. Use Tasks only when named as the destination and available. Other edits: update-content-page {pageId,contentJson:string,expectedBodyRevision:bodyRevision}. create-content-page for requested new pages. navigate to show.`,
+    text: (prefix: string) => {
+      const call = prefix + "agent_native_app_call";
+      const screen = prefix
+        ? call + ' {"app":"content","tool":"view-screen","arguments":{}}'
+        : "view-screen";
+      const read = prefix
+        ? "call " +
+          call +
+          ' {"app":"content","tool":"get-content-page","arguments":{"pageId":"<currentPage.id>"}}'
+        : "get-content-page {pageId}";
+      return `content (Docs). Use ${call} with app "content" for Docs pages. To turn open notes into tasks, to-dos, action items, next steps or a checklist, call ${screen} for currentPage.id, then ${read}. Use append-content-checklist {pageId,expectedTitle:title,expectedBodyRevision:bodyRevision,tasks:string[]} from that read. One plain text line per unchecked item with stated owners and dates. Preserve notes. Use Tasks only when named as the destination and available. Other edits: update-content-page {pageId,contentJson:string,expectedBodyRevision:bodyRevision}. create-content-page for requested new pages. navigate to show.`;
+    },
     tools: [
       "view-screen",
       "get-content-page",
@@ -83,6 +94,7 @@ export function buildAppGuideContext(
     tools?: readonly AgentNativeAppTool[] | undefined;
   }>,
   disconnected: ReadonlyArray<{ app: string; name: string }> = [],
+  toolPrefix = "",
 ) {
   const hasDocs =
     apps.some(({ app }) => app === "content") || disconnected.some(({ app }) => app === "content");
@@ -91,10 +103,10 @@ export function buildAppGuideContext(
   const inventory = apps.map(({ app, name }) => `${app} (${name})`).join(",");
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;agent_native_apps;agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
+    `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;${toolPrefix}agent_native_apps;${toolPrefix}agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
   ];
   // The open-page workflow applies before the app connects or returns its manifest.
-  if (hasDocs) sections.push(guides.content.text);
+  if (hasDocs) sections.push(guides.content.text(toolPrefix));
   if (apps.some(({ app, manifest }) => !manifest && app === "meeting-notes"))
     sections.push(
       "meeting-notes:todos:list-meeting-action-items;/action-items. Folder(incl Customer calls):list-meeting-lists {search};get-meeting-list {id};/list/<id>;never guess ids(/view/customer-calls=overview);report redirects.",
@@ -142,7 +154,7 @@ export function buildAppGuideContext(
       const line = `${app}: ${new TextDecoder().decode(bytes.slice(0, 400), { stream: true })}`;
       if ((manifest || tools?.length) && withinBudget(line)) sections.push(line);
     } else {
-      if (app !== "content") sections.push(guide.text);
+      if (typeof guide.text === "string") sections.push(guide.text);
       deliveredTools.push({ app, tools: guide.tools });
     }
     if (context && Object.keys(context).length) {

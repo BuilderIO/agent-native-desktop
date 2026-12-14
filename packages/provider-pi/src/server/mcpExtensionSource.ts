@@ -16,6 +16,13 @@ export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
+// Pi exposes the MCP names verbatim. A short tool name in the instructions can
+// make local models emit a call that the provider drops before it reaches Pi.
+const piAssistantInstructions = AGENT_NATIVE_ASSISTANT_INSTRUCTIONS.replace(
+  /\bagent_native_app_(?:call|tools|open)\b/g,
+  "mcp__t3-code__$&",
+);
+
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
@@ -28,7 +35,7 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(`${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}`)};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(`${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${piAssistantInstructions}`)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PROTOCOL = "2025-06-18";
@@ -500,6 +507,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
               signal,
             );
             const content = mcpModelContent(result);
+            // A full page read includes the editor JSON. Show the narrower append
+            // shape next to that result so the model doesn't send the body back.
+            const input = params as Record<string, unknown> | undefined;
+            const output = (result as { structuredContent?: { status?: string } } | undefined)?.structuredContent;
+            if (name === "agent_native_app_call" && input?.app === "content" &&
+                input.tool === "get-content-page" && output?.status === "ok" && !isMcpToolError(result)) {
+              content.push({ type: "text", text: 'When asked to append a checklist use append-content-checklist. For action items, extract only distinct assignments. Prefer the explicit owner and date in the notes over duplicate summary bullets. Omit background facts and status. Respect the requested count. Never invent details. Use mcp__t3-code__agent_native_app_call {"app":"content","tool":"append-content-checklist","arguments":{"pageId":"<id>","expectedTitle":"<title>","expectedBodyRevision":"<bodyRevision>","tasks":["<owner> - <assignment> (due <date>)"]}}' });
+            }
             if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
               content.push({ type: "text", text: "MCP tool t3-code/" + name + " returned an error" });
             }
@@ -546,9 +561,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // in history or guidance. Eagerly load T3 schemas, including after tree
     // restores, while retaining deferred exposure for Pi's allowlist rules.
     // Pi still applies --tools/--exclude-tools to this active loadout.
+    // Local Ollama models can lose the workspace call in a large declaration
+    // list. Keep Pi's normal discovery path when its own search is available.
+    const eager = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama");
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
+      ...(eager ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
     ];
     const current = pi.getActiveTools();
     const missing = required.filter((name) => !current.includes(name));

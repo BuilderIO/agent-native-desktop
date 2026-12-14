@@ -54,6 +54,25 @@ async function loadHooks(
 }
 
 describe("Pi orchestration prompt section", () => {
+  it("names the registered Pi tools in workspace instructions without altering the app tag", async () => {
+    const { handlers } = await loadMcpBridge();
+    const result = await handlers.get("before_agent_start")!(
+      { systemPrompt: "base" },
+      { ui: { notify: assert.fail } },
+    );
+    const prompt = result!.systemPrompt;
+    assert.include(prompt, "<agent_native_apps>");
+    assert.include(prompt, "</agent_native_apps>");
+    for (const name of [
+      "agent_native_app_call",
+      "agent_native_app_tools",
+      "agent_native_app_open",
+    ]) {
+      assert.include(prompt, "mcp__t3-code__" + name);
+      assert.notInclude(prompt, " " + name);
+    }
+  });
+
   it("reads fresh per-session app context into both prompt paths", async () => {
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-app-context-"));
     const file = NodePath.join(directory, "apps.txt");
@@ -199,6 +218,39 @@ describe("Pi project trust", () => {
 });
 
 describe("Pi MCP tool results", () => {
+  it("shows how to append tasks only after a successful Docs page read", async () => {
+    const read = { app: "content", tool: "get-content-page", arguments: { pageId: "notes" } };
+    const execute = async (input: Record<string, unknown>, status: string, isError = false) => {
+      const result = {
+        content: [{ type: "text", text: "Page result" }],
+        structuredContent: { status },
+        isError,
+      };
+      const bridge = await loadMcpBridge({
+        modern: true,
+        result,
+        extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+      });
+      const tool = bridge.tools.find(
+        (entry) => entry.name === "mcp__t3-code__agent_native_app_call",
+      )!;
+      const output = await tool.execute("page", input);
+      assert.deepEqual(output.structuredContent, result);
+      assert.deepEqual(output.content[0], result.content[0]);
+      return output.content.slice(1);
+    };
+    const help = await execute(read, "ok");
+    assert.lengthOf(help, 1);
+    assert.include(help[0]?.text ?? "", "mcp__t3-code__agent_native_app_call");
+    assert.include(help[0]?.text ?? "", '"tool":"append-content-checklist"');
+    assert.include(help[0]?.text ?? "", "expectedBodyRevision");
+    assert.deepEqual(await execute(read, "needs_approval"), []);
+    assert.deepEqual(await execute(read, "error"), []);
+    assert.deepEqual(await execute(read, "ok", true), []);
+    assert.deepEqual(await execute({ ...read, app: "other" }, "ok"), []);
+    assert.deepEqual(await execute({ ...read, tool: "append-content-checklist" }, "ok"), []);
+  });
+
   it("returns mixed screenshot blocks and typed script output without repeating structured text", async () => {
     const content = [
       { type: "text", text: "Browser screenshot" },
@@ -323,6 +375,29 @@ describe("Pi MCP tool exposure", () => {
     assert.equal(result.content[0]?.text, "browser snapshot");
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
   });
+
+  it.each([true, false])(
+    "keeps workspace tools direct on Ollama with built-in search %s",
+    async (toolSearchAvailable) => {
+      const bridge = await loadMcpBridge({
+        modern: true,
+        toolSearchAvailable,
+        activatesOnRegistration: true,
+        extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+      });
+      const ctx = {
+        model: { api: "openai-completions", provider: "ollama" },
+        ui: { notify: assert.fail },
+      };
+      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
+      assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
+      assert.equal(bridge.getActiveTools().includes("tool_search"), toolSearchAvailable);
+      assert.equal(
+        bridge.declaredTools().includes("mcp__t3-code__preview_snapshot"),
+        !toolSearchAvailable,
+      );
+    },
+  );
 
   it("restores gateway declarations after model switches and older tree loadouts without excluded tools", async () => {
     const bridge = await loadMcpBridge({

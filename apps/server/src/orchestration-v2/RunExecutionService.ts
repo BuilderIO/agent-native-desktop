@@ -2281,7 +2281,10 @@ export const layer: Layer.Layer<
           input.run.threadId,
         );
         const appGuide = Option.isSome(workspaceApps)
-          ? yield* workspaceApps.value.runtimeContext(input.run.threadId)
+          ? yield* workspaceApps.value.runtimeContext(
+              input.run.threadId,
+              input.session.driver === "pi" ? "mcp__t3-code__" : "",
+            )
           : "";
         const turnInput = {
           appThread: input.appThread,
