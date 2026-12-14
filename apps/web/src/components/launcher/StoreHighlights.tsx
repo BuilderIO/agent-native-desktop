@@ -361,25 +361,6 @@ const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = 
       ),
     ],
   ],
-  "craft-launcher": [
-    [
-      msg("App discovery"),
-      msg("Browse the collection as a grid of app cards or compare releases in a sortable list."),
-      msg("See which tools are installed and which builds are available for your computer."),
-    ],
-    [
-      msg("Installation and updates"),
-      msg(
-        "Download a build for your operating system and processor and launch installed editors from the library.",
-      ),
-      msg("Check version numbers and update the apps you use from one window."),
-    ],
-    [
-      msg("Font library"),
-      msg("Browse typefaces from Google Fonts and Noto alongside the app collection."),
-      msg("Preview the appearance of a family before choosing fonts for your next project."),
-    ],
-  ],
   anicraft: [
     [
       msg("Drawing and characters"),

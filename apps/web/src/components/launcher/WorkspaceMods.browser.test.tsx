@@ -157,3 +157,27 @@ it("disables saving while the workspace is unavailable and hides stale opt-in li
   await expect.element(page.getByRole("button", { name: "Install", exact: true })).toBeDisabled();
   expect(change).not.toHaveBeenCalled();
 });
+
+it("filters the Mod Store by required app and restores all features", async () => {
+  installer.mockReturnValue({
+    state: { enabledStarterMods: [], pausedStarterMods: [] },
+    ready: true,
+    resolved: true,
+    available: [],
+    change: vi.fn(),
+  });
+  await page.viewport(1120, 800);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome initialPage="mods" entries={entries} onOpenApp={open} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await page.getByRole("button", { name: "Mail", exact: true }).click();
+  await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
+  await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "All apps", exact: true }).click();
+  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+});

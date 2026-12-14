@@ -8,6 +8,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { AppArtwork } from "../workspace-apps/AppArtwork";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
 import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
@@ -105,7 +106,9 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
   const catalogMods = (snapshot?.t3.mods ?? []).filter((mod) =>
     normalizedQuery.length === 0
       ? true
-      : [mod.name, mod.instructions].some((value) => value.toLowerCase().includes(normalizedQuery)),
+      : ["T3", mod.name, mod.instructions].some((value) =>
+          value.toLowerCase().includes(normalizedQuery),
+        ),
   );
 
   return (
@@ -194,6 +197,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
               key={mod.id}
               className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
             >
+              <AppArtwork id="t3" size={36} />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-sm font-t3-medium text-foreground">{mod.name}</Text>
                 <Text className="text-xs text-foreground-muted" numberOfLines={2}>

@@ -10,6 +10,7 @@ import { MacHandoffModsSection } from "./MacHandoffModsSection";
 import type { MacHandoffController } from "./macHandoffState";
 import type { PairedMacDestination } from "./pairedMacs";
 
+vi.mock("../workspace-apps/AppArtwork", () => ({ AppArtwork: () => null }));
 const { mockState } = vi.hoisted(() => ({
   mockState: {
     destinations: [] as PairedMacDestination[],

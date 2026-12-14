@@ -3,6 +3,7 @@ export {
   AppIcon,
   AppIconBadge,
   AppMark,
+  workspaceAppArtwork,
   appIconTone,
   type AppMarkSize,
 } from "./AppIcon";

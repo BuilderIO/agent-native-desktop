@@ -272,19 +272,6 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     url: "https://app.getartcraft.com/",
   },
   {
-    id: "craft-launcher",
-    name: "ArtCraft Launcher",
-    summary: "Browse an offline snapshot of the ArtCraft catalog.",
-    category: "Utilities",
-    source: "https://github.com/storytold/craft-launcher",
-    url: "",
-    web: {
-      version: "0.20.9",
-      url: "https://github.com/storytold/craft-launcher/releases/download/v0.20.9/artcraft-launcher-web-0.20.9.zip",
-      sha256: "f78846fb174e8480f6aa10fbe04b18943642f6f9956b1aa83145afb27bb5e2de",
-    },
-  },
-  {
     id: "anicraft",
     name: "AniCraft",
     summary: "Animate 2D vector artwork.",

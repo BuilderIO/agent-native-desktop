@@ -1,5 +1,5 @@
 import { hasOpenAppIcon, OpenAppIcon } from "./openAppIcons";
-import { WorkspaceIcon } from "./WorkspaceIcon";
+import { AppMark } from "@agent-native/shell";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { BoxesIcon, PanelsTopLeftIcon } from "lucide-react";
@@ -38,7 +38,7 @@ export function AppTile({
   readonly app: ArtcraftApp | ShellAppEntry;
   readonly small?: boolean;
 }) {
-  if ("appId" in app) return <WorkspaceIcon entry={app} small={small} />;
+  if ("appId" in app) return <AppMark entry={app} size={small ? 22 : 44} />;
   const image = artcraftIcons[app.id];
   if (!image && hasOpenAppIcon(app.id)) return <OpenAppIcon id={app.id} small={small} />;
   const Icon = app.id === "orca" ? PanelsTopLeftIcon : BoxesIcon;

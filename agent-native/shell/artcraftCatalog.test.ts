@@ -18,7 +18,7 @@ describe("ArtCraft catalog", () => {
       if (!web) continue;
       expect(web.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(web.sha256).toMatch(/^[0-9a-f]{64}$/);
-      const name = app.id === "craft-launcher" ? "artcraft-launcher" : app.id;
+      const name = app.id;
       expect(web.url).toBe(
         `${app.source}/releases/download/v${web.version}/${name}-web-${web.version}.zip`,
       );

@@ -1,3 +1,5 @@
+import { workspaceAppArtwork } from "@agent-native/shell";
+import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
 import { ModDetail, useModUninstall } from "../mods/ModsPage";
 import { Sheet, SheetPopup } from "../ui/sheet";
@@ -22,15 +24,7 @@ import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
-export function SourceMods({
-  query,
-  includeEditors = false,
-}: {
-  readonly query: string;
-  readonly includeEditors?: boolean;
-}) {
-  const m = useMessages();
-  const gt = useGT();
+function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
   const loading = catalog === null;
@@ -69,7 +63,7 @@ export function SourceMods({
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Local catalog reads never sync over the network.
   useEffect(() => {
-    if (!loading) return;
+    if (!enabled || !loading) return;
     let current = true;
     void source({ action: "catalog" }).then(
       (result) => {
@@ -82,7 +76,25 @@ export function SourceMods({
     return () => {
       current = false;
     };
-  }, [loading]);
+  }, [loading, enabled]);
+  return { catalog, busy, library, refresh, offline, syncing, loading };
+}
+export function SourceMods({ query }: { readonly query: string }) {
+  const state = useSourceCatalog(true);
+  return <SourceList query={query} state={state} active="t3" />;
+}
+function SourceList({
+  state,
+  query,
+  active,
+}: {
+  state: ReturnType<typeof useSourceCatalog>;
+  query: string;
+  active: string;
+}) {
+  const { catalog, busy, library, refresh, offline, syncing, loading } = state;
+  const gt = useGT();
+  const m = useMessages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
   const results =
@@ -95,8 +107,9 @@ export function SourceMods({
   const ordered = orderedT3Mods(results);
   const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
   const editorIds =
-    includeEditors && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
+    active !== "t3" && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
   const patches = editors.flatMap((app) => {
+    if (active !== "all" && active !== app.id) return [];
     if (!editorIds?.includes(app.id) || !canLaunch(app)) return [];
     const idea = editorPatchIdea(app.id);
     if (!idea) return [];
@@ -110,82 +123,88 @@ export function SourceMods({
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   return (
     <>
-      <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
-        <div className="flex items-center gap-2">
-          <AppTile app={t3App} small />
-          <h2 className="mr-auto text-lg font-semibold tracking-tight">{title}</h2>
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            disabled={loading || syncing || !!busy}
-            aria-label={gt("Refresh T3 mods")}
-            title={gt("Refresh T3 mods")}
-            onClick={() => refresh()}
-          >
-            <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
-            <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
-          </Button>
-        </div>
-        {noMatches && !loading && !syncing ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {gt("No results found.")}
-          </p>
-        ) : null}
-        {offline ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {gt("Could not refresh team mods. Check your connection and try again.")}
-          </p>
-        ) : null}
-        {catalog === "error" ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            <T>Could not load T3 mods. Refresh to try again.</T>
-          </p>
-        ) : (
-          <fieldset
-            disabled={!!busy || syncing}
-            className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
-          >
-            {ordered.map(({ mod, kind }) => {
-              const props = {
-                installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
-                onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
-              };
-              const key = mod.name + mod.patch;
-              if (kind === "inbox" || kind === "sidebar") {
-                return <InboxPreview key={key} kind={kind} {...props} />;
-              }
-              if (guestCrops.has(kind)) {
-                return (
-                  <div key={key} className={paired ? "@container" : "@container col-span-full"}>
-                    <T3ModCard kind={kind} mod={mod} featured {...props} />
-                  </div>
-                );
-              }
-              return <T3ModCard kind={kind} key={key} mod={mod} {...props} />;
-            })}
-          </fieldset>
-        )}
-        {catalog && catalog !== "error" && paged ? (
-          <div className="flex justify-end gap-2">
+      {active === "all" || active === "t3" ? (
+        <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
+          <div className="flex items-center gap-2">
+            <AppTile app={t3App} small />
+            <h2 className="mr-auto text-lg font-semibold tracking-tight">{title}</h2>
             <Button
               size="sm"
-              variant="outline"
-              disabled={!catalog.previousPage || syncing || !!busy}
-              onClick={() => refresh("previous")}
+              variant="ghost-muted"
+              disabled={loading || syncing || !!busy}
+              aria-label={gt("Refresh T3 mods")}
+              title={gt("Refresh T3 mods")}
+              onClick={() => refresh()}
             >
-              {gt("Previous page")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!catalog.nextPage || syncing || !!busy}
-              onClick={() => refresh("next")}
-            >
-              {gt("Next page")}
+              <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
+              <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
             </Button>
           </div>
-        ) : null}
-      </section>
+          {noMatches && !loading && !syncing ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {gt("No results found.")}
+            </p>
+          ) : null}
+          {offline ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {gt("Could not refresh team mods. Check your connection and try again.")}
+            </p>
+          ) : null}
+          {catalog === "error" ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              <T>Could not load T3 mods. Refresh to try again.</T>
+            </p>
+          ) : (
+            <fieldset
+              disabled={!!busy || syncing}
+              className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
+            >
+              {ordered.map(({ mod, kind }) => {
+                const props = {
+                  installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
+                  onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
+                };
+                const key = mod.name + mod.patch;
+                if (kind === "inbox" || kind === "sidebar") {
+                  return <InboxPreview key={key} kind={kind} {...props} />;
+                }
+                if (guestCrops.has(kind)) {
+                  return (
+                    <div key={key} className={paired ? "@container" : "@container col-span-full"}>
+                      <T3ModCard kind={kind} mod={mod} featured {...props} />
+                    </div>
+                  );
+                }
+                return <T3ModCard kind={kind} key={key} mod={mod} {...props} />;
+              })}
+            </fieldset>
+          )}
+          {catalog && catalog !== "error" && paged ? (
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!catalog.previousPage || syncing || !!busy}
+                onClick={() => refresh("previous")}
+              >
+                {gt("Previous page")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!catalog.nextPage || syncing || !!busy}
+                onClick={() => refresh("next")}
+              >
+                {gt("Next page")}
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : !patches.length ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {gt("No results found.")}
+        </p>
+      ) : null}
       {patches.length ? (
         <section className="space-y-3">
           <h2 className="text-lg font-semibold tracking-tight">{gt("Editor source patches")}</h2>
@@ -219,7 +238,9 @@ export function BuiltInMods({
   onManage,
   query,
   catalogId,
+  store = false,
 }: {
+  readonly store?: boolean;
   readonly catalogId?: string | undefined;
   readonly onManage: () => void;
   readonly query: string;
@@ -230,23 +251,46 @@ export function BuiltInMods({
   const uninstall = useModUninstall(mods.change);
   const [preview, setPreview] = useState<string | null>(null);
   const disabled = !mods.ready || !mods.resolved || mods.saving || mods.checking || !!mods.error;
-  const catalog = discoverMods(catalogId ?? "all").filter(
+  const [filter, setFilter] = useState("all");
+  const available = discoverMods("all").filter(
     (item) =>
-      (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))) &&
-      [m(item.title), m(item.appName), m(item.tagline)].join(" ").toLowerCase().includes(query),
+      !item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id)),
+  );
+  const apps = new Map(available.map((item) => [item.appCatalogId, m(item.appName)]));
+  const sourceState = useSourceCatalog(store && hasT3);
+  const sourceApps = new Map<string, (typeof editors)[number]>();
+  if (hasT3) {
+    apps.set("t3", t3App.name);
+    const catalog = sourceState.catalog;
+    if (catalog && catalog !== "error")
+      for (const app of editors) {
+        if (catalog.editorPatches?.includes(app.id) && canLaunch(app) && editorPatchIdea(app.id)) {
+          apps.set(app.id, app.name);
+          sourceApps.set(app.id, app);
+        }
+      }
+  }
+  const active = catalogId ?? (apps.has(filter) ? filter : "all");
+  const catalog = discoverMods(active, available).filter((item) =>
+    [m(item.title), m(item.appName), m(item.tagline)].join(" ").toLowerCase().includes(query),
   );
   const detail = catalog.find((mod) => mod.id === preview);
-  if (!catalog.length && !catalogId) return null;
-  return (
+  const showSource = hasT3 && (active === "all" || active === "t3" || sourceApps.has(active));
+  const manage = (
+    <Button variant="outline" size="sm" onClick={onManage}>
+      <T>Manage installed mods</T>
+    </Button>
+  );
+  const workspace = (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">
-          <T>Workspace options</T>
-        </h2>
-        <Button variant="outline" size="sm" onClick={onManage}>
-          <T>Manage installed mods</T>
-        </Button>
-      </div>
+      {!store ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold tracking-tight">
+            <T>Workspace options</T>
+          </h2>
+          {manage}
+        </div>
+      ) : null}
       {!catalog.length && !mods.error ? (
         <p role="status" className="text-sm text-muted-foreground">
           {!mods.ready ? (
@@ -279,14 +323,21 @@ export function BuiltInMods({
             <button
               type="button"
               onClick={() => setPreview(mod.id)}
-              className="block w-full rounded-xl"
+              className="relative block w-full rounded-xl"
               aria-label={gt("View {name}", { name: m(mod.title) })}
             >
               <StoreModArt modId={mod.id} name={m(mod.title)} />
+              <img
+                alt=""
+                src={workspaceAppArtwork(mod.appCatalogId) ?? brandArt}
+                className="absolute right-2 bottom-2 size-10 rounded-xl bg-background p-0.5 shadow-md"
+              />
             </button>
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {gt("Requires {app}", { app: m(mod.appName) })}
+                </p>
                 <h3 className="font-semibold">
                   <InlineButton
                     onClick={() => setPreview(mod.id)}
@@ -339,6 +390,42 @@ export function BuiltInMods({
       </Sheet>
     </section>
   );
+  if (!store) return catalog.length || catalogId ? workspace : null;
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2">
+        {[["all", gt("All apps")] as const, ...apps].map(([id, label]) => (
+          <Button
+            key={id}
+            size="sm-pill"
+            variant={active === id ? "default" : "outline"}
+            aria-pressed={active === id}
+            onClick={() => setFilter(id)}
+          >
+            {id === "t3" ? (
+              <AppTile app={t3App} small />
+            ) : sourceApps.has(id) ? (
+              <AppTile app={sourceApps.get(id)!} small />
+            ) : id !== "all" ? (
+              <img alt="" src={workspaceAppArtwork(id) ?? brandArt} className="size-5 rounded-md" />
+            ) : null}
+            {label}
+          </Button>
+        ))}
+        <div className="ml-auto">{manage}</div>
+      </div>
+      <div className="space-y-9">
+        {catalog.length ? workspace : null}
+        {showSource ? (
+          <SourceList query={query} state={sourceState} active={active} />
+        ) : !catalog.length ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {gt("No results found.")}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 export function StoreMods({
   onManage,
@@ -347,10 +434,5 @@ export function StoreMods({
   readonly onManage: () => void;
   readonly query: string;
 }) {
-  return (
-    <div className="space-y-9">
-      {hasT3 ? <SourceMods includeEditors query={query} /> : null}
-      <BuiltInMods onManage={onManage} query={query} />
-    </div>
-  );
+  return <BuiltInMods store onManage={onManage} query={query} />;
 }

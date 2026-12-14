@@ -41,18 +41,8 @@ export function AppTile(props: {
       }}
       className={cn("w-[72px] items-center gap-1.5 active:opacity-75")}
     >
-      <View className="size-14 items-center justify-center rounded-2xl border border-border bg-card">
-        <AppArtwork id={app.app} icon={app.icon} size={38} />
-        {props.pinned ? (
-          <View className="absolute -right-1 -top-1 size-5 items-center justify-center rounded-full border border-border bg-sheet-solid">
-            <SymbolView
-              name="pin"
-              size={10}
-              tintColorClassName="accent-primary"
-              type="monochrome"
-            />
-          </View>
-        ) : null}
+      <View className="size-14 items-center justify-center">
+        <AppArtwork id={app.app} icon={app.icon} size={54} />
       </View>
       <Text className="text-2xs font-t3-medium text-foreground" numberOfLines={1}>
         {app.name}
