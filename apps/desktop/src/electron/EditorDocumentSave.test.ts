@@ -46,6 +46,7 @@ function editor(id: string) {
       agentNative: {
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
+        selected: (raw: string) => void;
         selection: (item: unknown) => void;
         takeEdit: () => string | undefined;
         finishEdit: (ok: boolean) => void;
@@ -55,7 +56,7 @@ function editor(id: string) {
   return {
     connect() {
       const postMessage = vi.fn();
-      const port = { postMessage, onmessage: (_event: { data: unknown }) => {} };
+      const port = { postMessage, close: vi.fn(), onmessage: (_event: { data: unknown }) => {} };
       win.dispatchEvent(
         Object.assign(new Event("message"), {
           source: parent,
@@ -163,4 +164,16 @@ it("rechecks PhotoCraft's selection on the draw frame and consumes an edit once"
   expect(api.takeEdit()).toBeUndefined();
   api.finishEdit(true);
   expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: true });
+});
+
+it("reports PhotoCraft start and document changes without selecting a layer", () => {
+  const photo = editor("photocraft");
+  let guest = photo.connect();
+  for (const documentId of [null, "1", "2", null]) {
+    guest.api.selected(JSON.stringify({ documentId, item: null }));
+    const snapshot = { type: "selection", documentId, item: null };
+    expect(guest.postMessage).toHaveBeenLastCalledWith(snapshot, []);
+    guest = photo.connect();
+    expect(guest.postMessage).toHaveBeenLastCalledWith(snapshot, []);
+  }
 });

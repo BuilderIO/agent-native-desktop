@@ -1,5 +1,5 @@
 import { bindSelectedItem } from "~/lib/selectedItem";
-import { currentAppSelection } from "@agent-native/shell";
+import { currentAppDocument, currentAppSelection } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
 import { attachEditorBridge, editVisibleSelection } from "./editorBridge";
 import { setEditor, toggleEditorChat } from "./library";
@@ -90,6 +90,17 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       expect(delivered).toEqual([
         expect.objectContaining({ name: "Hero", opacity: 0.4, target: fresh }),
       ]);
+      if (app === "photocraft") {
+        const key = "editor:" + id;
+        for (const documentId of [null, "42", null, "bad"]) {
+          port.postMessage({ type: "selection", documentId, item: null });
+          await vi.waitFor(() =>
+            expect(currentAppDocument(key)).toBe(documentId === "bad" ? undefined : documentId),
+          );
+          expect(currentAppSelection(key)).toBeNull();
+          expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
+        }
+      }
     } finally {
       unbind?.();
       detach();
@@ -97,5 +108,6 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       setEditor(null);
     }
     expect(currentAppSelection("editor:" + id)).toBeNull();
+    expect(currentAppDocument("editor:" + id)).toBeUndefined();
   },
 );

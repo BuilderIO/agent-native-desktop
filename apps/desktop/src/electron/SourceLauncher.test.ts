@@ -39,7 +39,7 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
-vi.mock("electron", () => ({ dialog: desktop }));
+vi.mock("electron", () => ({ dialog: desktop, BrowserWindow: { fromWebContents: vi.fn() } }));
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
@@ -431,6 +431,32 @@ it("opens a created app through an isolated origin and persists exactly the prev
     app.handle({ action: "styleWorkspace", id: "figcraft", version: "unmounted" }),
   ).rejects.toThrow("Reopen");
   expect(desktop.open).not.toHaveBeenCalled();
+});
+
+it("exports a saved app into a chosen folder and imports a chosen folder as a draft", async () => {
+  await using app = await fixture();
+  await using target = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "export "));
+  const created = await app.handle({ action: "create" });
+  if (!("id" in created) || typeof created.id !== "string") throw new Error("Expected app");
+  const { id } = created;
+  expect(await app.handle({ action: "localImport" })).toEqual({});
+  expect(await app.handle({ action: "localExport", id })).toEqual({});
+  desktop.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [target.path] });
+  await expect(app.handle({ action: "localExport", id })).rejects.toThrow("Save");
+  await NodeFSP.writeFile(NodePath.join(String(created.workspace), "public/index.html"), "hi");
+  const reviewed = await app.handle({ action: "localPreview", id });
+  if (!("url" in reviewed)) throw new Error("Expected preview");
+  await app.handle({ action: "localSave", id, reviewedUrl: reviewed.url });
+  desktop.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [target.path] });
+  const exported = await app.handle({ action: "localExport", id });
+  if (!("path" in exported) || typeof exported.path !== "string") throw new Error("Expected path");
+  desktop.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [exported.path] });
+  const imported = await app.handle({ action: "localImport" });
+  expect(imported).toMatchObject({
+    id: expect.stringMatching(/^app-/),
+    workspace: expect.any(String),
+  });
+  expect(imported).not.toHaveProperty("id", id);
 });
 
 it("keeps live conversations open when replaying an approved update in the background", async () => {
