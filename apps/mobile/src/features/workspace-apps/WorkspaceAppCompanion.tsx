@@ -11,7 +11,6 @@ import Animated from "react-native-reanimated";
 
 import { useCompanionHost, useCompanionSplit } from "./CompanionWorkspace";
 import { AppGlyph } from "./AppGlyph";
-import { AppScopeChip } from "./AppScopeChip";
 import { PagerChatOverlay, useAppPageStyle, usePagerSync } from "./appPager";
 import {
   getAppViewControls,
@@ -319,19 +318,6 @@ function CompanionPanel(props: {
                 />
               </GlassSurface>
             </Pressable>
-          </View>
-          {/* The page goes with a message only while this shows; the app itself is covered here. */}
-          <View
-            pointerEvents="box-none"
-            className="absolute inset-x-3 z-20 items-center"
-            style={{ top: insets.top + 56 }}
-          >
-            <AppScopeChip
-              companionKey={key}
-              baseUrl={baseUrl}
-              name={companion.name}
-              showSelection
-            />
           </View>
         </PagerChatOverlay>
       ) : null}

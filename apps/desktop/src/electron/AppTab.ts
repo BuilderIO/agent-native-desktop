@@ -1,6 +1,12 @@
 import * as Electron from "electron";
 import { LAUNCHER_TAB_STOPPED_CHANNEL } from "../ipc/channels.ts";
-import { createLocalTab, createWorldMonitorTab, worldMonitorUrl } from "./LocalTab.ts";
+import {
+  createDrawDBTab,
+  drawDBUrl,
+  createLocalTab,
+  createWorldMonitorTab,
+  worldMonitorUrl,
+} from "./LocalTab.ts";
 
 interface LocalServer {
   origin: string;
@@ -16,7 +22,8 @@ type TabApp =
       start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
-  | { id: "worldmonitor" };
+  | { id: "worldmonitor" }
+  | { id: "drawdb"; profile: string };
 
 interface TabSession {
   owner: Electron.WebContents;
@@ -51,10 +58,14 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = app.id === "worldmonitor" ? undefined : await app.start(signal);
+    const server = "start" in app ? await app.start(signal) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
-    const tab = server ? createLocalTab(server.origin) : createWorldMonitorTab();
+    const tab = server
+      ? createLocalTab(server.origin)
+      : app.id === "drawdb"
+        ? createDrawDBTab(app.profile)
+        : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
     function stopped(feedback?: string) {
@@ -84,7 +95,7 @@ export function createAppTab(app: TabApp) {
     void server?.exited.then((result) => stopped(typeof result === "string" ? result : undefined));
     contents.once("render-process-gone", () => stopped());
     contents.once("destroyed", () => stopped());
-    await contents.loadURL(server?.url ?? worldMonitorUrl);
+    await contents.loadURL(server?.url ?? (app.id === "drawdb" ? drawDBUrl : worldMonitorUrl));
     signal.throwIfAborted();
     return { version: server?.version ?? "web" };
   }
@@ -114,7 +125,9 @@ export function createAppTab(app: TabApp) {
             ? "Could not start HyperFrames. Check your connection and try again."
             : app.id === "plannotator"
               ? "Could not start Plannotator. Check your connection and try again."
-              : "Could not open World Monitor. Check your connection and try again.",
+              : app.id === "drawdb"
+                ? "Could not open drawDB. Check your connection and try again."
+                : "Could not open World Monitor. Check your connection and try again.",
         );
       }
     },
@@ -129,7 +142,7 @@ export function createAppTab(app: TabApp) {
     },
     close,
     remove() {
-      if (app.id === "worldmonitor") throw new Error("This website has no runtime to remove.");
+      if (!("remove" in app)) throw new Error("This website has no runtime to remove.");
       if (current) throw new Error("Close the app before removing it.");
       const removal = closing.then(app.remove);
       closing = removal.catch(() => {});

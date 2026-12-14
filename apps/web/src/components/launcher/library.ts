@@ -128,13 +128,13 @@ export const designMods = [
   },
 ] as const;
 export function isAppTab(id: string) {
-  return id === "hyperframes" || id === "plannotator" || id === "worldmonitor";
+  return id === "hyperframes" || id === "plannotator" || id === "worldmonitor" || id === "drawdb";
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
 }
 export function canLaunch(app: ArtcraftApp) {
-  if (app.id === "worldmonitor") return hasSource;
+  if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }

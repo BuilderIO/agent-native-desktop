@@ -6,6 +6,7 @@ import { Linking, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { FeaturedApps } from "./FeaturedApps";
 import { ModGallery } from "./ModGallery";
 import { Menu } from "../../components/ui/Menu";
 
@@ -26,7 +27,6 @@ export function LauncherCatalog(props: {
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
   readonly hasWorkspaceResults: boolean;
-  readonly openT3: () => void;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -105,21 +105,28 @@ export function LauncherCatalog(props: {
   return (
     <>
       {error}
+      {!props.query ? (
+        <FeaturedApps
+          installed={apps}
+          disabled={disabled}
+          onChoose={(id) => (id === "t3" || apps[id] ? open(id) : void change(id, "standard"))}
+        />
+      ) : null}
       {matchesT3(props.query) ? (
         <View className="flex-row items-center gap-3 py-2">
           <AppArtwork id="t3" size={46} />
           <View className="flex-1 gap-1">
             <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
             <Text className="text-sm text-foreground-muted">
-              <T>Open native chats and approvals. Custom desktop layouts stay on your Mac.</T>
+              <T>T3’s web app. Connect separately. Agent-Native is independent of T3 Tools.</T>
             </Text>
           </View>
           <Button
             label={gt("Open")}
             tone="secondary"
             size="compact"
-            accessibilityLabel={gt("Open T3 chats")}
-            onPress={props.openT3}
+            accessibilityLabel={gt("Open T3 Code")}
+            onPress={() => open("t3")}
           />
         </View>
       ) : null}

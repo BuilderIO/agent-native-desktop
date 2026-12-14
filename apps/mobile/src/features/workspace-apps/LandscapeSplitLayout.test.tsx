@@ -178,7 +178,6 @@ vi.mock("./warmRuntime", () => ({
 }));
 
 import { OverlayPortalHost } from "../../components/ui/OverlayPortal";
-import { appScopeSendsContext } from "./appScope";
 import { CompanionWorkspace, useCompanionHost, useCompanionSplit } from "./CompanionWorkspace";
 import {
   closeCompanion,
@@ -256,8 +255,6 @@ describe("LandscapeSplitLayout", () => {
     expect(probe?.getAttribute("data-chat-width")).toBe("380");
     expect(probe?.getAttribute("data-app-left")).toBe("392");
     expect(probe?.getAttribute("data-app-width")).toBe("559");
-    // The open chat column shows the app scope chip, so the page goes with a message.
-    expect(appScopeSendsContext(KEY, "https://labs.example/mail")).toBe(true);
 
     // Collapse button lives inside the Chat sidebar header (not on the divider overlay),
     // matching Claude & ChatGPT's native sidebar collapse UX.
@@ -271,7 +268,6 @@ describe("LandscapeSplitLayout", () => {
     });
 
     expect(isLandscapeChatCollapsed()).toBe(true);
-    expect(appScopeSendsContext(KEY, "https://labs.example/mail")).toBe(false);
     expect(probe?.getAttribute("data-collapsed")).toBe("true");
     expect(probe?.getAttribute("data-chat-width")).toBe("0");
     expect(probe?.getAttribute("data-app-left")).toBe("0");

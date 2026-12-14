@@ -214,9 +214,9 @@ export function WideAppsDock(props: {
               )}
               style={{ width: buttonSize, height: buttonSize, flexShrink: 0 }}
             >
-              <AppGlyph icon={app.icon} size={18} />
+              <AppGlyph icon={app.icon} size={buttonSize - 8} />
               {isOpen && !active ? (
-                <View className="absolute bottom-1 size-1 rounded-full bg-primary" />
+                <View className="absolute bottom-0 size-1 rounded-full bg-primary" />
               ) : null}
             </Pressable>
           );
@@ -239,7 +239,7 @@ export function WideAppsDock(props: {
       >
         <SymbolView
           name="square.grid.2x2"
-          size={17}
+          size={21}
           tintColorClassName={props.expanded ? "accent-primary" : "accent-icon"}
           type="monochrome"
         />

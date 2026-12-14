@@ -57,16 +57,65 @@ export function createWorldMonitorTab() {
   }, worldMonitorRequest);
 }
 
+const drawDBOrigin = "https://www.drawdb.app";
+export const drawDBUrl = drawDBOrigin + "/editor";
+
+export function drawDBRequest(url: URL, method: string) {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (url.protocol === "data:") return true;
+  return url.origin === drawDBOrigin && !url.username && !url.password;
+}
+
+export function allowDrawDBExport(url: string, name: string) {
+  const source = URL.parse(url);
+  return (
+    source?.protocol === "blob:" &&
+    source.origin === drawDBOrigin &&
+    /\.(sql|json|dbml|md|png|jpe?g)$/i.test(name)
+  );
+}
+
+function saveDrawDBExport(event: Electron.Event, item: Electron.DownloadItem) {
+  if (!allowDrawDBExport(item.getURL(), item.getFilename())) event.preventDefault();
+}
+
+export function createDrawDBTab(profile: string) {
+  // drawDB stores the user's diagrams in IndexedDB. Never share the shell's session.
+  return isolatedView(
+    (url) => {
+      const target = URL.parse(url);
+      return (
+        !!target &&
+        target.protocol === "https:" &&
+        drawDBRequest(target, "GET") &&
+        (target.pathname === "/editor" || target.pathname.startsWith("/editor/"))
+      );
+    },
+    drawDBRequest,
+    undefined,
+    { session: Electron.session.fromPath(profile), download: saveDrawDBExport },
+  );
+}
+
+function blockDownload(event: Electron.Event) {
+  event.preventDefault();
+}
+
 function isolatedView(
   canNavigate: (url: string) => boolean,
   allow: (url: URL, method: string) => boolean,
   preload?: string,
+  website?: { session: Electron.Session; download: typeof saveDrawDBExport },
 ) {
   // Cookies ignore ports. A replacement server must never receive its predecessor's cookie.
-  const session = Electron.session.fromPartition(`local-tab-${++nextPartition}`);
+  const session =
+    website?.session ?? Electron.session.fromPartition(`local-tab-${++nextPartition}`);
+  const download = website?.download ?? blockDownload;
   session.setPermissionCheckHandler(() => false);
   session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
-  session.on("will-download", (event) => event.preventDefault());
+  // Only a reused website profile can have a handler from an earlier tab.
+  website?.session.off("will-download", download);
+  session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
     answer({

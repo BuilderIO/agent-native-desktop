@@ -212,6 +212,7 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
 it.each([
   { id: "hyperframes", button: "Get HyperFrames", version: "0.10.42" },
   { id: "plannotator", button: "Get Plannotator", version: "0.29.29" },
+  { id: "drawdb", button: "Open drawDB website", version: "web" },
   { id: "worldmonitor", button: "Open World Monitor website", version: "web" },
 ])("retries a failed $id launch from the Store", async ({ id, button, version }) => {
   const app = editors.find((editor) => editor.id === id)!;
@@ -243,3 +244,32 @@ it.each([
     source.mockResolvedValue({ apps: [] });
   }
 });
+
+it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
+  "shows the upstream website and source for %s without offering a package",
+  async (id) => {
+    const app = editors.find((entry) => entry.id === id)!;
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen
+      .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
+      .first()
+      .click();
+    await expect.element(screen.getByRole("heading", { name: "About " + app.name })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open " + app.name + " website" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "GitHub repository" }))
+      .toHaveAttribute("href", app.source);
+    await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Editable source", { exact: true }))
+      .not.toBeInTheDocument();
+  },
+);
