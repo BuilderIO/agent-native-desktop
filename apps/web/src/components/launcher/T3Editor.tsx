@@ -1,4 +1,5 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
@@ -17,6 +18,7 @@ import {
   MessageSquareIcon,
   LoaderCircleIcon,
   SquareArrowOutUpRightIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -56,7 +58,8 @@ import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { ModListingDraft } from "./ModListingDraft";
-import { EMPTY_LISTING } from "./submitListing";
+import { EMPTY_LISTING, type ModListing } from "./submitListing";
+import { TeamBrowse, teamErrorMessage, toTeamListing } from "./TeamMods";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -133,6 +136,7 @@ export function T3Editor({
   appearance?: "dark" | "light" | null;
 }) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   const [separate, setSeparate] = useState(false);
   const { requestedMod: selected, sideChat } = useLibrary();
   const chat = useSourceChat(true);
@@ -147,6 +151,9 @@ export function T3Editor({
   const [consented, setConsented] = useState(false);
   const [imported, setImported] = useState("");
   const [name, setName] = useState("");
+  const [teamFor, setTeamFor] = useState("");
+  const [teamListing, setTeamListing] = useState<ModListing>(EMPTY_LISTING);
+  const [teamRefresh, setTeamRefresh] = useState(0);
   const [review, setReview] = useState<
     { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
   >(null);
@@ -413,6 +420,71 @@ export function T3Editor({
       action === "submit" ? failure : undefined,
     );
   }
+  function openTeamShare() {
+    if (!review?.saved) return;
+    setTeamListing({
+      ...EMPTY_LISTING,
+      title: name.trim(),
+      summary: draft.intent.trim().slice(0, 200),
+    });
+    setTeamFor(review.patch);
+    setConsented(false);
+  }
+  function shareTeam() {
+    if (!review?.saved || !canShare || !details || teamFor !== review.patch) return;
+    const { patch, base } = review;
+    const listing = toTeamListing(teamListing);
+    if (!listing.title || !listing.summary) {
+      setError(gt("Add a title and a short description before sharing with the team."));
+      return;
+    }
+    return run(gt("Sharing with team…"), async () => {
+      try {
+        const result = await source({
+          action: "teamSubmit",
+          ...(environmentId ? { teamEnv: environmentId } : {}),
+          mod: {
+            ...details,
+            name: name.trim(),
+            instructions: details.intent,
+            patch,
+            version: 1,
+            base,
+            app: "t3",
+            sharedAt: new Date().toISOString(),
+          },
+          listing,
+        });
+        const submitted = result.team?.available ? result.team.submitted : undefined;
+        if (!submitted) {
+          setError(gt("Could not share this mod. Try again."));
+          return;
+        }
+        setTeamFor("");
+        setTeamRefresh((count) => count + 1);
+        setNote(
+          submitted.revision > 1
+            ? gt("Shared version {revision} with the team", { revision: submitted.revision })
+            : gt("Shared with the team"),
+        );
+      } catch (failure) {
+        setError(teamErrorMessage(failure, gt("Could not share this mod. Try again."), gt));
+      }
+    });
+  }
+  async function installTeam(entry: { key: string }) {
+    if (busy || status.updatePending) return;
+    const result = await source({
+      action: "teamInstall",
+      teamKey: entry.key,
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    });
+    if (!result.item) throw new Error("not-found");
+    request.current++;
+    setCatalog(result);
+    choose(result.item);
+    setImported(result.item.patch);
+  }
   function build(mod?: SourceMod) {
     if (mod && (incompatible || installed || status.updatePending)) return;
     return run(
@@ -604,15 +676,6 @@ export function T3Editor({
                         "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
                       )}
                     </p>
-                    <ModListingDraft
-                      compact
-                      patch={review.patch}
-                      value={{ ...EMPTY_LISTING, title: name, summary: description }}
-                      onChange={(next) => {
-                        setName(next.title.slice(0, 100));
-                        setDescription(next.summary.slice(0, 180));
-                      }}
-                    />
                     <ModCode patch={review.patch} />
                     {privacy ? <PrivacyFindings privacy={privacy} /> : null}
                     <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
@@ -627,24 +690,61 @@ export function T3Editor({
                         )}
                       </span>
                     </label>
-                    <div className="space-y-2">
-                      <Button
-                        className="w-full"
-                        disabled={!canShare}
-                        onClick={() => void share("export")}
-                      >
-                        <FileDownIcon />
-                        {gt("Save mod file")}
-                      </Button>
-                      <Button
-                        className="w-full"
-                        variant="outline"
-                        disabled={!canShare}
-                        onClick={() => void share("submit")}
-                      >
-                        {gt("Submit for review")}
-                      </Button>
-                    </div>
+                    {review.saved && teamFor === review.patch ? (
+                      <div className="space-y-2">
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          {gt(
+                            "Team mods go straight to your Builder teammates. They are not reviewed for the public Mod Store.",
+                          )}
+                        </p>
+                        <ModListingDraft
+                          patch={review.patch}
+                          value={teamListing}
+                          onChange={setTeamListing}
+                        />
+                        <Button
+                          className="w-full"
+                          disabled={
+                            !canShare || !teamListing.title.trim() || !teamListing.summary.trim()
+                          }
+                          onClick={() => void shareTeam()}
+                        >
+                          <UsersIcon />
+                          {gt("Share with team")}
+                        </Button>
+                        <Button className="w-full" variant="ghost" onClick={() => setTeamFor("")}>
+                          {gt("Back")}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <Button
+                          className="w-full"
+                          disabled={!canShare}
+                          onClick={() => void share("export")}
+                        >
+                          <FileDownIcon />
+                          {gt("Save mod file")}
+                        </Button>
+                        <Button
+                          className="w-full"
+                          variant="outline"
+                          disabled={!canShare}
+                          onClick={() => void share("submit")}
+                        >
+                          {gt("Submit for review")}
+                        </Button>
+                        <Button
+                          className="w-full"
+                          variant="outline"
+                          disabled={!canShare}
+                          onClick={openTeamShare}
+                        >
+                          <UsersIcon />
+                          {gt("Share with team")}
+                        </Button>
+                      </div>
+                    )}
                   </>
                 ) : review ? (
                   <>
@@ -762,6 +862,12 @@ export function T3Editor({
                         </Button>
                       </>
                     )}
+                    <TeamBrowse
+                      appId="t3"
+                      disabled={!!busy || !!status.updatePending}
+                      refreshKey={teamRefresh}
+                      onInstall={installTeam}
+                    />
                     <details className="group/advanced border-t pt-3">
                       <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
                         <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />

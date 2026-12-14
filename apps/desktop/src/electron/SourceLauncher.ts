@@ -24,6 +24,12 @@ import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { createModCatalog } from "./ModCatalog.ts";
+import {
+  createPreviewTeamService,
+  type TeamListing,
+  type TeamModService,
+} from "./TeamModClient.ts";
+import type { SourceModAppId, SourceModPackage } from "./SourceModPackage.ts";
 import { createEditorModFile } from "./EditorModFile.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from "./T3Shortcut.ts";
@@ -159,6 +165,10 @@ export const sourceRequest = Schema.Struct({
     "reviewedUndo",
     "reviewedCancel",
     "reviewedRetry",
+    "teamList",
+    "teamSubmit",
+    "teamInstall",
+    "teamWithdraw",
     "updates",
     "localList",
     "localWorkspace",
@@ -190,6 +200,7 @@ export const sourceRequest = Schema.Struct({
     "editorShare",
     "editorExport",
     "editorImport",
+    "editorStageTeam",
     "upgrade",
     "create",
     "open",
@@ -236,6 +247,11 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  // Team mods: the listing is sanitized and capped by the team client, never trusted here.
+  teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  teamEnv: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
@@ -291,6 +307,7 @@ export function createSourceLauncher(
     await shell.openExternal(url);
   },
   ensurePackage?: (id: string) => Promise<{ version: string }>,
+  teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const review = createPlannotator(NodePath.join(root, "plannotator"));
@@ -526,6 +543,65 @@ export function createSourceLauncher(
       throw new Error("This mod targets another version of T3.");
     return validate(mod);
   }
+  // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
+  // always continue through the same manual review a private import does.
+  // The live service needs the signed-in Labs session. Without one, an env-selected directory
+  // stands in and the reply says so ("preview"), so simulated data is never shown as real.
+  const previewTeam = createPreviewTeamService(process.env);
+  const teamFor = (environmentId: string | undefined) => {
+    const live = teamServiceFor?.(environmentId);
+    return { service: live ?? previewTeam, preview: !live };
+  };
+  async function handleTeam(
+    action: "teamList" | "teamSubmit" | "teamInstall" | "teamWithdraw",
+    input: {
+      id: string;
+      mod: unknown;
+      listing: unknown;
+      key?: string | undefined;
+      base?: string | undefined;
+      environmentId?: string | undefined;
+    },
+  ) {
+    const { service, preview } = teamFor(input.environmentId);
+    if (!service) return { team: { available: false as const } };
+    const app = input.id as SourceModAppId;
+    const editor = app !== "t3";
+    if (action === "teamList") {
+      const appBase = editor ? input.base : base;
+      if (!appBase) return { team: { available: true as const, preview, items: [] } };
+      const items = await service.list({ app, base: appBase });
+      return { team: { available: true as const, preview, items } };
+    }
+    if (action === "teamWithdraw") {
+      await service.withdraw(input.key ?? "");
+      return { team: { available: true as const, preview } };
+    }
+    if (action === "teamSubmit") {
+      const item = input.mod as { patch?: string; base?: string } | undefined;
+      if (!editor) requireMod(item);
+      const saved = editor ? await editorEditions.shareDiff(app) : await editions.shareDiff();
+      const savedPatch = typeof saved === "string" ? saved : saved?.patch;
+      if (
+        !item ||
+        !savedPatch ||
+        item.patch !== savedPatch ||
+        (editor ? (saved as { base: string }).base : base) !== item.base ||
+        (!editor && (await editions.status()).updatePending)
+      )
+        throw new Error("The saved mod changed. Open Share mod again.");
+      const submitted = await service.submit({
+        package: item as SourceModPackage,
+        listing: input.listing as TeamListing,
+      });
+      return { team: { available: true as const, preview, submitted } };
+    }
+    // Managed editors stage a team mod through editorStageTeam, inside their own setup flow.
+    if (editor) throw new Error("Use the editor install action.");
+    const { package: pkg } = await service.get(input.key ?? "");
+    const item = requireMod(pkg);
+    return { item, source: "team" as const, ...(await catalog(item)) };
+  }
   async function upgrade(automatic: boolean) {
     if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
       return false;
@@ -563,6 +639,10 @@ export function createSourceLauncher(
       enabled,
       reviewedCss,
       reviewedDigest,
+      teamKey,
+      teamBase,
+      teamEnv,
+      listing,
       blenderAction,
       blenderParams,
       captureKind,
@@ -674,6 +754,21 @@ export function createSourceLauncher(
       } finally {
         adapting.delete(id);
       }
+    }
+    if (
+      action === "teamList" ||
+      action === "teamSubmit" ||
+      action === "teamInstall" ||
+      action === "teamWithdraw"
+    ) {
+      return handleTeam(action, {
+        id: id ?? "t3",
+        mod,
+        listing,
+        key: teamKey,
+        base: teamBase,
+        environmentId: teamEnv,
+      });
     }
     if (
       action === "reviewedList" ||
@@ -882,6 +977,17 @@ export function createSourceLauncher(
           if (ready.setupIssue) return ready;
           const patch = await editorEditions.stageImported(id, item.patch, item.base);
           return { item, patch };
+        }
+        case "editorStageTeam": {
+          const service = teamFor(teamEnv).service;
+          if (!service) throw new Error("Team mods are not available.");
+          const { package: pkg } = await service.get(teamKey ?? "");
+          if (pkg.app !== id) throw new Error("This mod targets another editor.");
+          // Team mods only ever land in the draft for review. They carry no review status.
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          const patch = await editorEditions.stageImported(id, pkg.patch, pkg.base);
+          return { item: pkg, patch, source: "team" as const };
         }
         case "editorUpgrade": {
           const setupIssue = await setupEditor();

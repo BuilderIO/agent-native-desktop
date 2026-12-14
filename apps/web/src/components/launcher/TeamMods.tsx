@@ -1,0 +1,285 @@
+import { useGT } from "gt-react";
+import { RefreshCwIcon, UsersIcon } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { formatLauncherError } from "./launcherError";
+import { source, type TeamEntry, type TeamListing } from "./sourceClient";
+import type { ModListing } from "./submitListing";
+
+/** Maps the author's listing draft to what the team service stores. Captions are not part of it. */
+export function toTeamListing(listing: ModListing): TeamListing {
+  return {
+    title: listing.title.trim(),
+    summary: listing.summary.trim(),
+    tags: listing.tags,
+    screenshots: listing.screenshots.map((shot) => shot.dataUrl),
+    extras: listing.extras,
+  };
+}
+
+function knownTeamError(code: string, gt: (text: string) => string) {
+  switch (code) {
+    case "unauthorized":
+      return gt("Sign in to your Builder account to use team mods.");
+    case "not-employee":
+      return gt("Team mods are only for verified Builder employees.");
+    case "not-author":
+      return gt("Only the author can change this mod.");
+    case "duplicate-key":
+      return gt("A team mod with these exact changes already exists.");
+    case "too-large":
+      return gt("This mod or its screenshots are too large to share.");
+    case "unavailable":
+      return gt("The team service is not reachable right now.");
+    case "not-found":
+      return gt("That team mod is no longer available.");
+    default:
+      return undefined;
+  }
+}
+
+/** Turns a launcher error such as "invalid: a; b" into a short readable sentence. */
+export function teamErrorMessage(error: unknown, fallback: string, gt: (text: string) => string) {
+  const text = formatLauncherError(error, fallback);
+  const code = text.split(":")[0]?.trim() ?? "";
+  const known = knownTeamError(code, gt);
+  if (!known) return text;
+  const detail = text.slice(code.length + 1).trim();
+  return detail ? `${known} ${detail}` : known;
+}
+
+function ListingImage({ src }: { src: string }) {
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(src)) return null;
+  return <img alt="" className="h-20 w-auto rounded-md border bg-muted object-cover" src={src} />;
+}
+
+function TeamCard({
+  entry,
+  disabled,
+  busy,
+  onInstall,
+  onWithdraw,
+}: {
+  entry: TeamEntry;
+  disabled: boolean;
+  busy: boolean;
+  onInstall: (entry: TeamEntry) => void;
+  onWithdraw: (entry: TeamEntry) => void;
+}) {
+  const gt = useGT();
+  const { listing } = entry;
+  const icon = listing.extras?.icon;
+  const whatsChanged = listing.extras?.whatsChanged;
+  const howToTry = listing.extras?.howToTry;
+  return (
+    <li className="space-y-2 rounded-xl border bg-card p-3" data-team-key={entry.key}>
+      <div className="flex items-start gap-3">
+        <div
+          aria-hidden
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-xl shadow-xs"
+        >
+          {icon || <UsersIcon className="size-5 text-muted-foreground" />}
+        </div>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="truncate text-sm font-medium">{listing.title}</p>
+          <p className="text-muted-foreground text-xs">
+            {gt("{name} - version {revision}", {
+              name: entry.author.name || entry.author.email,
+              revision: entry.revision,
+            })}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-1.5">
+          {entry.isAuthor ? (
+            <Button
+              size="sm-pill"
+              variant="outline"
+              disabled={disabled || busy}
+              onClick={() => onWithdraw(entry)}
+            >
+              {gt("Withdraw")}
+            </Button>
+          ) : null}
+          <Button
+            size="sm-pill"
+            variant="secondary"
+            aria-label={gt("Open {name}", { name: listing.title })}
+            disabled={disabled || busy}
+            onClick={() => onInstall(entry)}
+          >
+            {gt("Open")}
+          </Button>
+        </div>
+      </div>
+      <p className="text-sm">{listing.summary}</p>
+      {whatsChanged ? <p className="text-muted-foreground text-xs">{whatsChanged}</p> : null}
+      {howToTry ? (
+        <p className="text-muted-foreground text-xs">{gt("Try it: {text}", { text: howToTry })}</p>
+      ) : null}
+      {listing.screenshots?.length ? (
+        <div className="flex gap-2 overflow-x-auto">
+          {listing.screenshots.map((src) => (
+            <ListingImage key={src.slice(-48)} src={src} />
+          ))}
+        </div>
+      ) : null}
+      {listing.tags?.length ? (
+        <div className="flex flex-wrap gap-1">
+          {listing.tags.map((tag) => (
+            <Badge key={tag} size="sm" variant="outline">
+              {tag}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Mods teammates shared with the team. Renders nothing when the team service is not available, and
+ * labels the list "Preview" while a local directory stands in for the real service.
+ */
+export function TeamBrowse({
+  appId,
+  base,
+  disabled,
+  refreshKey,
+  onInstall,
+}: {
+  appId: string;
+  /** The app revision the mods were made against. Required for managed editors. */
+  base?: string;
+  disabled: boolean;
+  /** Changing this reloads the list, for example after the author shares a new version. */
+  refreshKey: number;
+  onInstall: (entry: TeamEntry) => Promise<void>;
+}) {
+  const gt = useGT();
+  const [items, setItems] = useState<TeamEntry[] | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [available, setAvailable] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState("");
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const environmentId = usePrimaryEnvironmentId();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the panel opens or the author refreshes.
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    void source({
+      action: "teamList",
+      id: appId,
+      ...(base ? { teamBase: base } : {}),
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    }).then(
+      (result) => {
+        if (!current) return;
+        const team = result.team;
+        setAvailable(team?.available === true);
+        if (team?.available) {
+          setPreview(team.preview);
+          setItems(team.items ?? []);
+        }
+        setError("");
+        setLoading(false);
+      },
+      (failure: unknown) => {
+        if (!current) return;
+        setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
+        setLoading(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [appId, base, environmentId, refreshKey, reload, gt]);
+
+  const install = useCallback(
+    async (entry: TeamEntry) => {
+      setBusyKey(entry.key);
+      setError("");
+      try {
+        await onInstall(entry);
+      } catch (failure) {
+        setError(teamErrorMessage(failure, gt("Could not get this team mod."), gt));
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [onInstall, gt],
+  );
+
+  const withdraw = useCallback(
+    async (entry: TeamEntry) => {
+      setBusyKey(entry.key);
+      setError("");
+      try {
+        await source({
+          action: "teamWithdraw",
+          teamKey: entry.key,
+          ...(environmentId ? { teamEnv: environmentId } : {}),
+        });
+        setReload((count) => count + 1);
+      } catch (failure) {
+        setError(teamErrorMessage(failure, gt("Could not withdraw this mod."), gt));
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [environmentId, gt],
+  );
+
+  if (!available || (items === null && !error && !loading)) return null;
+  if (items === null && !error) return null;
+  return (
+    <section className="space-y-2" aria-label={gt("Team mods")}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="font-medium text-sm">{gt("Team mods")}</h3>
+          {preview ? (
+            <Badge size="sm" variant="warning">
+              {gt("Preview")}
+            </Badge>
+          ) : null}
+        </div>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt("Refresh team mods")}
+          disabled={loading}
+          onClick={() => setReload((count) => count + 1)}
+        >
+          <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+        </Button>
+      </div>
+      {error ? (
+        <p className="text-destructive-foreground text-xs" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {items && items.length > 0 ? (
+        <ul className="space-y-2">
+          {items.map((entry) => (
+            <TeamCard
+              key={entry.key}
+              entry={entry}
+              disabled={disabled}
+              busy={busyKey === entry.key}
+              onInstall={(chosen) => void install(chosen)}
+              onWithdraw={(chosen) => void withdraw(chosen)}
+            />
+          ))}
+        </ul>
+      ) : items ? (
+        <p className="text-muted-foreground text-xs">
+          {gt("Nothing shared with the team yet. Share a mod you made to see it here.")}
+        </p>
+      ) : null}
+    </section>
+  );
+}

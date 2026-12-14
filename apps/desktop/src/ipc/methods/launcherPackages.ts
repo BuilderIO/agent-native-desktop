@@ -1,9 +1,11 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { createLauncherPackages } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
+import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 
@@ -197,6 +199,49 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     );
     const t3Supported =
       (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64";
+    // Team mods read the signed-in Labs session in the Dispatch partition, when the preview
+    // manager exists (it does in the app, not in bare IPC tests).
+    const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    const [
+      { createLabsTeamTransport },
+      { createHttpTeamService },
+      appProfile,
+      { resolvePartitionScope },
+    ] = yield* Effect.promise(() =>
+      Promise.all([
+        import("../../electron/TeamModTransport.ts"),
+        import("../../electron/TeamModClient.ts"),
+        import("@agent-native/shell/appProfile"),
+        import("./preview.ts"),
+      ]),
+    );
+    const { WebContentsView } = Electron;
+    const teamServiceFor = Option.isSome(previewManager)
+      ? (environmentId: string | undefined) => {
+          if (!environmentId) return undefined;
+          const { scope, persistent, namespace } = resolvePartitionScope(
+            environmentId,
+            appProfile.encodeAppProfileId(appProfile.LABS_WORKSPACE_ID, "dispatch"),
+          );
+          return createHttpTeamService(
+            createLabsTeamTransport(
+              () =>
+                runPromise(previewManager.value.getBrowserSession(scope, persistent, namespace)),
+              (session) =>
+                new WebContentsView({
+                  webPreferences: {
+                    session,
+                    sandbox: true,
+                    contextIsolation: true,
+                    nodeIntegration: false,
+                    javascript: false,
+                  },
+                }),
+            ),
+          );
+        }
+      : undefined;
     const launcher = createSourceLauncher(
       directory,
       origin,
@@ -204,6 +249,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       t3Supported,
       undefined,
       (id) => packages.ensure(id, "manual"),
+      teamServiceFor,
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
