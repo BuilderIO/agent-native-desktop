@@ -7,9 +7,10 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { BlenderDetailMods } from "./BlenderSurface";
+import { summaryFor } from "./storeDescriptions";
 import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
-import { artworkForDigest, artworkRank, T3ModArtwork, useT3ModSummary } from "./T3ModCard";
+import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
@@ -138,7 +139,7 @@ function ReviewedCard({
       : pin && id === appId + ":" + pin
         ? screenshots.get(appId)
         : undefined;
-  const summary = useT3ModSummary(kind, item.description);
+  const summary = (kind && summaryFor(kind)) || item.description;
   return (
     <article className="min-w-0 space-y-2.5" aria-label={name}>
       {capture && <ModScreenshot id={capture} name={name} />}
@@ -207,7 +208,9 @@ function ReviewedCard({
           </Button>
         )}
       </div>
-      <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
+      <p className="line-clamp-1 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+        {summary}
+      </p>
       {capture === "figcraft-classic" && (
         <p className="text-xs text-muted-foreground">
           {gt(
@@ -280,7 +283,7 @@ export function AppDetailMods({
         <ModIcon id={id} />
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold">{name}</h3>
-          <p className="text-sm text-muted-foreground">{summary}</p>
+          <p className="line-clamp-1 text-sm text-muted-foreground">{summary}</p>
         </div>
         {installed ? (
           <Switch
