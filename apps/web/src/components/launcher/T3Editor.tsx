@@ -55,6 +55,7 @@ import {
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
+import { ModPreviewCapture } from "./ModPreviewCapture";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -596,7 +597,14 @@ export function T3Editor({
                         maxLength={100}
                       />
                     </label>
-                    <ModTransferDescribe draft={draft} onChange={describe} disabled={!!busy} />
+                    <ModTransferDescribe
+                      draft={draft}
+                      onChange={describe}
+                      disabled={!!busy}
+                      capture={
+                        <ModPreviewCapture draft={draft} onChange={describe} disabled={!!busy} />
+                      }
+                    />
                     <p className="text-xs leading-relaxed text-muted-foreground">
                       {gt(
                         "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
