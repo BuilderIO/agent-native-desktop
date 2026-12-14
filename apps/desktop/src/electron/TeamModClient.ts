@@ -162,9 +162,27 @@ export function checkTeamSubmission(input: {
   if (!listing.title || !listing.summary) {
     throw new TeamModError("invalid", ["A listing needs a title and a summary"]);
   }
+  const packageText = [
+    pkg.name,
+    pkg.instructions,
+    pkg.intent,
+    pkg.goal,
+    pkg.context,
+    pkg.author,
+    pkg.rollback?.notes,
+    ...(pkg.examples ?? []),
+    ...(pkg.preservedBehaviors ?? []),
+    ...(pkg.surfaces ?? []),
+    ...(pkg.changes ?? []),
+    ...(pkg.acceptanceChecks ?? []),
+    ...(pkg.behaviors ?? []),
+    ...(pkg.validation?.checks ?? []),
+  ]
+    .filter((entry): entry is string => Boolean(entry))
+    .join("\n");
   const privacy = mergeModPrivacy(
     scanPatchPrivacy(pkg.patch),
-    scanModText(`${pkg.name}\n${pkg.instructions}\n${pkg.intent ?? ""}`, "package"),
+    scanModText(packageText, "package"),
     scanModText(
       `${listing.title}\n${listing.summary}\n${(listing.tags ?? []).join(" ")}\n${Object.values(listing.extras ?? {}).join("\n")}`,
       "listing",
@@ -329,6 +347,23 @@ const slug = (value: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 60) || "mod";
 
+const directoryQueues = new Map<string, Promise<unknown>>();
+
+function serializeDirectory<T>(root: string, work: () => Promise<T>): Promise<T> {
+  const key = NodePath.resolve(root);
+  const previous = directoryQueues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(work);
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  directoryQueues.set(key, tail);
+  void tail.finally(() => {
+    if (directoryQueues.get(key) === tail) directoryQueues.delete(key);
+  });
+  return next;
+}
+
 /**
  * Preview service: listings live as JSON files in a shared folder, and `identity` is the
  * profile's stand-in for a verified employee. Not an auth boundary. It exists so two profiles
@@ -384,51 +419,53 @@ export function createDirectoryTeamService(options: {
     },
   });
   return {
-    async submit(input) {
-      const checked = checkTeamSubmission(input);
-      const id = checked.package.id ?? slug(checked.package.name);
-      const active = await readActive();
-      const same = active.filter(
-        (item) =>
-          item.package.app === checked.package.app &&
-          item.package.base === checked.package.base &&
-          item.id === id,
-      );
-      if (same.some((item) => item.author.email !== options.identity.email)) {
-        throw new TeamModError("not-author");
-      }
-      const latest = same.toSorted((a, b) => b.revision - a.revision)[0];
-      const visibleAt = now().toISOString();
-      const stored: StoredEntry = {
-        key: checked.key,
-        id,
-        revision: (latest?.revision ?? 0) + 1,
-        ...(latest ? { supersedesKey: latest.key } : {}),
-        author: options.identity,
-        visibleAt,
-        listing: checked.listing,
-        // The shared package never carries a local path or the sender's own marks.
-        package: { ...checked.package, author: options.identity.name },
-      };
-      await NodeFS.promises.mkdir(options.root, { recursive: true });
-      try {
-        await NodeFS.promises.writeFile(fileFor(checked.key), JSON.stringify(stored), {
-          flag: "wx",
-        });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-          throw new TeamModError("duplicate-key");
+    submit(input) {
+      return serializeDirectory(options.root, async () => {
+        const checked = checkTeamSubmission(input);
+        const id = checked.package.id ?? slug(checked.package.name);
+        const active = await readActive();
+        const same = active.filter(
+          (item) =>
+            item.package.app === checked.package.app &&
+            item.package.base === checked.package.base &&
+            item.id === id,
+        );
+        if (same.some((item) => item.author.email !== options.identity.email)) {
+          throw new TeamModError("not-author");
         }
-        throw error;
-      }
-      return {
-        key: stored.key,
-        id,
-        revision: stored.revision,
-        ...(stored.supersedesKey ? { supersedesKey: stored.supersedesKey } : {}),
-        visibleAt,
-        warnings: [],
-      };
+        const latest = same.toSorted((a, b) => b.revision - a.revision)[0];
+        const visibleAt = now().toISOString();
+        const stored: StoredEntry = {
+          key: checked.key,
+          id,
+          revision: (latest?.revision ?? 0) + 1,
+          ...(latest ? { supersedesKey: latest.key } : {}),
+          author: options.identity,
+          visibleAt,
+          listing: checked.listing,
+          // The shared package never carries a local path or the sender's own marks.
+          package: { ...checked.package, author: options.identity.name },
+        };
+        await NodeFS.promises.mkdir(options.root, { recursive: true });
+        try {
+          await NodeFS.promises.writeFile(fileFor(checked.key), JSON.stringify(stored), {
+            flag: "wx",
+          });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+            throw new TeamModError("duplicate-key");
+          }
+          throw error;
+        }
+        return {
+          key: stored.key,
+          id,
+          revision: stored.revision,
+          ...(stored.supersedesKey ? { supersedesKey: stored.supersedesKey } : {}),
+          visibleAt,
+          warnings: [],
+        };
+      });
     },
     async list(query) {
       const active = (await readActive()).filter(
@@ -446,28 +483,33 @@ export function createDirectoryTeamService(options: {
       if (stored.withdrawnAt) throw new TeamModError("not-found");
       // Re-derive the key so an edited stored patch can never install under a trusted key.
       if (sourceModKey(stored.package) !== key) throw new TeamModError("invalid", ["key mismatch"]);
+      if ((await readActive()).some((item) => item.supersedesKey === key)) {
+        throw new TeamModError("not-found");
+      }
       return { entry: toEntry(stored), package: stored.package };
     },
-    async withdraw(key) {
-      const stored = await read(key);
-      if (stored.withdrawnAt) throw new TeamModError("not-found");
-      if (stored.author.email !== options.identity.email) throw new TeamModError("not-author");
-      // Withdrawing a mod withdraws every earlier revision too, so an update the author replaced
-      // can never resurface once the newest one is gone.
-      const withdrawnAt = now().toISOString();
-      const lineage = (await readActive()).filter(
-        (item) =>
-          item.package.app === stored.package.app &&
-          item.package.base === stored.package.base &&
-          item.id === stored.id &&
-          item.author.email === stored.author.email,
-      );
-      for (const item of lineage) {
-        await NodeFS.promises.writeFile(
-          fileFor(item.key),
-          JSON.stringify({ ...item, withdrawnAt }),
+    withdraw(key) {
+      return serializeDirectory(options.root, async () => {
+        const stored = await read(key);
+        if (stored.withdrawnAt) throw new TeamModError("not-found");
+        if (stored.author.email !== options.identity.email) throw new TeamModError("not-author");
+        // Withdrawing a mod withdraws every earlier revision too, so an update the author replaced
+        // can never resurface once the newest one is gone.
+        const withdrawnAt = now().toISOString();
+        const lineage = (await readActive()).filter(
+          (item) =>
+            item.package.app === stored.package.app &&
+            item.package.base === stored.package.base &&
+            item.id === stored.id &&
+            item.author.email === stored.author.email,
         );
-      }
+        for (const item of lineage) {
+          await NodeFS.promises.writeFile(
+            fileFor(item.key),
+            JSON.stringify({ ...item, withdrawnAt }),
+          );
+        }
+      });
     },
   };
 }

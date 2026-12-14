@@ -171,7 +171,18 @@ export function createReviewedInstaller(driver: {
     if (action === "reviewedCancel") {
       for (const [id, task] of tasks) {
         if ((ids.length && !ids.includes(id)) || !pending(task)) continue;
-        const batch = running.get(find(id)!.appId);
+        const appId = find(id)!.appId;
+        const batch = running.get(appId);
+        if (task.operation === "undo") {
+          // Undo is atomic for an app's last group change; cancelling one card cancels the whole undo.
+          for (const [key, entry] of tasks) {
+            if (entry.operation === "undo" && pending(entry) && find(key)?.appId === appId) {
+              tasks.set(key, { operation: "undo", phase: "cancelled" });
+            }
+          }
+          if (batch?.operation === "undo") batch.controller.abort();
+          continue;
+        }
         tasks.set(id, { operation: task.operation, phase: "cancelled" });
         if (batch?.ids.includes(id)) batch.controller.abort();
       }
@@ -201,7 +212,8 @@ export function createReviewedInstaller(driver: {
               : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
-      if (operation !== "install" && running.has(row.appId))
+      const activeBatch = running.get(row.appId);
+      if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)
         throw new Error("Wait for this app to finish.");
       return { row, operation };
     });
