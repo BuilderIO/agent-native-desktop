@@ -113,7 +113,8 @@ function isolatedView(
   const download = website?.download ?? blockDownload;
   session.setPermissionCheckHandler(() => false);
   session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
-  session.off("will-download", download);
+  // Only a reused website profile can have a handler from an earlier tab.
+  website?.session.off("will-download", download);
   session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
