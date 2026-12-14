@@ -175,8 +175,8 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Review draft tray"),
     tagline: msg("Keep your pending review comments in one tray."),
     permissions: {
-      data: msg("Your pending review comments on a pull request"),
-      actions: msg("Collect draft comments in a tray you can review and submit"),
+      data: msg("Your unsent draft review comments on a pull request"),
+      actions: msg("Jump to, discard and restore your unsent draft comments. Nothing is submitted"),
       triggers: msg("When you review a pull request"),
     },
   },
@@ -190,9 +190,11 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Unanswered questions"),
     tagline: msg("Check every question in a message before you reply."),
     permissions: {
-      data: msg("The questions in the message you are reading"),
-      actions: msg("Show a checklist of questions you have not answered yet"),
-      triggers: msg("When you read a message in Mail"),
+      data: msg("The questions in the message you are replying to, and your reply draft"),
+      actions: msg(
+        "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
+      ),
+      triggers: msg("When you open a reply in Mail"),
     },
   },
 ];
