@@ -206,4 +206,48 @@ describe("ElectronShell", () => {
       Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
     ),
   );
+
+  it.effect("opens only the exact Agent-Native share deep links", () =>
+    Effect.gen(function* () {
+      openExternalMock.mockResolvedValue(undefined);
+      const electronShell = yield* ElectronShell.ElectronShell;
+
+      const allowed = [
+        "claude://claude.ai/new?q=hello%20world",
+        "claude://code/new?q=hello%20world",
+        "codex://threads/new?q=hello%20world",
+      ];
+      for (const url of allowed) {
+        assert.equal(yield* electronShell.openExternal(url), true);
+      }
+      assert.deepEqual(
+        openExternalMock.mock.calls.map(([url]) => url),
+        allowed,
+      );
+
+      openExternalMock.mockClear();
+      const rejected = [
+        "claude://claude.ai/new?q=",
+        "claude://claude.ai/new",
+        "claude://claude.ai/new?q=a&q=b",
+        "claude://claude.ai/new?q=a&x=b",
+        "claude://claude.ai/new?q=a#frag",
+        "claude://user:pw@claude.ai/new?q=a",
+        "claude://user@claude.ai/new?q=a",
+        "claude://claude.ai:1234/new?q=a",
+        "claude://claude.ai/new/extra?q=a",
+        "claude://claude.ai/old?q=a",
+        "claude://code/new/?q=a",
+        "claude://evil.example/new?q=a",
+        "codex://threads/old?q=a",
+        "codex://other/new?q=a",
+        "codex-evil://threads/new?q=a",
+        "cursor://threads/new?q=a",
+      ];
+      for (const url of rejected) {
+        assert.equal(yield* electronShell.openExternal(url), false, url);
+      }
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
 });

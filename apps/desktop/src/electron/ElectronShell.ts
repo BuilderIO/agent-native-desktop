@@ -32,6 +32,23 @@ const isAppLaunchUrl = (url: URL) =>
   url.hash.length === 0 &&
   [...url.searchParams.keys()].join() === "text";
 
+// Agent-Native share links (buildAgentShareDeepLink) hand a prompt to Claude or Codex. Match only
+// those exact destinations with a single non-empty `q`.
+const AGENT_SHARE_DESTINATIONS = new Set([
+  "claude:claude.ai/new",
+  "claude:code/new",
+  "codex:threads/new",
+]);
+
+const isAgentShareUrl = (url: URL) =>
+  AGENT_SHARE_DESTINATIONS.has(`${url.protocol.slice(0, -1)}:${url.host}${url.pathname}`) &&
+  url.username.length === 0 &&
+  url.password.length === 0 &&
+  url.port.length === 0 &&
+  url.hash.length === 0 &&
+  [...url.searchParams.keys()].join() === "q" &&
+  (url.searchParams.get("q") ?? "").length > 0;
+
 // Zed embeds [user@]host in the path; reject passwords and ports there.
 const ZED_SSH_PATHNAME = /^\/(?:[^/@:]+@)?[^/@:]+\/.*$/;
 
@@ -64,6 +81,7 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
       return Option.none();
     return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
       isAppLaunchUrl(url) ||
+      isAgentShareUrl(url) ||
       isRemoteEditorUrl(url) ||
       isLocalEditorFileUrl(url)
       ? Option.some(url.href)
