@@ -59,7 +59,14 @@ export type EditorSourceSpec = (
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | BunViteEditorSourceSpec
-) & { readonly reviewedPatchSha256?: string };
+) & {
+  readonly reviewedPatchSha256?: string;
+  readonly additionalReviewedPatches?: readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly sha256: string;
+  }[];
+};
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {

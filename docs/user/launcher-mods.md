@@ -4,6 +4,14 @@ Enable **Settings → Labs → App launcher** on an Apple silicon Mac. Open the 
 
 For T3, **Share mod** offers the latest independently applicable change. A second change that depends on an earlier mod may be unavailable to share.
 
+## Add reviewed changes
+
+In the Store, choose **Add** on each source patch you want. The first Add prepares a private checkout and downloads local build tools if needed. Allow about 6 GB for T3 or 5 GB per editor during setup. You can leave the Store and keep working. Changes selected for the same app before compilation starts share a build.
+
+**Ready** means the change is saved. If the app was already running, save your document and reopen the app to load the change. **Remove** takes out just that patch. **Undo** restores the app’s previous edition, including all changes from that build. If the selection conflicts, the previous edition stays available. Keep or discard any open source draft before retrying.
+
+Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
+
 ## What travels and per-app limits
 
 | Kind                         | Package, source pipeline, and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

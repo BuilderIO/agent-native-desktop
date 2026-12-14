@@ -1,0 +1,216 @@
+import type { ReviewedChange } from "./ReviewedTransaction.ts";
+
+type Operation = ReviewedChange["operation"];
+export type ReviewedItem = ReviewedChange["patches"][number] & {
+  appId: string;
+  installed: boolean;
+  canUndo: boolean;
+  description: string;
+  disabledReason?: string;
+  setupGB?: number;
+};
+type Task = {
+  operation: Operation;
+  phase: "waiting" | "preparing" | "building" | "cancelled" | "failed";
+  error?: string;
+};
+type Batch = { controller: AbortController; ids: string[]; operation: Operation };
+type Action =
+  | "reviewedList"
+  | "reviewedInstall"
+  | "reviewedCancel"
+  | "reviewedRemove"
+  | "reviewedUndo"
+  | "reviewedRetry";
+
+export function createReviewedInstaller(driver: {
+  catalog(): Promise<ReviewedItem[]>;
+  prepare(appId: string, signal: AbortSignal): Promise<void>;
+  apply(appId: string, change: ReviewedChange): Promise<void>;
+  freeBytes(): Promise<number>;
+}) {
+  const tasks = new Map<string, Task>();
+  const running = new Map<string, Batch>();
+  let items: ReviewedItem[] = [];
+  let refreshing: Promise<void> | undefined;
+  let closed = false;
+  const pending = (task: Task) => task.phase !== "cancelled" && task.phase !== "failed";
+  const busy = () => running.size > 0 || [...tasks.values()].some(pending);
+  const find = (id: string) => items.find((item) => item.id === id);
+  function refresh() {
+    refreshing ??= driver
+      .catalog()
+      .then((rows) => {
+        items = rows;
+      })
+      .finally(() => {
+        refreshing = undefined;
+      });
+    return refreshing;
+  }
+  function status() {
+    return {
+      reviewedStatus: {
+        busy: busy(),
+        canRetry: [...tasks.values()].some((t) => !pending(t)),
+        items: items.map(({ patch: _patch, ...item }) => {
+          const task = tasks.get(item.id);
+          return {
+            ...item,
+            phase: task?.phase ?? (item.installed ? "installed" : "idle"),
+            ...(task?.error ? { error: task.error } : {}),
+          };
+        }),
+      },
+    };
+  }
+
+  // Checkouts may run concurrently. Avoid two heavyweight compilers exhausting the same machine.
+  let compiler = Promise.resolve();
+  let reserved = 0;
+  async function run(appId: string, batch: Batch) {
+    const { controller, operation } = batch;
+    const { signal } = controller;
+    const charge = (find(batch.ids[0]!)?.setupGB ?? 1) * 1_000_000_000;
+    reserved += charge;
+    try {
+      if ((await driver.freeBytes()) < reserved)
+        throw new Error("Not enough free space. Free space and retry this install.");
+      signal.throwIfAborted();
+      await driver.prepare(appId, signal);
+      const build = compiler.then(async () => {
+        signal.throwIfAborted();
+        if ((await driver.freeBytes()) < 512_000_000)
+          throw new Error("Not enough free space to build. Free space and retry.");
+        signal.throwIfAborted();
+        if (operation === "install") {
+          for (const [id, task] of tasks) {
+            if (
+              task.phase === "waiting" &&
+              task.operation === operation &&
+              find(id)?.appId === appId
+            )
+              batch.ids.push(id);
+          }
+        }
+        batch.ids.sort();
+        const patches = batch.ids.map((id) => {
+          tasks.set(id, { operation, phase: "building" });
+          return find(id)!;
+        });
+        await driver.apply(appId, { operation, patches, signal });
+      });
+      compiler = build.catch(() => undefined);
+      await build;
+      for (const id of batch.ids) tasks.delete(id);
+      // Keep progress readable while other apps build without querying their locked workspaces.
+      for (const row of items) {
+        if (row.appId !== appId) continue;
+        row.canUndo = operation !== "undo" && batch.ids.includes(row.id);
+        if (batch.ids.includes(row.id))
+          row.installed = operation === "undo" ? !row.installed : operation === "install";
+        delete row.setupGB;
+      }
+    } catch (error) {
+      for (const id of batch.ids) {
+        if (tasks.get(id)?.phase === "cancelled") continue;
+        tasks.set(
+          id,
+          signal.aborted
+            ? { operation, phase: "waiting" }
+            : {
+                operation,
+                phase: "failed",
+                error: error instanceof Error ? error.message : "Installation failed.",
+              },
+        );
+      }
+    } finally {
+      reserved -= charge;
+      running.delete(appId);
+      start();
+    }
+  }
+  function start() {
+    if (closed) return;
+    for (const [id, task] of tasks) {
+      const appId = find(id)?.appId;
+      if (!appId || running.has(appId) || task.phase !== "waiting") continue;
+      const batch = { ids: [id], operation: task.operation, controller: new AbortController() };
+      if (task.operation === "install") {
+        batch.ids = [...tasks]
+          .filter(
+            ([key, t]) =>
+              t.operation === "install" && t.phase === "waiting" && find(key)?.appId === appId,
+          )
+          .map(([key]) => key);
+      }
+      if (task.operation === "undo")
+        batch.ids = items.filter((i) => i.appId === appId && i.canUndo).map((i) => i.id);
+      running.set(appId, batch);
+      for (const key of batch.ids) tasks.set(key, { ...task, phase: "preparing" });
+      void run(appId, batch);
+    }
+  }
+  async function handle(action: Action, ids: readonly string[] = []) {
+    if (closed) throw new Error("Launcher closed.");
+    if (action === "reviewedList") {
+      if (!busy()) await refresh();
+      return status();
+    }
+    if (action === "reviewedCancel") {
+      for (const [id, task] of tasks) {
+        if ((ids.length && !ids.includes(id)) || !pending(task)) continue;
+        const batch = running.get(find(id)!.appId);
+        tasks.set(id, { operation: task.operation, phase: "cancelled" });
+        if (batch?.ids.includes(id)) batch.controller.abort();
+      }
+      return status();
+    }
+    if (refreshing) await refreshing;
+    if (!items.length) await refresh();
+    const selected =
+      action === "reviewedUndo"
+        ? items.filter((i) => i.appId === ids[0] && i.canUndo).map((i) => i.id)
+        : action === "reviewedRetry"
+          ? [...tasks]
+              .filter(([id, t]) => !pending(t) && (!ids.length || ids.includes(id)))
+              .map(([id]) => id)
+          : [...new Set(ids)];
+    if (!selected.length || (action === "reviewedRemove" && selected.length !== 1))
+      throw new Error("Choose an available mod.");
+    const requests = selected.map((id) => {
+      const row = find(id);
+      const operation: Operation =
+        action === "reviewedUndo"
+          ? "undo"
+          : action === "reviewedRemove"
+            ? "remove"
+            : action === "reviewedRetry"
+              ? tasks.get(id)!.operation
+              : "install";
+      if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
+        throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
+      if (operation !== "install" && running.has(row.appId))
+        throw new Error("Wait for this app to finish.");
+      return { row, operation };
+    });
+    for (const { row, operation } of requests) {
+      const prev = tasks.get(row.id);
+      if (prev && pending(prev)) continue;
+      if (operation !== "undo" && row.installed === (operation === "install")) continue;
+      tasks.set(row.id, { operation, phase: "waiting" });
+    }
+    start();
+    return status();
+  }
+  return {
+    handle,
+    busy,
+    active: (id: string) => running.has(id),
+    close() {
+      closed = true;
+      for (const batch of running.values()) batch.controller.abort();
+    },
+  };
+}
