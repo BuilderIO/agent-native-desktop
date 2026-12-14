@@ -204,6 +204,26 @@ export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
   return reviewed.items.find((row) => row.id === id);
 }
 
+export function useT3ModSummary(kind: Artwork | null, fallback: string): string {
+  const gt = useGT();
+  switch (kind) {
+    case null:
+      return fallback;
+    case "simple-sidebar":
+      return gt("Keep pinned chats in place and spot replies at a glance.");
+    case "browser-element-picker":
+      return gt("Point to a page element to show your agent what to change.");
+    case "agent-inbox":
+      return gt("Answer or review every chat waiting on you from one list.");
+    case "rows":
+      return gt("Fit each thread on one line.");
+    case "titles":
+      return gt("Tell matching threads apart by project.");
+    default:
+      return descriptionFor(kind) ?? fallback;
+  }
+}
+
 export function T3ModCard({
   mod,
   kind = modArtwork(mod),
@@ -220,18 +240,7 @@ export function T3ModCard({
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
-  const summary =
-    kind === "simple-sidebar"
-      ? gt("Keep pinned chats in place and spot replies at a glance.")
-      : kind === "browser-element-picker"
-        ? gt("Point to a page element to show your agent what to change.")
-        : kind === "agent-inbox"
-          ? gt("Answer or review every chat waiting on you from one list.")
-          : kind === "rows"
-            ? gt("Fit each thread on one line.")
-            : kind === "titles"
-              ? gt("Tell matching threads apart by project.")
-              : (descriptionFor(kind) ?? mod.instructions);
+  const summary = useT3ModSummary(kind, mod.instructions);
   const item = reviewedT3Item(mod, reviewed);
   const action = useReviewedAction(item, reviewed);
   const select =
@@ -246,20 +255,7 @@ export function T3ModCard({
   if (image && crop) {
     return (
       <div className="flex h-full flex-col gap-2">
-        <button
-          type="button"
-          disabled={!!item?.disabledReason}
-          aria-label={
-            action
-              ? action.label + " " + mod.name
-              : installed
-                ? gt("View {name}", { name: mod.name })
-                : gt("Get {name}", { name: mod.name })
-          }
-          onClick={select}
-          className={styles.guestFeature}
-          data-mod={kind}
-        >
+        <div className={styles.guestFeature} data-mod={kind}>
           <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
             <T3ModArtwork kind={kind} />
           </span>
@@ -267,10 +263,22 @@ export function T3ModCard({
             {mod.name}
           </span>
           <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
-          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
+          <button
+            type="button"
+            disabled={!!item?.disabledReason}
+            aria-label={
+              action
+                ? action.label + " " + mod.name
+                : installed
+                  ? gt("View {name}", { name: mod.name })
+                  : gt("Get {name}", { name: mod.name })
+            }
+            onClick={select}
+            className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-60"
+          >
             {installed ? <CheckIcon className="size-4" /> : null}
             {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
-          </span>
+          </button>
           <span aria-hidden className={styles.guestScreen}>
             {kind === "browser-element-picker" && images?.[0] ? (
               <svg viewBox={crop.before}>
@@ -281,7 +289,7 @@ export function T3ModCard({
               <image href={image} width={crop.width} height={crop.height} />
             </svg>
           </span>
-        </button>
+        </div>
         {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
       </div>
     );

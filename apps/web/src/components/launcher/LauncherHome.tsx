@@ -34,7 +34,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -1085,39 +1085,38 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : tab === "discover" ? (
             <>
               {featured}
-              {hasT3 ? (
-                <>
-                  <FeaturedMods />
+              <StoreListings>
+                {hasT3 ? (
                   <div className="-mt-3 flex justify-end">
                     <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
                       {gt("See all mods")}
                       <ChevronRightIcon />
                     </Button>
                   </div>
-                </>
-              ) : null}
-              <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                {categories.map(([category, apps]) => (
-                  <section key={category} aria-label={category} className="min-w-0">
-                    <Title
-                      action={
-                        <Button
-                          variant="ghost-muted"
-                          size="sm"
-                          aria-label={gt("See all {category} apps", { category })}
-                          onClick={() => setTab("apps")}
-                        >
-                          {gt("See all")}
-                          <ChevronRightIcon />
-                        </Button>
-                      }
-                    >
-                      {category}
-                    </Title>
-                    {discoveryRows(apps).map((app) => row(app))}
-                  </section>
-                ))}
-              </div>
+                ) : null}
+                <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                  {categories.map(([category, apps]) => (
+                    <section key={category} aria-label={category} className="min-w-0">
+                      <Title
+                        action={
+                          <Button
+                            variant="ghost-muted"
+                            size="sm"
+                            aria-label={gt("See all {category} apps", { category })}
+                            onClick={() => setTab("apps")}
+                          >
+                            {gt("See all")}
+                            <ChevronRightIcon />
+                          </Button>
+                        }
+                      >
+                        {category}
+                      </Title>
+                      {discoveryRows(apps).map((app) => row(app))}
+                    </section>
+                  ))}
+                </div>
+              </StoreListings>
             </>
           ) : (
             <>

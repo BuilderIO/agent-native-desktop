@@ -39,6 +39,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "./config.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import { watchPath } from "./darwinWatchBackend.ts";
 import { watchDirectoryPath } from "./watchDirectoryReplacements.ts";
 
 const decodeEnvironmentThemeFileJsonExit = Schema.decodeUnknownExit(
@@ -338,7 +339,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
         const markReady = () => Deferred.doneUnsafe(ready, Exit.void);
-        const events = fs.watch(directory, { onReady: markReady }).pipe(
+        const events = watchPath(fs, directory, { onReady: markReady }).pipe(
           Stream.as(undefined),
           Stream.catchIf(
             (error) => error.reason._tag === "NotFound",

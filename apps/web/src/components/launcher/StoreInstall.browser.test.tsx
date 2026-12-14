@@ -416,6 +416,111 @@ it("keeps the limits for each Store listing visible on both tabs", async () => {
   }
 });
 
+it("keeps app rows stable when the local mod section is slow to load", async () => {
+  const initial = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<void>();
+  let reads = 0;
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action !== "catalog") return { apps: [] };
+    await (++reads === 1 ? initial : refresh).promise;
+    return { mods: [] };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="store" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const rows = screen.getByText("Creative tools", { exact: true });
+    await expect.element(screen.getByRole("button", { name: /T3 View app/ })).toBeVisible();
+    await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+    await expect.element(rows).toBeVisible();
+    await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+    const original = rows.element();
+    const top = original.getBoundingClientRect().top;
+    initial.resolve();
+    await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
+    expect(rows.element()).toBe(original);
+    expect(original.getBoundingClientRect().top).toBe(top);
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+    });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(rows.element()).toBe(original);
+    refresh.resolve();
+    await expect.element(rows).toBeVisible();
+  } finally {
+    initial.resolve();
+    refresh.resolve();
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("shows the reviewed T3 cards before Get without expanding or syncing the catalog", async () => {
+  const pending = Promise.withResolvers<void>();
+  const items = [
+    ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
+    ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
+    ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "Simple Sidebar"],
+  ].map(([digest, name]) => ({
+    id: "t3:" + digest,
+    appId: "t3",
+    name,
+    description: "Long installation instructions",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  }));
+  const requests: string[] = [];
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    requests.push(action);
+    if (action !== "reviewedList") return { apps: [] };
+    await pending.promise;
+    return { reviewedStatus: { items, busy: false, canRetry: false } };
+  });
+  const connection = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="store" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: /T3 View app/ }).click();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+    await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
+    pending.resolve();
+    await expect.element(screen.getByText("You appear to be offline.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Add Inbox" })).toBeVisible();
+    expect(screen.container.querySelector("details")?.open).toBe(false);
+    expect(
+      Array.from(screen.container.querySelectorAll("article h3"), (el) => el.textContent).slice(
+        0,
+        3,
+      ),
+    ).toEqual(["Simple Sidebar", "Browser Element Picker", "Inbox"]);
+    await expect
+      .element(screen.getByText("Answer or review every chat waiting on you from one list."))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Long installation instructions"))
+      .not.toBeInTheDocument();
+    connection.mockReturnValue(true);
+    window.dispatchEvent(new Event("online"));
+    await expect.element(screen.getByText("You appear to be offline.")).not.toBeInTheDocument();
+    expect(requests).not.toContain("sync");
+    expect(requests).not.toContain("reviewedInstall");
+  } finally {
+    pending.resolve();
+    connection.mockRestore();
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("opens Mods from uninstalled store entries, keeps other Adds usable, and restores progress on return", async () => {
   const first = "t3:first";
   const second = "t3:second";

@@ -16,6 +16,12 @@ If the source version has changed or patches overlap, choose **Adapt with** on t
 
 Open the chat to handle any approvals. When the turn finishes, choose **Review changes**. **Use as draft** copies the reviewed changes into the source workspace. Preview and test the result from the app’s Mods panel before choosing **Keep**. **Discard** deletes the suggestion and leaves your saved edition alone.
 
+## Change how a workspace app looks
+
+For any hosted workspace app, open the app's **More** menu and choose **Customize appearance**. Pick a quick change (larger or smaller text, more contrast, calm motion) or paste your own CSS, then choose **Apply**. This changes colors, spacing and type only. It does not change what the app does, who you are signed in as, what you can access, or the data it shows. **Undo** restores the previous look, and **Reset to original** removes your CSS. It stays on this device across quits and relaunches, per app.
+
+Styles never load files or addresses from the network (`@import` and remote `url()` are rejected, up to 64 KiB), and they are not applied on sign-in or consent pages or on pages outside the app's own origin.
+
 ## What travels and per-app limits
 
 | Kind                         | Package, source pipeline, and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -33,7 +39,9 @@ Anyone can propose a mod. No team account, token or GitHub CLI is needed, and th
 2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
 3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
 
-The curated starter set lives under `community-mods/t3/<base>/` in that repository, a directory owned by CODEOWNERS. Its `main` branch is protected: changes land only by a reviewer-approved pull request. **Mod Store → Refresh T3 mods** reads `community-mods/t3/manifest.json` and each file it lists anonymously from `raw.githubusercontent.com`, checks every file against the manifest's size and Git blob id and the mod format, and lists only what is on `main`. It never calls the rate-limited GitHub API, so shared networks work. A mod appears only when the manifest on `main` lists it. An open pull request is never listed.
+Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. Adding a mod for the first time can require downloads.
+
+**Mod Store → Refresh T3 mods** replaces that snapshot with the current compatible listings, even when the new list is empty. Desktop reads the manifest and files anonymously from `raw.githubusercontent.com`, checks the listed sizes, Git blob IDs and mod format, and keeps the last successful page for offline use. The directory is owned by CODEOWNERS. Only changes reviewed and merged into `main` appear. Private and local catalogs stay separate.
 
 Reviewers use the same checklist as below, on the exact pull request head:
 

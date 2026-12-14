@@ -35,6 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
+import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
   encodeAppProfileId,
@@ -78,6 +79,7 @@ import {
   workspaceAppAssistantMentions,
   workspaceAppChatTarget,
 } from "./workspaceAppChat";
+import { mailShortcutInGuest, type MailShortcut, type MailShortcutAction } from "./mailShortcut";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import {
   appFocusBlock,
@@ -814,6 +816,8 @@ type WorkspaceAppGuest = HTMLElement & {
   getTitle?: () => string;
   loadURL?: (url: string) => Promise<void> | void;
   executeJavaScript?: (code: string) => Promise<unknown>;
+  insertCSS?: (css: string) => Promise<string>;
+  removeInsertedCSS?: (key: string) => Promise<void>;
 };
 
 function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
@@ -822,6 +826,46 @@ function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
     if (pane.dataset.workspaceApp === shellAppKey(entry)) return pane.querySelector("webview");
   }
   return null;
+}
+
+export async function workspaceMailShortcut(
+  entry: ShellAppEntry,
+  action: MailShortcutAction,
+  expected?: string,
+): Promise<MailShortcut | null> {
+  const base = URL.parse(entry.url);
+  if (
+    entry.source !== "workspace-app" ||
+    entry.catalogId !== "mail-2" ||
+    entry.appId !== "mail" ||
+    !base ||
+    (base.origin !== LABS_ORIGIN &&
+      !(base.protocol === "http:" && base.hostname === "127.0.0.1")) ||
+    !/^\/mail-2\/?$/.test(base.pathname)
+  )
+    return null;
+  const guest = guestFor(entry);
+  if (!guest?.executeJavaScript || !guest.getURL || guest.closest('[aria-hidden="true"], [inert]'))
+    return null;
+  const url = URL.parse(guest.getURL());
+  if (url?.origin !== base.origin || !/^\/mail-2(?:\/|$)/.test(url.pathname)) return null;
+  const environment =
+    guest.closest<HTMLElement>("[data-workspace-app]")?.dataset.workspaceAppEnvironment;
+  const workspace = JSON.stringify([environment, shellAppKey(entry), entry.profileId]);
+  const args = JSON.stringify([base.origin, workspace, action, expected]);
+  const result = await guest.executeJavaScript(`(${mailShortcutInGuest.toString()})(...${args})`);
+  if (
+    guest !== guestFor(entry) ||
+    !result ||
+    typeof result !== "object" ||
+    !("scope" in result) ||
+    typeof result.scope !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.scope) ||
+    !("saved" in result) ||
+    typeof result.saved !== "boolean"
+  )
+    return null;
+  return { scope: result.scope, saved: result.saved };
 }
 
 const selectedGuest = () => guestFor(selected);
@@ -2938,6 +2982,36 @@ export function WorkspaceAppSurface({
     }
     return () => guest.removeEventListener("dom-ready", apply);
   }, [activeMods, catalogId, current?.partition, key]);
+  const userCss = useAppUserStyle(appKey).css;
+  useEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!current?.partition || !guest?.insertCSS || !userCss) return;
+    let inserted: Promise<string> | null = null;
+    const clear = () => {
+      const previous = inserted;
+      inserted = null;
+      void previous?.then((id) => guest.removeInsertedCSS?.(id)).catch(() => undefined);
+    };
+    const apply = () => {
+      clear();
+      try {
+        if (!appUserStyleAppliesTo(guest.getURL?.() ?? "", entry.url)) return;
+      } catch {
+        return;
+      }
+      inserted = guest.insertCSS?.(userCss) ?? null;
+      inserted?.catch(() => {
+        inserted = null;
+      });
+    };
+    const events = ["dom-ready", "did-navigate", "did-navigate-in-page"] as const;
+    for (const event of events) guest.addEventListener(event, apply);
+    apply();
+    return () => {
+      for (const event of events) guest.removeEventListener(event, apply);
+      clear();
+    };
+  }, [current?.partition, entry.url, userCss]);
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);

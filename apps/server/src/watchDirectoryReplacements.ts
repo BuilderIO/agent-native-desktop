@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -12,6 +13,8 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+
+import { pollSingleEntry } from "./darwinWatchBackend.ts";
 
 /** Buffer parent events before opening the child watch so a replacement cannot strand it. */
 export const watchDirectoryReplacements = <R>(
@@ -35,39 +38,47 @@ export const watchDirectoryReplacements = <R>(
     }),
   );
 
-const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>) => {
-  const directory = NodePath.dirname(path);
-  const name = NodePath.basename(path);
-  const watchError = (cause: unknown) =>
-    PlatformError.systemError({
-      _tag: "Unknown",
-      module: "FileSystem",
-      method: "watch",
-      pathOrDescriptor: directory,
-      cause,
-    });
-  // Filter in the native callback to avoid queueing and statting unrelated entries.
-  return Stream.callback<void, PlatformError.PlatformError>(
-    (events) =>
-      Effect.acquireRelease(
-        Effect.try({
-          try: () => {
-            const watcher = NodeFS.watch(directory, (_, filename) => {
-              if (filename === name || filename === null) Queue.offerUnsafe(events, undefined);
-            });
-            watcher.on("error", (error) =>
-              Queue.failCauseUnsafe(events, Cause.fail(watchError(error))),
-            );
-            watcher.on("close", () => Queue.endUnsafe(events));
-            return watcher;
-          },
-          catch: watchError,
-        }),
-        (watcher) => Effect.sync(() => watcher.close()),
-      ).pipe(Effect.tap(() => Deferred.succeed(ready, undefined))),
-    { bufferSize: 1, strategy: "sliding" },
+const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const platform = yield* HostProcess.Platform;
+      if (platform === "darwin") {
+        // Avoid libuv FSEvents uv__fsevents_close stalls on macOS by polling this single entry.
+        return pollSingleEntry(path, ready);
+      }
+      const directory = NodePath.dirname(path);
+      const name = NodePath.basename(path);
+      const watchError = (cause: unknown) =>
+        PlatformError.systemError({
+          _tag: "Unknown",
+          module: "FileSystem",
+          method: "watch",
+          pathOrDescriptor: directory,
+          cause,
+        });
+      // Filter in the native callback to avoid queueing and statting unrelated entries.
+      return Stream.callback<void, PlatformError.PlatformError>(
+        (events) =>
+          Effect.acquireRelease(
+            Effect.try({
+              try: () => {
+                const watcher = NodeFS.watch(directory, (_, filename) => {
+                  if (filename === name || filename === null) Queue.offerUnsafe(events, undefined);
+                });
+                watcher.on("error", (error) =>
+                  Queue.failCauseUnsafe(events, Cause.fail(watchError(error))),
+                );
+                watcher.on("close", () => Queue.endUnsafe(events));
+                return watcher;
+              },
+              catch: watchError,
+            }),
+            (watcher) => Effect.sync(() => watcher.close()),
+          ).pipe(Effect.tap(() => Deferred.succeed(ready, undefined))),
+        { bufferSize: 1, strategy: "sliding" },
+      );
+    }),
   );
-};
 
 // Node's JS realpath can collapse `..` before resolving a symlink in the preceding segment.
 const realPath = (entry: string) =>
