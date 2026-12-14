@@ -55,3 +55,39 @@ it("never illustrates a different patch with a copied name and instructions", as
   await screen.getByRole("button", { name: "Get Compact rows" }).click();
   expect(select).toHaveBeenCalledOnce();
 });
+
+it("opens a featured guest edit for review and keeps its installed state readable at narrow widths", async () => {
+  const select = vi.fn();
+  const card = (installed: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="@container" style={{ width: 310 }}>
+        <T3ModCard
+          featured
+          kind="simple-sidebar"
+          installed={installed}
+          onSelect={select}
+          mod={{
+            version: 1,
+            app: "t3",
+            base: "38bf07b48706076ac2138b0cb508312acc2feb15",
+            name: "Simple Sidebar",
+            instructions: "Keep chats in order while agents work.",
+            patch: "fixture",
+          }}
+        />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(card(false));
+  await expect.element(screen.getByText("Featured")).toBeVisible();
+  const get = screen.getByRole("button", { name: "Get Simple Sidebar" });
+  await expect.element(get).toBeVisible();
+  expect(get.element().scrollWidth).toBeLessThanOrEqual(310);
+  await get.click();
+  expect(select).toHaveBeenCalledOnce();
+  await screen.rerender(card(true));
+  await expect.element(get).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await screen.getByRole("button", { name: "View Simple Sidebar" }).click();
+  expect(select).toHaveBeenCalledTimes(2);
+});

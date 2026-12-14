@@ -8,6 +8,7 @@ import { galleryImages } from "./StoreGallery";
 
 const fullWindow = "0 0 1440 900";
 const closeUps = new Map([
+  ["simple-sidebar", { tile: "0 96 256 266", width: 1024, height: 768, before: "0 310 256 266" }],
   ["mail-compose-dock", { tile: "475 318 680 582" }],
   ["mail-priority-inbox", { tile: "64 0 800 420" }],
   ["calendar-conflict-preview", { tile: "1167 258 262 89", detail: "1157 256 283 354" }],
@@ -84,12 +85,12 @@ export function StoreModArt({
         data-mod={modId}
       >
         <svg
-          viewBox={before ? fullWindow : (zoom ?? fullWindow)}
+          viewBox={before ? (crop?.before ?? fullWindow) : (zoom ?? fullWindow)}
           role="img"
           aria-label={name}
           className={`block max-w-full rounded-t-md shadow-lg ${detail ? "max-h-72" : "h-28"}`}
         >
-          <image href={src} width="1440" height="900" />
+          <image href={src} width={crop?.width ?? 1440} height={crop?.height ?? 900} />
         </svg>
       </div>
     </div>

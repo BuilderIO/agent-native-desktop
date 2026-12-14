@@ -11,7 +11,7 @@ import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { acquire, selectSourceMod, t3App, useLibrary } from "./library";
 import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
-import { modArtwork, T3ModCard } from "./T3ModCard";
+import { orderedT3Mods, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 export function SourceMods({ query }: { readonly query: string }) {
   const gt = useGT();
@@ -75,14 +75,6 @@ export function SourceMods({ query }: { readonly query: string }) {
           [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
         )
       : [];
-  // Only promote the reviewed patch when it is actually in the current results.
-  const inbox = results.find((mod) => modArtwork(mod) === "inbox");
-  const sidebar = results.find((mod) => modArtwork(mod) === "sidebar");
-  const listings = [
-    inbox,
-    sidebar,
-    ...results.filter((mod) => mod !== inbox && mod !== sidebar),
-  ].filter((mod) => mod !== undefined);
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
   const noMatches = !!query && !results.length && catalog !== "error" && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
@@ -93,7 +85,7 @@ export function SourceMods({ query }: { readonly query: string }) {
         <AppTile app={t3App} small />
         <h2 className="mr-auto text-lg font-semibold tracking-tight">{title}</h2>
         <Button
-          size="icon-sm"
+          size="sm"
           variant="ghost-muted"
           disabled={loading || syncing || !!busy}
           aria-label={gt("Refresh T3 mods")}
@@ -101,6 +93,7 @@ export function SourceMods({ query }: { readonly query: string }) {
           onClick={() => refresh()}
         >
           <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
+          <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
         </Button>
       </div>
       {noMatches && !loading && !syncing ? (
@@ -122,23 +115,24 @@ export function SourceMods({ query }: { readonly query: string }) {
           disabled={!!busy || syncing}
           className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
         >
-          {listings.map((mod) =>
-            mod === inbox || mod === sidebar ? (
-              <InboxPreview
-                kind={mod === inbox ? "inbox" : "sidebar"}
-                key={mod.name + mod.patch}
-                installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
-                onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
-              />
-            ) : (
-              <T3ModCard
-                key={mod.name + mod.patch}
-                mod={mod}
-                installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
-                onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
-              />
-            ),
-          )}
+          {orderedT3Mods(results).map(({ mod, kind }) => {
+            const props = {
+              installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
+              onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
+            };
+            const key = mod.name + mod.patch;
+            if (kind === "inbox" || kind === "sidebar") {
+              return <InboxPreview key={key} kind={kind} {...props} />;
+            }
+            if (kind === "simple-sidebar") {
+              return (
+                <div key={key} className="@container col-span-full">
+                  <T3ModCard kind={kind} mod={mod} featured {...props} />
+                </div>
+              );
+            }
+            return <T3ModCard kind={kind} key={key} mod={mod} {...props} />;
+          })}
         </fieldset>
       )}
       {catalog && catalog !== "error" && paged ? (
