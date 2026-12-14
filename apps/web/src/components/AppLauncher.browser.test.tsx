@@ -3,7 +3,7 @@ import { DraftId } from "../composerDraftStore";
 import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";
 import { use } from "react";
 import { GTProvider } from "gt-react";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";
@@ -57,6 +57,29 @@ it("keeps Home beyond the native Mac window controls as zoom changes", async () 
     const offset = home.getBoundingClientRect().left - bar.getBoundingClientRect().left;
     expect(offset * zoom).toBeGreaterThanOrEqual(89.9);
   }
+});
+
+it("opens navigation over a half-screen window and restores the wide sidebar", async () => {
+  using _launcher = enableLauncher();
+  await page.viewport(640, 600);
+  await using screen = await render(<Shell />, { router: "/" });
+  const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
+  const home = screen.getByRole("button", { name: "Home", exact: true });
+  await expect.element(trigger).toBeVisible();
+  const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
+  expect(bar.getBoundingClientRect().width).toBe(640);
+  await trigger.click();
+  const sheet = page.getByRole("dialog");
+  await expect.element(sheet).toBeVisible();
+  expect(sheet.element().getBoundingClientRect().width).toBeLessThanOrEqual(640);
+  expect(bar.getBoundingClientRect().width).toBe(640);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(sheet).not.toBeInTheDocument();
+  await expect.element(home).toBeVisible();
+  await page.viewport(1280, 800);
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[data-app-sidebar]")).not.toBeNull(),
+  );
 });
 
 it("defaults to desktop tabs without writing a preference and keeps the sidebar on opt-out", async () => {
