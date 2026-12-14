@@ -11,7 +11,7 @@ import {
   useActiveAgentNativeThread,
 } from "./chatBackend";
 import { failedRunMessage, isRunning, localFeedEntry, threadToFeed, userTexts } from "./feed";
-import { followHostedApp, hostedAppContextAllowed, hostedMessage } from "./hostedAppPane";
+import { followHostedApp } from "./hostedAppPane";
 import {
   getSharedChat,
   patchSharedChat,
@@ -202,8 +202,6 @@ export function useAgentNativeChat() {
       patchSharedChat({ signingIn: false });
     },
     send: async (text: string) => {
-      // Capture the currently included page before loading the thread can switch the visible app.
-      const message = hostedMessage(threadId, text, hostedAppContextAllowed(threadId));
       setError(null);
       setOutbox([...getSharedChat().outbox, { id: `local-${Date.now()}`, text, threadId }]);
       try {
@@ -211,7 +209,7 @@ export function useAgentNativeChat() {
         await active.loadThread(threadId);
         await active.sendMessage({
           threadId,
-          text: await message,
+          text,
           options: {},
         });
       } catch (cause) {

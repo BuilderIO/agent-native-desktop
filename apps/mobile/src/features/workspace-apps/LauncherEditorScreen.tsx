@@ -14,7 +14,7 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { allowsAppViewNavigation } from "./appViewNavigation";
 import { CompositionGuides } from "./CompositionGuides";
 import { launcherEnabled } from "./launcherEnabled";
-import { editors } from "./launcherEditors";
+import { editors, t3Web } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 async function chooseReference() {
@@ -42,10 +42,13 @@ export function LauncherEditorScreen({
   const top = useBarOverlap();
   const insets = useSafeAreaInsets();
   const { apps, change, failed, disabled } = useLauncherEditors();
-  const editor = launcherEnabled
-    ? editors.find((entry) => entry.id === route.params.id)
-    : undefined;
-  const mode = editor && apps[editor.id];
+  const isT3 = route.params.id === t3Web.id;
+  const editor = !launcherEnabled
+    ? undefined
+    : isT3
+      ? t3Web
+      : editors.find((entry) => entry.id === route.params.id);
+  const mode = isT3 ? "standard" : editor && apps[editor.id];
   const guides = mode === "guides";
   const [showReference, setShowReference] = useState(route.params.reference ?? false);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -69,7 +72,7 @@ export function LauncherEditorScreen({
         onClose={() => navigation.goBack()}
         closeAccessibilityLabel={gt("Back to Apps")}
         actions={
-          editor && mode
+          editor && mode && !isT3
             ? [
                 {
                   accessibilityLabel: showReference
@@ -115,7 +118,7 @@ export function LauncherEditorScreen({
           </View>
         ) : (
           <View className="flex-1">
-            {showReference ? (
+            {!isT3 && showReference ? (
               <View className="gap-2 bg-card px-3 py-2">
                 {photo ? (
                   <Image
@@ -154,6 +157,7 @@ export function LauncherEditorScreen({
             ) : null}
             {/* Third-party editors never receive the workspace bridge, chat context or sign-in headers. */}
             <WebView<object>
+              key={editor.id}
               source={{ uri: editor.url }}
               // Pass every scheme to our origin check. WebView hands excluded ones to the OS.
               originWhitelist={["*"]}

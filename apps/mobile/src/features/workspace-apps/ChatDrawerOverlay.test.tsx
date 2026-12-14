@@ -213,7 +213,6 @@ import {
   drawerHeightForViewport,
 } from "./ChatDrawerOverlay";
 import { CompanionWorkspace, useCompanionHost, useCompanionSplit } from "./CompanionWorkspace";
-import { appScopeSendsContext } from "./appScope";
 import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
 
 const roots: Root[] = [];
@@ -341,9 +340,6 @@ describe("Portrait ChatDrawerOverlay (including Duo unfolded portrait)", () => {
         ?.querySelector('[data-testid="chat-drawer-sheet"]')
         ?.getAttribute("data-pointer-events"),
     ).toBe("auto");
-    // Typing in the open drawer shows the app scope chip, so the page goes with the message.
-    expect(appScopeSendsContext(KEY, "https://labs.example/mail")).toBe(true);
-    expect(overlayLayer?.querySelector('button[aria-label="Leave Mail out"]')).not.toBeNull();
 
     // Tap the dimmed top 15% peek to dismiss back to the live app.
     const dismissPeek = overlayLayer?.querySelector('button[aria-label="Return to Mail"]');
@@ -352,7 +348,6 @@ describe("Portrait ChatDrawerOverlay (including Duo unfolded portrait)", () => {
       dismissPeek?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(getCompanion(KEY)?.mode).toBe("app");
-    expect(appScopeSendsContext(KEY, "https://labs.example/mail")).toBe(false);
 
     // Re-open and collapse via the drawer header handle button.
     act(() => setCompanionMode(KEY, "chat"));

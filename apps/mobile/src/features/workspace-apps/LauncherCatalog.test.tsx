@@ -174,17 +174,11 @@ vi.mock("./AppsHomeSection", () => ({
 it("adds an editor, opens it without a chat bridge, and applies guides across views", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
-  const openT3 = vi.fn();
+
   const section = (tab: LauncherTab, query = "") =>
     act(async () =>
       root.render(
-        <LauncherCatalog
-          openT3={openT3}
-          tab={tab}
-          tileWidth="25%"
-          query={query}
-          hasWorkspaceResults={false}
-        />,
+        <LauncherCatalog tab={tab} tileWidth="25%" query={query} hasWorkspaceResults={false} />,
       ),
     );
   const editor = (id = "excalidraw") =>
@@ -198,10 +192,29 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   };
   try {
     await section("store");
-    await select("Open T3 chats");
-    expect(openT3).toHaveBeenCalledOnce();
+    const featured = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Open featured T3 Code"]',
+    );
+    expect(featured).toBeTruthy();
+    await act(async () => featured!.click());
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
+    navigate.mockClear();
+    await select("Open T3 Code");
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
+    await editor("t3");
+    const t3 = webView.mock.lastCall?.[0];
+    expect(t3.source).toEqual({ uri: "https://app.t3.codes/" });
+    expect(t3.onMessage).toBeUndefined();
+    expect(t3.sharedCookiesEnabled).toBe(false);
+    expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes/pair" })).toBe(true);
+    expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes.example.com/" })).toBe(
+      false,
+    );
+    expect(container.textContent).not.toContain("Show composition guides");
+    navigate.mockClear();
     await section("store", "t3 code");
     expect(container.textContent).toContain("T3 Code");
+    expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
     expect(container.textContent).not.toContain("No matching apps");
     await section("store");
     // Desktop-only apps are listed for discovery with no way to add or open them.
@@ -309,13 +322,7 @@ it("wires paired Mac handoff into desktop Store rows without offering install fo
   try {
     await act(async () =>
       root.render(
-        <LauncherCatalog
-          openT3={vi.fn()}
-          tab="store"
-          tileWidth="25%"
-          query=""
-          hasWorkspaceResults={false}
-        />,
+        <LauncherCatalog tab="store" tileWidth="25%" query="" hasWorkspaceResults={false} />,
       ),
     );
     expect(container.textContent).toContain("Studio Mac");
