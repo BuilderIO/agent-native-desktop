@@ -14301,5 +14301,10 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "9f4a14f8a390e153": "Reply Catch-up",
+  "9f716b3f4c876795": "Compare new replies with your unsent draft, follow a source, and add a sentence you can undo.",
+  "09a5e34c325c5a6f": "Replies already loaded in the thread you have open, and your saved unsent draft. Reopening keeps the draft and counts replies from its first save",
+  "f896bb5cd4f99c30": "Compare replies with your draft, follow a source, and add an editable sentence to the draft. Undo works while the composer stays open. Nothing is sent and no model is used",
+  "09aecb5defe3eca7": "When you open a thread in Team Chat that has an unsent draft"
 }
