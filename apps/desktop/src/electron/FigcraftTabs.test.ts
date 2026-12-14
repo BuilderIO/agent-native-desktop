@@ -44,6 +44,7 @@ function editor() {
   const channel = "figcraft:tabs";
   let receive!: (event: object) => void;
   let pointerUp!: () => void;
+  let downloadDone!: () => void;
   let setVisible!: (visible: boolean) => void;
   const scheduled = new Set<() => void>();
   let reply = Promise.withResolvers<unknown>();
@@ -63,6 +64,8 @@ function editor() {
       clearTimeout: (fn: () => void) => scheduled.delete(fn),
       addEventListener: (name: string, cb: typeof receive) => {
         if (name === "message") receive = cb;
+        if (name === "agentNative.download")
+          downloadDone = () => cb({ detail: { state: "completed" } });
         if (name === "pointerup") pointerUp = () => cb({});
       },
     },
@@ -113,6 +116,7 @@ function editor() {
     edit,
     setVisible,
     pointerUp,
+    downloadDone,
     scheduled,
     nextReply,
   };
@@ -134,6 +138,21 @@ it("keeps the document strip while hidden and refreshes it on return without ano
   setVisible(false);
   setVisible(true);
   expect(scheduled.size).toBe(0);
+});
+
+it("reads the saved document from FigCraft even when the save sheet outlasts the last input", async () => {
+  const { check, docs, downloadDone, scheduled, nextReply } = editor();
+  docs[1]!.dirty = true;
+  await check("sync");
+  const reply = nextReply();
+  downloadDone();
+  // The engine applies the snapshot before processing the next doc.list.
+  // The active tab has newer edits, while the background tab is now clean.
+  docs[0]!.dirty = false;
+  expect(scheduled.size).toBe(1);
+  const [refresh] = scheduled;
+  refresh!();
+  expect(await reply).toMatchObject({ message: { documents: docs } });
 });
 
 it("coalesces editor input and idles after the changed document has been reported", async () => {
