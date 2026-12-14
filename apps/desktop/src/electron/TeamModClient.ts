@@ -1,13 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the preview directory service stores listings in the launcher's own profile data.
 /**
- * Team Mod Store client. A teammate submits a saved mod edition on purpose, other verified
- * employees see it once it validates, and installing stays a manual import.
- *
- * Team mods are never "reviewed": they carry no review status and never reach the one-click
- * reviewed installer. The employee service owns identity, storage and versioning
- * (`templates/dispatch/server/lib/team-mods.ts` in the Labs workspace). The HTTP client below
- * speaks its contract. The directory implementation is a Preview stand-in that lets two profiles
- * share listings through a folder, so the flow can be proven without the live service.
+ * Team Mod Store client. Team mods are never "reviewed": they carry no review status and never
+ * reach the one-click reviewed installer, and installing stays a manual import. The directory
+ * service is a Preview stand-in that lets two profiles share listings through a folder.
  */
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
