@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..f05018b
+index 0000000..f8451d0
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,228 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -138,7 +138,8 @@ index 0000000..f05018b
 +      history.messages.push({author: "You", mine: true, mention: name, body: text}, answer);
 +      changed();
 +      const source = session + ":" + key;
-+      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify(item);
++      const { title, metadata: { opacity, visible } } = item;
++      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify({ title, opacity, visible });
 +      deliveries.set(deliveryId, (body) => {
 +        answer.body = body;
 +        history.busy = false;
@@ -460,7 +461,7 @@ index 1c18b12..5cbc3de 100644
  #[cfg(test)]
 diff --git a/crates/ui-egui/src/panels/comments.rs b/crates/ui-egui/src/panels/comments.rs
 new file mode 100644
-index 0000000..30fbfdc
+index 0000000..759b838
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/comments.rs
 @@ -0,0 +1,157 @@
@@ -532,7 +533,7 @@ index 0000000..30fbfdc
 +    egui::ScrollArea::vertical().id_salt(draft_key).stick_to_bottom(true).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
 +        if messages.is_empty() && text.is_empty() {
 +            ui.add_space(8.0);
-+            ui.label("Comment on this layer or type @ to mention an assistant.");
++            ui.label(if names.is_empty() { "Comments stay here. Connect a provider in Settings to mention an assistant." } else { "Type @ to ask an assistant. Comments stay in this session." });
 +        }
 +        for message in messages {
 +            let author = message["author"].as_str().unwrap_or_default();
@@ -584,7 +585,7 @@ index 0000000..30fbfdc
 +    let explicit = tagged.as_ref().map(|(_, name)| *name);
 +    let option_key = draft_key.with("send");
 +    let current = explicit.map(str::to_owned);
-+    let (last, mut enabled) = ui.ctx().data_mut(|d| d.get_temp::<(Option<String>, bool)>(option_key)).unwrap_or((None, prior.is_some()));
++    let (last, mut enabled) = ui.ctx().data_mut(|d| d.get_temp::<(Option<String>, bool)>(option_key)).unwrap_or((None, false));
 +    if last != current {
 +        enabled = explicit.is_some();
 +    }
@@ -617,7 +618,7 @@ index 0000000..30fbfdc
 +        }
 +    });
 +    ui.ctx().data_mut(|d| {
-+        d.insert_temp(option_key, (if posted { None } else { current }, enabled));
++        d.insert_temp(option_key, (if posted { None } else { current }, !posted && enabled));
 +        d.insert_temp(draft_key, text);
 +    });
 +}
