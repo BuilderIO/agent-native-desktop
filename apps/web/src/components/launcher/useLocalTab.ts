@@ -7,7 +7,7 @@ export function useLocalTab(
   visible: boolean,
   onFailure: () => void,
   appearance: "light" | "dark" | null,
-  id?: "hyperframes" | "worldmonitor" | "plannotator",
+  id?: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb",
 ) {
   const slot = useRef<HTMLDivElement>(null);
   const failed = useStableCallback(onFailure);

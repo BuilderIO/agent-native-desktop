@@ -1,6 +1,92 @@
 import { msg, useMessages } from "gt-react";
 
-const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = {
+type FeatureGroup = readonly [heading: string, first: string, second: string, ...more: string[]];
+const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup, FeatureGroup]>> = {
+  "super-productivity": [
+    [
+      msg("Daily planning"),
+      msg("Organize tasks by project or tag and move the next few into Today."),
+      msg("Attach notes and files to a task."),
+    ],
+    [
+      msg("Time tracking"),
+      msg("Start a timer on a task and pause it when you switch projects."),
+      msg("Use a Pomodoro timer with break reminders."),
+    ],
+    [
+      msg("Review"),
+      msg("Check your work log before planning the next day."),
+      msg("Export a timesheet for your records."),
+    ],
+  ],
+  pixelorama: [
+    [
+      msg("Pixel tools"),
+      msg("Paint with a palette and mirror strokes for symmetrical shapes."),
+      msg("Arrange tiles on a tilemap layer."),
+    ],
+    [
+      msg("Animation"),
+      msg("Use onion skins to line up each frame with the previous one."),
+      msg("Preview the animation on the timeline."),
+    ],
+    [
+      msg("Export"),
+      msg("Turn a sequence of frames into a sprite sheet."),
+      msg("Export a still image as PNG or an animation as GIF."),
+    ],
+  ],
+  readest: [
+    [
+      msg("Library"),
+      msg("Import EPUB and PDF files from your device."),
+      msg("Search for a phrase across the books on a shelf."),
+    ],
+    [
+      msg("Reading view"),
+      msg("Adjust type size and spacing in reflowable books."),
+      msg("Switch between scrolling and turning pages."),
+    ],
+    [
+      msg("Annotations"),
+      msg("Highlight a passage and attach a note to it."),
+      msg("Bookmark a page to find it again."),
+    ],
+  ],
+  marimo: [
+    [
+      msg("Reactive cells"),
+      msg("Change a value and watch the calculations that use it update."),
+      msg("See which cells depend on a calculation."),
+    ],
+    [
+      msg("Interactive controls"),
+      msg("Connect a slider to a chart to explore a range of values."),
+      msg("Filter a table to focus on specific rows."),
+    ],
+    [
+      msg("Portable notebooks"),
+      msg("Save the notebook as a Python file to keep working locally."),
+      msg("Run the saved Python file as a script."),
+    ],
+  ],
+  drawdb: [
+    [
+      msg("Tables"),
+      msg("Add columns and choose a data type for each field."),
+      msg("Import a SQL schema to start with existing tables."),
+    ],
+    [
+      msg("Relationships"),
+      msg("Connect keys to show how records fit together."),
+      msg("Trace a foreign key back to its primary key."),
+    ],
+    [
+      msg("SQL"),
+      msg("Switch from the diagram to the generated database definition."),
+      msg("Generate SQL for PostgreSQL or MySQL."),
+    ],
+  ],
   figcraft: [
     [
       msg("Interface design"),
