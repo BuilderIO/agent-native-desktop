@@ -49,10 +49,10 @@ export interface DesktopSettingsChange {
 }
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
-// Keeps the app pane at its 768px desktop breakpoint with the chat pane open,
-// even when the navigation sidebar is expanded.
+// Two 320px panes can share half of a 1280px display. Narrow windows
+// use the navigation sheet and the guest's compact layout.
 export const MIN_MAIN_WINDOW_SIZE = {
-  width: 1140,
+  width: 640,
   height: 600,
 } as const;
 const MIN_RESTORABLE_WINDOW_SIZE = { width: 400, height: 360 } as const;

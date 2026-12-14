@@ -7,6 +7,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
+  FolderInputIcon,
   PinIcon,
   PlusIcon,
   StarIcon,
@@ -635,21 +636,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     };
   }, [active]);
   const [creating, setCreating] = useState(false);
-  const [creationError, setCreationError] = useState(false);
+  const [creationError, setCreationError] = useState<"create" | "import" | null>(null);
   const chat = useSourceChat();
-  async function createApp() {
+  async function createApp(action: "create" | "localImport" = "create") {
     if (creating || busy) return;
     setCreating(true);
-    setCreationError(false);
+    setCreationError(null);
     try {
-      const { workspace, id } = await source({ action: "create" });
-      if (!workspace || !id) setCreationError(true);
-      else {
+      const { workspace, id } = await source({ action });
+      if (!workspace || !id) {
+        if (action === "create") setCreationError("create");
+      } else {
         await chat(workspace, "");
         startLocalApp(id);
       }
     } catch {
-      setCreationError(true);
+      setCreationError(action === "create" ? "create" : "import");
     }
     setCreating(false);
   }
@@ -842,6 +844,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
                 ) : null}
+                {hasSource && page === "home" ? (
+                  <Button
+                    variant="outline"
+                    disabled={creating || !!busy}
+                    onClick={() => void createApp("localImport")}
+                  >
+                    <FolderInputIcon />
+                    {gt("Import app")}
+                  </Button>
+                ) : null}
                 {page !== "updates" ? (
                   <div className="w-52 max-w-full">
                     <Input
@@ -858,7 +870,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           )}
           {creationError ? (
             <p role="alert" className="text-sm text-destructive">
-              <T>Could not start a new app. Try again.</T>
+              {creationError === "create"
+                ? gt("Could not start a new app. Try again.")
+                : gt(
+                    "Could not import that folder. It needs an app.json and a public/index.html, and no links or hidden files.",
+                  )}
             </p>
           ) : null}
           {localIssue && page === "home" ? (
