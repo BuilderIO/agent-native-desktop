@@ -12,9 +12,13 @@ In the Store, choose **Add** on each source patch you want. The first Add prepar
 
 Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
 
+If the source version has changed or patches overlap, choose **Adapt with** on the mod. Confirm the account and model before sharing an editable copy of the app source and the mod details. This uses an available GPT Sol model on ChatGPT or Sonnet on Claude. Your normal chat preferences stay the same.
+
+Open the chat to handle any approvals. When the turn finishes, choose **Review changes**. **Use as draft** copies the reviewed changes into the source workspace. Preview and test the result from the app’s Mods panel before choosing **Keep**. **Discard** deletes the suggestion and leaves your saved edition alone.
+
 ## Change how a workspace app looks
 
-For any hosted workspace app, open the app's **More** menu and choose **Customize appearance**. Paste CSS and choose **Apply**. This changes colors, spacing and type only. It does not change what the app does, who you are signed in as, what you can access, or the data it shows. **Undo** restores the previous look, and **Reset to original** removes your CSS. It stays on this device across quits and relaunches, per app.
+For any hosted workspace app, open the app's **More** menu and choose **Customize appearance**. Pick a quick change (larger or smaller text, more contrast, calm motion) or paste your own CSS, then choose **Apply**. This changes colors, spacing and type only. It does not change what the app does, who you are signed in as, what you can access, or the data it shows. **Undo** restores the previous look, and **Reset to original** removes your CSS. It stays on this device across quits and relaunches, per app.
 
 Styles never load files or addresses from the network (`@import` and remote `url()` are rejected, up to 64 KiB), and they are not applied on sign-in or consent pages or on pages outside the app's own origin.
 

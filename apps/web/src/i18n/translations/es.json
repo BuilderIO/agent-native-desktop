@@ -5713,6 +5713,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "Versión",
     " ",
@@ -5726,31 +5759,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "Este paquete contiene código ejecutable. Instala solo mods de personas de confianza.",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -6548,6 +6556,16 @@
   "c9cae7bac5f42342": "Cargar más",
   "54f59582f641cbaf": "Issues",
   "01e7836447bcad93": "Issues asignadas a mí",
+  "2a08f3727ccb6843": "¿Compartir una copia editable del código fuente de esta app y los cambios del mod con {account} ({model})? Revisa el resultado antes de aplicarlo.",
+  "9affdc236653bdc3": "Abre Mods en la app para ver una vista previa de este borrador.",
+  "34f742896cfef4a4": "Abrir chat",
+  "86522c53dd8e09d1": "Trabajando…",
+  "2ab497d8088f2b5f": "No se encontraron cambios en el código fuente",
+  "e880959d9520231a": "Revisar cambios",
+  "bf5602410d695db3": "Descartar",
+  "3c4aee910e8e24bf": "Usar como borrador",
+  "e2d9f696fb066707": "Adaptar con {account}",
+  "1b9d2b06e8b2c861": "Conecta ChatGPT con Sol o Claude con Sonnet para adaptar este mod.",
   "6fbc344621b8f94f": "Ver todos los parches de T3",
   "2e204649f3839149": "Al añadir el primer mod, se descargan las herramientas y se compila {app} en tu equipo. Necesitas {size} GB de espacio libre.",
   "836048b293c122b8": "Aún no hay mods.",
@@ -6627,6 +6645,16 @@
   "b93d7ed53531e1fb": "Scene",
   "70f1bb1c926eb2e8": "Send to assistant",
   "bbfcc1d161e9b2ad": "Select",
+  "4d223a803de31340": "El último cambio que guardaste no se puede compartir por separado.",
+  "356c616eb49f6dc1": "Could not read the saved mod. Try again.",
+  "2c7f7a36318403e3": "Mod file saved. Send it to someone you trust.",
+  "5469e6b9e0e383a8": "Could not save the mod file. Try again.",
+  "5e1701d2d5cefa60": "Compartir mod",
+  "f35cc3236d4a7498": "Share your {name} mod",
+  "679cb3ffbc757e09": "Bigger toolbar",
+  "ed9aa5a6543762af": "Only the last change you kept is saved. Unsaved edits and your other data stay on this computer.",
+  "57df643ea0a731c8": "I reviewed the changes and details above. Anyone who gets this file can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "8198d915d6ca2e4f": "Mods de {name}",
   "a97f58a54e0c65e4": "Volver a los mods",
   "54d4e882d84410ec": "Cerrar mods",
@@ -6647,6 +6675,9 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
+  "1a408d52453a1586": "Reading mod file…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
+  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
   "32651e37a14a4108": "{name} preview is ready",
   "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
@@ -6674,11 +6705,10 @@
   "5f0fa7a465c5a0ec": "Update and replay",
   "30dcd49967de6831": "La vista previa compila y ejecuta este código localmente. Compila solo cambios en los que confíes.",
   "114013f1f2f3b59e": "Generar vista previa",
-  "bf5602410d695db3": "Descartar",
   "d3228297ff606248": "Editar con el agente",
-  "e880959d9520231a": "Revisar cambios",
   "65ca6ca43f7d2d66": "Conservar",
   "e5b6aad9736b97d6": "Crea tu propio mod",
+  "bdab3d76db7a0179": "Import mod file",
   "c594aa9a65d767c2": "Volver a la versión anterior",
   "d512751f5bbb4a8b": "¿Descartar los cambios de estilo sin guardar?",
   "42c50f7d86cd79f5": "Pídele a tu agente que corrija los estilos o descarta estos cambios.",
@@ -6810,7 +6840,6 @@
   "b38da6b2296af1f3": "No se pudo guardar esta versión. Vuelve a revisar los cambios en la vista previa.",
   "6a27f66938ed036a": "Guarda o descarta los cambios antes de restaurar la versión anterior.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
-  "86522c53dd8e09d1": "Trabajando…",
   "b2488108efef6285": "Vista previa sin guardar",
   "7934dedb79bbd369": "Actualizar vista previa",
   "bc714daca44e1826": "Guardar cambios",
@@ -7399,7 +7428,6 @@
   "594d64cc8301f947": "No se pudo configurar T3. Comprueba la conexión y el espacio libre e inténtalo de nuevo.",
   "982d3f83381482f2": "Preparando T3…",
   "4800bd235a7aed37": "No se pudo preparar T3. Vuelve a intentarlo.",
-  "4d223a803de31340": "El último cambio que guardaste no se puede compartir por separado.",
   "afd6bd8f64a95bff": "No se pudieron leer los cambios. Comprueba que solo hayas editado archivos de apps/web/src.",
   "1de59d1789aa5e24": "Actualizando T3…",
   "7b6f73d9dcbbb5cc": "¿Descartar todos los cambios sin guardar en T3?",
@@ -7415,19 +7443,17 @@
   "f6e608cac6ec89d3": "No se pudo mostrar una vista previa del mod. Revisa tus cambios o edítalos con el agente.",
   "cfae93a63222523a": "No se pudo generar la vista previa. Revisa los cambios con tu agente e inténtalo de nuevo.",
   "9c987088b21989f3": "La vista previa ejecuta este código en tu equipo. Compila solo los cambios en los que confíes.",
-  "5e1701d2d5cefa60": "Compartir mod",
   "7cf8d467ed781249": "Mods de T3",
   "1642cd44339db842": "No se pudieron cargar los mods de T3. Actualiza la lista para volver a intentarlo.",
   "64473494f17be5b6": "Cargando mods…",
   "fbbf3e2068ff4770": "Este mod se creó para otra versión de T3.",
   "ed38c1c5b6d93e3c": "Adaptar con el agente",
   "6188b7c3509dbad8": "Filas compactas",
-  "3e345ddbd76391f5": "¿Qué hace tu mod?",
   "6d5c8a65ab9c14ca": "Solo se enviará al equipo el último cambio que guardaste para que lo revise. Los mods aprobados aparecerán en el Mod Store.",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
   "3d039b1120dda18f": "Enviar a revisión",
-  "2757a250104b4b7e": "Avanzado",
-  "f26e61b7f6b4d121": "Exportar archivo",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "Avanzado",
   "debfcb6951632122": "Abriendo el mod…",
   "d266af83cdce0e1d": "Importar archivo",
   "eb826fa440e30d78": "Abriendo la ventana…",

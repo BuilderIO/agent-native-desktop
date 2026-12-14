@@ -1,0 +1,114 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Scratch workspaces belong to this Desktop process.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
+import { buildModAdaptationBrief, verifyAdaptedWorkspace } from "./SourceModResilience.ts";
+import {
+  formatModPackageMarkdown,
+  isAllowedSourceModPath,
+  sourceModKey,
+  validateSourceModPackage,
+  type SourceModPackage,
+} from "./SourceModPackage.ts";
+
+export type AdaptationRequest = {
+  action: "reviewedAdapt" | "reviewedInspect" | "reviewedStage";
+  mods: readonly SourceModPackage[];
+  candidate?: Candidate | undefined;
+  expected?: string | undefined;
+};
+type Candidate = {
+  workspace: string;
+  tree: string;
+  original: string;
+  revision: string;
+  key: string;
+};
+type Result = { candidate?: Candidate; prompt?: string; patch?: string; staged?: boolean };
+
+// Reuse the edition's serialized Git runner and private index. Never share a working
+// directory, Git config, dependency tree or user documents with the model.
+export async function adaptSource<S>(
+  state: S,
+  repo: {
+    indexed(args: string[], input?: string): Promise<string>;
+    tree(): Promise<string>;
+    patch(from: string, to: string): Promise<string>;
+    replace(from: string, to: string, state: S): Promise<void>;
+  },
+  revision: string,
+  original: string,
+  request: AdaptationRequest,
+): Promise<Result> {
+  const { action, candidate } = request;
+  const mods = request.mods.map((m) => validateSourceModPackage(m));
+  const target = mods[0];
+  if (!target || mods.some((m) => m.app !== target.app))
+    throw new Error("Invalid source selection.");
+  const app = target.app;
+  const key = sourceModKey(target);
+  if (action === "reviewedAdapt") {
+    const entries = (await repo.indexed(["ls-tree", "-rz", original]))
+      .split("\0")
+      .filter((entry) => {
+        const path = entry.slice(entry.indexOf("\t") + 1);
+        return (
+          entry.startsWith("100644 blob ") &&
+          !path.split("/").some((part) => part.startsWith(".")) &&
+          isAllowedSourceModPath(app, path)
+        );
+      });
+    if (!entries.length) throw new Error("No editable source files found.");
+    await repo.indexed(["read-tree", "--empty"]);
+    await repo.indexed(["update-index", "-z", "--index-info"], entries.join("\0") + "\0");
+    const tree = await repo.tree();
+    const brief = buildModAdaptationBrief(
+      app,
+      {
+        preservedTree: original,
+        reason: target.base === revision ? "overlapping-mods" : "upstream-drift",
+        agentContextMarkdown: mods.map(formatModPackageMarkdown).join("\n\n"),
+      },
+      mods.map((m) => ({ id: sourceModKey(m), patch: m.patch })),
+    );
+    const workspace = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-adaptation-"));
+    try {
+      await repo.indexed(["checkout-index", "--all", "--prefix=" + workspace + NodePath.sep]);
+      return { candidate: { workspace, tree, original, revision, key }, prompt: brief.prompt };
+    } catch (err) {
+      await NodeFSP.rm(workspace, { recursive: true, force: true });
+      throw err;
+    }
+  }
+  if (
+    !candidate ||
+    candidate.original !== original ||
+    candidate.revision !== revision ||
+    candidate.key !== key
+  )
+    throw new Error("The source changed. Start a new adaptation.");
+  if (!(await NodeFSP.lstat(candidate.workspace)).isDirectory())
+    throw new Error("Missing source copy.");
+  const result = await verifyAdaptedWorkspace({
+    cwd: candidate.workspace,
+    app,
+    baseTree: candidate.tree,
+    preservedTree: candidate.tree,
+    editableRoots: [], // isAllowedSourceModPath already restricts this app.
+    git: async (args) => {
+      const stdout = await repo.indexed(["--work-tree=" + candidate.workspace, ...args]);
+      return { stdout, stderr: "", exitCode: 0 };
+    },
+  });
+  if (!result.ok) throw new Error(result.message);
+  if (action === "reviewedInspect") return { patch: result.patch };
+  if (!request.expected || request.expected !== result.patch)
+    throw new Error("The suggestion changed. Review it again.");
+  await repo.indexed(["read-tree", original]);
+  await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], result.patch);
+  const next = await repo.tree();
+  if ((await repo.patch(original, next)) !== result.patch)
+    throw new Error("The suggestion no longer matches.");
+  await repo.replace(original, next, state);
+  return { staged: true };
+}

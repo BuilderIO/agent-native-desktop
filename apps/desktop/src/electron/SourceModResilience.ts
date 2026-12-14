@@ -957,7 +957,7 @@ export interface ModAdaptationBrief {
 
 export function buildModAdaptationBrief(
   app: SourceModAppId,
-  resolution: ModResolutionReport,
+  resolution: Pick<ModResolutionReport, "preservedTree" | "reason" | "agentContextMarkdown">,
   originalPatches?: readonly { readonly id: string; readonly patch: string }[],
 ): ModAdaptationBrief {
   const patchSections = (originalPatches ?? []).map(
