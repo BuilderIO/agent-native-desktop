@@ -13764,5 +13764,8 @@
   "4f9a791e5cee983e": "Desktop-Downloads",
   "18b1e3870524ee34": "Gehostete Apps",
   "78475c4c59117d52": "Bearbeitbarer Quellcode",
-  "b0e7d467d34548c6": "Das einzeilige Layout blendet Projekt- und Computernamen aus."
+  "b0e7d467d34548c6": "Das einzeilige Layout blendet Projekt- und Computernamen aus.",
+  "a296a63cc2db8a8a": "Das Befehlszeilenprogramm ist nicht installiert. Installiere es selbst in einem Terminal und tippe dann auf Erneut versuchen. Es wird nichts für dich installiert.",
+  "c858b671db7f72d6": "Melde dich in einem Terminal bei diesem Anbieter an oder wähle einen anderen Anbieter und tippe dann auf Erneut versuchen. Es wird nichts für dich angemeldet.",
+  "0a7cda8bfdcfe896": "Prüfe den Pfad der Programmdatei unter Einrichtung und tippe dann auf Erneut versuchen."
 }

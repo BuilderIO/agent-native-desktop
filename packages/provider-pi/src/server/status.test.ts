@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -249,6 +250,43 @@ describe("PiProvider", () => {
       assert.equal(snapshot.version, row.version);
       assert.include(snapshot.message ?? "", row.message);
       assert.equal(spawned.length > 1, row.probesAfterVersion);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reports a missing Pi binary as not installed with install guidance", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.fail(
+          PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn" }),
+        ),
+      );
+      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.equal(snapshot.installed, false);
+      assert.equal(snapshot.status, "error");
+      assert.include(snapshot.message ?? "", "not installed");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reports a non-ENOENT spawn failure as installed with a retry hint", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.fail(
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            module: "ChildProcess",
+            method: "spawn",
+          }),
+        ),
+      );
+      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.equal(snapshot.installed, true);
+      assert.equal(snapshot.status, "error");
+      assert.include(snapshot.message ?? "", "health check failed to run");
+      assert.include(snapshot.message ?? "", "retry");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

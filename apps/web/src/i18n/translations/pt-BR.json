@@ -13762,5 +13762,8 @@
   "4f9a791e5cee983e": "Downloads para desktop",
   "18b1e3870524ee34": "Apps hospedados",
   "78475c4c59117d52": "Código-fonte editável",
-  "b0e7d467d34548c6": "O layout de uma linha oculta os nomes dos projetos e dos computadores."
+  "b0e7d467d34548c6": "O layout de uma linha oculta os nomes dos projetos e dos computadores.",
+  "a296a63cc2db8a8a": "A ferramenta de linha de comando não está instalada. Instale você mesmo em um terminal e depois toque em Tentar novamente. Nada é instalado por você.",
+  "c858b671db7f72d6": "Entre com este provedor em um terminal, ou escolha outro provedor, e depois toque em Tentar novamente. Nenhum login é feito por você.",
+  "0a7cda8bfdcfe896": "Verifique o caminho do binário em Configuração e depois toque em Tentar novamente."
 }

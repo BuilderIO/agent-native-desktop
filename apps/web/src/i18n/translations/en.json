@@ -13770,5 +13770,8 @@
   "dc50e49826036701": "Editable source",
   "4f9a791e5cee983e": "Desktop downloads",
   "18b1e3870524ee34": "Hosted apps",
-  "b0e7d467d34548c6": "The single-line layout hides project and computer names."
+  "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
+  "a296a63cc2db8a8a": "The command line tool is not installed. Install it yourself in a terminal, then press Retry. Nothing is installed for you.",
+  "c858b671db7f72d6": "Sign in with this provider in a terminal, or pick another provider, then press Retry. Nothing is signed in for you.",
+  "0a7cda8bfdcfe896": "Check the binary path under Setup, then press Retry."
 }
