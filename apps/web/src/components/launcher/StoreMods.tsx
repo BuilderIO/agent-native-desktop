@@ -5,7 +5,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, InlineButton } from "../ui/button";
 import { ModAction } from "./ModListing";
-import { StoreModArt } from "./StoreModArt";
+import { guestCrops, StoreModArt } from "./StoreModArt";
 import { modStatus, discoverMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { acquire, selectSourceMod, t3App, useLibrary } from "./library";
@@ -76,6 +76,8 @@ export function SourceMods({ query }: { readonly query: string }) {
         )
       : [];
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
+  const ordered = orderedT3Mods(results);
+  const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
   const noMatches = !!query && !results.length && catalog !== "error" && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
@@ -115,7 +117,7 @@ export function SourceMods({ query }: { readonly query: string }) {
           disabled={!!busy || syncing}
           className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
         >
-          {orderedT3Mods(results).map(({ mod, kind }) => {
+          {ordered.map(({ mod, kind }) => {
             const props = {
               installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
               onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
@@ -124,9 +126,9 @@ export function SourceMods({ query }: { readonly query: string }) {
             if (kind === "inbox" || kind === "sidebar") {
               return <InboxPreview key={key} kind={kind} {...props} />;
             }
-            if (kind === "simple-sidebar") {
+            if (guestCrops.has(kind)) {
               return (
-                <div key={key} className="@container col-span-full">
+                <div key={key} className={paired ? "@container" : "@container col-span-full"}>
                   <T3ModCard kind={kind} mod={mod} featured {...props} />
                 </div>
               );

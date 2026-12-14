@@ -40,7 +40,8 @@ const desktop = vi.hoisted(() => ({
   save: vi.fn(async () => {}),
 }));
 vi.mock("electron", () => ({ dialog: desktop }));
-vi.mock("./ModCatalog.ts", () => ({ createModCatalog: () => desktop }));
+const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
+vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
 vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
 vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
@@ -534,9 +535,16 @@ it("exposes editor source status for supported editors and rejects unknown edito
   await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
 });
 
-it("advertises guest-preview-picker-v1 in hostCapabilities on status", async () => {
+it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
+  expect(catalogFactory).toHaveBeenCalledWith(
+    undefined,
+    expect.any(String),
+    undefined,
+    undefined,
+    expect.arrayContaining(["guest-preview-picker-v1"]),
+  );
   expect(status).toMatchObject({
     hostCapabilities: expect.arrayContaining(["guest-preview-picker-v1"]),
   });

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The team catalog delegates sign-in and requests to the installed GitHub CLI.
+import { T3_GUEST_PREVIEW_CAPABILITY } from "./T3GuestPreviewContract.ts";
 import { localModCatalog } from "./LocalModCatalog.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
@@ -105,19 +106,25 @@ export function createModCatalog(
   cacheRoot?: string,
   gitDir?: string,
   fetcher: typeof fetch = fetch,
+  hostCapabilities: readonly string[] = [],
 ) {
   const local = gitDir === undefined ? undefined : localModCatalog(gitDir);
   // The installed GitHub CLI is used only when a reviewer opts in. Everyone else reads the public repo anonymously.
   const privateMode = gh !== undefined || process.env[privateOptIn] === "1";
   const repo = privateMode ? privateRepo : publicRepo;
   const proposalOnly = !local && !privateMode;
+  // Older clients share the guest revision. A nested directory keeps host-only mods
+  // invisible to their path matcher, and a separate cache keeps downgrades safe.
+  const picker = proposalOnly && hostCapabilities.includes(T3_GUEST_PREVIEW_CAPABILITY);
   const root = proposalOnly ? publicDirectory : directory;
   const runGh = gh ?? run;
   const paths = new Map<string, string>();
   const cacheFile =
     gitDir === undefined
       ? proposalOnly
-        ? publicCacheName
+        ? picker
+          ? "community-t3-picker-v1.json"
+          : publicCacheName
         : cacheName
       : "reviewed-t3-" + NodeCrypto.createHash("sha256").update(gitDir).digest("hex") + ".json";
   async function fetchPublic(url: string, size = 2 * maxFile) {
@@ -322,7 +329,12 @@ export function createModCatalog(
     if (!cacheRoot) return [];
     try {
       const folder = await checkedDirectory(cacheRoot);
-      const items = await readJson(NodePath.join(folder, cacheFile), maxTotal + maxItems + 1);
+      const read = (name: string) => readJson(NodePath.join(folder, name), maxTotal + maxItems + 1);
+      // Keep the ordinary listings available offline until the first supported refresh.
+      const items = await read(cacheFile).catch((error: NodeJS.ErrnoException) => {
+        if (picker && error.code === "ENOENT") return read(publicCacheName);
+        throw error;
+      });
       if (!Array.isArray(items) || items.length > maxItems) return [];
       const mods = items.map(validate);
       if (new Set(mods.map(key)).size !== mods.length) return [];
@@ -373,7 +385,12 @@ export function createModCatalog(
         continue;
       const full = proposalOnly ? `${root}/${file.path}` : file.path;
       const match =
-        /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full);
+        /^(?:reviewed\/t3|community-mods\/t3)\/(?:([0-9a-f]{40})\/)?[\w.-]+\.json$/.exec(full) ??
+        (picker
+          ? /^community-mods\/t3\/([0-9a-f]{40})\/guest-preview-picker-v1\/[0-9a-f]{64}\.t3mod\.json$/.exec(
+              full,
+            )
+          : null);
       if (!match || !full.startsWith(`${root}/`) || (match[1] && match[1] !== t3Guest.revision))
         continue;
       (match[1] ? current : legacy).set(objectId(file.sha), file.size);
