@@ -1,8 +1,10 @@
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+
 import { render } from "../../../test/render";
-import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
+import { ProviderEnvironmentSection, ProviderRecoveryNotice } from "./ProviderInstanceCard";
 
 const savedSecret = {
   name: "FAKE_API_KEY",
@@ -172,5 +174,63 @@ describe("ProviderEnvironmentSection external settings writes", () => {
     // Another client deletes the variable. The row must not come back.
     await screen.rerender(<ProviderEnvironmentSection environment={[]} onChange={onChange} />);
     await expect.element(acknowledged).not.toBeInTheDocument();
+  });
+});
+
+const piProvider: ServerProvider = {
+  instanceId: ProviderInstanceId.make("pi"),
+  driver: ProviderDriverKind.make("pi"),
+  installed: true,
+  enabled: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-09-02T00:00:00.000Z",
+  models: [],
+  skills: [],
+  slashCommands: [],
+};
+
+describe("ProviderRecoveryNotice", () => {
+  it("guides a missing CLI and retries without installing anything", async () => {
+    const onRetry = vi.fn();
+    await using screen = await render(
+      <ProviderRecoveryNotice
+        provider={{ ...piProvider, installed: false, status: "error" }}
+        onRetry={onRetry}
+      />,
+    );
+    await expect.element(screen.getByText(/is not installed\. Install it yourself/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a signed-out provider to sign in manually", async () => {
+    await using screen = await render(
+      <ProviderRecoveryNotice
+        provider={{ ...piProvider, status: "warning", auth: { status: "unauthenticated" } }}
+        onRetry={vi.fn()}
+      />,
+    );
+    await expect.element(screen.getByText(/Nothing is signed in for you/)).toBeVisible();
+  });
+
+  it("points a failed health check at the binary path and disables Retry while running", async () => {
+    await using screen = await render(
+      <ProviderRecoveryNotice
+        provider={{ ...piProvider, status: "error" }}
+        onRetry={vi.fn()}
+        isRetrying
+      />,
+    );
+    await expect.element(screen.getByText(/Check the binary path/)).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
+
+  it("stays out of the way for a healthy provider", async () => {
+    await using screen = await render(
+      <ProviderRecoveryNotice provider={piProvider} onRetry={vi.fn()} />,
+    );
+    expect(screen.container.textContent).toBe("");
   });
 });

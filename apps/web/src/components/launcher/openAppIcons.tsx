@@ -15,8 +15,10 @@ import solidcraft from "./icons/hosted/solidcraft.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
 import svgedit from "./icons/hosted/svgedit.svg";
+import worldmonitor from "./icons/hosted/worldmonitor.svg";
 
 const artwork = new Map([
+  ["worldmonitor", worldmonitor],
   ["artcraft", artcraft],
   ["blender", blender],
   ["craft-launcher", craftLauncher],
