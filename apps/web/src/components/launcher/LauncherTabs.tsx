@@ -33,10 +33,10 @@ import {
   isLocalApp,
   setEditor,
   toggleDrawer,
-  toggleEditorChat,
   useLibrary,
 } from "./library";
 import { hasSource } from "./sourceClient";
+import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 
 const brand = "Agent Native";
@@ -91,12 +91,7 @@ export function LauncherTabs() {
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
   const drawer = panel === "mods";
-  function toggleChat() {
-    if (!current) return;
-    if (sideChat) return toggleEditorChat();
-    setEditor(current.id, true);
-    dispatchMenuAction("chat.new");
-  }
+  const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
     if ("appId" in app) {
       setEditor(null);
