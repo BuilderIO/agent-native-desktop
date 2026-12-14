@@ -472,3 +472,17 @@ it("retains a failed build for retry and a changed preview for fresh review", as
   await expect.element(button("Share mod")).toBeVisible();
   expect(state.savedPatch).toBe("additional edits");
 });
+
+it("drafts Needs You in the managed guest without installing an existing mod", async () => {
+  edition();
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await expect.element(screen.getByText("Draft with agent")).toBeVisible();
+  await button("Needs You").click();
+  await expect.element(button("Reopen mods")).toBeVisible();
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(
+    "/managed/app",
+    expect.stringContaining("Needs You inbox"),
+  );
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
