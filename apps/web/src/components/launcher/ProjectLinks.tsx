@@ -5,7 +5,6 @@ import { CodeXmlIcon, GlobeIcon } from "lucide-react";
 // Only link to publisher landing pages we can identify. Projects without one
 // use their own README, separate from the code browser.
 const websites = new Map([
-  ["t3", "https://t3.codes/"],
   ["excalidraw", "https://excalidraw.com/"],
   ["hyperframes", "https://hyperframes.studio/"],
   ["orca", "https://orca.dev/"],

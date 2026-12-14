@@ -1,4 +1,5 @@
 import "~/index.css";
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -56,6 +57,24 @@ it("retries the same editor after a failed first download without installing ext
     closeEditor(app.id);
     await removeEditor(app);
   }
+});
+
+it("links the unofficial T3 listing to the guest README and repository", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: /T3 View app/ }).click();
+  await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Project README" }))
+    .toHaveAttribute("href", t3Guest.source + "#readme");
+  await expect
+    .element(screen.getByRole("link", { name: "GitHub repository" }))
+    .toHaveAttribute("href", t3Guest.source);
 });
 
 it("mixes the six featured apps and opens Excalidraw as a website without claiming a download or mods", async () => {

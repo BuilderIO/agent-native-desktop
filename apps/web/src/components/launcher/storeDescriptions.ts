@@ -108,7 +108,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Excalidraw is an open-source whiteboard for sketching ideas together. Its hand-drawn style keeps early plans looking like drafts, so people can focus on the idea while it’s still easy to change. Use it for a workshop, a quick wireframe or a map of how a system works.",
   ),
   t3: msg(
-    "T3 brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This unofficial edition is based on the open-source T3 Code project.",
+    "T3 brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
   ),
   blender: msg(
     "Blender is a free, open-source studio for making 3D art, animated films and visual effects. Artists use it to build game characters, visualize buildings and show how products will look before they exist. You can take a scene from its first rough shapes to a finished image or movie in one app.",
