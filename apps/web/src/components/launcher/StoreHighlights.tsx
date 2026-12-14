@@ -915,6 +915,18 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
     msg("The posted mention gives the assistant the surrounding discussion for context."),
     msg("Review the suggested response before sharing it with the thread."),
   ],
+  "calendar-conflict-preview": [
+    msg("The preview checks your calendar only. Guests may still be busy."),
+    msg("Save the new time or undo the preview to keep the original."),
+  ],
+  "mail-unanswered-questions": [
+    msg("Select a question to highlight it in the original message."),
+    msg("Insert a starting point for your answer, then edit it or undo the insertion."),
+  ],
+  "merge-review-draft-tray": [
+    msg("Select a line number to jump to the change."),
+    msg("Discard a draft or undo the deletion without submitting your review."),
+  ],
   "calendar-focus-blocks": [
     msg("Suggestions use your availability to find an uninterrupted stretch of time."),
     msg("Adjust the time or close the editor to skip the suggestion."),

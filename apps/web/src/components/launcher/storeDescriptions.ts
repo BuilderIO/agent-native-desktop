@@ -146,6 +146,15 @@ const descriptions: Readonly<Record<string, string>> = {
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",
   ),
+  "calendar-conflict-preview": msg(
+    "Open an overlapping event to see what conflicts with it. Try another time on the week grid before changing the invitation.",
+  ),
+  "mail-unanswered-questions": msg(
+    "A checklist above your draft shows which questions from the message you’ve answered and which still need a reply.",
+  ),
+  "merge-review-draft-tray": msg(
+    "Open the tray to see your unsent comments grouped by file. Each draft shows the line of code it refers to.",
+  ),
   "calendar-focus-blocks": msg(
     "Ask Calendar for focus time and it looks for a two-hour opening in your schedule. Check the suggested time in the event editor before saving the block.",
   ),

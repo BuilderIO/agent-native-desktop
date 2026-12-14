@@ -238,7 +238,7 @@
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
-.mailShot {
+.modShot {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -247,6 +247,25 @@
   border-radius: 12px;
   background: linear-gradient(135deg, #ffe3ed, #ffcd98);
 }
-.mailShot[data-mod="mail-compose-dock"] {
+.modShot[data-mod="mail-compose-dock"] {
   background: linear-gradient(135deg, #deedff, #a3afff);
+}
+.modShot[data-mod="calendar-conflict-preview"] {
+  background: linear-gradient(135deg, #ffebdd, #ffafa7);
+}
+.modShot[data-mod="merge-review-draft-tray"] {
+  background: linear-gradient(135deg, #d7f7ea, #7ccac8);
+}
+.modShot[data-mod="mail-unanswered-questions"] {
+  background: linear-gradient(135deg, #eee7ff, #b6a8f9);
+}
+.modShot[data-inset] {
+  height: 8rem;
+  padding-bottom: 16px;
+}
+.modShot[data-inset] svg {
+  height: auto;
+  max-height: 7rem;
+  width: 100%;
+  border-radius: 6px;
 }
