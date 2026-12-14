@@ -1198,14 +1198,43 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");
   const binDir = NodePath.join(tmp.path, "bin");
-  const storeRoot = NodePath.join(tmp.path, "store");
+  const storeRoot = NodePath.join(tmp.path, "long-profile-".repeat(10), "store");
   await NodeFSP.mkdir(binDir, { recursive: true });
   const realGit = (await execFile("which", ["git"])).stdout.trim();
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await writeExe("git", `exec "${realGit}" "$@"`);
-  await writeExe("node", `echo "v22.24.0"`);
-  await writeExe("bun", `echo "1.4.5"`);
+  await writeExe(
+    "node",
+    `if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
+    /bin/mkdir -p "$4/assets"
+    /bin/cp index.html "$4/index.html"
+    /bin/cp src/components/panels/LinkedNarrationPanel.tsx "$4/assets/studio.js"`,
+  );
+  await writeExe(
+    "bun",
+    `if [ "$1" = "--version" ]; then echo 1.4.5; exit; fi
+    if [ "$1" = "install" ]; then
+      /bin/mkdir -p node_modules/vite/bin
+      : > node_modules/vite/bin/vite.js
+      exit
+    fi
+    exec "${process.execPath}" -e '
+      const fs = require("node:fs");
+      const tmp = require("node:os").tmpdir();
+      const assert = require("node:assert/strict");
+      assert.equal(fs.statSync(tmp).mode & 0o077, 0);
+      fs.writeFileSync(process.env.TEMP_LOG, tmp);
+      const dir = tmp + "/tsx-" + process.getuid();
+      fs.mkdirSync(dir, { recursive: true });
+      const socket = dir + "/" + process.pid + ".pipe";
+      const server = require("node:net").createServer();
+      server.listen(socket, () => {
+        assert(fs.statSync(socket).isSocket());
+        server.close();
+      });
+    '`,
+  );
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "package.json": `{"name":"hyperframes-monorepo"}\n`,
@@ -1227,7 +1256,7 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
     bunVersion: "1.4.5",
     entryMarker: "hyperframes",
     editableRoots: ["packages/studio/src/"],
-    workspacePrereqFilters: [],
+    workspacePrereqFilters: ["@hyperframes/core"],
   };
 
   const validStudioDiff = [
@@ -1270,26 +1299,11 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
     expect(validEditorPatch(spec, blocked)).toBe(false);
   }
 
+  const tempLog = NodePath.join(tmp.path, "prereq-temp");
   const makeEditions = () =>
     createEditorSourceEditions(storeRoot, {
       resolveSpec: (id) => (id === "hyperframes" ? spec : undefined),
-      env: { PATH: binDir },
-      buildCommand: async ({ workspace, distDir }) => {
-        await NodeFSP.mkdir(NodePath.join(distDir, "assets"), { recursive: true });
-        const html = await NodeFSP.readFile(
-          NodePath.join(workspace, "packages/studio/index.html"),
-          "utf8",
-        );
-        const panel = await NodeFSP.readFile(
-          NodePath.join(
-            workspace,
-            "packages/studio/src/components/panels/LinkedNarrationPanel.tsx",
-          ),
-          "utf8",
-        );
-        await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
-        await NodeFSP.writeFile(NodePath.join(distDir, "assets/studio.js"), panel);
-      },
+      env: { PATH: binDir, TEMP_LOG: tempLog },
     });
 
   let editions = makeEditions();
@@ -1306,6 +1320,8 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
 
   // Preview produces a verified separate frontend dist
   await editions.preview("hyperframes", patch);
+  const buildTemp = await NodeFSP.readFile(tempLog, "utf8");
+  await expect(NodeFSP.stat(buildTemp)).rejects.toMatchObject({ code: "ENOENT" });
   const previewDist = await editions.activeDist("hyperframes");
   expect(previewDist?.preview).toBe(true);
   expect(
