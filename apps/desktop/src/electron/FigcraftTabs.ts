@@ -8,7 +8,7 @@ type DocumentTab = {
 type Figcraft = {
   execute(command: "doc.list", params: object): Promise<DocumentTab[]>;
   execute(
-    command: "file.new" | "file.close" | "doc.switch",
+    command: "file.new" | "file.duplicate" | "file.close" | "doc.switch",
     params: { index?: number; name?: string },
   ): Promise<unknown>;
   uiInspect(): Promise<{
@@ -46,20 +46,26 @@ function installTabs(origin: string) {
       return;
     }
     let declined = false;
+    let closed = false;
     if (action === "new") {
       const names = new Set((await api.execute("doc.list", {})).map((tab) => tab.name));
       let name = "Untitled";
       for (let i = 2; names.has(name); i++) name = `Untitled ${i}`;
       if (enabled) await api.execute("file.new", { name });
-    } else if (action === "switch" || action === "close") {
+    } else if (action === "switch" || action === "duplicate" || action === "close") {
       // FigCraft addresses tabs by position. Re-resolve after any earlier close or reorder.
       const tab = (await api.execute("doc.list", {})).find((item) => item.id === id);
       if (tab && enabled) {
         const { index } = tab;
-        if (action === "switch") await api.execute("doc.switch", { index });
+        if (action === "duplicate") {
+          if (!tab.active) await api.execute("doc.switch", { index });
+          const active = (await api.execute("doc.list", {})).find((item) => item.active);
+          if (enabled && active?.id === id) await api.execute("file.duplicate", {});
+        } else if (action === "switch") await api.execute("doc.switch", { index });
         else {
           try {
             await api.execute("file.close", { index });
+            closed = true;
           } catch (error) {
             const open = (await api.execute("doc.list", {})).find((item) => item.id === id);
             if (!open?.dirty) throw error;
@@ -69,10 +75,17 @@ function installTabs(origin: string) {
         }
       }
     }
-    if (enabled && (declined || action === "new" || action === "switch")) {
+    if (
+      enabled &&
+      (declined || action === "duplicate" || action === "new" || action === "switch")
+    ) {
       document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
     }
     const [tabs, ui] = await Promise.all([api.execute("doc.list", {}), api.uiInspect()]);
+    if (enabled && closed && tabs.length === 0) {
+      window.parent.postMessage({ channel, closedLastDocument: true }, origin);
+      return;
+    }
     const editor =
       ui.home === false && ui.presenting === false && !ui.viewOnly && ui.presentTabs.length === 0;
     publish(
@@ -105,7 +118,8 @@ function installTabs(origin: string) {
     } else if (
       enabled &&
       (action === "new" ||
-        ((action === "switch" || action === "close") && Number.isSafeInteger(id)))
+        ((action === "switch" || action === "duplicate" || action === "close") &&
+          Number.isSafeInteger(id)))
     ) {
       enqueue(action, id);
     }

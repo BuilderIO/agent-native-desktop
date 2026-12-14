@@ -1,3 +1,4 @@
+import { closeEditor } from "./library";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge } from "./editorBridge";
 import { msg } from "gt-react";
@@ -6,7 +7,7 @@ import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
-type Command = { action: "new" } | { action: "switch" | "close"; id: number };
+type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
 type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
@@ -39,15 +40,23 @@ export function connectFigcraft(
   origin: string,
   publish: (session: FigcraftSession | null) => void,
   declined: () => void,
+  onEmpty: () => void,
 ) {
   const channel = "figcraft:tabs";
+  let closing = false;
   function send(command: Command | { action: "sync" | "off" }) {
+    if (command.action === "close") closing = true;
     if (command.action === "switch" || command.action === "new") guest.focus();
     guest.postMessage({ channel, ...command }, origin);
   }
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
       return;
+    if (closing && event.data.closedLastDocument === true) {
+      closing = false;
+      onEmpty();
+      return;
+    }
     const documents = readDocuments(event.data.documents);
     publish(documents ? { documents, send } : null);
     if (documents && event.data.declined === true) {
@@ -140,8 +149,8 @@ export function EditorFrame({
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
     if (!load || !guest || !local || !unified) return;
-    return connectFigcraft(window, guest, origin, publish, declined);
-  }, [load, local, origin, unified]);
+    return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
+  }, [load, local, origin, unified, editorId]);
 
   return (
     <div className="absolute inset-0 overflow-hidden">
