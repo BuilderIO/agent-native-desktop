@@ -445,10 +445,10 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
             <p className="leading-relaxed text-muted-foreground">
               {coldBuild
                 ? gt(
-                    "First build compiles from source and typically takes 2 to 5 minutes. Later edits rebuild in about 10 to 20 seconds. You can keep working and return here anytime.",
+                    "The first build compiles the app from source. You can keep working and return here anytime.",
                   )
                 : gt(
-                    "Rebuilding from your local cache (typically 10 to 20 seconds). You can keep working and return here anytime.",
+                    "Rebuilding from your local cache. You can keep working and return here anytime.",
                   )}
             </p>
           ) : null}
@@ -526,11 +526,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           <>
             {isRunningBuild ? null : <ModCode patch={reviewPatch} expanded />}
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {coldBuild
-                ? gt(
-                    "Preview builds and runs this code locally. First build typically takes 2 to 5 minutes; later edits take 10 to 20 seconds. Only build changes you trust.",
-                  )
-                : gt("Preview builds and runs this code locally. Only build changes you trust.")}
+              {gt("Preview builds and runs this code locally. Only build changes you trust.")}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button size="compact" className="flex-1" onClick={build}>

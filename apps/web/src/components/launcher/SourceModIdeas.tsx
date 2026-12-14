@@ -1,6 +1,7 @@
 import { msg, useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
+  AudioLinesIcon,
   BracesIcon,
   BrushIcon,
   CropIcon,
@@ -11,6 +12,7 @@ import {
   PictureInPicture2Icon,
   RefreshCwIcon,
   ScanLineIcon,
+  ScanTextIcon,
   TableIcon,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -69,6 +71,22 @@ const ideas = new Map(
         icon: CropIcon,
         instructions:
           "Add square, vertical story and wide banner previews to Export As. Give each its own crop and safe margins. I should be able to move the subject in just one preview, undo that move and export all three sizes without modifying the layered master.",
+      },
+    ],
+    pdfcraft: [
+      {
+        name: msg("Compare OCR"),
+        icon: ScanTextIcon,
+        instructions:
+          "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.",
+      },
+    ],
+    hyperframes: [
+      {
+        name: msg("Linked narration"),
+        icon: AudioLinesIcon,
+        instructions:
+          "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
       },
     ],
     excalidraw: [
