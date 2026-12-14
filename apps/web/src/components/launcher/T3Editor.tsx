@@ -599,7 +599,11 @@ export function T3Editor({
                           </div>
                         ) : null}
                         {!status.updatePending && (
-                          <SourceModIdeas appId="t3" onChoose={(idea) => void edit(idea)} />
+                          <SourceModIdeas
+                            appId="t3"
+                            appName={t3App.name}
+                            onChoose={(idea) => void edit(idea)}
+                          />
                         )}
                         <div className="divide-y divide-border/70">
                           {catalog.mods?.map((mod) => (

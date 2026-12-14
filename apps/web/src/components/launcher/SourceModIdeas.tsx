@@ -96,9 +96,11 @@ const ideas = new Map(
 
 export function SourceModIdeas({
   appId,
+  appName,
   onChoose,
 }: {
   appId: string;
+  appName: string;
   onChoose: (idea: { name: string; instructions: string }) => void;
 }) {
   const gt = useGT();
@@ -118,7 +120,8 @@ export function SourceModIdeas({
           onClick={() =>
             onChoose({
               name: m(name),
-              instructions: `Edit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
+              // Draft rows use the first line of the prompt as their title.
+              instructions: `${m(name)} · ${appName}\n\nEdit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
             })
           }
         >

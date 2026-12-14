@@ -484,5 +484,6 @@ it("drafts Needs You in the managed guest without installing an existing mod", a
     "/managed/app",
     expect.stringContaining("Needs You inbox"),
   );
+  expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe("Needs You · T3");
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
 });

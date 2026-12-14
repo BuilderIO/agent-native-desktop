@@ -298,21 +298,24 @@ it("suppresses Roll back and shows backup guidance when the previous saved editi
 });
 
 it.each([
-  ["figcraft", "Classic tools", "labeled toolbar"],
-  ["photocraft", "History wipe", "drag a divider"],
-  ["excalidraw", "Code window", "syntax colors"],
-])("drafts a scoped %s change without applying a patch", async (appId, label, content) => {
+  ["figcraft", "FigCraft", "Classic tools", "labeled toolbar"],
+  ["photocraft", "PhotoCraft", "History wipe", "drag a divider"],
+  ["excalidraw", "Excalidraw", "Code window", "syntax colors"],
+])("drafts a scoped %s change without applying a patch", async (appId, name, label, content) => {
   vi.clearAllMocks();
   const workspace = "/managed/" + appId;
   mocks.source.mockImplementation(async ({ action }) =>
     action === "editorPrepare" ? { workspace } : { prepared: false, patch: "" },
   );
-  await using screen = await render(<Surface visible appId={appId} onEditionChange={vi.fn()} />);
+  await using screen = await render(
+    <Surface visible appId={appId} name={name} onEditionChange={vi.fn()} />,
+  );
   await expect.element(button(label)).toBeVisible();
   await button(label).click();
   await vi.waitFor(() =>
     expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(workspace, expect.stringContaining(content)),
   );
+  expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe(`${label} · ${name}`);
   expect(mocks.editor).toHaveBeenCalledWith(appId, true, workspace);
   expect(mocks.source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "editorPreview" }),

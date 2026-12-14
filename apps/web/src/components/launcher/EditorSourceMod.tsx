@@ -460,7 +460,11 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
         !status.previewing &&
         !reviewPatch &&
         !isRunningBuild ? (
-          <SourceModIdeas appId={appId} onChoose={({ instructions }) => edit(instructions)} />
+          <SourceModIdeas
+            appId={appId}
+            appName={name}
+            onChoose={({ instructions }) => edit(instructions)}
+          />
         ) : null}
         {status?.updatePending && !status.previewing ? (
           <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
