@@ -177,12 +177,13 @@ function usePlanCopy(plan: OnboardingPlanId) {
 
 interface SimpleOnboardingPageProps {
   readonly environmentId: EnvironmentId;
+  readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
 type OnboardingStage = "plan" | "computer-use" | "account" | "apps";
 
-export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboardingPageProps) {
+export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
@@ -221,7 +222,8 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
   const completeAll = async () => {
     if (finishing) return;
     setFinishing(true);
-    await onDone(connectedPlan);
+    if (onExit) await onExit();
+    else await onDone(connectedPlan);
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
@@ -248,7 +250,16 @@ export function SimpleOnboardingPage({ environmentId, onDone }: SimpleOnboarding
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
-        {isElectron ? <WorkspacePageHeader electron /> : null}
+        {isElectron || onExit ? (
+          <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
+            {onExit ? (
+              <Button size="sm" variant="ghost-muted" onClick={onExit}>
+                <ArrowLeftIcon className="size-3.5" />
+                {gt("Settings")}
+              </Button>
+            ) : null}
+          </WorkspacePageHeader>
+        ) : null}
         <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
           <div
             className={cn(

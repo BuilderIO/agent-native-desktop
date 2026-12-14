@@ -52,7 +52,8 @@ export function OnboardingAccountStep({
       : result?.check === checkCount
         ? result.account
         : { status: "checking" };
-  const [signingIn, setSigningIn] = useState<"connect" | "switch" | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [switchState, setSwitchState] = useState<"idle" | "confirm" | "busy" | "failed">("idle");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the Dispatch partition's session, which lives outside React
   useEffect(() => {
@@ -67,19 +68,39 @@ export function OnboardingAccountStep({
     };
   }, [bridge, environmentId, checkCount]);
 
-  const signIn = () => setSigningIn(account.status === "signed-in" ? "switch" : "connect");
+  async function switchAccount() {
+    if (!bridge?.signOutAgentNativeAccount || !DISPATCH_ENTRY || switchState === "busy") return;
+    setSwitchState("busy");
+    const { profileId, url } = DISPATCH_ENTRY;
+    try {
+      // The logout response only confirms the POST. Verify the shared session before opening login.
+      const logout = await bridge.signOutAgentNativeAccount(environmentId, profileId, url);
+      if (logout.status === "signed-out") {
+        const next = await bridge.readAgentNativeAccount(environmentId, profileId, url);
+        if (next.status === "signed-out") {
+          setResult({ check: checkCount, account: next });
+          setSwitchState("idle");
+          setSigningIn(true);
+          return;
+        }
+        if (next.status === "signed-in") setResult({ check: checkCount, account: next });
+      }
+    } catch {
+      // A bridge failure must not open the previous account's Apps page.
+    }
+    setSwitchState("failed");
+  }
 
-  if (
-    ACCOUNT_SIGN_IN_ENTRY &&
-    (signingIn === "switch" || (signingIn === "connect" && account.status !== "signed-in"))
-  ) {
+  if (ACCOUNT_SIGN_IN_ENTRY && signingIn && account.status !== "signed-in") {
     const returnToSetup = () => {
-      setSigningIn(null);
+      setSigningIn(false);
       setCheckCount((count) => count + 1);
     };
     return (
       <OnboardingAppPane
         entry={ACCOUNT_SIGN_IN_ENTRY}
+        setupPath="/sign-in?return=/dispatch/apps"
+        backLabel={gt("Cancel sign-in")}
         environmentId={environmentId}
         onBack={returnToSetup}
         onAppNavigation={(path) => {
@@ -89,7 +110,7 @@ export function OnboardingAccountStep({
             path === "/dispatch/_agent-native/google/callback"
           ) {
             returnToSetup();
-          } else if (path === "/dispatch/apps" && signingIn === "connect") {
+          } else if (path === "/dispatch/apps") {
             // Password sign-in can return directly to Apps. Keep the guest until the account is confirmed.
             setCheckCount((count) => count + 1);
           }
@@ -102,6 +123,42 @@ export function OnboardingAccountStep({
     return (
       <div className="mt-7 flex justify-center" role="status" aria-label={gt("Checking account")}>
         <Spinner size="md" tone="muted" />
+      </div>
+    );
+  }
+
+  if (account.status === "signed-in" && switchState !== "idle") {
+    const busy = switchState === "busy";
+    return (
+      <div className="flex flex-col gap-3 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          <T>Switch Agent-Native accounts?</T>
+        </h1>
+        <p className="text-sm wrap-anywhere text-muted-foreground">
+          {gt(
+            "Sign out of {email} across Agent-Native apps on this desktop to use a different email.",
+            { email: account.email },
+          )}
+        </p>
+        {switchState === "failed" ? (
+          <p role="alert" className="text-sm text-destructive">
+            <T>Could not confirm sign-out. Try again.</T>
+          </p>
+        ) : null}
+        <Button size="lg" disabled={busy} onClick={() => void switchAccount()}>
+          {busy ? <Spinner size="sm" /> : null}
+          <T>Sign out and continue</T>
+        </Button>
+        <Button
+          variant="ghost-muted"
+          disabled={busy}
+          onClick={() => {
+            if (switchState === "failed") setCheckCount((count) => count + 1);
+            setSwitchState("idle");
+          }}
+        >
+          <T>Cancel</T>
+        </Button>
       </div>
     );
   }
@@ -120,9 +177,11 @@ export function OnboardingAccountStep({
           <Button size="lg" className="w-full" onClick={onContinue}>
             <T>Continue</T>
           </Button>
-          <Button size="sm" variant="ghost-muted" onClick={signIn}>
-            <T>Use a different account</T>
-          </Button>
+          {bridge?.signOutAgentNativeAccount ? (
+            <Button size="sm" variant="ghost-muted" onClick={() => setSwitchState("confirm")}>
+              <T>Use a different account</T>
+            </Button>
+          ) : null}
         </div>
       </div>
     );
@@ -138,7 +197,12 @@ export function OnboardingAccountStep({
           <T>Could not check your account.</T>
         </p>
       ) : null}
-      <Button size="lg" className="w-full" disabled={!DISPATCH_ENTRY} onClick={signIn}>
+      <Button
+        size="lg"
+        className="w-full"
+        disabled={!DISPATCH_ENTRY}
+        onClick={() => setSigningIn(true)}
+      >
         <T>Sign in or create account</T>
       </Button>
       <div className="mt-2 flex items-center justify-center gap-2">
