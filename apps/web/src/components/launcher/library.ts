@@ -129,6 +129,9 @@ export const designMods = [
 export function isAppTab(id: string) {
   return id === "hyperframes" || id === "plannotator" || id === "worldmonitor";
 }
+export function canOpenSourceEdition(app: ArtcraftApp) {
+  return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
+}
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor") return hasSource;
   if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
@@ -425,7 +428,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
     const managedSourceEdition =
-      !app.web && !appTab && hasSource && isSourceEditableEditor(app.id) && action === "open"
+      action === "open" && canOpenSourceEdition(app)
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     const result = guest
