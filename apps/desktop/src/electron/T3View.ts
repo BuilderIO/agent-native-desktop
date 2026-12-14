@@ -167,6 +167,13 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     dock(): void {
       if (!disposed && popup && !popup.isDestroyed()) popup.close();
     },
+    capture(owner: Electron.WebContents): Electron.WebContents | undefined {
+      if (disposed || popup || !guest || !embedded) return undefined;
+      const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
+      if (!window || embedded.window !== window || !guest.tab.isVisible(window)) return undefined;
+      const contents = guest.tab.view.webContents;
+      return contents.isDestroyed() ? undefined : contents;
+    },
     popOut(): void {
       if (!guest || disposed) return;
       if (!popup) {

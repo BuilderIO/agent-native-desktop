@@ -75,12 +75,14 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       channel === IpcChannels.LAUNCHER_SOURCE_CHANNEL
         ? (payload as { action?: string; rect?: unknown })
         : undefined;
-    const cleanup =
-      operation?.action === "close" || (operation?.action === "bounds" && operation.rect === null);
+    const allowedWithoutLauncher =
+      operation?.action === "close" ||
+      operation?.action === "captureView" ||
+      (operation?.action === "bounds" && operation.rect === null);
     if (
       operation?.action === "shortcutPreference" ||
       (operation?.action === "shortcut" && !t3ShortcutSupported) ||
-      (!cleanup && !launcherEnabled())
+      (!allowedWithoutLauncher && !launcherEnabled())
     )
       return Promise.reject(new Error("Enable App launcher in Labs."));
     return ipcRenderer.invoke(channel, payload);
@@ -198,6 +200,7 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  captureAppView: (request) => ipcRenderer.invoke(IpcChannels.CAPTURE_APP_VIEW_CHANNEL, request),
   smokeAppUrlOverrides: ipcRenderer.sendSync(
     IpcChannels.GET_SMOKE_APP_URL_OVERRIDES_CHANNEL,
   ) as Record<string, string>,
