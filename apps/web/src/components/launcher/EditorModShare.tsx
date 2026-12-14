@@ -1,7 +1,8 @@
 import { mergeModPrivacy, scanModText, scanPatchPrivacy } from "@t3tools/shared/modPrivacy";
 import { useGT } from "gt-react";
-import { FileDownIcon, ShareIcon } from "lucide-react";
+import { FileDownIcon, ShareIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
@@ -13,26 +14,32 @@ import {
   type Draft,
 } from "../customApps/ModTransfer";
 import { formatLauncherError } from "./launcherError";
+import { ModListingDraft } from "./ModListingDraft";
 import { source } from "./sourceClient";
+import { EMPTY_LISTING, type ModListing } from "./submitListing";
 import { ModCode } from "./T3ModCard";
+import { teamErrorMessage, toTeamListing } from "./TeamMods";
 
 type Share = { patch: string; base: string };
 
 /**
- * Saves the last kept change of a managed editor as a mod file. The patch comes from the
+ * Saves or shares the last kept change of a managed editor as a mod. The patch comes from the
  * desktop app and is never the live draft. Nothing leaves this computer until the person
- * saves the file and sends it themselves.
+ * explicitly saves a file or shares it with their Builder team.
  */
 export function EditorModShare({
   appId,
   appName,
   disabled,
+  onTeamShared,
 }: {
   appId: string;
   appName: string;
   disabled: boolean;
+  onTeamShared?: () => void;
 }) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   const [share, setShare] = useState<Share | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -40,6 +47,8 @@ export function EditorModShare({
   const [name, setName] = useState("");
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [consented, setConsented] = useState(false);
+  const [teamMode, setTeamMode] = useState(false);
+  const [teamListing, setTeamListing] = useState<ModListing>(EMPTY_LISTING);
   const details = toDescription(draft);
   const patchPrivacy = share ? scanPatchPrivacy(share.patch) : null;
   const privacy = patchPrivacy
@@ -61,6 +70,7 @@ export function EditorModShare({
     setBusy(true);
     setFailed(false);
     setMessage("");
+    setTeamMode(false);
     try {
       const reply = await source({ action: "editorShare", id: appId });
       if (reply.share) setShare(reply.share);
@@ -72,8 +82,24 @@ export function EditorModShare({
     setBusy(false);
   }
 
+  function buildPackage(current: Share) {
+    if (!details) return undefined;
+    return {
+      ...details,
+      name: name.trim(),
+      instructions: details.intent,
+      patch: current.patch,
+      version: 1 as const,
+      base: current.base,
+      app: appId,
+      sharedAt: new Date().toISOString(),
+    };
+  }
+
   async function save() {
     if (!share || !canSave || !consented || !details) return;
+    const pkg = buildPackage(share);
+    if (!pkg) return;
     setBusy(true);
     setFailed(false);
     setMessage("");
@@ -81,25 +107,77 @@ export function EditorModShare({
       await source({
         action: "editorExport",
         id: appId,
-        mod: {
-          ...details,
-          name: name.trim(),
-          instructions: details.intent,
-          patch: share.patch,
-          version: 1,
-          base: share.base,
-          app: appId,
-          sharedAt: new Date().toISOString(),
-        },
+        mod: pkg,
       });
       setShare(null);
       setName("");
       setDraft(EMPTY_DRAFT);
       setConsented(false);
+      setTeamMode(false);
       setMessage(gt("Mod file saved. Send it to someone you trust."));
     } catch (error) {
       setFailed(true);
       setMessage(formatLauncherError(error, gt("Could not save the mod file. Try again.")));
+    }
+    setBusy(false);
+  }
+
+  function openTeamShare() {
+    if (!share || !canSave) return;
+    setFailed(false);
+    setMessage("");
+    setTeamListing({
+      ...EMPTY_LISTING,
+      title: name.trim(),
+      summary: draft.intent.trim().slice(0, 200),
+    });
+    setConsented(false);
+    setTeamMode(true);
+  }
+
+  async function shareWithTeam() {
+    if (!share || !canSave || !consented || !details) return;
+    const pkg = buildPackage(share);
+    if (!pkg) return;
+    const listing = toTeamListing(teamListing);
+    if (!listing.title || !listing.summary) {
+      setFailed(true);
+      setMessage(gt("Add a title and a short description before sharing with the team."));
+      return;
+    }
+    setBusy(true);
+    setFailed(false);
+    setMessage("");
+    try {
+      const result = await source({
+        action: "teamSubmit",
+        id: appId,
+        ...(environmentId ? { teamEnv: environmentId } : {}),
+        mod: pkg,
+        listing,
+      });
+      const submitted = result.team?.available ? result.team.submitted : undefined;
+      if (!submitted) {
+        setFailed(true);
+        setMessage(gt("Could not share this mod. Try again."));
+        setBusy(false);
+        return;
+      }
+      setShare(null);
+      setName("");
+      setDraft(EMPTY_DRAFT);
+      setConsented(false);
+      setTeamMode(false);
+      setTeamListing(EMPTY_LISTING);
+      onTeamShared?.();
+      setMessage(
+        submitted.revision > 1
+          ? gt("Shared version {revision} with the team", { revision: submitted.revision })
+          : gt("Shared with the team"),
+      );
+    } catch (error) {
+      setFailed(true);
+      setMessage(teamErrorMessage(error, gt("Could not share this mod. Try again."), gt));
     }
     setBusy(false);
   }
@@ -167,24 +245,73 @@ export function EditorModShare({
           {message}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button size="compact" className="flex-1" disabled={!canSave || !consented} onClick={save}>
-          <FileDownIcon />
-          {gt("Save mod file")}
-        </Button>
-        <Button
-          size="compact"
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            setShare(null);
-            setMessage("");
-            setConsented(false);
-          }}
-        >
-          {gt("Cancel")}
-        </Button>
-      </div>
+      {teamMode ? (
+        <div className="space-y-2">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {gt(
+              "Team mods go straight to your Builder teammates. They are not reviewed for the public Mod Store.",
+            )}
+          </p>
+          <ModListingDraft
+            patch={share.patch}
+            value={teamListing}
+            onChange={(next) => {
+              setTeamListing(next);
+              setConsented(false);
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="compact"
+              className="flex-1"
+              disabled={
+                !canSave || !consented || !teamListing.title.trim() || !teamListing.summary.trim()
+              }
+              onClick={() => void shareWithTeam()}
+            >
+              <UsersIcon />
+              {gt("Share with team")}
+            </Button>
+            <Button
+              size="compact"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setTeamMode(false)}
+            >
+              {gt("Back")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="compact"
+            className="flex-1"
+            disabled={!canSave || !consented}
+            onClick={save}
+          >
+            <FileDownIcon />
+            {gt("Save mod file")}
+          </Button>
+          <Button size="compact" variant="outline" disabled={!canSave} onClick={openTeamShare}>
+            <UsersIcon />
+            {gt("Share with team")}
+          </Button>
+          <Button
+            size="compact"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setShare(null);
+              setMessage("");
+              setConsented(false);
+              setTeamMode(false);
+            }}
+          >
+            {gt("Cancel")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

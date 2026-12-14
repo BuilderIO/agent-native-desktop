@@ -1673,3 +1673,179 @@ it("retains both reviewed editor listings over saved changes and protects an uns
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
 });
+
+it("reports exact base on clean, kept, and stale editions and preserves drafts across Squoosh author-to-recipient lifecycle", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-team-base-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const npmDir = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(npmDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "node"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+-v) echo v22.24.0 ;;
+*/npm-cli.js) echo installed > installed ;;
+node_modules/rollup/dist/bin/rollup)
+  mkdir -p .tmp/build/static/c
+  cp src/client/lazy-app/Compress/index.tsx .tmp/build/static/squoosh.js
+  echo '<title>Squoosh</title><script src="squoosh.js"></script>' > .tmp/build/static/index.html ;;
+*) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const rev1 = await makeFixtureRepo(upstreamDir, {
+    "package.json": '{"name":"squoosh"}\n',
+    "rollup.config.js": "export default {};\n",
+    ".gitignore": ".tmp/\nnode_modules/\n",
+    "src/client/lazy-app/Compress/index.tsx": 'export const LABEL = "Stock Squoosh";\n',
+    "src/shared/prerendered-app/Intro/index.tsx": 'export const INTRO = "Stock";\n',
+  });
+
+  let currentRev = rev1;
+  let currentVersion = "2.0.0-test1";
+  const resolveSpec = (id: string): EditorSourceSpec | undefined =>
+    id === "squoosh"
+      ? {
+          kind: "node-rollup",
+          id: "squoosh",
+          name: "Squoosh",
+          source: upstreamDir,
+          version: currentVersion,
+          revision: currentRev,
+          webDir: ".",
+          nodeMajor: 22,
+          entryMarker: "squoosh",
+          editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
+        }
+      : undefined;
+
+  const makeStore = (storeDir: string) =>
+    createEditorSourceEditions(storeDir, {
+      resolveSpec,
+      basePatchesDir: () => patchesDir,
+      env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+    });
+
+  // Author A: clean -> kept edition -> exact base + shareDiff (ignoring unsaved drafts).
+  const authorStore = NodePath.join(tmp.path, "author");
+  const author = makeStore(authorStore);
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+
+  await author.ensureTools("squoosh", async () => true);
+  const authorCwd = await author.prepare("squoosh");
+  const authorFile = NodePath.join(authorCwd, "src/client/lazy-app/Compress/index.tsx");
+  await NodeFSP.writeFile(authorFile, 'export const LABEL = "Team Compact Squoosh";\n');
+  const reviewed = await author.diff("squoosh");
+  expect(reviewed).toContain("Team Compact Squoosh");
+  await author.preview("squoosh", reviewed);
+  await author.save("squoosh");
+
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: true,
+  });
+  const shared = await author.shareDiff("squoosh");
+  expect(shared).toBeDefined();
+  expect(shared?.base).toBe(rev1);
+  expect(shared?.patch).toContain("Team Compact Squoosh");
+
+  // Unsaved draft after keeping does NOT change shareDiff (only the kept edition is shared).
+  await NodeFSP.writeFile(authorFile, 'export const LABEL = "Unsaved Author Draft";\n');
+  const sharedWhileDirty = await author.shareDiff("squoosh");
+  expect(sharedWhileDirty).toEqual(shared);
+
+  // If upstream advances while author still has the kept rev1 edition, base() reports rev1 with matchesSpec: false.
+  currentRev = "b".repeat(40);
+  currentVersion = "2.0.0-test2";
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: "b".repeat(40),
+    matchesSpec: false,
+    hasSavedEdition: true,
+  });
+  expect(await author.shareDiff("squoosh")).toBeUndefined();
+
+  // Restore rev1 for Recipient B flow.
+  currentRev = rev1;
+  currentVersion = "2.0.0-test1";
+
+  // Recipient B: dirty unsaved draft is preserved fail-closed with the specific draft error.
+  const recipientStore = NodePath.join(tmp.path, "recipient");
+  const recipient = makeStore(recipientStore);
+  expect(await recipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+
+  await recipient.ensureTools("squoosh", async () => true);
+  const recipientCwd = await recipient.prepare("squoosh");
+  const recipientFile = NodePath.join(recipientCwd, "src/client/lazy-app/Compress/index.tsx");
+  const stockContent = await NodeFSP.readFile(recipientFile, "utf8");
+  const draftContent = 'export const LABEL = "Recipient Local Work";\n';
+  await NodeFSP.writeFile(recipientFile, draftContent);
+
+  await expect(recipient.stageImported("squoosh", shared!.patch, shared!.base)).rejects.toThrow(
+    "Discard or keep your Squoosh draft",
+  );
+  expect(await NodeFSP.readFile(recipientFile, "utf8")).toBe(draftContent);
+
+  // Wrong target base is refused.
+  await NodeFSP.writeFile(recipientFile, stockContent);
+  await expect(recipient.stageImported("squoosh", shared!.patch, "f".repeat(40))).rejects.toThrow(
+    "targets another version of Squoosh",
+  );
+
+  // Clean Recipient B stages team mod, previews, keeps, survives cold restart, and rolls back cleanly.
+  const staged = await recipient.stageImported("squoosh", shared!.patch, shared!.base);
+  expect(staged).toContain("Team Compact Squoosh");
+  await recipient.preview("squoosh", staged);
+  await recipient.save("squoosh");
+
+  // Cold restart on recipient store preserves the kept edition and exact base.
+  const coldRecipient = makeStore(recipientStore);
+  expect(await coldRecipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: true,
+  });
+  const activeDist = (await coldRecipient.activeDist("squoosh"))!;
+  expect(await NodeFSP.readFile(NodePath.join(activeDist.dir, "squoosh.js"), "utf8")).toContain(
+    "Team Compact Squoosh",
+  );
+
+  // Remove / rollback restores stock cleanly.
+  const rolledBack = await coldRecipient.rollback("squoosh");
+  expect(rolledBack.saved).toBe(false);
+  expect(await coldRecipient.activeDist("squoosh")).toBeUndefined();
+  expect(await NodeFSP.readFile(recipientFile, "utf8")).toBe(stockContent);
+  expect(await coldRecipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+});

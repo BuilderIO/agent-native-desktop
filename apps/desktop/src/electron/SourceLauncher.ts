@@ -13,7 +13,11 @@ import {
   editorSourceById,
   editorSourceSpecs,
 } from "@agent-native/shell/editorSources";
-import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
+import {
+  createEditorSourceEditions,
+  type EditorSetupPlan,
+  type EditorSourceEditionsOptions,
+} from "./EditorSourceEditions.ts";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
@@ -30,7 +34,11 @@ import {
   type TeamListing,
   type TeamModService,
 } from "./TeamModClient.ts";
-import type { SourceModAppId, SourceModPackage } from "./SourceModPackage.ts";
+import {
+  validateSourceModPackage,
+  type SourceModAppId,
+  type SourceModPackage,
+} from "./SourceModPackage.ts";
 import { createEditorModFile } from "./EditorModFile.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from "./T3Shortcut.ts";
@@ -309,6 +317,7 @@ export function createSourceLauncher(
   },
   ensurePackage?: (id: string) => Promise<{ version: string }>,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
+  editorEditionsOptions?: EditorSourceEditionsOptions,
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const review = createPlannotator(NodePath.join(root, "plannotator"));
@@ -316,6 +325,7 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
+    ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
@@ -568,8 +578,11 @@ export function createSourceLauncher(
     if (!service) return { team: { available: false as const } };
     const app = input.id as SourceModAppId;
     const editor = app !== "t3";
+    if (editor && !editorEditions.supported(app)) {
+      throw new Error("Source editing is not available for this editor.");
+    }
     if (action === "teamList") {
-      const appBase = editor ? input.base : base;
+      const appBase = editor ? (await editorEditions.base(app)).base : base;
       if (!appBase) return { team: { available: true as const, preview, items: [] } };
       const items = await service.list({ app, base: appBase });
       return { team: { available: true as const, preview, items } };
@@ -581,14 +594,20 @@ export function createSourceLauncher(
     if (action === "teamSubmit") {
       const item = input.mod as { patch?: string; base?: string } | undefined;
       if (!editor) requireMod(item);
+      else validateSourceModPackage(item, { expectedApp: app });
+      const editorBase = editor ? await editorEditions.base(app) : undefined;
       const saved = editor ? await editorEditions.shareDiff(app) : await editions.shareDiff();
       const savedPatch = typeof saved === "string" ? saved : saved?.patch;
       if (
         !item ||
         !savedPatch ||
         item.patch !== savedPatch ||
-        (editor ? (saved as { base: string }).base : base) !== item.base ||
-        (!editor && (await editions.status()).updatePending)
+        (editor
+          ? !editorBase?.hasSavedEdition ||
+            !editorBase.matchesSpec ||
+            (saved as { base: string }).base !== editorBase.base ||
+            item.base !== editorBase.base
+          : base !== item.base || (await editions.status()).updatePending)
       )
         throw new Error("The saved mod changed. Open Share mod again.");
       // The service chains revisions by package id and refuses another author's id. Reuse the id of
@@ -1006,8 +1025,16 @@ export function createSourceLauncher(
         case "editorStageTeam": {
           const service = teamFor(teamEnv).service;
           if (!service) throw new Error("Team mods are not available.");
-          const { package: pkg } = await service.get(teamKey ?? "");
-          if (pkg.app !== id) throw new Error("This mod targets another editor.");
+          const editorBase = await editorEditions.base(id);
+          const key = teamKey ?? "";
+          const current = await service.list({
+            app: id as SourceModAppId,
+            base: editorBase.base,
+          });
+          if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+          const { package: pkg } = await service.get(key);
+          validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
+          if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;

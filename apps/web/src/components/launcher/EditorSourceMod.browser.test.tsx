@@ -466,3 +466,132 @@ it("imports a mod file into review and shows why a refused file failed", async (
   await expect.element(button("Build preview")).toBeVisible();
   void screen;
 });
+
+it("shares a saved Squoosh edition with the team and stages a team mod with author, version, intent, and checks", async () => {
+  vi.clearAllMocks();
+  const squooshPatch = [
+    "diff --git a/src/client/lazy-app/Compress/index.tsx b/src/client/lazy-app/Compress/index.tsx",
+    "--- a/src/client/lazy-app/Compress/index.tsx",
+    "+++ b/src/client/lazy-app/Compress/index.tsx",
+    "@@ -1 +1 @@",
+    '-export const LABEL = "Stock";',
+    '+export const LABEL = "Compact";',
+    "",
+  ].join("\n");
+  const entryKey = "a".repeat(64);
+  let sharedEntry: Record<string, unknown> | null = null;
+  let stageRefuse = false;
+
+  mocks.source.mockImplementation(async (request) => {
+    switch (request.action) {
+      case "editorStatus":
+        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
+      case "editorShare":
+        return { share: { patch: squooshPatch, base: "b".repeat(40) } };
+      case "teamSubmit":
+        sharedEntry = {
+          key: entryKey,
+          id: "compact-squoosh",
+          revision: 2,
+          app: "squoosh",
+          base: "b".repeat(40),
+          author: { email: "alice@builder.io", name: "Alice" },
+          isAuthor: true,
+          listing: request.listing,
+          packageSummary: { name: "Compact Squoosh", intent: "Shorter compress label." },
+          visibleAt: "2026-12-14T22:00:00.000Z",
+        };
+        return {
+          team: {
+            available: true,
+            preview: false,
+            submitted: {
+              key: entryKey,
+              id: "compact-squoosh",
+              revision: 2,
+              visibleAt: "now",
+              warnings: [],
+            },
+          },
+        };
+      case "teamList":
+        return {
+          team: {
+            available: true,
+            preview: false,
+            items: sharedEntry ? [sharedEntry] : [],
+          },
+        };
+      case "editorStageTeam":
+        if (stageRefuse) {
+          throw new Error(
+            "Discard or keep your Squoosh draft and clear staged changes before continuing.",
+          );
+        }
+        return {
+          item: {
+            name: "Compact Squoosh",
+            app: "squoosh",
+            intent: "Shorter compress label.",
+            goal: "Fit the compress controls cleanly in narrow panes.",
+            acceptanceChecks: ["Compress header shows Compact"],
+          },
+          patch: squooshPatch,
+          source: "team",
+        };
+      case "editorReview":
+        return { patch: squooshPatch };
+      default:
+        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
+    }
+  });
+
+  await using screen = await render(
+    <Surface appId="squoosh" name="Squoosh" visible onEditionChange={vi.fn()} />,
+  );
+
+  // Author shares saved Squoosh mod with the team.
+  await button("Share mod").click();
+  await page.getByPlaceholder("Bigger toolbar").fill("Compact Squoosh");
+  await page.getByLabelText("What does this mod do?").fill("Shorter compress label.");
+  await button("Share with team").click();
+  await page.getByRole("checkbox").click();
+  await button("Share with team").click();
+
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "teamSubmit",
+        id: "squoosh",
+        mod: expect.objectContaining({
+          app: "squoosh",
+          base: "b".repeat(40),
+          patch: squooshPatch,
+          name: "Compact Squoosh",
+        }),
+      }),
+    ),
+  );
+  await expect.element(page.getByText("Shared version 2 with the team")).toBeVisible();
+
+  // Team list shows the shared Squoosh card; a dirty recipient draft fails closed with inline alert.
+  await expect.element(page.getByText("Alice - version 2")).toBeVisible();
+  stageRefuse = true;
+  await page.getByRole("button", { name: "Open Compact Squoosh" }).click();
+  await expect.element(page.getByText(/Discard or keep your Squoosh draft/)).toBeVisible();
+
+  // Clean stage enters review with TeamSourceLine (unreviewed), intent, goal, and acceptance checks.
+  stageRefuse = false;
+  await page.getByRole("button", { name: "Open Compact Squoosh" }).click();
+  await expect
+    .element(page.getByText("Shared by Alice, version 2. Not reviewed for the public Mod Store."))
+    .toBeVisible();
+  await expect.element(page.getByText("Shorter compress label.")).toBeVisible();
+  await page.getByText("Notes for an agent").click();
+  await expect
+    .element(page.getByText("Fit the compress controls cleanly in narrow panes."))
+    .toBeVisible();
+  await expect.element(page.getByText("Compress header shows Compact")).toBeVisible();
+  await expect.element(button("Build preview")).toBeVisible();
+  void screen;
+});

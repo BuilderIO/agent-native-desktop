@@ -12,15 +12,17 @@ import {
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
+import { TeamBrowse, TeamSourceLine } from "./TeamMods";
 import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
 import { modDetails } from "./modDetails";
-import { source, type SourceStatus } from "./sourceClient";
+import { source, type SourceStatus, type TeamEntry } from "./sourceClient";
 import { EditorModShare } from "./EditorModShare";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
@@ -45,6 +47,8 @@ type SessionState = {
   reviewPatch: string | null;
   /** What a file-imported mod says it is for; shown only while its patch is the one under review. */
   importReview: { patch: string; name: string; details: IntentDetails | undefined } | null;
+  /** Who shared the team mod currently staged for review, so it never reads as a file or as reviewed. */
+  teamSource: { patch: string; by: string; revision: number } | null;
   previewPatch: string;
   busy: string;
   busyKind: "prepare" | "build" | "upgrade" | "other" | null;
@@ -57,6 +61,7 @@ const emptyState: SessionState = {
   status: null,
   reviewPatch: null,
   importReview: null,
+  teamSource: null,
   previewPatch: "",
   busy: "",
   busyKind: null,
@@ -111,12 +116,14 @@ export function EditorSourceMod(props: Props) {
 
 function SourceSession({ appId, name, version, visible, pendingSwitch, onEditionChange }: Props) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   const chat = useSourceChat(true);
   const state = useSyncExternalStore(
     (cb) => subscribeSession(appId, cb),
     () => readSession(appId),
   );
   const [now, setNow] = useState(() => Date.now());
+  const [teamRefresh, setTeamRefresh] = useState(0);
   const target = useSyncExternalStore(subscribeEmpty, () =>
     visible ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`) : null,
   );
@@ -174,7 +181,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
 
   if (!target) return null;
 
-  const { status, reviewPatch, importReview, busy, busyKind, error, note } = state;
+  const { status, reviewPatch, importReview, teamSource, busy, busyKind, error, note } = state;
   const coldBuild = status?.coldBuild !== false;
   const working = Boolean(
     status?.prepared ||
@@ -291,6 +298,8 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
         updateSession(appId, {
           status: { ...readSession(appId).status, prepared: true },
           reviewPatch: reply.patch ?? null,
+          importReview: null,
+          teamSource: null,
         });
       },
       gt("Could not load the patch. Review any existing edits before trying again."),
@@ -332,11 +341,41 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           importReview: reply.patch
             ? { patch: reply.patch, name: reply.item.name, details: modDetails(reply.item) }
             : null,
+          teamSource: null,
           note: gt("Imported from a file. The team has not reviewed it."),
         });
       },
       gt("Could not read that mod file. Choose a file made for {name}.", { name }),
     );
+  }
+
+  async function installTeam(entry: TeamEntry) {
+    const current = readSession(appId);
+    if (current.busy || current.status?.updatePending) return;
+    const reply = await source({
+      action: "editorStageTeam",
+      id: appId,
+      teamKey: entry.key,
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    });
+    if (setupInterrupted(reply)) return;
+    if (!reply.item || !reply.patch) throw new Error("not-found");
+    updateSession(appId, {
+      status: { ...readSession(appId).status, prepared: true },
+      reviewPatch: reply.patch,
+      importReview: {
+        patch: reply.patch,
+        name: reply.item.name,
+        details: modDetails(reply.item),
+      },
+      teamSource: {
+        patch: reply.patch,
+        by: entry.author.name || entry.author.email,
+        revision: entry.revision,
+      },
+      error: "",
+      note: "",
+    });
   }
 
   function build() {
@@ -431,6 +470,8 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
         updateSession(appId, {
           status: reply,
           reviewPatch: null,
+          importReview: null,
+          teamSource: null,
           previewPatch: "",
           note: action === "editorSave" ? gt("Saved version") : "",
         });
@@ -575,6 +616,9 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
 
         {reviewPatch ? (
           <>
+            {teamSource?.patch === reviewPatch ? (
+              <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
+            ) : null}
             {importReview?.patch === reviewPatch ? (
               <div className="space-y-2">
                 <p className="text-sm font-medium">{importReview.name}</p>
@@ -695,11 +739,26 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
             ) : null}
             {status?.saved && !status.updatePending ? (
               <div className="w-full">
-                <EditorModShare appId={appId} appName={name} disabled={!!busy} />
+                <EditorModShare
+                  appId={appId}
+                  appName={name}
+                  disabled={!!busy}
+                  onTeamShared={() => setTeamRefresh((count) => count + 1)}
+                />
               </div>
             ) : null}
           </div>
         )}
+        {status && !status.previewing && !reviewPatch && !isRunningBuild ? (
+          <div className="border-t pt-3">
+            <TeamBrowse
+              appId={appId}
+              disabled={!!busy || !!status.updatePending}
+              refreshKey={teamRefresh}
+              onInstall={installTeam}
+            />
+          </div>
+        ) : null}
       </fieldset>
     </section>,
     target,

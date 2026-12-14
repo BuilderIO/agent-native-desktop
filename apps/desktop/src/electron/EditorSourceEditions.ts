@@ -77,6 +77,13 @@ export interface EditorBuildSummary {
   readonly message?: string;
 }
 
+export interface EditorBaseInfo {
+  readonly base: string;
+  readonly specRevision: string;
+  readonly matchesSpec: boolean;
+  readonly hasSavedEdition: boolean;
+}
+
 export interface EditorSourceStatus {
   readonly prepared: boolean;
   readonly hasReviewedPatch?: boolean;
@@ -1287,6 +1294,29 @@ export function createEditorSourceEditions(
       return active.patch(await active.savedTree(state.saved), draft);
     }
 
+    // Authoritative base revision for team/file mod operations: uses the existing
+    // checkout's revision when prepared (including an existing kept edition), or
+    // the shipped spec revision when clean/unprepared.
+    async function baseInfo(): Promise<EditorBaseInfo> {
+      const state = await read();
+      if (!state) {
+        return {
+          base: spec.revision,
+          specRevision: spec.revision,
+          matchesSpec: true,
+          hasSavedEdition: false,
+        };
+      }
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      const activeBase = state.active.revision;
+      return {
+        base: activeBase,
+        specRevision: spec.revision,
+        matchesSpec: activeBase === spec.revision && state.active.basePatchDigest === base.digest,
+        hasSavedEdition: !!state.saved,
+      };
+    }
+
     // The saved edition's own patch, never the live draft. It is only shareable while the
     // checkout still sits on the source revision this app version ships.
     async function shareDiff() {
@@ -1323,8 +1353,11 @@ export function createEditorSourceEditions(
       if (state.saved || state.preview) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
+      const repo = checkout(state.active);
+      // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
+      await repo.assertClean();
       try {
-        return await checkout(state.active).stageReviewedPatch(state, text);
+        return await repo.stageReviewedPatch(state, text);
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
@@ -1762,6 +1795,7 @@ export function createEditorSourceEditions(
       stageReviewed,
       hasReviewedPatch: async () => Boolean(await reviewedPatchFor(await read())),
       diff,
+      baseInfo,
       shareDiff,
       stageImported,
       preview,
@@ -1823,6 +1857,7 @@ export function createEditorSourceEditions(
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
     diff: (id: string, expectedWorkspace?: string) =>
       serial(id, () => appManager(id).diff(expectedWorkspace)),
+    base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
     stageImported: (id: string, text: string, base: string) =>
       serial(id, () => appManager(id).stageImported(text, base)),
