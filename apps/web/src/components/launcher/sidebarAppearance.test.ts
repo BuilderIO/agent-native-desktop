@@ -21,3 +21,11 @@ it("keeps style overrides separate from the connection", () => {
     override: true,
   });
 });
+it("switches within one provider and respects a pinned appearance", () => {
+  const styles = ["anthropic/claude-sonnet-5", "openai/gpt-5", "gemini-3"].map(
+    (model) => sidebarAppearance("auto", "pi", undefined, model).appearance,
+  );
+  expect(styles).toEqual(["claude", "chatgpt", null]);
+  expect(sidebarAppearance("native", "pi", undefined, "openai/gpt-5").appearance).toBeNull();
+  expect(sidebarAppearance("claude", "pi", undefined, "gpt-5").override).toBe(true);
+});

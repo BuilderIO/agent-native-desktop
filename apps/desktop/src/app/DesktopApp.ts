@@ -39,6 +39,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
+import * as DesktopRemoteHandoff from "../handoff/DesktopRemoteHandoff.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
@@ -194,12 +195,18 @@ const startLocalBackend = Effect.gen(function* () {
 
   const settings = yield* desktopSettings.get;
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
-  const servePackage = ElectronProtocol.launcherEnabled
+  const launcherInstall = ElectronProtocol.launcherEnabled
     ? yield* installLauncherPackages(
         environment.path.join(environment.stateDir, "launcher-packages"),
         ElectronProtocol.getDesktopOrigin(environment.isDevelopment),
       )
     : undefined;
+  const servePackage = launcherInstall?.serve;
+  if (environment.platform === "darwin" && launcherInstall) {
+    yield* DesktopRemoteHandoff.listen(launcherInstall.handoff, {
+      platform: environment.platform,
+    });
+  }
   yield* electronProtocol.registerDesktopProtocol({
     ...(servePackage ? { servePackage } : {}),
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),

@@ -1,2 +1,2 @@
-/** The launcher preview is opt-in until the mobile cutover. */
-export const launcherEnabled = process.env.EXPO_PUBLIC_AGENT_NATIVE_LAUNCHER === "1";
+/** On unless `EXPO_PUBLIC_AGENT_NATIVE_LAUNCHER=0` turns it off explicitly. */
+export const launcherEnabled = process.env.EXPO_PUBLIC_AGENT_NATIVE_LAUNCHER !== "0";

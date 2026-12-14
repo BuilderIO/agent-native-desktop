@@ -30,6 +30,7 @@ import { materialYouPaletteToMobileThemeVariables } from "../../../lib/materialY
 import { getMobileThemeRuntimeVariables } from "../../../lib/mobileThemeVariables";
 import type { MobileThemeVariables } from "../../../lib/mobileTheme";
 import {
+  DEFAULT_MOBILE_THEME_ID,
   createMobileThemePairPatch,
   createMobileThemeSelectionPatch,
   normalizeMobileThemeMode,
@@ -45,7 +46,11 @@ import {
   type MobileThemeRuntimeState,
 } from "../../../lib/mobileThemeRuntime";
 
+import type { ModelChatStyle } from "@t3tools/shared/model";
+import { chatThemeVariables } from "../../../lib/modelChatAppearance";
+
 interface AppearancePreferencesContextValue {
+  readonly chatStyle?: ModelChatStyle;
   readonly appearance: ResolvedAppearance;
   readonly themeId: MobileThemeId;
   readonly themeIds: MobileThemeIds;
@@ -361,6 +366,29 @@ export function useAppearancePreferences(): AppearancePreferencesContextValue {
     throw new Error("useAppearancePreferences must be used within AppearancePreferencesProvider");
   }
   return context;
+}
+
+// Keep the same provider tree across model switches so the draft, native
+// composer and scroll position survive. Explicit custom palettes take priority.
+export function ChatAppearanceProvider(props: {
+  readonly style: ModelChatStyle | undefined;
+  readonly children: ReactNode;
+}) {
+  const parent = useAppearancePreferences();
+  const style = parent.themeId === DEFAULT_MOBILE_THEME_ID ? props.style : undefined;
+  const value = useMemo(() => {
+    if (!style) return parent;
+    return {
+      ...parent,
+      chatStyle: style,
+      themeVariables: chatThemeVariables(parent.themeVariables, parent.themeAppearance, style),
+    };
+  }, [parent, style]);
+  return (
+    <AppearancePreferencesContext.Provider value={value}>
+      <ScopedVariables variables={value.themeVariables}>{props.children}</ScopedVariables>
+    </AppearancePreferencesContext.Provider>
+  );
 }
 
 export function useAndroidFloatingTabs() {

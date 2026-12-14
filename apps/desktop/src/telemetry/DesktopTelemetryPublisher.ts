@@ -1,10 +1,16 @@
 import {
   DesktopHostTelemetryMessage,
+  type DesktopHandoffReviewReport,
+  type DesktopHandoffStatusReport,
   type DesktopHostTelemetrySnapshot,
+  type DesktopTelemetryCancelHandoff,
   type DesktopTelemetryControlMessage,
   type DesktopTelemetryCancelDesktopUpdate,
   type DesktopTelemetryCommitDesktopUpdate,
+  type DesktopTelemetryQueryHandoffReview,
+  type DesktopTelemetryQueryHandoffStatus,
   type DesktopTelemetryRequestDesktopUpdate,
+  type DesktopTelemetryRequestHandoff,
   type DesktopUpdateStatusReport,
   type HostPowerSnapshot,
 } from "@t3tools/contracts";
@@ -74,6 +80,12 @@ export class DesktopTelemetryPublisher extends Context.Service<
     readonly updateRequests: Stream.Stream<DesktopTelemetryRequestDesktopUpdate>;
     readonly updateCommits: Stream.Stream<DesktopTelemetryCommitDesktopUpdate>;
     readonly updateCancellations: Stream.Stream<DesktopTelemetryCancelDesktopUpdate>;
+    readonly publishHandoffStatus: (report: DesktopHandoffStatusReport) => Effect.Effect<void>;
+    readonly publishHandoffReview: (report: DesktopHandoffReviewReport) => Effect.Effect<void>;
+    readonly handoffStatusQueries: Stream.Stream<DesktopTelemetryQueryHandoffStatus>;
+    readonly handoffReviewQueries: Stream.Stream<DesktopTelemetryQueryHandoffReview>;
+    readonly handoffRequests: Stream.Stream<DesktopTelemetryRequestHandoff>;
+    readonly handoffCancellations: Stream.Stream<DesktopTelemetryCancelHandoff>;
   }
 >()("@t3tools/desktop/telemetry/DesktopTelemetryPublisher") {}
 
@@ -177,6 +189,13 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
   const updateRequestQueue = yield* Queue.unbounded<DesktopTelemetryRequestDesktopUpdate>();
   const updateCommitQueue = yield* Queue.unbounded<DesktopTelemetryCommitDesktopUpdate>();
   const updateCancellationQueue = yield* Queue.unbounded<DesktopTelemetryCancelDesktopUpdate>();
+  const latestHandoffStatus = yield* Ref.make(Option.none<DesktopHandoffStatusReport>());
+  const handoffStatusChanges = yield* PubSub.sliding<DesktopHandoffStatusReport>(32);
+  const handoffReviewChanges = yield* PubSub.sliding<DesktopHandoffReviewReport>(16);
+  const handoffStatusQueryQueue = yield* Queue.unbounded<DesktopTelemetryQueryHandoffStatus>();
+  const handoffReviewQueryQueue = yield* Queue.unbounded<DesktopTelemetryQueryHandoffReview>();
+  const handoffRequestQueue = yield* Queue.unbounded<DesktopTelemetryRequestHandoff>();
+  const handoffCancellationQueue = yield* Queue.unbounded<DesktopTelemetryCancelHandoff>();
 
   const offer = (event: PowerEvent): void => {
     Queue.offerUnsafe(powerEvents, event);
@@ -352,6 +371,14 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         return Queue.offer(updateCommitQueue, message).pipe(Effect.asVoid);
       case "cancelDesktopUpdate":
         return Queue.offer(updateCancellationQueue, message).pipe(Effect.asVoid);
+      case "queryDesktopHandoffStatus":
+        return Queue.offer(handoffStatusQueryQueue, message).pipe(Effect.asVoid);
+      case "queryDesktopHandoffReview":
+        return Queue.offer(handoffReviewQueryQueue, message).pipe(Effect.asVoid);
+      case "requestDesktopHandoff":
+        return Queue.offer(handoffRequestQueue, message).pipe(Effect.asVoid);
+      case "cancelDesktopHandoff":
+        return Queue.offer(handoffCancellationQueue, message).pipe(Effect.asVoid);
       case "serverReady":
         return Effect.void;
     }
@@ -398,13 +425,33 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       );
     }),
   );
+  const handoffStatusReports = Stream.unwrap(
+    Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(handoffStatusChanges);
+      const initial = yield* Ref.get(latestHandoffStatus);
+      return Stream.concat(
+        Option.match(initial, {
+          onNone: () => Stream.empty,
+          onSome: Stream.make,
+        }),
+        Stream.fromSubscription(subscription),
+      );
+    }),
+  );
+  const handoffReviewReports = Stream.fromPubSub(handoffReviewChanges);
   const encoded = Stream.concat(
     Stream.make({
       version: 1,
       type: "desktopTelemetryHello",
       electronPid: process.pid,
     } as const),
-    Stream.merge(Stream.merge(snapshots, updateReports), shellEnvironment.updates),
+    Stream.merge(
+      Stream.merge(
+        Stream.merge(snapshots, updateReports),
+        Stream.merge(handoffStatusReports, handoffReviewReports),
+      ),
+      shellEnvironment.updates,
+    ),
   ).pipe(Stream.map((message) => textEncoder.encode(`${encodeMessage(message)}\n`)));
 
   const publishUpdateReport: DesktopTelemetryPublisher["Service"]["publishUpdateReport"] = (
@@ -414,6 +461,18 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       Effect.andThen(PubSub.publish(updateReportChanges, report)),
       Effect.asVoid,
     );
+
+  const publishHandoffStatus: DesktopTelemetryPublisher["Service"]["publishHandoffStatus"] = (
+    report,
+  ) =>
+    Ref.set(latestHandoffStatus, Option.some(report)).pipe(
+      Effect.andThen(PubSub.publish(handoffStatusChanges, report)),
+      Effect.asVoid,
+    );
+
+  const publishHandoffReview: DesktopTelemetryPublisher["Service"]["publishHandoffReview"] = (
+    report,
+  ) => PubSub.publish(handoffReviewChanges, report).pipe(Effect.asVoid);
 
   return DesktopTelemetryPublisher.of({
     latest: Ref.get(latest),
@@ -425,6 +484,12 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
     updateRequests: Stream.fromQueue(updateRequestQueue),
     updateCommits: Stream.fromQueue(updateCommitQueue),
     updateCancellations: Stream.fromQueue(updateCancellationQueue),
+    publishHandoffStatus,
+    publishHandoffReview,
+    handoffStatusQueries: Stream.fromQueue(handoffStatusQueryQueue),
+    handoffReviewQueries: Stream.fromQueue(handoffReviewQueryQueue),
+    handoffRequests: Stream.fromQueue(handoffRequestQueue),
+    handoffCancellations: Stream.fromQueue(handoffCancellationQueue),
   });
 });
 

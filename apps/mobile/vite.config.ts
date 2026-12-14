@@ -12,6 +12,7 @@ const reactTests = [
   "src/features/browser/local/LocalBrowserScreen.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/features/threads/ThreadHeader.test.tsx",
+  "src/features/threads/NeedsYouSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
@@ -74,6 +75,7 @@ const reactTests = [
   "src/features/bottom-row/AgentNativeBottomRow.test.tsx",
   "src/features/workspace-apps/ChatDrawerOverlay.test.tsx",
   "src/features/workspace-apps/LauncherCatalog.test.tsx",
+  "src/features/mac-handoff/macHandoff.test.tsx",
   "src/features/workspace-apps/LandscapeSplitLayout.test.tsx",
   "src/features/agent-native-chat/AgentNativeChatApprovals.test.tsx",
 ];

@@ -58,7 +58,7 @@ import { RpcSchema } from "effect/rpc";
 export const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
 export const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
-const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
+const MODEL = { instanceId: CODEX, model: "gpt-6.2-sol" };
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 
 const descriptor = {
@@ -98,12 +98,12 @@ const readyProvider = (
   models: models.map((model) => ({ ...model, isCustom: false, capabilities: null })),
 });
 export const CODEX_PROVIDER = readyProvider(CODEX, "codex", [
-  { slug: "gpt-5.4", name: "GPT-5.4" },
-  { slug: "gpt-5.5", name: "GPT-5.5" },
+  { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
+  { slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
 ]);
 export const CLAUDE_PROVIDER = {
   ...readyProvider("claudeAgent", "claudeAgent", [
-    { slug: "claude-opus-4-6", name: "Claude Opus 4.6" },
+    { slug: "claude-opus-5-5", name: "Claude Opus 5.5" },
   ]),
   slashCommands: [{ name: "compact" }],
 };
@@ -239,7 +239,7 @@ export interface FakeThread {
   readonly olderSettled?: true;
   readonly id: ThreadId;
   readonly title: string;
-  /** Defaults to GPT-5.4 on Codex. */
+  /** Defaults to GPT-6.2 Sol on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;

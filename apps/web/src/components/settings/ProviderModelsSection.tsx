@@ -7,7 +7,11 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
-import { type CustomModelDefinition, normalizeCustomModelSlug } from "@t3tools/shared/model";
+import {
+  isCurrentChatModel,
+  type CustomModelDefinition,
+  normalizeCustomModelSlug,
+} from "@t3tools/shared/model";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
@@ -21,11 +25,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { CustomModelEditor } from "./CustomModelEditor";
 
 const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, string>> = {
-  [ProviderDriverKind.make("codex")]: "gpt-6.7-codex-ultra-preview",
-  [ProviderDriverKind.make("claudeAgent")]: "claude-sonnet-5",
-  [ProviderDriverKind.make("cursor")]: "claude-sonnet-4-6",
-  [ProviderDriverKind.make("opencode")]: "openai/gpt-5",
-  [ProviderDriverKind.make("pi")]: "anthropic/claude-sonnet-5",
+  [ProviderDriverKind.make("codex")]: "gpt-6.3-astra",
+  [ProviderDriverKind.make("claudeAgent")]: "claude-opus-5-5",
+  [ProviderDriverKind.make("cursor")]: "claude-opus-5-5",
+  [ProviderDriverKind.make("opencode")]: "openai/gpt-6.2-sol",
+  [ProviderDriverKind.make("pi")]: "anthropic/claude-opus-5-5",
 };
 
 const FILTER_THRESHOLD = 8;
@@ -162,7 +166,12 @@ export function ProviderModelsSection({
   const unreportedFavoriteModels = favoriteModels.flatMap((slug): ServerProviderModel[] =>
     reportedSlugs.has(slug) ? [] : [{ slug, name: slug, isCustom: false, capabilities: null }],
   );
-  const listedModels = [...models, ...unreportedFavoriteModels];
+  const listedModels = [...models, ...unreportedFavoriteModels].filter(
+    (model) =>
+      model.isCustom ||
+      favoriteModelSet.has(model.slug) ||
+      (!model.isLegacy && isCurrentChatModel(model.slug, model.name)),
+  );
   const placedHiddenSet = new Set(
     listedModels
       .filter((model) => heldPlacements.get(model.slug) ?? hiddenModelSet.has(model.slug))
@@ -178,7 +187,7 @@ export function ProviderModelsSection({
     (model) => !model.isCustom && hiddenModelSet.has(model.slug),
   ).length;
   const flagMissingReasoning = models.some(hasReasoningControl);
-  const showFilter = models.length > FILTER_THRESHOLD;
+  const showFilter = listedModels.length > FILTER_THRESHOLD;
   const normalizedFilter = filter.trim().toLowerCase();
   const isFiltering = showFilter && normalizedFilter.length > 0;
   const visibleModels = isFiltering
@@ -203,7 +212,7 @@ export function ProviderModelsSection({
   });
 
   // Derive after the effect and use hiddenModels directly to preserve the editor's option-array cache.
-  const builtInModels = models.filter((model) => !model.isCustom);
+  const builtInModels = models.filter((model) => !model.isCustom && listedModels.includes(model));
   const allBuiltInModelsHidden =
     builtInModels.length > 0 && builtInModels.every((model) => hiddenModels.includes(model.slug));
 
@@ -378,7 +387,7 @@ export function ProviderModelsSection({
               onClick={() => {
                 setHeldPlacements(new Map());
                 onHiddenModelsChange(
-                  nextHiddenModelsForBulkToggle(models, hiddenModels),
+                  nextHiddenModelsForBulkToggle(builtInModels, hiddenModels),
                   builtInModels.map((model) => model.slug),
                 );
               }}
@@ -388,7 +397,7 @@ export function ProviderModelsSection({
           ) : null}
           <span className="text-xs text-muted-foreground">
             {gt("{count, plural, one {{count} model} other {{count} models}}", {
-              count: models.length,
+              count: listedModels.length,
             })}
             {favoriteCount > 0
               ? ` · ${gt("{count, plural, one {{count} favorite} other {{count} favorites}}", {

@@ -31,7 +31,7 @@ export const SHOWCASE_PENDING_TASK_DEFINITIONS = [
 
 const FALLBACK_MODEL_SELECTION = {
   instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-5.4",
+  model: "gpt-6.3-astra",
 } as const;
 
 export function buildShowcasePendingTasks(

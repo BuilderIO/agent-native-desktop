@@ -7,7 +7,31 @@ import type { Preferences } from "../../persistence/mobile-preferences";
 import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { LauncherEditorScreen } from "./LauncherEditorScreen";
 
-const { navigate, webView } = vi.hoisted(() => ({ navigate: vi.fn(), webView: vi.fn() }));
+const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  webView: vi.fn(),
+  mockMacHandoff: {
+    destinations: [] as Array<{
+      readonly environmentId: string;
+      readonly name: string;
+      readonly online: boolean;
+      readonly connectionPhase: string;
+      readonly supportsHandoff: boolean;
+      readonly canOperate: boolean;
+      readonly availability: "ready" | "offline" | "read_only" | "unsupported";
+    }>,
+    selectedDestination: null as {
+      readonly environmentId: string;
+      readonly name: string;
+      readonly online: boolean;
+      readonly connectionPhase: string;
+      readonly supportsHandoff: boolean;
+      readonly canOperate: boolean;
+      readonly availability: "ready" | "offline" | "read_only" | "unsupported";
+    } | null,
+    requestAppInstall: vi.fn().mockResolvedValue(null),
+  },
+}));
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
@@ -29,10 +53,50 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate })
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  ActivityIndicator: () => <span data-spinner="true" />,
+  ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   View: ({ children, pointerEvents }: { children?: ReactNode; pointerEvents?: string }) => (
     <div data-pointer-events={pointerEvents}>{children}</div>
   ),
   Pressable: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../mac-handoff/macHandoffState", () => ({
+  usePairedMacs: () => ({
+    destinations: mockMacHandoff.destinations,
+    selectedDestination: mockMacHandoff.selectedDestination,
+    selectDestination: vi.fn(),
+    hasCapableMac: mockMacHandoff.destinations.some((d) => d.supportsHandoff),
+  }),
+  useMacHandoff: (destination: typeof mockMacHandoff.selectedDestination) => ({
+    destination,
+    snapshot: null,
+    loading: false,
+    error: null,
+    submitting: false,
+    commandError: null,
+    clearCommandError: vi.fn(),
+    refresh: vi.fn(),
+    submitRequest: vi.fn().mockResolvedValue(null),
+    requestAppInstall: mockMacHandoff.requestAppInstall,
+    requestAppRollback: vi.fn().mockResolvedValue(null),
+    requestT3ModPreview: vi.fn().mockResolvedValue(null),
+    requestKeep: vi.fn().mockResolvedValue(null),
+    requestDiscard: vi.fn().mockResolvedValue(null),
+    requestRollback: vi.fn().mockResolvedValue(null),
+    cancelRequest: vi.fn().mockResolvedValue(true),
+    fetchReview: vi.fn().mockResolvedValue({ review: null, error: null }),
+  }),
+}));
+vi.mock("../../components/ui/Chip", () => ({
+  Chip: ({ label }: { label: string }) => <span>{label}</span>,
+}));
+vi.mock("../../components/ui/Notice", () => ({
+  Notice: ({ message }: { message: string }) => <div role="alert">{message}</div>,
+}));
+vi.mock("../../components/ui/Sheet", () => ({
+  Sheet: ({ title, children }: { title: string; children?: ReactNode }) => (
+    <div data-sheet={title}>{children}</div>
+  ),
 }));
 vi.mock("react-native-webview", () => ({
   WebView: (props: unknown) => {
@@ -87,7 +151,7 @@ vi.mock("../../components/ui/ListToggleRow", () => ({
   ),
 }));
 vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: "section" }));
-vi.mock("./AppGlyph", () => ({ AppGlyph: () => null }));
+vi.mock("./AppArtwork", () => ({ AppArtwork: () => null }));
 vi.mock("./AppsHomeSection", () => ({
   AppTile: ({ app, onOpen }: { app: { name: string }; onOpen: () => void }) => (
     <button onClick={onOpen}>{app.name}</button>
@@ -114,11 +178,24 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   };
   try {
     await section("store");
-    expect(container.textContent).not.toContain("SolidCraft");
-    await section("store", "figcraft");
+    // Desktop-only apps are listed for discovery with no way to add or open them.
+    expect(container.textContent).toContain("On desktop");
+    expect(container.textContent).toContain("FigCraft");
+    expect(container.textContent).toContain("SolidCraft");
+    const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
+    expect(labels).toContain("View FigCraft source");
+    expect(labels.some((label) => /^(Get|Open) (FigCraft|SolidCraft)/.test(label ?? ""))).toBe(
+      false,
+    );
+    await section("store", "no such app");
     expect(container.textContent).toContain("No matching apps");
     await section("mods");
     expect(container.textContent).not.toContain("SolidCraft");
+    await select("Ask Advisor to help make a mod");
+    expect(navigate).toHaveBeenCalledWith("NewTaskProject", {
+      prompt: expect.stringContaining("make a mod"),
+    });
+    navigate.mockClear();
     await section("library");
     expect(container.textContent).not.toContain("SolidCraft");
     await editor("solidcraft");
@@ -154,6 +231,42 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await editor();
     expect(container.querySelector("[data-editor]")).toBeNull();
   } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("wires paired Mac handoff into desktop Store rows without offering install for unpackaged apps", async () => {
+  mockMacHandoff.destinations = [
+    {
+      environmentId: "env-studio-mac",
+      name: "Studio Mac",
+      online: true,
+      connectionPhase: "connected",
+      supportsHandoff: true,
+      canOperate: true,
+      availability: "ready",
+    },
+  ];
+  mockMacHandoff.selectedDestination = mockMacHandoff.destinations[0]!;
+  mockMacHandoff.requestAppInstall.mockClear();
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <LauncherCatalog tab="store" tileWidth="25%" query="" hasWorkspaceResults={false} />,
+      ),
+    );
+    expect(container.textContent).toContain("Studio Mac");
+    const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
+    expect(labels).toContain("Install FigCraft on Studio Mac");
+    // Unpackaged discovery-only desktop apps stay default off.
+    expect(labels).not.toContain("Install AniCraft on Studio Mac");
+    expect(labels).not.toContain("Install ArtCraft on Studio Mac");
+  } finally {
+    mockMacHandoff.destinations = [];
+    mockMacHandoff.selectedDestination = null;
     await act(async () => root.unmount());
   }
 });

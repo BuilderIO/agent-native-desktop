@@ -1,4 +1,5 @@
 import * as CustomApps from "./customApps/CustomApps.ts";
+import * as DesktopHandoffService from "./desktopHandoff/DesktopHandoffService.ts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1655,6 +1656,7 @@ export const layerWsRpc = (
       const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
       const actionReceipts = yield* ActionReceipts.ActionReceipts;
       const customApps = yield* CustomApps.CustomApps;
+      const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -2911,6 +2913,11 @@ export const layerWsRpc = (
           customApps.revertMod(appId, commitSha),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
+        [WS_METHODS.desktopHandoffGetStatus]: () => desktopHandoff.getStatus,
+        [WS_METHODS.desktopHandoffSubscribe]: () => desktopHandoff.subscribe,
+        [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
+        [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
+        [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
         [WS_METHODS.appActionApprovalsList]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) =>
@@ -3935,6 +3942,7 @@ export const layer = Layer.unwrap(
     const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
     const actionReceipts = yield* ActionReceipts.ActionReceipts;
     const customApps = yield* CustomApps.CustomApps;
+    const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
@@ -4050,6 +4058,9 @@ export const layer = Layer.unwrap(
                 Layer.provide(Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps)),
                 Layer.provide(Layer.succeed(ActionReceipts.ActionReceipts, actionReceipts)),
                 Layer.provide(Layer.succeed(CustomApps.CustomApps, customApps)),
+                Layer.provide(
+                  Layer.succeed(DesktopHandoffService.DesktopHandoffService, desktopHandoff),
+                ),
                 Layer.provide(
                   Layer.succeed(PreviewAutomationBroker.PreviewAutomationBroker, previewBroker),
                 ),

@@ -26,6 +26,11 @@ const RPC_AGGREGATES = {
   [WS_METHODS.customAppsRevertMod]: "customApps",
   [WS_METHODS.customAppsGithubAuth]: "customApps",
   [WS_METHODS.customAppsGithubSignIn]: "customApps",
+  [WS_METHODS.desktopHandoffGetStatus]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffSubscribe]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffGetReview]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffRequest]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffCancel]: "desktopHandoff",
 
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",

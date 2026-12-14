@@ -3,6 +3,7 @@ import { stripAgentKitContext } from "@t3tools/client-runtime/user-message";
 
 import { appLinkTarget } from "../workspace-apps/appLink";
 import { companionKey, getCompanion } from "../workspace-apps/companionStore";
+import { appScopeSendsContext } from "../workspace-apps/appScope";
 import { getAppViewControls } from "../workspace-apps/appViewSurface";
 import { WORKSPACE_APP_SCREEN_LIMIT } from "../workspace-apps/guestScript";
 import { createThreadPaneHost } from "../workspace-apps/paneRegistry";
@@ -64,8 +65,18 @@ export async function readHostedAppContext(threadId: string) {
 const CONTEXT_START = "\n\n<mobile_app_context>\n";
 const CONTEXT_END = "\n</mobile_app_context>";
 
-export async function hostedMessage(threadId: string, text: string) {
-  const context = await readHostedAppContext(threadId);
+/**
+ * Whether the page may go with a message, decided when it is sent: the person sees the scope chip
+ * and has not removed it. Sending can move the chat over the app, so read this before waiting.
+ */
+export function hostedAppContextAllowed(threadId: string) {
+  const key = companionKey("agent-native", threadId);
+  const companion = getCompanion(key);
+  return companion !== null && appScopeSendsContext(key, companion.baseUrl);
+}
+
+export async function hostedMessage(threadId: string, text: string, withContext: boolean) {
+  const context = withContext ? await readHostedAppContext(threadId) : null;
   return context ? `${text}${CONTEXT_START}${JSON.stringify(context)}${CONTEXT_END}` : text;
 }
 
