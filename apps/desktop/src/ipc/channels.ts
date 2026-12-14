@@ -206,4 +206,5 @@ export const LAUNCHER_STATUS_CHANNEL = "desktop:launcher-status";
 export const LAUNCHER_ROLLBACK_CHANNEL = "desktop:launcher-rollback";
 export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
 export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";
+export const LAUNCHER_STUDIO_STOPPED_CHANNEL = "desktop:launcher-studio-stopped";
 export const LAUNCHER_T3_WINDOW_CHANNEL = "desktop:launcher-t3-window";
