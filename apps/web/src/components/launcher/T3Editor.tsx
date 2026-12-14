@@ -676,6 +676,15 @@ export function T3Editor({
                         "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
                       )}
                     </p>
+                    <ModListingDraft
+                      compact
+                      patch={review.patch}
+                      value={{ ...EMPTY_LISTING, title: name, summary: draft.intent }}
+                      onChange={(next) => {
+                        setName(next.title.slice(0, 100));
+                        describe({ ...draft, intent: next.summary.slice(0, 180) });
+                      }}
+                    />
                     <ModCode patch={review.patch} />
                     {privacy ? <PrivacyFindings privacy={privacy} /> : null}
                     <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">

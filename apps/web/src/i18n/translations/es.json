@@ -3426,7 +3426,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3438,7 +3441,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -6737,6 +6743,7 @@
   "a0346b01b6406c18": "Manualmente",
   "8f93b1e220d090f1": "Cierra la aplicación antes de buscar actualizaciones.",
   "370b851f85600293": "App local",
+  "d0eae6c359642fd8": "Sitio web o app local",
   "22809ad9db1657ad": "App alojada",
   "a9f34e34ad244526": "¿Eliminar HyperFrames? Se conservará tu proyecto de vídeo local.",
   "8e9c7747475ab71c": "¿Eliminar Plannotator? Se conservará tu plan local.",
@@ -6784,7 +6791,6 @@
   "dc6207ddd35df6cd": "Manualmente",
   "fc05a3512bf05489": "Comprobando…",
   "ff7d5cdc159712f0": "Comprobar ahora",
-  "dc50e49826036701": "Código fuente editable",
   "fcd14f3717170dae": "Desfijar",
   "9f20632581a1de90": "Fijar",
   "7fb349efa38d29e7": "Cierra el editor antes de quitarlo.",
@@ -6905,6 +6911,20 @@
   "6f77a0c2262f90c3": "Actualizar con mods",
   "85518e59e086301e": "Herramientas de desarrollo",
   "7e7a762cc64f23e2": "Trabaja con agentes en árboles de trabajo en paralelo.",
+  "6b40dc956309740d": "La instalación en un clic, la adaptación de mods, los cambios por instrucciones y el uso compartido están en vista previa cuando están disponibles.",
+  "0199ec3233208880": "Mods revisados",
+  "1012c9cc4a7819fc": "Revisión local",
+  "32a9ee31f997417f": "Solo web",
+  "8747c44df33b1e90": "Mods en vista previa",
+  "e01feeca0a70fea8": "Las opciones cambian tu vista y usan los servicios existentes del espacio de trabajo. Aquí no puedes editar el código fuente.",
+  "68f42b0a120404ae": "Abre el sitio web del proveedor. Aquí no están disponibles la instalación ni los mods.",
+  "a828aab232b3d91a": "Consulta el proyecto en línea. Esta app no se puede ejecutar aquí.",
+  "1cc618e1349b51e2": "Abre el sitio web. Aquí no puedes editar su código fuente.",
+  "3431d884af5074d5": "Los mods se ejecutan en una copia local. Guarda tu archivo antes de salir del sitio web y vuelve a abrirlo después.",
+  "398b85cd7ef25148": "Blender se abre por separado. Consulta la pestaña Mods para ver si el complemento está disponible.",
+  "4cef130fc3685afc": "Edita un único proyecto local. Aquí no se puede renderizar ni exportar.",
+  "10ee5f312e08a366": "Usa la app original. Aquí no puedes editar el código fuente.",
+  "5eafe2769a1851cb": "Los mods se aplican a una copia local de la app.",
   "d9c427b8eee47ebd": "Acerca de {name}",
   "4da52d5ad32af71c": "{name}, captura {number} de {count}",
   "7779d3262e25fcdb": "Captura anterior",
