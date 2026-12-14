@@ -44,6 +44,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { RefreshIcon } from "../ui/refresh-icon";
 import { DraftInput } from "../ui/draft-input";
 import { SecretSourceInput, type SecretSource } from "./SecretSourceInput";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -88,6 +89,50 @@ import {
 } from "./providerStatus";
 
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+/** Plain-language next step for a provider that cannot run. Nothing is installed or signed in for the user. */
+export function ProviderRecoveryNotice({
+  provider,
+  onRetry,
+  isRetrying = false,
+  disabled = false,
+}: {
+  readonly provider: ServerProvider;
+  readonly onRetry: () => void;
+  readonly isRetrying?: boolean;
+  readonly disabled?: boolean;
+}) {
+  const gt = useGT();
+  const hint = !provider.installed
+    ? gt(
+        "The command line tool is not installed. Install it yourself in a terminal, then press Retry. Nothing is installed for you.",
+      )
+    : provider.auth.status === "unauthenticated"
+      ? gt(
+          "Sign in with this provider in a terminal, or pick another provider, then press Retry. Nothing is signed in for you.",
+        )
+      : provider.status === "error"
+        ? gt("Check the binary path under Setup, then press Retry.")
+        : null;
+  if (!hint) return null;
+  return (
+    <div className="grid max-w-xl gap-1.5 pt-1 text-xs">
+      <p>{hint}</p>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        className="w-fit"
+        disabled={disabled || isRetrying}
+        aria-busy={isRetrying}
+        onClick={onRetry}
+      >
+        <RefreshIcon refreshing={isRetrying} />
+        <T>Retry</T>
+      </Button>
+    </div>
+  );
+}
 
 function ProviderStatusDiagnostic({
   detail,
@@ -715,6 +760,8 @@ interface ProviderInstanceCardProps {
   readonly canWriteSettings?: boolean;
   readonly onUpdate: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
   readonly onDelete?: (() => void) | undefined;
+  readonly onRetryStatus?: (() => void) | undefined;
+  readonly isRetryingStatus?: boolean | undefined;
   readonly headerAction?: ReactNode | undefined;
   readonly setup?: ReactNode;
   readonly runtime?: ReactNode;
@@ -802,6 +849,8 @@ export function ProviderInstanceCard({
   onRunUpdate,
   onInstallRecommended,
   isUpdating = false,
+  onRetryStatus,
+  isRetryingStatus = false,
   onAcceptUrlAuth,
   environmentId,
   acpProjects = EMPTY_ACP_PROJECTS,
@@ -1298,6 +1347,14 @@ export function ProviderInstanceCard({
           {editorStatusNode}
         </div>
       </ProviderStatusDiagnostic>
+      {enabled && liveProvider && onRetryStatus ? (
+        <ProviderRecoveryNotice
+          provider={liveProvider}
+          onRetry={onRetryStatus}
+          isRetrying={isRetryingStatus}
+          disabled={readOnly}
+        />
+      ) : null}
       {restartNotice ? (
         <p aria-live="polite" className="text-xs leading-snug [overflow-wrap:anywhere]">
           {restartNotice}

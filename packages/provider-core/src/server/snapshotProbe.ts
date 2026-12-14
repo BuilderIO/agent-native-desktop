@@ -123,9 +123,17 @@ export function nonEmptyTrimmed(value: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+// Structural, not instanceof: a bundled build can hold a second copy of effect, and a missing
+// binary must not degrade into a generic health-check failure because the class identity differs.
 export function isCommandMissingCause(error: unknown): boolean {
   if (isProviderCommandNotFoundError(error)) return true;
-  return error instanceof PlatformError.PlatformError && error.reason._tag === "NotFound";
+  if (typeof error !== "object" || error === null) return false;
+  const tagged = error as { _tag?: unknown; reason?: { _tag?: unknown; cause?: unknown } };
+  if (tagged._tag === "ProviderCommandNotFoundError") return true;
+  if (!PlatformError.isPlatformError(error) && tagged._tag !== "PlatformError") return false;
+  if (tagged.reason?._tag === "NotFound") return true;
+  const cause = tagged.reason?.cause as { code?: unknown } | undefined;
+  return cause?.code === "ENOENT";
 }
 
 /**

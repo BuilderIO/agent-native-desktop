@@ -13745,5 +13745,8 @@
   "4f9a791e5cee983e": "Téléchargements pour ordinateur",
   "18b1e3870524ee34": "Applications hébergées",
   "78475c4c59117d52": "Code source modifiable",
-  "b0e7d467d34548c6": "L’affichage sur une ligne masque les noms des projets et des ordinateurs."
+  "b0e7d467d34548c6": "L’affichage sur une ligne masque les noms des projets et des ordinateurs.",
+  "a296a63cc2db8a8a": "L'outil en ligne de commande n'est pas installé. Installez-le vous-même dans un terminal, puis appuyez sur Réessayer. Rien n'est installé à votre place.",
+  "c858b671db7f72d6": "Connectez-vous à ce fournisseur dans un terminal, ou choisissez un autre fournisseur, puis appuyez sur Réessayer. Aucune connexion n'est faite à votre place.",
+  "0a7cda8bfdcfe896": "Vérifiez le chemin du binaire dans Configuration, puis appuyez sur Réessayer."
 }
