@@ -14,6 +14,7 @@ export const DISPATCH_STARTER_SETUP_APPS = {
   "mail-unanswered-questions": ["mail-2"],
   "calendar-conflict-preview": ["calendar-2"],
   "slack-new-replies": ["slack-2"],
+  "content-promise-checklist": ["content-2"],
 } as const;
 export type DispatchStarterSetupId = keyof typeof DISPATCH_STARTER_SETUP_APPS;
 export const DISPATCH_STARTER_SETUP_IDS = Object.keys(

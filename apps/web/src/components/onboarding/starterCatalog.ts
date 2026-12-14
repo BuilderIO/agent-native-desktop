@@ -237,4 +237,23 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
       triggers: msg("When you open a thread in Team Chat that has an unsent draft"),
     },
   },
+  {
+    id: "content-promise-checklist",
+    requiresCatalog: true,
+    appCatalogId: "content-2",
+    appName: msg("Docs"),
+    appIcon: "file",
+    kind: "ui",
+    title: msg("Reviewed Promise Checklist"),
+    tagline: msg(
+      "Find promises in your own note, jump to each one, and add a checklist you can undo.",
+    ),
+    permissions: {
+      data: msg("The text of the note you have open. Nothing is sent anywhere"),
+      actions: msg(
+        "Find promises and jump to each one. Nothing is added until you choose Append reviewed, which adds a heading and a checklist. Undo appended block removes only that block",
+      ),
+      triggers: msg("When you open one of your notes in Docs"),
+    },
+  },
 ];
