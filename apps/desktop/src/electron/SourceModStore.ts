@@ -4,17 +4,25 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import {
+  extractPatchFiles,
+  formatModPackageMarkdown,
+  sourceModIdentity,
+  sourceModKey,
+  validateSourceModPackage,
+  type SourceModPackage,
+} from "./SourceModPackage.ts";
+import {
+  applyComposedTree,
+  buildModAdaptationBrief,
+  composeSourceMods,
+  resolveModAdaptationModel,
+  rollbackWorkspaceTree,
+  verifyAdaptedWorkspace,
+} from "./SourceModResilience.ts";
 
-export type SourceMod = {
-  version: 1;
-  app: "t3";
-  base: string;
-  name: string;
-  instructions: string;
-  patch: string;
-};
+export type SourceMod = SourceModPackage & { readonly app: "t3" };
 
-const maxPatch = 2 * 1024 * 1024;
 const maxBytes = 4 * 1024 * 1024;
 const suffix = ".t3mod.json";
 const filters = [{ name: "T3 source mod", extensions: ["json"] }];
@@ -42,79 +50,11 @@ const dialogs = {
 
 // Match SourceEditions' regular web files. Consume each hunk, including its line counts.
 export function validPatch(patch: string) {
-  if (!patch.endsWith("\n") || /(?![\t\n])\p{Cc}/u.test(patch) || patch.includes("\uFFFD"))
-    return false;
-  const lines = patch.slice(0, -1).split("\n");
-  let i = 0;
-  while (i < lines.length) {
-    const file =
-      /^diff --git a\/(apps\/web\/src\/(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.(?:tsx?|css|json|md)) b\/\1$/.exec(
-        lines[i++]!,
-      )?.[1];
-    if (
-      !file ||
-      file.split("/").includes("node_modules") ||
-      file.endsWith("/package.json") ||
-      file.startsWith("apps/web/src/branding.logic.")
-    )
-      return false;
-    const added = lines[i] === "new file mode 100644";
-    const deleted = lines[i] === "deleted file mode 100644";
-    if (added || deleted) i++;
-    if (/^index [0-9a-f]+\.\.[0-9a-f]+(?: 100644)?$/.test(lines[i] ?? "")) i++;
-    if (
-      lines[i++] !== (added ? "--- /dev/null" : `--- a/${file}`) ||
-      lines[i++] !== (deleted ? "+++ /dev/null" : `+++ b/${file}`)
-    )
-      return false;
-    do {
-      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: .*)?$/.exec(lines[i++] ?? "");
-      if (!hunk) return false;
-      let before = Number(hunk[1] ?? 1);
-      let after = Number(hunk[2] ?? 1);
-      if ((added && before) || (deleted && after)) return false;
-      let changed = false;
-      while (before || after) {
-        const prefix = lines[i++]?.[0];
-        if (prefix !== " " && prefix !== "+" && prefix !== "-") return false;
-        if (prefix !== " ") changed = true;
-        if (prefix !== "+") before--;
-        if (prefix !== "-") after--;
-        if (before < 0 || after < 0) return false;
-        if (lines[i] === "\\ No newline at end of file") i++;
-      }
-      if (!changed) return false;
-    } while (lines[i]?.startsWith("@@ "));
-  }
-  return true;
+  return extractPatchFiles("t3", patch) !== undefined;
 }
 
 export function validate(value: unknown): SourceMod {
-  if (!value || typeof value !== "object" || Object.keys(value).length !== 6)
-    throw new Error("Invalid source mod");
-  const { version, app, base, name, instructions, patch } = value as Partial<SourceMod>;
-  if (
-    version !== 1 ||
-    app !== "t3" ||
-    typeof base !== "string" ||
-    !/^[0-9a-f]{40}$/.test(base) ||
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.length > 100 ||
-    /[\p{Cc}]/u.test(name) ||
-    typeof instructions !== "string" ||
-    !instructions.trim() ||
-    instructions.length > 16_384 ||
-    instructions.includes("\0") ||
-    typeof patch !== "string" ||
-    Buffer.byteLength(patch) > maxPatch ||
-    !validPatch(patch)
-  )
-    throw new Error("Expected a T3 source mod with a Git commit and text edits under apps/web/src");
-  const mod: SourceMod = { version, app, base, name, instructions, patch };
-  if (Buffer.byteLength(JSON.stringify(mod)) > maxBytes)
-    throw new Error("Source mod exceeds 4 MiB");
-  return mod;
+  return validateSourceModPackage(value, { expectedApp: "t3" }) as SourceMod;
 }
 
 export async function directory(path: string) {
@@ -196,6 +136,18 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
       if (!file) return;
       await directory(NodePath.dirname(file));
       return validate(await readJson(file));
+    },
+    resilience: {
+      validatePackage: validateSourceModPackage,
+      key: sourceModKey,
+      identity: sourceModIdentity,
+      formatMarkdown: formatModPackageMarkdown,
+      composeMods: composeSourceMods,
+      applyComposedTree,
+      rollbackWorkspaceTree,
+      resolveAdaptationModel: resolveModAdaptationModel,
+      buildAdaptationBrief: buildModAdaptationBrief,
+      verifyAdaptedWorkspace,
     },
   };
 }
