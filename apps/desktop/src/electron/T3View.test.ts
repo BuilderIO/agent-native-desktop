@@ -46,6 +46,7 @@ const mocks = await vi.hoisted(async () => {
       session: { fetch },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(),
+      reload: vi.fn(),
       focus: vi.fn(),
       close: vi.fn((): void => {
         this.events.emit("destroyed");
@@ -113,6 +114,23 @@ it("brings the same standalone guest back from the launcher after switching tabs
   expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true);
   popup().close();
   expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false);
+});
+
+it("recovers the paired T3 renderer once without looping or pairing again", async () => {
+  using t3 = setup();
+  await t3.load(url);
+  t3.bounds(owner, rect, "dark");
+  const [view] = mocks.owner.contentView.children;
+  const contents = view!.webContents;
+  contents.emit("render-process-gone", {}, { reason: "killed" });
+  expect(contents.reload).toHaveBeenCalledTimes(1);
+  contents.emit("did-finish-load");
+  expect(contents.send).toHaveBeenLastCalledWith(hostAppearance, "dark");
+  t3.popOut();
+  expect([...popup().contentView.children]).toEqual([view]);
+  contents.emit("render-process-gone", {}, { reason: "crashed" });
+  expect(contents.reload).toHaveBeenCalledTimes(1);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
 it("scopes the appearance override to the docked guest and uses the latest theme on return", async () => {

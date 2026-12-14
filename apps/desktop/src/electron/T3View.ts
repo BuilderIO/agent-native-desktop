@@ -128,7 +128,13 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       guest = { url, tab, ready, loaded: false, theme: null };
       layout();
       await ready;
-      if (guest?.tab.view === view && !guest.loaded) loaded();
+      if (guest?.tab.view !== view || disposed) return;
+      if (!guest.loaded) loaded();
+      // Reload the paired session once. A broken edition must not restart in a loop.
+      view.webContents.once("render-process-gone", (_event, { reason }) => {
+        if (disposed || guest?.tab.view !== view || reason === "clean-exit") return;
+        if (!view.webContents.isDestroyed()) view.webContents.reload();
+      });
     },
     bounds(
       owner: Electron.WebContents,
