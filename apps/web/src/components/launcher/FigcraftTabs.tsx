@@ -1,3 +1,4 @@
+import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge } from "./editorBridge";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -118,7 +119,12 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer a fresh port only to the current loaded guest.
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
-    if (load && guest) return attachEditorBridge(guest, editorId, name, url);
+    if (!load || !guest) return;
+    const disconnect = attachEditorBridge(guest, editorId, name, url);
+    return () => {
+      forgetEditorChats(editorId);
+      disconnect?.();
+    };
   }, [load, editorId, name, url]);
   const tabs = useFigcraftTabs();
   const clipped = unified && local && !!tabs;

@@ -33,6 +33,7 @@ async function setup(options: { modalOpen?: boolean; openFails?: boolean } = {})
     appKeyOf: (entry) => entry.appId,
     releaseEditor: () => library.setEditor(null),
     openApp,
+    focusApp: vi.fn(),
     closeApp,
     selectedAppKey: () => selected,
     modalOpen: options.modalOpen ?? false,
@@ -58,6 +59,7 @@ describe("handleAppShortcutOpen", () => {
 
     // Without the release the editor and its chat panel stay beside the app: the original bug.
     expect(library.activeEditor()).toBeNull();
+    expect(deps.focusApp).toHaveBeenCalledOnce();
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: "mail", opened: true });
   });
 
@@ -67,6 +69,7 @@ describe("handleAppShortcutOpen", () => {
     library.startLocalApp("draft-1");
     await handleAppShortcutOpen(request("mail"), deps);
     expect(library.activeEditor()).toBeNull();
+    expect(deps.focusApp).toHaveBeenCalledOnce();
     expect(openApp).toHaveBeenCalledTimes(1);
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: "mail", opened: true });
   });
@@ -93,6 +96,7 @@ describe("handleAppShortcutOpen", () => {
   it("reports a failed open instead of throwing", async () => {
     const { deps, acknowledge } = await setup({ openFails: true });
     await handleAppShortcutOpen(request("mail"), deps);
+    expect(deps.focusApp).not.toHaveBeenCalled();
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: "mail", opened: false });
   });
 
@@ -112,6 +116,7 @@ describe("handleAppShortcutOpen", () => {
     library.startLocalApp("draft-1");
     await handleAppShortcutOpen(request(null), deps);
     expect(closeApp).toHaveBeenCalledTimes(1);
+    expect(deps.focusApp).not.toHaveBeenCalled();
     expect(library.activeEditor()).toBeNull();
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: null, opened: true });
   });
@@ -125,6 +130,7 @@ describe("handleAppShortcutOpen", () => {
     await expect(
       handleAppShortcutOpen(request("mail"), { ...deps, leaveModal }),
     ).resolves.toBeUndefined();
+    expect(deps.focusApp).not.toHaveBeenCalled();
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: "mail", opened: false });
   });
 });

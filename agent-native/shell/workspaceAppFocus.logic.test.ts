@@ -50,6 +50,7 @@ describe("appFocusBlock", () => {
 
   it("keeps focus in the composer, other text fields and open keyboard-driven overlays", () => {
     expect(appFocusBlock(fakeDocument(composer))).toBe("composer");
+    expect(appFocusBlock(fakeDocument(composer, true), { composerYields: true })).toBe("overlay");
     expect(appFocusBlock(fakeDocument(renameInput))).toBe("typing");
     expect(appFocusBlock(fakeDocument(sidebarRow, true))).toBe("overlay");
   });
@@ -124,6 +125,26 @@ describe("keepAppKeyboardFocus", () => {
     expect(t.guest.focus).not.toHaveBeenCalled();
     t.paint();
     expect(t.guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("hands a global app shortcut to the shown guest even with its side composer focused", () => {
+    const t = setup(composer);
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+    t.arm.arm();
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+    t.doc.emit("focusin", composer);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledTimes(2);
+    t.doc.emit("keydown", composer);
+    t.doc.emit("focusin", composer);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledTimes(2);
+    t.stop();
+    t.arm.arm();
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledTimes(2);
   });
 
   it("leaves the composer alone when it holds focus", () => {

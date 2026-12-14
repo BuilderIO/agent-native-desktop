@@ -1,0 +1,188 @@
+import { publishAppSelection } from "@agent-native/shell";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { registerMenuAction } from "~/shortcuts/dispatcher";
+import { act, render } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
+import { TooltipProvider } from "../ui/tooltip";
+import { forgetEditorChats } from "./useEditorChat";
+import { LauncherTabs } from "./LauncherTabs";
+import { acquire, closeEditor, editors, setEditor, toggleDrawer } from "./library";
+
+const fixture = vi.hoisted(() => ({ environment: "local", archived: false }));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  usePrimaryEnvironmentId: () => fixture.environment,
+}));
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  readThreadShell: () => ({ archivedAt: fixture.archived ? "now" : null, deletedAt: null }),
+}));
+
+it("returns each editor document to its own draft or promoted conversation", async () => {
+  const root = createRootRoute({
+    component: () => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TooltipProvider>
+          <SidebarProvider>
+            <LauncherTabs />
+          </SidebarProvider>
+        </TooltipProvider>
+      </GTProvider>
+    ),
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren(
+      ["/", "/draft/$draftId", "/$environmentId/$threadId"].map((path) =>
+        createRoute({ getParentRoute: () => root, path }),
+      ),
+    ),
+  });
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const drafts = useComposerDraftStore.getState();
+  const created: DraftId[] = [];
+  const start = () => {
+    const draftId = DraftId.make("chat-" + (created.length + 1));
+    created.push(draftId);
+    drafts.setProjectDraftThreadId(
+      {
+        environmentId: EnvironmentId.make(fixture.environment),
+        projectId: ProjectId.make("scratch"),
+      },
+      draftId,
+    );
+    void router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  };
+  const unregister = registerMenuAction("chat.new", start);
+  const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+  const at = (path: string) => vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
+  const select = (id: string, documentId: string, layer = "1") =>
+    act(() =>
+      publishAppSelection("editor:" + id, id, id, {
+        documentId,
+        id: layer,
+        kind: "layer",
+        title: "Cover",
+      }),
+    );
+  const photo = editors.find((app) => app.id === "photocraft")!;
+  const fig = editors.find((app) => app.id === "figcraft")!;
+  const copy = { ...photo, id: "photo-copy-42", name: "Cover.png", url: "about:blank" };
+  try {
+    await act(() => acquire({ ...fig, url: "about:blank" }, "open"));
+    await act(() => acquire({ ...photo, url: "about:blank" }, "open"));
+    await select(photo.id, "1");
+    await select(fig.id, "1");
+    await click("Chat");
+    await at("/draft/chat-1");
+    drafts.setPrompt(created[0]!, "photo follow-up");
+    await click(fig.name);
+    await click("Chat");
+    await at("/draft/chat-2");
+    drafts.setPrompt(created[1]!, "fig draft");
+    await click(photo.name);
+    await select(photo.id, "1", "2");
+    await click("Chat");
+    await at("/draft/chat-1");
+    expect(drafts.getComposerDraft(created[0]!)?.prompt).toBe("photo follow-up");
+    await click("Hide chat");
+    await click("Chat");
+    await at("/draft/chat-1");
+    await click(fig.name);
+    drafts.markDraftThreadPromoting(created[0]!, {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("photo-turn"),
+    });
+    await click("Chat");
+    await at("/draft/chat-2");
+    expect(drafts.getComposerDraft(created[1]!)?.prompt).toBe("fig draft");
+    drafts.finalizePromotedDraftThread(created[0]!);
+    expect(drafts.getDraftSession(created[0]!)).toBeNull();
+    await click(photo.name);
+    await click("Chat");
+    await at("/local/photo-turn");
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("photo-turn"),
+    };
+    drafts.setPrompt(thread, "unsent after the reply");
+    await select(photo.id, "2");
+    await at("/");
+    await click("Chat");
+    await at("/draft/chat-3");
+    await select(photo.id, "1");
+    await at("/");
+    await click("Chat");
+    await at("/local/photo-turn");
+    expect(drafts.getComposerDraft(thread)?.prompt).toBe("unsent after the reply");
+    fixture.archived = true;
+    await click(fig.name);
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-4");
+
+    // An explicit New chat replaces the canvas route. A source chat never does.
+    await act(start);
+    await at("/draft/chat-5");
+    drafts.setPrompt(created[4]!, "keep this canvas draft");
+    await act(() => toggleDrawer());
+    await act(start);
+    await at("/draft/chat-6");
+    await act(() => setEditor(photo.id, true, "/source"));
+    await click(fig.name);
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-5");
+
+    await act(() => acquire(copy, "open"));
+    await act(() => setEditor(copy.id, true));
+    await at("/");
+    await select(copy.id, "1");
+    await click("Chat");
+    await at("/draft/chat-7");
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-5");
+    await click(fig.name);
+    fixture.environment = "other";
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-8");
+    await click(fig.name);
+    fixture.environment = "local";
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-5");
+    await click(fig.name);
+    forgetEditorChats(photo.id);
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-9");
+    await click(fig.name);
+    drafts.clearDraftThread(created[8]!);
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-10");
+  } finally {
+    unregister();
+    await act(() => {
+      setEditor(null);
+      for (const app of [photo, fig, copy]) {
+        forgetEditorChats(app.id);
+        closeEditor(app.id);
+        publishAppSelection("editor:" + app.id, app.id, app.name, null);
+      }
+      for (const draft of created) drafts.clearDraftThread(draft);
+    });
+  }
+});
