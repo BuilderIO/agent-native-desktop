@@ -24,6 +24,7 @@ import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { createModCatalog } from "./ModCatalog.ts";
+import { createEditorModFile } from "./EditorModFile.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
@@ -186,6 +187,9 @@ export const sourceRequest = Schema.Struct({
     "editorDiscard",
     "editorRollback",
     "editorUpgrade",
+    "editorShare",
+    "editorExport",
+    "editorImport",
     "upgrade",
     "create",
     "open",
@@ -246,13 +250,34 @@ export const sourceRequest = Schema.Struct({
     ),
   ),
   mod: Schema.optional(
+    // The portable package travels whole. Decoding only the required fields here would drop the
+    // author's intent on its way to the file, so the optional ones are carried and then checked
+    // by the package validator, which owns their limits.
     Schema.Struct({
       version: Schema.Literal(1),
-      app: Schema.Literal("t3"),
+      app: Schema.String,
       base: Schema.String,
       name: Schema.String,
       instructions: text,
       patch: text,
+      id: Schema.optional(Schema.String),
+      appVersion: Schema.optional(Schema.String),
+      intent: Schema.optional(Schema.String),
+      goal: Schema.optional(Schema.String),
+      context: Schema.optional(Schema.String),
+      examples: Schema.optional(Schema.Unknown),
+      preservedBehaviors: Schema.optional(Schema.Unknown),
+      surfaces: Schema.optional(Schema.Unknown),
+      changes: Schema.optional(Schema.Unknown),
+      acceptanceChecks: Schema.optional(Schema.Unknown),
+      author: Schema.optional(Schema.Unknown),
+      sharedAt: Schema.optional(Schema.String),
+      screenshots: Schema.optional(Schema.Unknown),
+      files: Schema.optional(Schema.Unknown),
+      behaviors: Schema.optional(Schema.Unknown),
+      compatibility: Schema.optional(Schema.Unknown),
+      validation: Schema.optional(Schema.Unknown),
+      rollback: Schema.optional(Schema.Unknown),
     }),
   ),
 });
@@ -290,6 +315,7 @@ export function createSourceLauncher(
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const store = createSourceModStore();
+  const editorFiles = createEditorModFile();
   const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
   const team = createModCatalog(
     undefined,
@@ -495,8 +521,9 @@ export function createSourceLauncher(
       } else await editorEditions.applyReviewed(appId, change);
     },
   });
-  function requireMod(mod: SourceMod | undefined) {
-    if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3.");
+  function requireMod(mod: unknown) {
+    if (!mod || (mod as { base?: unknown }).base !== base)
+      throw new Error("This mod targets another version of T3.");
     return validate(mod);
   }
   async function upgrade(automatic: boolean) {
@@ -836,6 +863,26 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorShare":
+          // Only the saved edition is ever offered, never the live draft.
+          return { share: (await editorEditions.shareDiff(id)) ?? null };
+        case "editorExport": {
+          const share = await editorEditions.shareDiff(id);
+          const item = mod as { patch?: string; base?: string } | undefined;
+          if (!share || !item || item.patch !== share.patch || item.base !== share.base)
+            throw new Error("The saved mod changed. Open Share mod again.");
+          await editorFiles.exportFile(id, item);
+          return {};
+        }
+        case "editorImport": {
+          const item = await editorFiles.importFile(id);
+          if (!item) return {};
+          // Imports only ever land in the draft for review. They carry no review status.
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          return { item, patch };
+        }
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
           if (setupIssue) return { setupIssue };
@@ -877,7 +924,7 @@ export function createSourceLauncher(
       return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
-    if (action === "catalog") return catalog(mod);
+    if (action === "catalog") return catalog(mod ? validate(mod) : undefined);
     if (busy && action === "close") {
       closeRequested = true;
       const closing = view?.dispose();

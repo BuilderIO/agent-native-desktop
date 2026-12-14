@@ -1287,6 +1287,49 @@ export function createEditorSourceEditions(
       return active.patch(await active.savedTree(state.saved), draft);
     }
 
+    // The saved edition's own patch, never the live draft. It is only shareable while the
+    // checkout still sits on the source revision this app version ships.
+    async function shareDiff() {
+      const state = await read();
+      if (!state?.saved || state.preview) return undefined;
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      if (state.active.revision !== spec.revision || state.active.basePatchDigest !== base.digest)
+        return undefined;
+      await verify(state.saved);
+      const text = await NodeFSP.readFile(paths.changes(state.saved), "utf8");
+      if (!text || Buffer.byteLength(text) > maxPatch || !validEditorPatch(spec, text))
+        return undefined;
+      return { patch: text, base: spec.revision };
+    }
+
+    // An imported recipe is never applied across source revisions. It lands in the draft only,
+    // so the person reviews, builds and keeps it like any change of their own.
+    async function stageImported(text: string, importBase: string) {
+      if (importBase !== spec.revision) {
+        throw new Error(`This mod targets another version of ${spec.name}.`);
+      }
+      if (!text || Buffer.byteLength(text) > maxPatch || !validEditorPatch(spec, text)) {
+        throw new Error(`This mod is not a valid ${spec.name} source change.`);
+      }
+      const state = await read();
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      if (
+        !state ||
+        state.active.revision !== spec.revision ||
+        state.active.basePatchDigest !== base.digest
+      ) {
+        throw new Error(`Update ${spec.name} before adding this mod.`);
+      }
+      if (state.saved || state.preview) {
+        throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
+      }
+      try {
+        return await checkout(state.active).stageReviewedPatch(state, text);
+      } catch (error) {
+        throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
+      }
+    }
+
     async function preview(reviewedPatch: string) {
       await prepare();
       const state = await read();
@@ -1719,6 +1762,8 @@ export function createEditorSourceEditions(
       stageReviewed,
       hasReviewedPatch: async () => Boolean(await reviewedPatchFor(await read())),
       diff,
+      shareDiff,
+      stageImported,
       preview,
       save,
       discard,
@@ -1778,6 +1823,9 @@ export function createEditorSourceEditions(
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
     diff: (id: string, expectedWorkspace?: string) =>
       serial(id, () => appManager(id).diff(expectedWorkspace)),
+    shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
+    stageImported: (id: string, text: string, base: string) =>
+      serial(id, () => appManager(id).stageImported(text, base)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
     save: (id: string) => serial(id, () => appManager(id).save()),

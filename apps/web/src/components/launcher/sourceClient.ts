@@ -30,11 +30,24 @@ export type AppViewCaptureReply =
 
 export type SourceMod = {
   version: 1;
-  app: "t3";
+  /** "t3" or the id of a managed editor. */
+  app: string;
   base: string;
   name: string;
   instructions: string;
   patch: string;
+  /** Author intent travels with the package. Every field is optional and self-declared. */
+  intent?: string;
+  goal?: string;
+  context?: string;
+  examples?: readonly string[];
+  preservedBehaviors?: readonly string[];
+  surfaces?: readonly string[];
+  changes?: readonly string[];
+  acceptanceChecks?: readonly string[];
+  author?: string;
+  sharedAt?: string;
+  screenshots?: readonly string[];
 };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
@@ -101,6 +114,9 @@ type Request = {
     | "editorDiscard"
     | "editorRollback"
     | "editorUpgrade"
+    | "editorShare"
+    | "editorExport"
+    | "editorImport"
     | "upgrade"
     | "create"
     | "open"
@@ -188,6 +204,7 @@ type Reply = Partial<SourceStatus> & {
   proposal?: boolean;
   path?: string;
   item?: SourceMod;
+  share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;

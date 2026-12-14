@@ -162,14 +162,15 @@ async function createTestHarness(basePath: string) {
   return {
     upstreamDir,
     reviewedFile,
+    revision: () => currentRev,
     extra,
     setRelease(rev: string, version: string, source = upstreamDir) {
       currentSource = source;
       currentRev = rev;
       currentVersion = version;
     },
-    makeManager(customBuild = buildCommand) {
-      return createEditorSourceEditions(storeRoot, {
+    makeManager(customBuild = buildCommand, profile = storeRoot) {
+      return createEditorSourceEditions(profile, {
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: binDir },
@@ -299,6 +300,70 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
   await relaunched.rollback("figcraft");
   expect((await relaunched.status("figcraft")).saved).toBe(false);
   expect(await relaunched.activeDist("figcraft")).toBeUndefined();
+});
+
+it("shares only the saved edition and stages an import for review in a second clean profile", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-share-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  const sender = harness.makeManager();
+  await sender.ensureTools("figcraft", async () => true);
+  const senderWorkspace = await sender.prepare("figcraft");
+  const menus = (workspace: string) => NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  const edit = (footer: string) =>
+    `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "${footer}";\n`;
+
+  // Nothing is shareable before the first keep, and a draft alone never is.
+  expect(await sender.shareDiff("figcraft")).toBeUndefined();
+  await NodeFSP.writeFile(menus(senderWorkspace), edit("Shared goal"));
+  expect(await sender.shareDiff("figcraft")).toBeUndefined();
+  await sender.preview("figcraft", await sender.diff("figcraft"));
+  expect(await sender.shareDiff("figcraft")).toBeUndefined();
+  await sender.save("figcraft");
+
+  const shared = await sender.shareDiff("figcraft");
+  expect(shared?.patch).toContain("Shared goal");
+  expect(shared?.base).toBe(harness.revision());
+
+  // A later unsaved draft never reaches the package.
+  await NodeFSP.writeFile(menus(senderWorkspace), edit("Private draft"));
+  const again = await sender.shareDiff("figcraft");
+  expect(again).toEqual(shared);
+  expect(again?.patch).not.toContain("Private draft");
+
+  // A second, never-edited profile receives it as a draft to review, not an installed edition.
+  const recipient = harness.makeManager(undefined, NodePath.join(tmp.path, "profile-b"));
+  await recipient.ensureTools("figcraft", async () => true);
+  const recipientWorkspace = await recipient.prepare("figcraft");
+  await expect(recipient.stageImported("figcraft", shared!.patch, "0".repeat(40))).rejects.toThrow(
+    "another version",
+  );
+  await expect(recipient.stageImported("figcraft", "not a patch", shared!.base)).rejects.toThrow(
+    "not a valid",
+  );
+  expect(await recipient.diff("figcraft")).toBe("");
+  const staged = await recipient.stageImported("figcraft", shared!.patch, shared!.base);
+  expect(staged).toContain("Shared goal");
+  expect(await NodeFSP.readFile(menus(recipientWorkspace), "utf8")).toContain("Shared goal");
+  expect((await recipient.status("figcraft")).saved).toBe(false);
+  expect(await recipient.shareDiff("figcraft")).toBeUndefined();
+  expect(await recipient.activeDist("figcraft")).toBeUndefined();
+
+  // The recipient still builds, keeps, and cold-reopens it like their own change.
+  await recipient.preview("figcraft", staged);
+  await recipient.save("figcraft");
+  const reopened = harness.makeManager(undefined, NodePath.join(tmp.path, "profile-b"));
+  const active = await reopened.activeDist("figcraft");
+  expect(await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Shared goal",
+  );
+  await expect(reopened.stageImported("figcraft", shared!.patch, shared!.base)).rejects.toThrow(
+    "Roll back",
+  );
+  await reopened.rollback("figcraft");
+  expect((await reopened.status("figcraft")).saved).toBe(false);
+  expect(await reopened.activeDist("figcraft")).toBeUndefined();
 });
 
 it("reports non-blocking mid-build status and replays saved edits onto newer upstream pins", async () => {

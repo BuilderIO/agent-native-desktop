@@ -5685,6 +5685,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "バージョン",
     " ",
@@ -5698,31 +5731,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "このパッケージには実行可能なコードが含まれています。信頼できる人から入手した Mod のみをインストールしてください。",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -6531,7 +6539,6 @@
   "6fbc344621b8f94f": "T3 の全パッチを見る",
   "2e204649f3839149": "初めて Mod を追加すると、ツールをダウンロードして {app} をローカルでビルドします。{size} GB の空き容量が必要です。",
   "836048b293c122b8": "まだ Mod はありません。",
-  "0783ca0855fb0939": "最後の変更を取り消す",
   "aae096d94012a83b": "{app} をすでに開いていた場合は、作業を保存して開き直すと変更が反映されます。",
   "ec6097a85fea9ef4": "Keep pinned chats in place and spot replies at a glance.",
   "cdd9f82022224753": "Point to a page element to show your agent what to change.",
@@ -6608,6 +6615,16 @@
   "b93d7ed53531e1fb": "Scene",
   "70f1bb1c926eb2e8": "Send to assistant",
   "bbfcc1d161e9b2ad": "Select",
+  "4d223a803de31340": "最後に保存した変更は単独では共有できません。",
+  "356c616eb49f6dc1": "Could not read the saved mod. Try again.",
+  "2c7f7a36318403e3": "Mod file saved. Send it to someone you trust.",
+  "5469e6b9e0e383a8": "Could not save the mod file. Try again.",
+  "5e1701d2d5cefa60": "Modを共有",
+  "f35cc3236d4a7498": "Share your {name} mod",
+  "679cb3ffbc757e09": "Bigger toolbar",
+  "ed9aa5a6543762af": "Only the last change you kept is saved. Unsaved edits and your other data stay on this computer.",
+  "57df643ea0a731c8": "I reviewed the changes and details above. Anyone who gets this file can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "8198d915d6ca2e4f": "{name}のMod",
   "a97f58a54e0c65e4": "Modに戻る",
   "54d4e882d84410ec": "Modを閉じる",
@@ -6628,6 +6645,9 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
+  "1a408d52453a1586": "Reading mod file…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
+  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
   "32651e37a14a4108": "{name} preview is ready",
   "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
@@ -6658,6 +6678,7 @@
   "d3228297ff606248": "エージェントと編集",
   "65ca6ca43f7d2d66": "保存",
   "e5b6aad9736b97d6": "自分のModを作成",
+  "bdab3d76db7a0179": "Import mod file",
   "c594aa9a65d767c2": "以前のバージョンに戻す",
   "d512751f5bbb4a8b": "保存していないスタイルの変更を破棄しますか？",
   "42c50f7d86cd79f5": "エージェントにスタイルの修正を依頼するか、変更を破棄してください。",
@@ -6814,6 +6835,7 @@
   "422041974cb15f51": "GitHub リポジトリ",
   "49bff4f2efc63d27": "GitHub 上のフレームワーク",
   "a553be36e93303cd": "準備完了",
+  "0783ca0855fb0939": "最後の変更を取り消す",
   "5c36b448d7a563ea": "対応が必要",
   "1f676d506c57f61e": "待機中のタブ",
   "73cb70e99d548703": "クラシックツール",
@@ -7376,7 +7398,6 @@
   "594d64cc8301f947": "T3 をセットアップできませんでした。接続と空き容量を確認して、もう一度お試しください。",
   "982d3f83381482f2": "T3を準備中…",
   "4800bd235a7aed37": "T3を準備できませんでした。もう一度お試しください。",
-  "4d223a803de31340": "最後に保存した変更は単独では共有できません。",
   "afd6bd8f64a95bff": "変更を読み取れませんでした。編集箇所が apps/web/src 内だけであることを確認してください。",
   "1de59d1789aa5e24": "T3を更新中…",
   "7b6f73d9dcbbb5cc": "T3の未保存の変更をすべて破棄しますか？",
@@ -7392,19 +7413,17 @@
   "f6e608cac6ec89d3": "Mod をプレビューできませんでした。変更を確認するか、エージェントと編集してください。",
   "cfae93a63222523a": "プレビューをビルドできませんでした。エージェントと変更を確認してからもう一度お試しください。",
   "9c987088b21989f3": "プレビューではこのコードをローカルで実行します。信頼できる変更だけをビルドしてください。",
-  "5e1701d2d5cefa60": "Modを共有",
   "7cf8d467ed781249": "T3のMod",
   "1642cd44339db842": "T3 の Mod を読み込めませんでした。更新してもう一度お試しください。",
   "64473494f17be5b6": "Mod を読み込み中…",
   "fbbf3e2068ff4770": "この Mod は別のバージョンの T3 向けに作成されています。",
   "ed38c1c5b6d93e3c": "エージェントと調整",
   "6188b7c3509dbad8": "コンパクトな行",
-  "3e345ddbd76391f5": "どんなModですか？",
   "6d5c8a65ab9c14ca": "最後に保存した変更だけがチームの審査に送られます。承認された Mod は Mod Store に表示されます。",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
   "3d039b1120dda18f": "審査に提出",
-  "2757a250104b4b7e": "詳細設定",
-  "f26e61b7f6b4d121": "ファイルを書き出す",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "詳細設定",
   "debfcb6951632122": "Modを開いています…",
   "d266af83cdce0e1d": "ファイルを読み込む",
   "eb826fa440e30d78": "ウインドウを開いています…",
