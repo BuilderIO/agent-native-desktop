@@ -10,6 +10,11 @@ import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
+import {
+  listBundledExcalidrawAssistantFonts,
+  rewriteExcalidrawLocalCss,
+  rewriteExcalidrawLocalHtml,
+} from "./ExcalidrawLocalAssets.ts";
 import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
@@ -869,12 +874,21 @@ export function createLauncherPackages(
           data = await readEditionFile(edition.dir, name.slice(4));
         }
         if (!data) return new Response(null, { status: 404 });
-        const content =
-          request.method === "HEAD"
-            ? null
-            : name === "index.html"
-              ? injectIndex(new TextDecoder("utf-8").decode(data))
-              : data;
+        let content: Uint8Array<ArrayBuffer> | string | null = null;
+        if (request.method !== "HEAD") {
+          if (name === "index.html") {
+            const decoded = new TextDecoder("utf-8").decode(data);
+            const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
+            content = injectIndex(localized);
+          } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
+            const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
+            content = rewriteExcalidrawLocalCss(new TextDecoder("utf-8").decode(data), (fileName) =>
+              bundledAssistant.has(fileName),
+            );
+          } else {
+            content = data;
+          }
+        }
         return new Response(content, { headers });
       }
       if (!app) return new Response(null, { status: 404 });

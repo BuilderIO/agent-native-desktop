@@ -1005,8 +1005,12 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   const rev = await makeFixtureRepo(upstreamDir, {
     "package.json": `{"name":"excalidraw-monorepo"}\n`,
     "yarn.lock": "# lockfile\n",
-    "excalidraw-app/index.html": `<!doctype html><title>Excalidraw</title><body><div id="root"></div></body>\n`,
+    "excalidraw-app/index.html": `<!doctype html><head><title>Excalidraw</title><script>window.EXCALIDRAW_ASSET_PATH=["https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/","/"];</script><link rel="preload" href="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Excalifont/Excalifont-Regular-a88b.woff2" as="font"/></head><body><div id="root"></div><script>var s=document.createElement("script");s.src="https://scripts.simpleanalyticscdn.com/latest.js";</script></body>\n`,
     "packages/excalidraw/components/Actions.tsx": `export const toolbar = "stock";\n`,
+    "packages/excalidraw/fonts/Assistant/Assistant-Regular.woff2": "woff2-reg",
+    "packages/excalidraw/fonts/Assistant/Assistant-Medium.woff2": "woff2-med",
+    "packages/excalidraw/fonts/Assistant/Assistant-SemiBold.woff2": "woff2-semi",
+    "packages/excalidraw/fonts/Assistant/Assistant-Bold.woff2": "woff2-bold",
   });
 
   const spec: EditorSourceSpec = {
@@ -1060,7 +1064,7 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
       env: { PATH: binDir },
       buildCommand: async ({ workspace, distDir }) => {
-        await NodeFSP.mkdir(distDir, { recursive: true });
+        await NodeFSP.mkdir(NodePath.join(distDir, "assets"), { recursive: true });
         const html = await NodeFSP.readFile(
           NodePath.join(workspace, "excalidraw-app/index.html"),
           "utf8",
@@ -1070,6 +1074,10 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
           "utf8",
         );
         await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "assets/index-test.css"),
+          '@font-face{font-family:Assistant;src:url(https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Assistant/Assistant-Regular.woff2) format("woff2"),url(./Assistant-Regular.woff2) format("woff2");font-weight:400}@font-face{font-family:Assistant;src:url(https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Assistant/Assistant-Medium.woff2) format("woff2"),url(./Assistant-Medium.woff2) format("woff2");font-weight:500}',
+        );
         await NodeFSP.writeFile(NodePath.join(distDir, "bundle.js"), actions);
       },
     });
@@ -1097,8 +1105,32 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
     const patch = await editions.diff("excalidraw");
     expect(patch).toContain("code-window");
 
-    // Preview builds and serves on the isolated local origin under strict CSP.
+    // Preview builds and serves on the isolated local origin under strict CSP with bundled local fonts and no tracking.
     await editions.preview("excalidraw", patch);
+    const previewHtmlRes = await packages.serve(
+      new Request("t3code-dev://excalidraw.artcraft.invalid/"),
+    );
+    expect(previewHtmlRes.status).toBe(200);
+    const previewHtml = await previewHtmlRes.text();
+    expect(previewHtml).not.toContain("simpleanalyticscdn.com");
+    expect(previewHtml).not.toContain("excalidraw.nyc3.cdn.digitaloceanspaces.com");
+    expect(previewHtml).toContain('window.EXCALIDRAW_ASSET_PATH = ["./"]');
+    const previewCssRes = await packages.serve(
+      new Request("t3code-dev://excalidraw.artcraft.invalid/assets/index-test.css"),
+    );
+    expect(previewCssRes.status).toBe(200);
+    expect(await previewCssRes.text()).toContain(
+      'url(../fonts/Assistant/Assistant-Medium.woff2) format("woff2")',
+    );
+    const mediumFontRes = await packages.serve(
+      new Request(
+        "t3code-dev://excalidraw.artcraft.invalid/fonts/Assistant/Assistant-Medium.woff2",
+      ),
+    );
+    expect(mediumFontRes.status).toBe(200);
+    expect(await mediumFontRes.text()).toBe("woff2-med");
+    // Localization happens strictly on dist/ and never mutates the user's git workspace.
+    expect(await editions.diff("excalidraw")).toBe(patch);
     const previewRes = await packages.serve(
       new Request("t3code-dev://excalidraw.artcraft.invalid/bundle.js"),
     );
