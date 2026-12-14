@@ -1,4 +1,5 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
@@ -28,6 +29,7 @@ import {
   subscribeToT3Window,
   type SourceMod,
   type SourceStatus,
+  type TeamEntry,
 } from "./sourceClient";
 import { selectSourceMod, setEditor, t3App, toggleDrawer, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
@@ -44,6 +46,7 @@ import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { modPublish } from "./EditorModShare";
+import { TeamBrowse, TeamSourceLine } from "./TeamMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { useSourceChat } from "./useSourceChat";
 
@@ -121,6 +124,7 @@ export function T3Editor({
   appearance?: "dark" | "light" | null;
 }) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   const [separate, setSeparate] = useState(false);
   const { requestedMod: selected, sideChat } = useLibrary();
   const chat = useSourceChat(true);
@@ -133,6 +137,8 @@ export function T3Editor({
   const [note, setNote] = useState("");
   const [imported, setImported] = useState("");
   const [review, setReview] = useState<{ patch: string } | null>(null);
+  // Who shared the team mod now under review, so its source line never reads as a file or as reviewed.
+  const [teamSource, setTeamSource] = useState<{ patch: string; by: string; revision: number }>();
   const requestedMod = status.previewing ? null : selected;
   const art = requestedMod ? modArtwork(requestedMod) : "custom";
   const intentDetails = requestedMod ? modDetails(requestedMod) : undefined;
@@ -321,6 +327,30 @@ export function T3Editor({
         : undefined,
     );
   }
+  function choose(mod: SourceMod | null) {
+    selectSourceMod(mod);
+    setReview(null);
+    setNote("");
+    setError("");
+  }
+  async function installTeam(entry: TeamEntry) {
+    if (busy || status.updatePending) return;
+    const result = await source({
+      action: "teamInstall",
+      teamKey: entry.key,
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    });
+    if (!result.item) throw new Error("not-found");
+    request.current++;
+    setCatalog(result);
+    choose(result.item);
+    setImported(result.item.patch);
+    setTeamSource({
+      patch: result.item.patch,
+      by: entry.author.name || entry.author.email,
+      revision: entry.revision,
+    });
+  }
   function build(mod?: SourceMod) {
     if (mod && (incompatible || installed || status.updatePending)) return;
     return run(
@@ -355,12 +385,6 @@ export function T3Editor({
         ? gt("Could not preview this mod. Review your changes or try editing with your agent.")
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
-  }
-  function choose(mod: SourceMod | null) {
-    selectSourceMod(mod);
-    setReview(null);
-    setNote("");
-    setError("");
   }
   const warning = (
     <p className="text-xs leading-relaxed text-muted-foreground">
@@ -443,7 +467,9 @@ export function T3Editor({
                         {requestedMod.name}
                       </h3>
                     </div>
-                    {imported === requestedMod.patch ? (
+                    {teamSource?.patch === requestedMod.patch ? (
+                      <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
+                    ) : imported === requestedMod.patch ? (
                       <p role="status" className="text-xs text-muted-foreground">
                         {gt("Imported from a file. The team has not reviewed it.")}
                       </p>
@@ -608,6 +634,12 @@ export function T3Editor({
                         </Button>
                       </>
                     )}
+                    <TeamBrowse
+                      appId="t3"
+                      disabled={!!busy || !!status.updatePending}
+                      refreshKey={0}
+                      onInstall={installTeam}
+                    />
                     <details className="group/advanced border-t pt-3">
                       <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
                         <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
@@ -626,6 +658,7 @@ export function T3Editor({
                                 setCatalog(result);
                                 choose(result.item);
                                 setImported(result.item.patch);
+                                setTeamSource(undefined);
                               })
                             }
                           >

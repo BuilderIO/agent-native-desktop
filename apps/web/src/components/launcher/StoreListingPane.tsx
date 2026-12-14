@@ -1,3 +1,4 @@
+import { TeamShare } from "./TeamMods";
 import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
@@ -222,6 +223,9 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           <Button variant="outline" disabled={busy} onClick={refresh}>
             {gt("Refresh")}
           </Button>
+        )}
+        {workspace && id === "t3" && draft?.kind === "mod" && !state && !busy && (
+          <TeamShare key={draft.digest} workspace={workspace} digest={draft.digest} />
         )}
         {draft && (!state || createRepo || checkLocal) && (
           <Button disabled={busy} onClick={() => void submit()}>
