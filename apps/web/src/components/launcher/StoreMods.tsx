@@ -4,7 +4,7 @@ import { useGT, useMessages, T } from "gt-react";
 import { ModDetail, useModUninstall } from "../mods/ModsPage";
 import { Sheet, SheetPopup } from "../ui/sheet";
 import { RefreshCwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, InlineButton } from "../ui/button";
 import { ModAction } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
@@ -25,12 +25,14 @@ import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, reviewedT3Item, T3ModCard } from "./T3ModCard";
+import { ModPreviewNote } from "./StoreCapability";
 import { AppTile } from "./StoreArt";
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
   const reviewed = useReviewedMods(!!(enabled && catalog && catalog !== "error" && catalog.base));
   const loading = catalog === null;
+  const latest = useRef(0);
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
   function refresh(page?: "next" | "previous") {
@@ -53,52 +55,61 @@ function useSourceCatalog(enabled: boolean) {
       },
     );
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The store can stay mounted behind the native editor while saved mods change.
-  useEffect(() => {
-    function invalidate() {
-      setCatalog(null);
-    }
-    window.addEventListener("launcher-mods-changed", invalidate);
-    window.addEventListener("launcher-source-updated", invalidate);
-    return () => {
-      window.removeEventListener("launcher-mods-changed", invalidate);
-      window.removeEventListener("launcher-source-updated", invalidate);
-    };
-  }, []);
+  // Keep mounted cards in place while rereading local state behind the editor.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Local catalog reads never sync over the network.
   useEffect(() => {
-    if (!enabled || !loading) return;
-    let current = true;
-    void source({ action: "catalog" }).then(
-      (result) => {
-        if (current) setCatalog(result);
-      },
-      () => {
-        if (current) setCatalog("error");
-      },
-    );
+    if (!enabled) return;
+    function read() {
+      const request = ++latest.current;
+      void source({ action: "catalog" }).then(
+        (result) => {
+          if (request === latest.current) setCatalog(result);
+        },
+        () => {
+          if (request === latest.current) setCatalog("error");
+        },
+      );
+    }
+    if (loading) read();
+    window.addEventListener("launcher-mods-changed", read);
+    window.addEventListener("launcher-source-updated", read);
     return () => {
-      current = false;
+      latest.current++;
+      window.removeEventListener("launcher-mods-changed", read);
+      window.removeEventListener("launcher-source-updated", read);
     };
   }, [loading, enabled]);
   return { catalog, busy, library, refresh, offline, syncing, loading, reviewed };
 }
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
-export function FeaturedMods() {
-  const { catalog, busy, reviewed } = useSourceCatalog(true);
+export function StoreListings({ children }: { children: ReactNode }) {
+  const { catalog, busy, reviewed } = useSourceCatalog(hasT3);
   const gt = useGT();
-  if (!catalog || catalog === "error") return null;
-  const picks = orderedT3Mods(catalog.mods ?? [])
+  const picks = orderedT3Mods(catalog && catalog !== "error" ? (catalog.mods ?? []) : [])
     .filter(({ kind }) => guestCrops.has(kind) || kind === "agent-inbox")
     .slice(0, 3);
-  if (!picks.length) return null;
-  return (
+  const loading =
+    hasT3 &&
+    (!catalog || (catalog !== "error" && !!catalog.base && !!picks.length && !!reviewed.loading));
+  // Never insert Add buttons over a visible app row. If local reads stall,
+  // let people browse and keep the late section below the rows for this visit.
+  const [appsFirst, setAppsFirst] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the fallback timer as soon as the local catalog is ready or the Store unmounts.
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setAppsFirst(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  const featured = loading ? (
+    <T3CatalogStatus loading />
+  ) : catalog && catalog !== "error" && picks.length ? (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
+      {picks.some(({ mod }) => reviewedT3Item(mod, reviewed)) && <ModPreviewNote />}
       <fieldset
         disabled={!!busy}
         className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
@@ -122,19 +133,51 @@ export function FeaturedMods() {
         hasVisibleMember={() => picks.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)}
       />
     </section>
+  ) : null;
+  if (loading && !appsFirst) return featured;
+  return appsFirst ? (
+    <>
+      {children}
+      {featured}
+    </>
+  ) : (
+    <>
+      {featured}
+      {children}
+    </>
   );
 }
 export function SourceMods({ query }: { readonly query: string }) {
   const state = useSourceCatalog(true);
-  return <SourceList query={query} state={state} active="t3" />;
+  return <SourceList query={query} state={state} active="t3" embedded />;
 }
+function subscribeNetwork(notify: () => void) {
+  window.addEventListener("online", notify);
+  window.addEventListener("offline", notify);
+  return () => {
+    window.removeEventListener("online", notify);
+    window.removeEventListener("offline", notify);
+  };
+}
+
+export function T3CatalogStatus({ loading }: { loading: boolean }) {
+  const gt = useGT();
+  const online = useSyncExternalStore(subscribeNetwork, () => navigator.onLine);
+  if (!loading && online) return null;
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {loading ? gt("Loading mods…") : gt("You appear to be offline.")}
+    </p>
+  );
+}
+
 function SourceList({
   state,
   query,
   active,
-  showGroupUndo = false,
+  embedded = false,
 }: {
-  showGroupUndo?: boolean;
+  embedded?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
   query: string;
   active: string;
@@ -152,6 +195,10 @@ function SourceList({
       : [];
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
   const ordered = orderedT3Mods(results);
+  const showT3Preview =
+    !embedded &&
+    (active === "all" || active === "t3") &&
+    ordered.some(({ mod }) => reviewedT3Item(mod, reviewed));
   const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
   const editorIds =
     active !== "t3" && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
@@ -199,11 +246,15 @@ function SourceList({
               <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
             </Button>
           </div>
+          {!embedded && !offline && catalog !== "error" && (
+            <T3CatalogStatus loading={loading || syncing} />
+          )}
           {noMatches && !loading && !syncing ? (
             <p role="status" className="text-sm text-muted-foreground">
               {gt("No results found.")}
             </p>
           ) : null}
+          {showT3Preview && <ModPreviewNote />}
           {offline ? (
             <p role="status" className="text-sm text-muted-foreground">
               {gt("Could not refresh team mods. Check your connection and try again.")}
@@ -238,7 +289,7 @@ function SourceList({
               })}
             </fieldset>
           )}
-          {showGroupUndo && (
+          {!embedded && (
             <ReviewedGroupUndo
               controller={reviewed}
               appId={t3App.id}
@@ -276,6 +327,7 @@ function SourceList({
       {patches.length ? (
         <section className="space-y-3">
           <h2 className="text-lg font-semibold tracking-tight">{gt("Editor source patches")}</h2>
+          {!showT3Preview && patches.some(({ item }) => item) && <ModPreviewNote />}
           <div className="grid gap-x-9 @2xl:grid-cols-2">
             {patches.map(({ app, name, summary, item }) => (
               <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">
@@ -506,7 +558,7 @@ export function BuiltInMods({
       <div className="space-y-9">
         {catalog.length ? workspace : null}
         {showSource ? (
-          <SourceList query={query} state={sourceState} active={active} showGroupUndo />
+          <SourceList query={query} state={sourceState} active={active} />
         ) : !catalog.length ? (
           <p role="status" className="text-sm text-muted-foreground">
             {gt("No results found.")}

@@ -567,6 +567,36 @@ it("lists the public catalog from the reviewed manifest without the rate-limited
   await expect(wrongSize.list()).rejects.toThrow();
 });
 
+it("opens the approved T3 snapshot offline until a public refresh replaces it", async () => {
+  await using tmp = await temp();
+  const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");
+  const { fetch, fetcher } = publicCatalog({}, []);
+  const client = () =>
+    createModCatalog(undefined, root, undefined, fetch, ["guest-preview-picker-v1"]);
+  vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "");
+  try {
+    const result = await client().cached();
+    expect(result.map((item) => item.name)).toEqual([
+      "Simple Sidebar",
+      "Browser Element Picker",
+      "Inbox",
+    ]);
+    expect(result.every((item) => item.base === sha)).toBe(true);
+    const older = await createModCatalog(undefined, root, undefined, fetch).cached();
+    expect(older.map((item) => item.name)).toEqual(["Simple Sidebar", "Inbox"]);
+    expect(await createModCatalog(undefined, root, tmp.path).cached()).toEqual([]);
+    expect(await createModCatalog(fake(), root).cached()).toEqual([]);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(tmp.path)).toEqual([]);
+    // An intentionally empty manifest also retires bundled entries after restart.
+    expect(await client().list()).toEqual([]);
+    expect(await client().cached()).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("downloads only supported public mods and isolates the cache on downgrade", async () => {
   await using tmp = await temp();
   const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");
@@ -619,9 +649,15 @@ it("keeps public and private cached listings apart in both directions, including
       root,
     ).list();
     await expect(createModCatalog(fake(), root).cached()).resolves.toEqual([privateMod]);
-    await expect(publicAt(missing).cached()).resolves.toEqual([]);
+    expect((await publicAt(missing).cached()).map((item) => item.name)).toEqual([
+      "Simple Sidebar",
+      "Inbox",
+    ]);
     await expect(publicAt(missing).list()).rejects.toThrow("not published yet");
-    await expect(publicAt(missing).cached()).resolves.toEqual([]);
+    expect((await publicAt(missing).cached()).map((item) => item.name)).toEqual([
+      "Simple Sidebar",
+      "Inbox",
+    ]);
 
     // A successful public refresh neither shows nor overwrites the private listing.
     const published = publicCatalog({ [path]: Buffer.from(JSON.stringify(publicMod)) }, [

@@ -88,6 +88,8 @@ it.each([
     const get = screen.getByRole("button", { name: `Get ${name}` });
     await expect.element(get).toBeVisible();
     expect(get.element().scrollWidth).toBeLessThanOrEqual(310);
+    await screen.getByText(name, { exact: true }).click();
+    expect(select).not.toHaveBeenCalled();
     await get.click();
     expect(select).toHaveBeenCalledOnce();
     await screen.rerender(card(true));

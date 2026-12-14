@@ -230,7 +230,7 @@ it("imports a private repo through the signed-in CLI and keeps using it for upda
   ]);
 });
 
-it("imports a previously published static app as a draft with its listing files", async () => {
+it("imports a static draft with listing files and reopens the saved app after restart", async () => {
   await using root = await temp();
   await fixture(root.path, {
     "app.json": '{"name":"Planner"}',
@@ -257,9 +257,10 @@ it("imports a previously published static app as a draft with its listing files"
   expect(await checkListing(workspace)).toEqual({ name: "Planner", description: "Plan things" });
   const preview = await local.preview(id);
   await local.save(id, preview);
-  expect(await (await local.serve(new Request(await local.open(id)))).text()).toBe(
-    "<h1>planner</h1>",
-  );
+  const reopened = setup(root.path);
+  expect(await reopened.hub.metadata(id)).toMatchObject({ repo: "acme/tool" });
+  const url = await reopened.local.open(id);
+  expect(await (await reopened.local.serve(new Request(url))).text()).toBe("<h1>planner</h1>");
 });
 
 it("falls back to building when the static app has hidden files", async () => {

@@ -15,11 +15,11 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useRef, type ReactNode } from "react";
-import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { useState, useEffect, useId, useRef, type ReactNode } from "react";
+import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
-import { Badge } from "../ui/badge";
+import { StoreCapability } from "./StoreCapability";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -31,7 +31,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -435,13 +435,11 @@ function Detail({
   const hosted = isHosted(app);
   const edition = hostedEdition(app, tabs);
   const editionLabel =
-    edition === "local" ? (
-      gt("Local app")
-    ) : edition === "unknown" ? (
-      <T>Editable source</T>
-    ) : (
-      gt("Hosted app")
-    );
+    edition === "local"
+      ? gt("Local app")
+      : edition === "unknown"
+        ? gt("Website or local app")
+        : gt("Hosted app");
   async function remove() {
     if (
       await requestConfirmDialog(
@@ -488,6 +486,7 @@ function Detail({
           </Button>
         ) : null}
       </div>
+      <StoreCapability app={app} placement="detail" />
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
@@ -526,11 +525,6 @@ function Detail({
                             ? gt("Requires Agent Native desktop")
                             : gt("Source only")}
           </span>
-          {editableSource(app) ? (
-            <Badge variant="outline">
-              <T>Editable source</T>
-            </Badge>
-          ) : null}
         </div>
         <AppPreview app={app} />
         <ProjectLinks app={app} />
@@ -703,14 +697,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void acquire(app, "open");
     } else setDetail(app);
   }
+  const scopeId = useId();
   function row(app: App) {
     const workspaceDetails = "appId" in app && page === "store" && hasWorkspaceDetail(app);
+    const showScope = page === "store" && ("appId" in app ? isWorkspaceApp(app) : !isLocalApp(app));
+    const description = showScope ? scopeId + key(app) : undefined;
     return (
       <div
         key={key(app)}
         className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
+          aria-labelledby={description ? `${description}-name ${description}-meta` : undefined}
+          aria-describedby={description}
           onClick={() => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app);
@@ -722,11 +721,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           <AppTile app={app} />
           <span className="min-w-0">
-            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="truncate">{"appId" in app ? app.workspaceName : app.category}</span>
-              {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
-              {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
+            <span
+              id={description && description + "-name"}
+              className="block truncate font-semibold tracking-tight"
+            >
+              {label(app)}
+            </span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <span
+                id={description && description + "-meta"}
+                className="flex min-w-0 items-center gap-2"
+              >
+                <span className="truncate">
+                  {"appId" in app ? app.workspaceName : app.category}
+                </span>
+                {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
+                {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
+              </span>
+              {showScope && <StoreCapability id={description} app={app} placement="row" />}
             </span>
           </span>
         </button>
@@ -779,9 +791,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               type="button"
               className={styles.feature}
               aria-labelledby={`feature-name-${app.id} feature-action-${app.id}`}
-              aria-describedby={`feature-pitch-${app.id}`}
+              aria-describedby={`feature-scope-${app.id} feature-pitch-${app.id}`}
               onClick={() => setDetail(app)}
             >
+              <StoreCapability app={app} placement="feature" id={`feature-scope-${app.id}`} />
               <span id={`feature-name-${app.id}`} className={styles.coverName}>
                 {app.name}
               </span>
@@ -994,58 +1007,59 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
-              {hasT3 ? <FeaturedMods /> : null}
-              {otherApps.length ? (
-                <section>
-                  <Title
-                    action={
-                      <Select
-                        value={sort}
-                        onValueChange={(value) => {
-                          if (value === "stars" || value === "name") setSort(value);
-                        }}
-                      >
-                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                          <SelectValue>
-                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          <SelectItem value="stars">
-                            <T>GitHub stars</T>
-                          </SelectItem>
-                          <SelectItem value="name">
-                            <T>Name</T>
-                          </SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    }
-                  >
-                    <T>Open-source apps</T>
-                  </Title>
-                  {list(otherApps)}
-                </section>
-              ) : null}
-              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
-              {builtin.length ? (
-                <section>
-                  <Title>
-                    <T>In your workspace</T>
-                  </Title>
-                  {list(builtin)}
-                </section>
-              ) : null}
-              {sourceOnly.length ? (
-                <section>
-                  <Title>
-                    <T>More open-source projects</T>
-                  </Title>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <T>Source links only. These projects cannot launch here yet.</T>
-                  </p>
-                  {list(sourceOnly)}
-                </section>
-              ) : null}
+              <StoreListings>
+                {otherApps.length ? (
+                  <section>
+                    <Title
+                      action={
+                        <Select
+                          value={sort}
+                          onValueChange={(value) => {
+                            if (value === "stars" || value === "name") setSort(value);
+                          }}
+                        >
+                          <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                            <SelectValue>
+                              {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup>
+                            <SelectItem value="stars">
+                              <T>GitHub stars</T>
+                            </SelectItem>
+                            <SelectItem value="name">
+                              <T>Name</T>
+                            </SelectItem>
+                          </SelectPopup>
+                        </Select>
+                      }
+                    >
+                      <T>Open-source apps</T>
+                    </Title>
+                    {list(otherApps)}
+                  </section>
+                ) : null}
+                {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
+                {builtin.length ? (
+                  <section>
+                    <Title>
+                      <T>In your workspace</T>
+                    </Title>
+                    {list(builtin)}
+                  </section>
+                ) : null}
+                {sourceOnly.length ? (
+                  <section>
+                    <Title>
+                      <T>More open-source projects</T>
+                    </Title>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      <T>Source links only. These projects cannot launch here yet.</T>
+                    </p>
+                    {list(sourceOnly)}
+                  </section>
+                ) : null}
+              </StoreListings>
             </>
           )}
         </div>

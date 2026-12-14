@@ -1,3 +1,4 @@
+import type { ModListing } from "./submitListing";
 import type { BlenderStatus } from "./blenderClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
@@ -200,9 +201,7 @@ export type CommunityListing = AppListing & {
 };
 export type ProposedMod = {
   mod: SourceMod;
-  listing: {
-    title: string;
-    summary: string;
+  listing: Pick<ModListing, "title" | "summary"> & {
     tags: string[];
     screenshots: string[];
     extras: Record<string, string>;

@@ -29,6 +29,7 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
+import { reviewedT3Mods } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import { createEditorModFile } from "./EditorModFile.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
@@ -435,11 +436,6 @@ export function createSourceLauncher(
     { copy: NonNullable<AdaptationRequest["candidate"]>; ids: string[] }
   >();
   const adapting = new Set<string>();
-  const approved = new Map([
-    ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
-    ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "Simple Sidebar"],
-    ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
-  ]);
   async function trustedMods() {
     const result: ReviewedItem[] = [];
     if (t3Supported) {
@@ -449,12 +445,12 @@ export function createSourceLauncher(
       const status = await editions.status();
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
-        const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved.get(hash);
+        const approved = reviewedT3Mods.get(hash);
+        const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
           mod.base !== base ||
-          (name === "Browser Element Picker" &&
-            !hostCapabilities.includes("guest-preview-picker-v1"))
+          (approved?.capability && !hostCapabilities.some((c) => c === approved.capability))
         )
           continue;
         const id = "t3:" + hash;
