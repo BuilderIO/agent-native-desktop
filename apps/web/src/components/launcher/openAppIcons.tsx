@@ -1,7 +1,6 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import artcraft from "./icons/hosted/artcraft.svg";
 import blender from "./icons/hosted/blender.svg";
-import craftLauncher from "./icons/hosted/craft-launcher.svg";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
@@ -22,7 +21,6 @@ const artwork = new Map([
   ["worldmonitor", worldmonitor],
   ["artcraft", artcraft],
   ["blender", blender],
-  ["craft-launcher", craftLauncher],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],

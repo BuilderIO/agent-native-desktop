@@ -59,9 +59,6 @@ const descriptions: Readonly<Record<string, string>> = {
   artcraft: msg(
     "ArtCraft is a creative studio for making images and videos with generative AI. You can start with a written idea or arrange the scene yourself before generating a shot. Placing the subjects and camera first gives you direct control over framing and composition.",
   ),
-  "craft-launcher": msg(
-    "ArtCraft Launcher is a desktop library for the Craft suite of open-source creative apps. It gives you one place to find, install and update tools for photography, illustration, design, video and more. You can also browse fonts for use across creative projects.",
-  ),
   anicraft: msg(
     "AniCraft is a 2D animation studio for cartoons, characters and motion graphics. Draw with vector tools, arrange artwork on a stage and bring it to life on a timeline. You can draw each frame yourself or let the app create the movement between key poses.",
   ),

@@ -31,8 +31,6 @@ Publisher materials and original screenshot sources
 https://raw.githubusercontent.com/storytold/cadcraft/v0.21.0/docs/images/ui-apartment.png
 https://raw.githubusercontent.com/storytold/cadcraft/v0.21.0/docs/images/ui-layout.png
 https://raw.githubusercontent.com/storytold/cadcraft/v0.21.0/docs/images/ui-bracket.png
-https://raw.githubusercontent.com/storytold/craft-launcher/v0.20.9/docs/screenshots/artcraft-launcher-grid.png
-https://raw.githubusercontent.com/storytold/craft-launcher/v0.20.9/docs/screenshots/artcraft-launcher-table.png
 https://raw.githubusercontent.com/storytold/deckcraft/v0.20.0/docs/images/editor.png
 https://raw.githubusercontent.com/storytold/deckcraft/v0.20.0/docs/images/format-pane.png
 https://raw.githubusercontent.com/storytold/designcraft/v0.22.0/docs/images/ui-spread.png

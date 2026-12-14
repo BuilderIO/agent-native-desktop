@@ -1,3 +1,5 @@
+import { Image } from "expo-image";
+import { workspaceGlyphArtwork } from "./launcherArtwork";
 import IconActivity from "@tabler/icons-react-native/IconActivity";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import IconApps from "@tabler/icons-react-native/IconApps";
@@ -167,6 +169,18 @@ export function AppGlyph(props: {
 }) {
   const { colors, colorScheme } = useControlTheme();
   const key = resolveAppIconKey(props.icon, "app");
+  const artwork = props.icon ? workspaceGlyphArtwork[props.icon] : undefined;
+  if (artwork) {
+    const size = props.badgeSize ?? Math.max(22, props.size);
+    return (
+      <Image
+        source={artwork}
+        accessibilityIgnoresInvertColors
+        contentFit="contain"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   const Glyph = glyphs[key] ?? IconApps;
   const tone = APP_ICON_TONES[key];
   const accent = tone ? TONE_ACCENTS[tone] : undefined;
