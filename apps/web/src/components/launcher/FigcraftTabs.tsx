@@ -165,7 +165,6 @@ export function EditorFrame({
       routeKind,
       url,
       token: `${editorId}:${url}:${load}`,
-      autoFallback: editorId === "excalidraw",
       getElement: () => container.current,
     });
   }, [visible, editorId, name, url, load]);

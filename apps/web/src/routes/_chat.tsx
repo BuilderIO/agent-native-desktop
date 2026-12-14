@@ -271,6 +271,8 @@ function ChatRouteLayout() {
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
   const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  const visiblePaneThread =
+    !modalOpen && shownThreadAppKey ? parseScopedThreadKey(shownThreadAppKey) : null;
   const legacyAppSurface = useRightPanelStore((state) =>
     activeLegacyWorkspaceAppSurface(
       shownTarget?.kind === "server"
@@ -464,8 +466,8 @@ function ChatRouteLayout() {
         <WorkspaceAppAutomation
           environmentId={primaryEnvironmentId}
           visibleThreadId={
-            !modalOpen && shownThreadAppKey
-              ? (parseScopedThreadKey(shownThreadAppKey)?.threadId ?? null)
+            visiblePaneThread && visiblePaneThread.environmentId === primaryEnvironmentId
+              ? visiblePaneThread.threadId
               : null
           }
         />

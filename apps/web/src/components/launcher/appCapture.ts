@@ -9,9 +9,7 @@ import type {
   DesktopBridge,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { m } from "~/i18n/messages";
-import { randomUUID } from "~/lib/utils";
 import { hasSource, source, type AppViewCaptureErrorCode } from "./sourceClient";
 
 function desktopCaptureBridge(): DesktopBridge["captureAppView"] | undefined {
@@ -44,26 +42,12 @@ export type CaptureAppScreenResult =
   | { readonly ok: true; readonly screen: CapturedAppScreen }
   | { readonly ok: false; readonly code: CaptureAppScreenErrorCode; readonly message: string };
 
-export interface BoundAppCapture {
-  readonly key: string;
-  readonly token: string;
-  readonly appId: string;
-  readonly appName: string;
-  readonly routeKind?: AppCaptureRouteKind | undefined;
-  readonly url: string;
-  readonly mode: "auto-fallback" | "explicit";
-  readonly preview?: CapturedAppScreen | undefined;
-  readonly onConsumed?: (() => void) | undefined;
-}
-
 interface CaptureRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
 }
-
-const boundByScope = new Map<string, BoundAppCapture>();
 
 function resolveTargetUrl(target: AppCaptureTarget): string {
   try {
@@ -149,7 +133,9 @@ function computeVisibleElementRect(element: HTMLElement | null):
   return { ok: true, rect };
 }
 
-export function isCaptureFresh(expected: Pick<BoundAppCapture, "key" | "token" | "url">): boolean {
+export function isCaptureFresh(
+  expected: Pick<CapturedAppScreen, "key" | "token" | "url">,
+): boolean {
   const live = currentAppCaptureTarget(expected.key);
   if (!live || live.kind === "unsupported") return false;
   if (live.token !== expected.token) return false;
@@ -294,66 +280,5 @@ export async function captureAppTarget(target: AppCaptureTarget): Promise<Captur
       byteLength: captured.byteLength,
       capturedAt: captured.capturedAt,
     },
-  };
-}
-
-export function bindAppCapture(scope: string, binding: BoundAppCapture): () => void {
-  boundByScope.set(scope, binding);
-  return () => {
-    if (boundByScope.get(scope) === binding) {
-      boundByScope.delete(scope);
-    }
-  };
-}
-
-export function appCaptureForSend(scope: string): BoundAppCapture | null {
-  const binding = boundByScope.get(scope);
-  if (!binding) return null;
-  if (!isCaptureFresh(binding)) {
-    boundByScope.delete(scope);
-    return null;
-  }
-  return binding;
-}
-
-export function clearBoundAppCaptures(): void {
-  boundByScope.clear();
-}
-
-function decodeBase64Png(dataUrl: string): Uint8Array<ArrayBuffer> | null {
-  const prefix = "data:image/png;base64,";
-  if (!dataUrl.startsWith(prefix)) return null;
-  try {
-    const raw = atob(dataUrl.slice(prefix.length));
-    const buffer = new ArrayBuffer(raw.length);
-    const bytes = new Uint8Array(buffer);
-    for (let i = 0; i < raw.length; i += 1) {
-      bytes[i] = raw.charCodeAt(i);
-    }
-    return bytes.byteLength > 0 ? bytes : null;
-  } catch {
-    return null;
-  }
-}
-
-export function capturedScreenToAttachment(
-  screen: CapturedAppScreen,
-): ComposerImageAttachment | null {
-  const bytes = decodeBase64Png(screen.dataUrl);
-  if (!bytes) return null;
-  const slug = screen.appId.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "") || "app";
-  const name = `${slug}-screen.png`;
-  const file = new File([bytes], name, {
-    type: "image/png",
-    lastModified: screen.capturedAt,
-  });
-  return {
-    type: "image",
-    id: randomUUID(),
-    name,
-    mimeType: "image/png",
-    sizeBytes: bytes.byteLength,
-    previewUrl: screen.dataUrl,
-    file,
   };
 }
