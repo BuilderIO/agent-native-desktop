@@ -4,9 +4,12 @@ import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
 import corners from "./icons/mods/corners.svg";
+import simpleSidebar from "./icons/mods/simple-sidebar.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
 import before from "./previews/compact-before.jpg";
 import after from "./previews/compact-after.jpg";
+import styles from "./launcher-art.module.css";
+import { galleryImages } from "./StoreGallery";
 import { descriptionFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { Button } from "../ui/button";
@@ -15,6 +18,7 @@ import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
 type Artwork =
+  | "simple-sidebar"
   | "sidebar"
   | "inbox"
   | "rows"
@@ -24,6 +28,7 @@ type Artwork =
   | "scrollbar"
   | "custom";
 const visuals = new Map<string, Artwork>([
+  ["6f6759fbe642160a242cc5ee21582201f6182c0e87bb6a4f723bcf628406ad9b", "simple-sidebar"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
@@ -34,11 +39,23 @@ const visuals = new Map<string, Artwork>([
 ]);
 
 export function modArtwork(mod: SourceMod) {
-  // All illustrated patches are under 16 KiB. Avoid hashing large imports while browsing.
-  if (mod.patch.length > 16384) return "custom";
+  // All illustrated patches fit within 32 KiB. Skip hashing large imports while browsing.
+  if (mod.patch.length > 32 * 1024) return "custom";
   return (
     visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
   );
+}
+
+const priority: readonly Artwork[] = ["simple-sidebar", "inbox", "sidebar"];
+
+export function orderedT3Mods(mods: readonly SourceMod[]) {
+  return mods
+    .map((mod) => {
+      const kind = modArtwork(mod);
+      const index = priority.indexOf(kind);
+      return { mod, kind, rank: index === -1 ? priority.length : index };
+    })
+    .sort((a, b) => a.rank - b.rank);
 }
 
 export function T3ModComparison({ name }: { name: string }) {
@@ -53,15 +70,12 @@ export function T3ModComparison({ name }: { name: string }) {
   );
 }
 
+const icons = { "simple-sidebar": simpleSidebar, corners, scrollbar };
+
 export function T3ModArtwork({ kind }: { kind: Artwork }) {
-  if (kind === "corners" || kind === "scrollbar")
-    return (
-      <img
-        alt=""
-        className="size-11 shrink-0 rounded-xl shadow-xs"
-        src={kind === "corners" ? corners : scrollbar}
-      />
-    );
+  if (kind === "simple-sidebar" || kind === "corners" || kind === "scrollbar") {
+    return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
+  }
   if (kind === "stay") return <ModIcon id="stay" />;
   if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
     return (
@@ -134,21 +148,54 @@ export function InstalledMod() {
 
 export function T3ModCard({
   mod,
+  kind = modArtwork(mod),
+  featured = false,
   installed,
   onSelect,
 }: {
   readonly mod: SourceMod;
+  readonly kind?: Artwork;
+  readonly featured?: boolean;
   readonly installed: boolean;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
-  const kind = modArtwork(mod);
   const summary =
     kind === "rows"
       ? gt("Fit each thread on one line.")
       : kind === "titles"
         ? gt("Tell matching threads apart by project.")
         : (descriptionFor(kind) ?? mod.instructions);
+  const image = featured && galleryImages(kind)?.[1];
+  if (image) {
+    return (
+      <button
+        type="button"
+        aria-label={
+          installed ? gt("View {name}", { name: mod.name }) : gt("Get {name}", { name: mod.name })
+        }
+        onClick={onSelect}
+        className={styles.guestFeature}
+        data-mod={kind}
+      >
+        <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
+          <T3ModArtwork kind={kind} />
+          {gt("Featured")}
+        </span>
+        <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
+          {mod.name}
+        </span>
+        <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
+        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
+          {installed ? <CheckIcon className="size-4" /> : null}
+          {installed ? gt("Installed") : gt("Get")}
+        </span>
+        <svg aria-hidden viewBox="0 96 256 266" className={styles.guestScreen}>
+          <image href={image} width="1024" height="768" />
+        </svg>
+      </button>
+    );
+  }
   return (
     <ModListing
       name={mod.name}

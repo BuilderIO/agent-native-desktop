@@ -134,6 +134,43 @@
   color: #431f10;
   padding: 24px 59% 24px 5%;
 }
+.guestFeature {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+  gap: 8px;
+  width: 100%;
+  padding: 24px 52% 24px 5%;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.guestScreen {
+  position: absolute;
+  top: 12%;
+  inset-inline-end: 6%;
+  width: min(42%, 300px);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #23369540;
+}
+@container (width < 420px) {
+  .guestFeature {
+    padding: 18px 18px 0;
+  }
+  .guestScreen {
+    position: static;
+    width: 100%;
+    margin: 8px 0 -8px;
+  }
+}
+.guestFeature[data-mod="simple-sidebar"],
+.modShot[data-mod="simple-sidebar"] {
+  background:
+    radial-gradient(ellipse at 5% 10%, #e1f5ff, transparent 70%),
+    linear-gradient(120deg, #afd9ff, #8597ff);
+  color: #162750;
+}
 .modCover[data-mod="sidebar"] {
   background: linear-gradient(135deg, #e7e4ff, #a6b4fb);
   color: #202052;

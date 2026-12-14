@@ -1,3 +1,4 @@
+import { StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
 import { useLayoutEffect, useRef, useState, useEffect } from "react";
@@ -34,6 +35,7 @@ import {
   InstalledMod,
   ModCode,
   modArtwork,
+  orderedT3Mods,
   T3ModArtwork,
   T3ModComparison,
   T3ModCard,
@@ -434,6 +436,9 @@ export function T3Editor({
                     <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
                       {requestedMod.instructions}
                     </p>
+                    {art === "simple-sidebar" ? (
+                      <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
+                    ) : null}
                     {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
                     <ModCode patch={requestedMod.patch} />
                     {incompatible ? (
@@ -606,8 +611,9 @@ export function T3Editor({
                           />
                         )}
                         <div className="divide-y divide-border/70">
-                          {catalog.mods?.map((mod) => (
+                          {orderedT3Mods(catalog.mods ?? []).map(({ mod, kind }) => (
                             <T3ModCard
+                              kind={kind}
                               key={mod.name + mod.patch}
                               mod={mod}
                               installed={catalog.installedPatches?.includes(mod.patch) ?? false}
