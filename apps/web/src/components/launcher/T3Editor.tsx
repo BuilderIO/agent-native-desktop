@@ -45,6 +45,8 @@ import {
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
+import { ModListingDraft } from "./ModListingDraft";
+import { EMPTY_LISTING } from "./submitListing";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -526,6 +528,15 @@ export function T3Editor({
                         "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
                       )}
                     </p>
+                    <ModListingDraft
+                      compact
+                      patch={review.patch}
+                      value={{ ...EMPTY_LISTING, title: name, summary: description }}
+                      onChange={(next) => {
+                        setName(next.title.slice(0, 100));
+                        setDescription(next.summary.slice(0, 180));
+                      }}
+                    />
                     <ModCode patch={review.patch} />
                     <Button
                       className="w-full"
