@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { RefreshCwIcon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -151,6 +151,16 @@ function TeamCard({
   );
 }
 
+function teamRequestKey(
+  appId: string,
+  base: string | undefined,
+  environmentId: string | null | undefined,
+  refreshKey: number,
+  reload: number,
+) {
+  return [appId, base ?? "", environmentId ?? "", refreshKey, reload].join("|");
+}
+
 /**
  * Mods teammates shared with the team. Renders nothing when the team service is not available, and
  * labels the list "Preview" while a local directory stands in for the real service.
@@ -174,16 +184,18 @@ export function TeamBrowse({
   const [items, setItems] = useState<TeamEntry[] | null>(null);
   const [preview, setPreview] = useState(false);
   const [available, setAvailable] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState("");
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const environmentId = usePrimaryEnvironmentId();
+  const requestKey = teamRequestKey(appId, base, environmentId, refreshKey, reload);
+  const loading = loadedKey !== requestKey;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the panel opens or the author refreshes.
   useEffect(() => {
     let current = true;
-    setLoading(true);
+    const key = teamRequestKey(appId, base, environmentId, refreshKey, reload);
     void source({
       action: "teamList",
       id: appId,
@@ -199,12 +211,12 @@ export function TeamBrowse({
           setItems(team.items ?? []);
         }
         setError("");
-        setLoading(false);
+        setLoadedKey(key);
       },
       (failure: unknown) => {
         if (!current) return;
         setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
-        setLoading(false);
+        setLoadedKey(key);
       },
     );
     return () => {
@@ -212,40 +224,30 @@ export function TeamBrowse({
     };
   }, [appId, base, environmentId, refreshKey, reload, gt]);
 
-  const install = useCallback(
-    async (entry: TeamEntry) => {
-      setBusyKey(entry.key);
-      setError("");
-      try {
-        await onInstall(entry);
-      } catch (failure) {
+  const install = (entry: TeamEntry) => {
+    setBusyKey(entry.key);
+    setError("");
+    return onInstall(entry)
+      .catch((failure: unknown) => {
         setError(teamErrorMessage(failure, gt("Could not get this team mod."), gt));
-      } finally {
-        setBusyKey("");
-      }
-    },
-    [onInstall, gt],
-  );
+      })
+      .then(() => setBusyKey(""));
+  };
 
-  const withdraw = useCallback(
-    async (entry: TeamEntry) => {
-      setBusyKey(entry.key);
-      setError("");
-      try {
-        await source({
-          action: "teamWithdraw",
-          teamKey: entry.key,
-          ...(environmentId ? { teamEnv: environmentId } : {}),
-        });
-        setReload((count) => count + 1);
-      } catch (failure) {
+  const withdraw = (entry: TeamEntry) => {
+    setBusyKey(entry.key);
+    setError("");
+    return source({
+      action: "teamWithdraw",
+      teamKey: entry.key,
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    })
+      .then(() => setReload((count) => count + 1))
+      .catch((failure: unknown) => {
         setError(teamErrorMessage(failure, gt("Could not withdraw this mod."), gt));
-      } finally {
-        setBusyKey("");
-      }
-    },
-    [environmentId, gt],
-  );
+      })
+      .then(() => setBusyKey(""));
+  };
 
   if (!available || (items === null && !error && !loading)) return null;
   if (items === null && !error) return null;

@@ -16,6 +16,12 @@ If the source version has changed or patches overlap, choose **Adapt with** on t
 
 Open the chat to handle any approvals. When the turn finishes, choose **Review changes**. **Use as draft** copies the reviewed changes into the source workspace. Preview and test the result from the app’s Mods panel before choosing **Keep**. **Discard** deletes the suggestion and leaves your saved edition alone.
 
+## Change how a workspace app looks
+
+For any hosted workspace app, open the app's **More** menu and choose **Customize appearance**. Pick a quick change (larger or smaller text, more contrast, calm motion) or paste your own CSS, then choose **Apply**. This changes colors, spacing and type only. It does not change what the app does, who you are signed in as, what you can access, or the data it shows. **Undo** restores the previous look, and **Reset to original** removes your CSS. It stays on this device across quits and relaunches, per app.
+
+Styles never load files or addresses from the network (`@import` and remote `url()` are rejected, up to 64 KiB), and they are not applied on sign-in or consent pages or on pages outside the app's own origin.
+
 ## What travels and per-app limits
 
 | Kind                         | Package, source pipeline, and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
