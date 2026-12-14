@@ -5201,6 +5201,8 @@
   "47b0ed5fa4218c9e": "The selected model does not support images. Switch to a vision model to include the {name} screen.",
   "bafe47d9f1bd7bdc": "Could not capture {name}",
   "bf3ed49f6539c020": "Attachment limit reached. Remove an attachment to include the app screen.",
+  "54b9fb45244b2053": "Queued for next turn",
+  "972ea9b59bb3b00a": "Waiting for the current reply to finish before switching models with your image.",
   "6089053212c74376": "Select a base branch before sending in New worktree mode.",
   "371daaa4878aa8c9": "Draft changed while preparing this message. Review it and send again.",
   "e328eb3ee46ef008": "Retry or remove failed uploads before sending.",

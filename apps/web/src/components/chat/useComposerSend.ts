@@ -1253,6 +1253,11 @@ export function useComposerSend(input: ComposerSendInput) {
       appViewContexts: composerAppViewContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
+    const switchesModelWithImageDuringRun =
+      phase === "running" &&
+      composerImagesForSend.length > 0 &&
+      (activeThread.modelSelection.instanceId !== ctxSelectedModelSelection.instanceId ||
+        activeThread.modelSelection.model !== ctxSelectedModelSelection.model);
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1275,7 +1280,23 @@ export function useComposerSend(input: ComposerSendInput) {
       phase,
       dispatchMode,
       freshContext: freshArm !== undefined,
+      queueBehindModelSwitch: switchesModelWithImageDuringRun,
     });
+    if (
+      switchesModelWithImageDuringRun &&
+      (dispatchMode === "auto" || dispatchMode === "steer") &&
+      !missingWorktreeBaseBranch
+    ) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: m(msg("Queued for next turn")),
+          description: m(
+            msg("Waiting for the current reply to finish before switching models with your image."),
+          ),
+        }),
+      );
+    }
     if (missingWorktreeBaseBranch) {
       setThreadError(
         threadIdForSend,

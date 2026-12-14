@@ -107,17 +107,40 @@ export function resolveMessageDispatch(
   message: Pick<
     Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     "dispatchMode" | "deliveryIntent" | "text" | "attachments"
-  >,
+  > & {
+    readonly modelSelection?:
+      | Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>["modelSelection"]
+      | undefined;
+  },
 ): MessageDispatchMode {
   const mode = resolveMessageDispatchIntent(
     projection,
     message.dispatchMode,
     message.deliveryIntent,
   );
+  if (mode.type !== "steer_active") return mode;
   // A provider runs a steered command in place of the turn's task, so commands wait.
-  return mode.type === "steer_active" && isSlashCommand(message)
-    ? { type: "queue_after_active" }
-    : mode;
+  if (isSlashCommand(message)) {
+    return { type: "queue_after_active" };
+  }
+  // Steering injects into the active turn without switching models; queue image turns
+  // targeting a different model so pixels never reach the previous (potentially text-only) model.
+  if (
+    message.modelSelection !== undefined &&
+    message.attachments.some((attachment) => attachment.type === "image")
+  ) {
+    const target = projection.runs.find((run) => run.id === mode.targetRunId);
+    if (
+      target !== undefined &&
+      isActiveRun(target) &&
+      target.modelSelection !== undefined &&
+      (target.providerInstanceId !== message.modelSelection.instanceId ||
+        target.modelSelection.model !== message.modelSelection.model)
+    ) {
+      return { type: "queue_after_active" };
+    }
+  }
+  return mode;
 }
 
 /** How a message joins active work when it is free to steer. */
