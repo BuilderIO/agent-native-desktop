@@ -11,6 +11,7 @@ import { parseWebExternalUrl } from "./ElectronShell.ts";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
 import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
 import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
+import { createT3GuestPreview } from "./T3GuestPreview.ts";
 
 function createGuest(origin: string) {
   const tab = createLocalTab(origin, NodePath.join(__dirname, "t3-appearance-preload.cjs"));
@@ -57,6 +58,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     | undefined;
   let popup: Electron.BrowserWindow | undefined;
   let disposed = false;
+  const preview = createT3GuestPreview();
 
   function reportWindow() {
     const owner = embedded?.window;
@@ -66,10 +68,21 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   }
 
   function layout() {
-    if (!guest || guest.tab.view.webContents.isDestroyed()) return;
+    if (!guest || guest.tab.view.webContents.isDestroyed()) {
+      preview.syncHostLayout(undefined, null);
+      return;
+    }
     const target = popup ? { window: popup, rect: null } : embedded;
-    if (!target) return guest.tab.detach();
+    if (!target) {
+      preview.syncHostLayout(undefined, null);
+      return guest.tab.detach();
+    }
     guest.tab.place(target.window, target.rect);
+    const guestBounds = guest.tab.view.getBounds();
+    preview.syncHostLayout(
+      target.window,
+      guestBounds.width > 0 && guestBounds.height > 0 ? guestBounds : null,
+    );
     const mode = popup ? null : (embedded?.theme ?? null);
     if (guest.loaded && guest.theme !== mode) {
       guest.tab.view.webContents.send(hostAppearance, mode);
@@ -80,6 +93,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   async function closeGuest() {
     const previous = guest;
     if (!previous) return true;
+    preview.unbind();
     previous.tab.detach();
     const contents = previous.tab.view.webContents;
     // T3 commits its debounced composer in beforeunload. Keep its binding
@@ -107,6 +121,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       }
       const tab = createGuest(origin);
       const { view } = tab;
+      preview.bind(view.webContents, origin);
       // Chromium resets the guest's zoom when the first document commits.
       function loaded() {
         if (guest?.tab.view !== view) return;
@@ -182,6 +197,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     },
     dispose() {
       disposed = true;
+      preview.dispose();
       const closing = closeGuest();
       embedded = undefined;
       popup?.destroy();

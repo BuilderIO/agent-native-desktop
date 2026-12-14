@@ -39,6 +39,9 @@ const mocks = await vi.hoisted(async () => {
     setBounds(rect: Electron.Rectangle) {
       this.bounds = rect;
     }
+    getBounds(): Electron.Rectangle {
+      return this.bounds ?? { x: 0, y: 0, width: 0, height: 0 };
+    }
     private readonly events = new EventEmitter();
     webContents = Object.assign(this.events, {
       send: vi.fn(),
@@ -57,6 +60,12 @@ const mocks = await vi.hoisted(async () => {
   const electron = {
     BrowserWindow: Window,
     WebContentsView: View,
+    ipcMain: {
+      handle: vi.fn(),
+      removeHandler: vi.fn(),
+      on: vi.fn(),
+      off: vi.fn(),
+    },
     session: {
       fromPartition: () => ({
         setPermissionCheckHandler: vi.fn(),

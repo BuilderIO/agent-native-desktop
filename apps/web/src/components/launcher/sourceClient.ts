@@ -29,6 +29,7 @@ export type SourceStatus = {
   activeVersion?: string;
   updating?: boolean;
   updateError?: string;
+  hostCapabilities?: readonly string[];
 };
 type Request = {
   action:
