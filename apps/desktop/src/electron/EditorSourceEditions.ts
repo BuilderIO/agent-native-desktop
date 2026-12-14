@@ -585,9 +585,11 @@ export function createEditorSourceEditions(
           timeout: 300_000,
         });
       }
+      // tsx binds a Unix socket under TMPDIR. The profile path alone can exceed macOS's socket limit.
+      await using scratch = await NodeFSP.mkdtempDisposable("/tmp/an-hf-");
       for (const filter of spec.workspacePrereqFilters) {
         await run(spec, workspace, "bun", ["run", "--filter", filter, "build"], {
-          env: bunEnv,
+          env: { ...bunEnv, TMPDIR: scratch.path },
           timeout: 300_000,
         });
       }
