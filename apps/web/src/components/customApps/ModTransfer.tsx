@@ -544,7 +544,7 @@ function LabeledField({
   children: React.ReactNode;
 }) {
   return (
-    <Label className="flex w-full flex-col items-stretch gap-1.5">
+    <Label className="flex w-full flex-col items-stretch">
       <span>{label}</span>
       {children}
       {hint && <span className="font-normal text-muted-foreground text-xs">{hint}</span>}
@@ -637,8 +637,8 @@ function ModTransferDescribe({
                 />
                 <Button
                   size="icon-xs"
-                  variant="secondary"
-                  className="absolute -top-1.5 -right-1.5 rounded-full"
+                  variant="media-close"
+                  className="absolute -top-1.5 -right-1.5"
                   aria-label={gt("Remove screenshot {number}", { number: index + 1 })}
                   onClick={() =>
                     set({ screenshots: draft.screenshots.filter((_, at) => at !== index) })

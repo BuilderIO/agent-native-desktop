@@ -1365,7 +1365,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       Effect.gen(function* () {
         const compact = "export const compactInbox = true;\n";
         const shared = yield* shareFixture(compact, { intent: "Compact inbox" });
-        const { appId, file, inbox, stock } = shared;
+        const { appId, file, stock } = shared;
         const bundle = yield* shared.apps.transferMod({
           ...shared.input,
           confirm: { revision: shared.preview.revision },

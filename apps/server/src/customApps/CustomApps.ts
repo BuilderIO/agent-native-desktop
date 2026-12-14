@@ -28,12 +28,7 @@ import {
   type InstalledMod,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import {
-  mergeModPrivacy,
-  scanModText,
-  scanPatchPrivacy,
-  type ModPrivacyReport,
-} from "@t3tools/shared/modPrivacy";
+import { mergeModPrivacy, scanModText, scanPatchPrivacy } from "@t3tools/shared/modPrivacy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
