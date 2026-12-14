@@ -1,6 +1,8 @@
 import "~/index.css";
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
@@ -57,7 +59,44 @@ it("retries the same editor after a failed first download without installing ext
   }
 });
 
-it("leads with T3 and opens Excalidraw as a website without claiming a download or mods", async () => {
+it("links the unofficial T3 listing to the guest README and repository", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: /T3 View app/ }).click();
+  await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Project README" }))
+    .toHaveAttribute("href", t3Guest.source + "#readme");
+  await expect
+    .element(screen.getByRole("link", { name: "GitHub repository" }))
+    .toHaveAttribute("href", t3Guest.source);
+});
+
+it("explains the local Plannotator review and where Send returns feedback", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: /Plannotator Developer tools/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
+  await expect.element(screen.getByText(/one local plan/)).toBeVisible();
+  await expect
+    .element(screen.getByText(/Send to bring the review notes back to this tab/))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Project README" }))
+    .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
+});
+
+it("mixes the six featured apps and opens Excalidraw as a website without claiming a download or mods", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
   remove.mockClear();
@@ -70,16 +109,52 @@ it("leads with T3 and opens Excalidraw as a website without claiming a download 
         </TooltipProvider>
       </GTProvider>,
     );
-    await expect.element(screen.getByRole("heading", { name: "Editable source" })).toBeVisible();
+    const cards = [...screen.container.querySelectorAll("article [data-art]")];
+    expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
+      "excalidraw",
+      "t3",
+      "photocraft",
+      "hyperframes",
+      "figcraft",
+      "orca",
+    ]);
+    for (const card of cards) await card.querySelector("img")!.decode();
     await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
-    const t3 = screen.getByRole("button", { name: /^T3 Mods/ }).element();
-    const fig = screen.getByRole("button", { name: /FigCraft View app/ }).element();
-    expect(t3.compareDocumentPosition(fig) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await page.getByRole("button", { name: /Orca View app/ }).click();
+    await expect
+      .element(page.getByRole("link", { name: "Open website" }))
+      .toHaveAttribute("href", "https://orca.dev/download");
+    await expect.element(page.getByRole("button", { name: "Get Orca" })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Back" }).click();
     const website = screen.getByRole("button", { name: "Open Excalidraw website" });
     await expect.element(website).toHaveTextContent("Open website");
     await screen.getByRole("button", { name: /Excalidraw Drawing/ }).click();
+    await expect
+      .element(page.getByRole("link", { name: "Project website" }))
+      .toHaveAttribute("href", "https://excalidraw.com/");
+    await expect
+      .element(page.getByRole("link", { name: "GitHub repository" }))
+      .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
+    const about = screen.container.querySelector("main section");
+    const features = [...about!.querySelectorAll("ul")];
+    expect(about?.querySelectorAll("h3")).toHaveLength(3);
+    expect(features).toHaveLength(3);
+    for (const feature of features) {
+      expect(feature.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
+    }
+    expect(features[1]?.textContent).toContain("same board in real time");
+    expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
     await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Mods", { exact: true })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect
+      .element(dialog.getByRole("img"))
+      .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
     await website.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     await expect.element(website).toHaveTextContent("Open website");

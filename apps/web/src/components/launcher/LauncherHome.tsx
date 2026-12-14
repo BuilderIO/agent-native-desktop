@@ -13,7 +13,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
-import { hasWorkspaceMods, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -22,7 +22,8 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
+import { ProjectLinks } from "./ProjectLinks";
+import { AppPreview, AppTile, FeatureArt, publisherApps, publisherLink } from "./StoreArt";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceMods, StoreMods } from "./StoreMods";
@@ -132,6 +133,18 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
   const { library, busy } = useLibrary();
   const installed = library.installed[app.id];
   const gt = useGT();
+  const publisherURL = publisherLink(app);
+  if (publisherURL)
+    return (
+      <Button
+        variant="outline"
+        size="sm-pill"
+        render={<a href={publisherURL} target="_blank" rel="noreferrer" />}
+      >
+        <T>Open website</T>
+        <ExternalLinkIcon />
+      </Button>
+    );
   if (!canLaunch(app))
     return (
       <a
@@ -407,16 +420,23 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
       await removeEditor(app);
   }
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
       </Button>
       <div className="flex flex-wrap items-center gap-4">
-        <AppTile app={app} />
+        <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
+          <AppTile app={app} />
+        </div>
         <div className="min-w-44 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
           <p className="text-sm text-muted-foreground">{app.summary}</p>
+          {canLaunch(app) || publisherLink(app) ? (
+            <div className="mt-3">
+              <AppAction app={app} />
+            </div>
+          ) : null}
         </div>
         {installed ? (
           <Button
@@ -429,12 +449,10 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
             {pinned ? <T>Unpin</T> : <T>Pin</T>}
           </Button>
         ) : null}
-        <AppAction app={app} />
       </div>
-      <div className="flex flex-wrap items-center gap-3 border-y py-4 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
         <GitHubStars app={app} />
         <span>{app.category}</span>
-        <span>·</span>
         <span>
           {sourceApp
             ? canLaunch(app)
@@ -458,28 +476,22 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
                     ? gt("Desktop download · {version}", {
                         version: installed?.version ?? app.web!.version,
                       })
-                    : app.url
-                      ? gt("Hosted app")
-                      : app.web
-                        ? gt("Requires Agent Native desktop")
-                        : gt("Source only")}
+                    : publisherLink(app)
+                      ? gt("External desktop app")
+                      : app.url
+                        ? gt("Hosted app")
+                        : app.web
+                          ? gt("Requires Agent Native desktop")
+                          : gt("Source only")}
         </span>
         {editableSource(app) ? (
           <Badge variant="outline">
             <T>Editable source</T>
           </Badge>
         ) : null}
-        <a
-          className="ml-auto inline-flex items-center gap-1 hover:underline"
-          href={app.source}
-          rel="noreferrer"
-          target="_blank"
-        >
-          <T>View source</T>
-          <ExternalLinkIcon className="size-3" />
-        </a>
       </div>
       <AppPreview app={app} />
+      <ProjectLinks app={app} />
       {sourceApp && canLaunch(app) ? (
         <SourceMods query="" />
       ) : nativeApp && canLaunch(app) ? (
@@ -556,7 +568,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(null);
   const detail =
     selection && "appId" in selection
-      ? entries.find((entry) => entry.profileId === selection.profileId && hasWorkspaceMods(entry))
+      ? entries.find(
+          (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
+        )
       : selection;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
@@ -564,8 +578,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
     return diff || a.name.localeCompare(b.name);
   });
-  const downloads = available.filter((app) => !isHosted(app) && !editableSource(app));
-  const hosted = available.filter(isHosted);
+
+  const external = publisherApps.filter((app) => !editors.some((e) => e.id === app.id));
   const sourceOnly = editors.filter((app) => !canLaunch(app));
   const query = search.trim().toLowerCase();
   const builtin = entries
@@ -591,8 +605,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void acquire(app, "open");
     } else setDetail(app);
   }
-  function row(app: App, position?: number) {
-    const workspaceDetails = "appId" in app && page === "store" && hasWorkspaceMods(app);
+  function row(app: App) {
+    const workspaceDetails = "appId" in app && page === "store" && hasWorkspaceDetail(app);
     return (
       <div
         key={key(app)}
@@ -608,11 +622,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          {position !== undefined ? (
-            <span className="w-4 shrink-0 text-center text-ui font-medium text-muted-foreground tabular-nums">
-              {position}
-            </span>
-          ) : null}
           <AppTile app={app} />
           <span className="min-w-0">
             <span className="block truncate font-semibold tracking-tight group-hover:underline">
@@ -641,84 +650,58 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </div>
     );
   }
-  function list(items: readonly App[], numbered = false) {
+  function list(items: readonly App[]) {
     return (
       <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
-        {items
-          .filter((app) => match(app, query))
-          .map((app, i) => row(app, numbered ? i + 1 : undefined))}
+        {items.filter((app) => match(app, query)).map((app) => row(app))}
       </div>
     );
   }
-  const sourceCard = canLaunch(t3App) ? (
-    <section className="flex items-center gap-3 rounded-2xl border bg-linear-to-r from-muted/70 to-card p-4 @xl:gap-4 @xl:px-5">
-      <button
-        type="button"
-        className="group flex min-w-0 flex-1 items-center gap-3 text-left @xl:gap-4"
-        onClick={() => setDetail(t3App)}
-      >
-        <AppTile app={t3App} />
-        <span className="min-w-0 space-y-1">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold tracking-tight group-hover:underline">{t3App.name}</span>
-            <Badge variant="outline">
-              <T>Mods</T>
-            </Badge>
-            <GitHubStars app={t3App} />
-          </span>
-          <span className="block text-sm text-muted-foreground">{t3App.summary}</span>
-        </span>
-      </button>
-      <AppAction app={t3App} />
+  const picks = ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft", "orca"].flatMap(
+    (id) => {
+      const app =
+        editors.find((entry) => entry.id === id) ?? external.find((entry) => entry.id === id);
+      return app && (page === "store" || editableSource(app)) ? [app] : [];
+    },
+  );
+  const otherApps = available.filter(
+    (app) => !editableSource(app) && (isHosted(app) || !picks.includes(app)),
+  );
+  const featured = picks.length ? (
+    <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
+      {picks.map((app) => (
+        <article key={app.id} className="@container min-w-0">
+          <div className={styles.cover} data-art={app.id}>
+            <button type="button" className={styles.feature} onClick={() => setDetail(app)}>
+              <span className="text-xs font-semibold tracking-wide uppercase opacity-75">
+                {app.category}
+              </span>
+              <span className={styles.coverName}>{app.name}</span>
+              <span className="sr-only">
+                <T>View app</T>
+              </span>
+              <FeatureArt app={app} />
+            </button>
+            <div className={styles.action}>
+              {canLaunch(app) && !isHosted(app) ? (
+                <AppAction app={app} />
+              ) : (
+                <button
+                  type="button"
+                  className="inline-flex items-center text-xs font-medium hover:underline"
+                  aria-label={gt("View {name}", { name: app.name })}
+                  onClick={() => setDetail(app)}
+                >
+                  <T>View app</T>
+                  <ChevronRightIcon className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </article>
+      ))}
     </section>
   ) : null;
-  const featuredEditors = artcraftCatalog.filter(editableSource);
-  const featured =
-    sourceCard || featuredEditors.length ? (
-      <section className="space-y-4">
-        <Title>{page === "home" ? gt("Featured") : gt("Editable source")}</Title>
-        {sourceCard}
-        {featuredEditors.length ? (
-          <div className="grid gap-4 @3xl:grid-cols-2">
-            {featuredEditors.map((app) => {
-              const photo = app.id === "photocraft";
-              return (
-                <article key={app.id} className="@container">
-                  <button
-                    type="button"
-                    onClick={() => setDetail(app)}
-                    className={cn(
-                      "group/feature relative isolate flex aspect-video w-full flex-col items-start justify-center overflow-hidden rounded-2xl text-left",
-                      photo ? styles.photo : styles.design,
-                    )}
-                  >
-                    <FeatureArt photo={photo} />
-                    <span className="relative ml-[6%] text-2xs @md:text-xs font-semibold uppercase tracking-widest">
-                      {app.category}
-                    </span>
-                    <span className="relative ml-[6%] text-2xl @sm:text-3xl @md:text-4xl @xl:text-5xl font-bold tracking-tighter">
-                      {app.name}
-                    </span>
-                    <span className="relative mt-[3%] ml-[6%] flex items-center gap-1 text-xs @md:text-sm font-medium group-hover/feature:underline">
-                      <T>View app</T>
-                      <ChevronRightIcon className="size-4" />
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-3 px-1 pt-3">
-                    <AppTile app={app} />
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-medium">{app.name}</h3>
-                      <p className="truncate text-xs text-muted-foreground">{app.summary}</p>
-                    </div>
-                    <AppAction app={app} />
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : null}
-      </section>
-    ) : null;
   return (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
@@ -831,7 +814,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <StoreMods onManage={onOpenMods} query={query} />
           ) : query ? (
             <>
-              {list([...localApps, ...builtin, ...available, ...sourceOnly])}
+              {list([...localApps, ...builtin, ...available, ...external, ...sourceOnly])}
               {![...localApps, ...builtin, ...editors].some((a) => match(a, query)) ? (
                 <p className="text-muted-foreground">
                   <T>No apps found.</T>
@@ -870,7 +853,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
-              {downloads.length || hosted.length ? (
+              {otherApps.length ? (
                 <section>
                   <Title
                     action={
@@ -898,22 +881,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   >
                     <T>Open-source apps</T>
                   </Title>
-                  {downloads.length ? (
-                    <>
-                      <h3 className="mt-4 text-sm font-medium text-muted-foreground">
-                        <T>Desktop downloads</T>
-                      </h3>
-                      {list(downloads, sort === "stars")}
-                    </>
-                  ) : null}
-                  {hosted.length ? (
-                    <>
-                      <h3 className="mt-4 text-sm font-medium text-muted-foreground">
-                        <T>Hosted apps</T>
-                      </h3>
-                      {list(hosted, sort === "stars")}
-                    </>
-                  ) : null}
+                  {list(otherApps)}
                 </section>
               ) : null}
               {builtin.length ? (

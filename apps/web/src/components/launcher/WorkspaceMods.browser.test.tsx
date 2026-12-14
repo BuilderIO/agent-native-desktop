@@ -49,6 +49,9 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
   await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  const detail = page.getByRole("dialog");
+  await expect.element(detail.getByRole("link")).not.toBeInTheDocument();
+  expect(detail.element().querySelectorAll("ul li")).toHaveLength(2);
   expect(change).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -98,12 +101,16 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Merge").click();
+  await expect.element(page.getByRole("heading", { name: "Merge" })).toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Screenshots" })).toBeVisible();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   installer.mockReturnValue({ ...current, available: ["merge-review-draft-tray"] });
   await screen.rerender(store());
   await expect
     .element(screen.getByRole("button", { name: "Preview Review draft tray" }))
     .toBeVisible();
+  await page.getByRole("button", { name: "Open Merge" }).click();
+  expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
   await back.click();
   await listing("Mail").click();
   await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
