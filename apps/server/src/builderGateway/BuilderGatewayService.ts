@@ -47,8 +47,14 @@ const setupError = (operation: string, detail: string, cause?: unknown) =>
 export class BuilderGatewayService extends Context.Service<
   BuilderGatewayService,
   {
-    /** Starts browser sign-in and returns the page to open; the instance appears once it finishes. */
-    readonly beginConnect: Effect.Effect<{ readonly authUrl: string }, ProviderSetupError>;
+    /**
+     * Starts browser sign-in and returns the page to open; the instance appears once it finishes.
+     * An unfinished sign-in is dropped silently after `expiresInMs`.
+     */
+    readonly beginConnect: Effect.Effect<
+      { readonly authUrl: string; readonly expiresInMs: number },
+      ProviderSetupError
+    >;
     readonly disconnect: Effect.Effect<void, ProviderSetupError>;
   }
 >()("t3/builderGateway/BuilderGatewayService") {}
@@ -193,7 +199,10 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
     });
     pending = listener;
     yield* Effect.forkIn(finishSignIn(listener), scope);
-    return { authUrl: buildBuilderCliAuthUrl({ callbackUrl: listener.callbackUrl }) };
+    return {
+      authUrl: buildBuilderCliAuthUrl({ callbackUrl: listener.callbackUrl }),
+      expiresInMs: SIGN_IN_TIMEOUT_MS,
+    };
   });
 
   const disconnect = Effect.fn("BuilderGatewayService.disconnect")(function* () {

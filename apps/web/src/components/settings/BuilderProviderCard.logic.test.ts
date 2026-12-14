@@ -23,6 +23,13 @@ describe("deriveBuilderConnection", () => {
         phase: "preparing",
       }).state,
     ).toBe("preparing");
+    const expired = deriveBuilderConnection({
+      instanceConfigured: false,
+      provider: undefined,
+      phase: "expired",
+    });
+    expect(expired.state).toBe("expired");
+    expect(expired.label).not.toMatch(/waiting/i);
   });
 
   it("is connected only when the provider is ready", () => {

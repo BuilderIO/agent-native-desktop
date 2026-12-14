@@ -10,7 +10,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
 
 import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
@@ -23,6 +22,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { deriveBuilderConnection } from "./BuilderProviderCard.logic";
+import { useBuilderSignIn } from "./builderSignIn";
 
 const PI_DRIVER = ProviderDriverKind.make("pi");
 
@@ -43,7 +43,7 @@ function useBuilderConnection(input: {
   const disconnectBuilder = useAtomCommand(serverEnvironment.disconnectBuilder, {
     reportFailure: false,
   });
-  const [phase, setPhase] = useState<"idle" | "preparing" | "waiting">("idle");
+  const { signIn, phase } = useBuilderSignIn(input.environmentId);
   const resolve = useMessages();
   const connection = deriveBuilderConnection(
     {
@@ -55,10 +55,10 @@ function useBuilderConnection(input: {
   );
 
   const connect = async () => {
-    setPhase("preparing");
+    const attempt = signIn.begin();
     const result = await connectBuilder({ environmentId: input.environmentId, input: {} });
     if (result._tag !== "Success") {
-      setPhase("idle");
+      signIn.abandon(attempt);
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
@@ -69,11 +69,11 @@ function useBuilderConnection(input: {
       }
       return;
     }
-    setPhase("waiting");
+    signIn.waiting(attempt, result.value.expiresInMs);
     try {
       await ensureLocalApi().shell.openExternal(result.value.authUrl);
     } catch {
-      setPhase("idle");
+      signIn.abandon(attempt);
       toastManager.add({
         type: "error",
         title: m(msg("Could not open your browser")),
@@ -84,7 +84,7 @@ function useBuilderConnection(input: {
 
   const disconnect = async () => {
     const result = await disconnectBuilder({ environmentId: input.environmentId, input: {} });
-    setPhase("idle");
+    signIn.reset();
     if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
@@ -116,7 +116,7 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
   const actionLabel =
     connection.state === "needs-attention"
       ? gt("Reconnect")
-      : connection.state === "waiting"
+      : connection.state === "waiting" || connection.state === "expired"
         ? gt("Try again")
         : gt("Connect");
 
