@@ -427,36 +427,40 @@ jobs:
           current_build=${version##*.}
           tag="v$version"
           zip="release/Agent-Native-$version-arm64.zip"
-          test -f "$zip"
-          test -f release/latest-mac.yml
-          test -f "$RUNNER_TEMP/Agent-Native-arm64.dmg"
-          dmgs=("$RUNNER_TEMP/Agent-Native-arm64.dmg")
-          versioned_dmg="release/Agent-Native-$version-arm64.dmg"
-          if [[ -f "$versioned_dmg" ]]; then
-            dmgs+=("$versioned_dmg")
-          fi
-          shopt -s nullglob
-          blockmaps=(release/*.blockmap)
-          if (( ${#blockmaps[@]} == 0 )); then
-            echo "::error::No blockmaps found in release/."
-            exit 1
-          fi
+          dmg="release/Agent-Native-$version-arm64.dmg"
+          alias_dmg="$RUNNER_TEMP/Agent-Native-arm64.dmg"
+          assets=("$zip" "$zip.blockmap" "$dmg" "$dmg.blockmap" "$alias_dmg" release/latest-mac.yml)
+          for file in "${assets[@]}"; do
+            test -s "$file"
+          done
+          cmp "$dmg" "$alias_dmg"
 
           repo=BuilderIO/agent-native-desktop-releases
-          # Only a strictly newer published build blocks this upload. Missing releases
-          # or tags outside the expected version format never block forward progress.
-          latest_tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null || true)
+          latest_tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           if [[ "$latest_tag" =~ ^v?0\.2\.([0-9]+)$ ]]; then
             published_build=${BASH_REMATCH[1]}
-            if (( published_build > current_build )); then
+            if (( published_build >= current_build )); then
               echo "$repo is already published at $latest_tag; this build is $version."
               exit 0
             fi
           fi
-          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release edit "$tag" --repo "$repo" --title "Agent-Native $version" --prerelease=false --draft=false --latest
+
+          # Keep /releases/latest/download on the previous complete build throughout upload.
+          # A retry can replace draft assets, never files served by a published release.
+          if draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft); then
+            [[ "$draft" == true ]] || exit 0
           else
-            gh release create "$tag" --repo "$repo" --target main --title "Agent-Native $version"
+            gh release create "$tag" --repo "$repo" --target main --title "Agent-Native $version" --draft
           fi
-          gh release upload "$tag" --repo "$repo" \
-            "$zip" "${blockmaps[@]}" "${dmgs[@]}" release/latest-mac.yml --clobber
+          gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
+          release=$(gh release view "$tag" --repo "$repo" --json isDraft,assets)
+          for file in "${assets[@]}"; do
+            sha=$(shasum -a 256 "$file" | awk '{print $1}')
+            if ! jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
+              .isDraft and any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+            ' <<<"$release" >/dev/null; then
+              echo "::error::Could not verify draft asset ${file##*/}."
+              exit 1
+            fi
+          done
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
