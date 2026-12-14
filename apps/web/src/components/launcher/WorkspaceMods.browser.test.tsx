@@ -66,7 +66,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
 });
 
-it("scopes shared mentions and Calendar to the live listing and leaves Merge on direct open", async () => {
+it("scopes shared mentions, Calendar and Merge to the live listing", async () => {
   const state = { enabledStarterMods: [], pausedStarterMods: [] };
   const change = vi.fn();
   const current = {
@@ -98,7 +98,15 @@ it("scopes shared mentions and Calendar to the live listing and leaves Merge on 
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Merge").click();
-  expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
+  await expect.element(screen.getByText("No mods yet.")).toBeVisible();
+  installer.mockReturnValue({ ...current, available: ["merge-review-draft-tray"] });
+  await screen.rerender(store());
+  await expect
+    .element(screen.getByRole("button", { name: "Preview Review draft tray" }))
+    .toBeVisible();
+  await back.click();
+  await listing("Mail").click();
+  await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
 });
 
