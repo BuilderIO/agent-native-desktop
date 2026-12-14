@@ -238,9 +238,6 @@
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
-.studioIcon {
-  background: linear-gradient(135deg, #ff8833, #ed164d);
-}
 .mailShot {
   display: flex;
   justify-content: center;

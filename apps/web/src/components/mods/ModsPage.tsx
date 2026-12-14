@@ -6,7 +6,6 @@ import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
-import { ProjectLinks } from "../launcher/ProjectLinks";
 import { descriptionFor } from "../launcher/storeDescriptions";
 import { StoreModArt } from "../launcher/StoreModArt";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
@@ -475,7 +474,6 @@ export function ModDetail({
         <StoreModArt modId={mod.id} name={m(mod.title)} detail />
         <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
         <StoreHighlights id={mod.id} />
-        <ProjectLinks />
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>

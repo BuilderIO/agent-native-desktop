@@ -1,6 +1,6 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
-import { ExternalLinkIcon } from "lucide-react";
+import { CodeXmlIcon, GlobeIcon } from "lucide-react";
 
 // Only link to publisher landing pages we can identify. Projects without one
 // use their own README, separate from the code browser.
@@ -46,24 +46,24 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
     : "https://agent-native.com/";
   const source = app?.source ?? "https://github.com/BuilderIO/agent-native";
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-info">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <a
-        className="inline-flex items-center gap-1 hover:underline"
+        className="inline-flex items-center gap-1.5 py-1 transition-colors hover:text-foreground focus-visible:text-foreground"
         href={site || source + "#readme"}
         rel="noreferrer"
         target="_blank"
       >
+        <GlobeIcon aria-hidden="true" className="size-3.5" />
         {site ? gt("Project website") : gt("Project README")}
-        <ExternalLinkIcon className="size-3" />
       </a>
       <a
-        className="inline-flex items-center gap-1 hover:underline"
+        className="inline-flex items-center gap-1.5 py-1 transition-colors hover:text-foreground focus-visible:text-foreground"
         href={source}
         rel="noreferrer"
         target="_blank"
       >
+        <CodeXmlIcon aria-hidden="true" className="size-3.5" />
         {app ? gt("GitHub repository") : gt("Framework on GitHub")}
-        <ExternalLinkIcon className="size-3" />
       </a>
     </div>
   );

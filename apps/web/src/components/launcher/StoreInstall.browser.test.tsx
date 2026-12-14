@@ -97,7 +97,15 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
     await expect
       .element(page.getByRole("link", { name: "GitHub repository" }))
       .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
-    expect(screen.container.querySelectorAll("main section li")).toHaveLength(3);
+    const about = screen.container.querySelector("main section");
+    const features = [...about!.querySelectorAll("ul")];
+    expect(about?.querySelectorAll("h3")).toHaveLength(3);
+    expect(features).toHaveLength(3);
+    for (const feature of features) {
+      expect(feature.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
+    }
+    expect(features[1]?.textContent).toContain("same board in real time");
+    expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
     await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Mods", { exact: true })).not.toBeInTheDocument();
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();

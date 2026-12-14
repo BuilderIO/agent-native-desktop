@@ -3,139 +3,139 @@ import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
   figcraft: msg(
-    "Lay out app screens with frames and auto layout, then reuse components and variants to keep repeated elements in sync. Link frames into clickable prototypes, swap styles and color variables for light and dark modes, and refine vector artwork on the same canvas.",
+    "FigCraft is an open-source alternative to Figma for designing websites and apps. Lay out screens side by side, turn them into a clickable prototype and try a journey like signing up or checking out before anyone writes code.",
   ),
   photocraft: msg(
-    "Open a layered PSD and select the part of the image you want to change. Paint on a mask to reveal detail, use Curves to adjust contrast, or edit a text layer without flattening the artwork beneath it.",
+    "PhotoCraft is an open-source alternative to Photoshop for editing photos, combining images and creating graphics. You can touch up a portrait, replace the sky in a landscape or turn several photos into a poster. Layers let you change one part of the image while keeping the rest intact.",
   ),
   vectorcraft: msg(
-    "Draw illustrations with tools for paths, shapes and type, then combine artwork with Pathfinder operations and clipping masks. Refine nodes directly on the canvas, apply live effects such as glows, and organize finished pieces into reusable symbols.",
+    "VectorCraft is a vector illustration app for logos, icons, lettering and artwork that needs to look sharp at any size. Instead of painting individual pixels, you build a drawing from editable lines and shapes. The same design can fit on a business card or fill a storefront window.",
   ),
   filmcraft: msg(
-    "Trim and arrange video clips on a multitrack timeline. Add titles and subtitles, match color across shots, and adjust the audio mix while you watch the cut.",
+    "FilmCraft is a video editor for turning raw footage into a finished story. Arrange shots on a timeline, cut between scenes, mix sound and add titles in the same project. Its multitrack layout gives you room to combine an interview with supporting footage, music and captions.",
   ),
   lightcraft: msg(
-    "Build a photo library around folders and ratings, then develop raw files with non-destructive exposure, color and detail controls. Compare edits against earlier states, apply adjustments across a batch of similar frames, and export finished images for sharing or print.",
+    "LightCraft is a photo organizer and RAW editor for photographers who work with entire shoots. Import a collection, choose the strongest frames and develop them while preserving the originals. You can give a series a consistent look and still fine-tune individual photos.",
   ),
   pdfcraft: msg(
-    "Read long documents with threaded comments kept beside the pages they discuss. Combine files into one PDF, split out the pages you need, reorder and rotate sheets, and protect sensitive documents with passwords before you share them with other people.",
+    "PdfCraft is a PDF reader and editor for reviewing documents and assembling files to share. You can mark up a draft, collect feedback beside the relevant passages and turn several documents into one packet without going back to the apps that created them.",
   ),
   effectcraft: msg(
-    "Build motion graphics from compositions, layered elements and keyframed properties, then shape movement with curves and expressions. Add effects and layer styles, place cameras and lights for 3D scenes, and queue finished compositions for rendering.",
+    "EffectCraft is a motion graphics and visual effects editor for animated titles, explainers and shots built from multiple images. A composition brings video, artwork, type and effects together in layers. You control how each layer moves and how it blends with the others over time.",
   ),
   designcraft: msg(
-    "Lay out magazine pages, newsletters and reports with columns, frames and a paragraph composer that flows text across pages. Place pull quotes and folios, keep styles consistent through a long document, and prepare finished layouts for print.",
+    "DesignCraft is a desktop publishing app for books, magazines, reports and other publications with many pages. It brings text and images together in precise page layouts. As a story changes length, the text can flow through columns and onto the next page.",
   ),
   wordcraft: msg(
-    "Draft letters and reports in a ribbon interface with styles for headings, body text and lists. Insert tables and references, review suggested changes with track changes, merge a letter with a mailing list, and save work as a Word document.",
+    "WordCraft is a word processor for letters, essays, reports and longer documents. Start with a draft, organize it into sections and work through revisions with tracked changes. Familiar ribbon controls and Word document support make it easy to continue an existing project.",
   ),
   soundcraft: msg(
-    "Record takes onto separate tracks, then edit clips, MIDI notes and automation lanes in a multitrack timeline. Balance levels in the mixer with plugins and sends, group related tracks together, and bounce a finished mix for sharing.",
+    "SoundCraft is a recording studio for making music and editing multitrack audio. Capture a performance, arrange recorded material alongside software instruments and mix everything into a finished track. Each voice and instrument stays separate so you can revise one part without recording the rest again.",
   ),
   deckcraft: msg(
-    "Create slides from themes and layouts, adding shapes, pictures, tables and charts to each page. Animate transitions between slides, rehearse a full-screen presentation, and open or save PowerPoint files.",
+    "DeckCraft is a presentation app for building and delivering slide decks. Use it to pitch an idea, teach a lesson or walk a team through results. Themes and reusable layouts keep slides consistent as you combine text, images and data into a story.",
   ),
   cadcraft: msg(
-    "Draft floor plans and technical drawings with a command line, object snaps, layers and blocks you may already know from other CAD tools. Add dimensions and hatching, reuse repeated symbols, and exchange drawings through DXF files.",
+    "CADCraft is a computer-aided design app for precise 2D drawings. Architects, designers and engineers can use it to draft floor plans, technical details and measured layouts. Geometry is defined by dimensions and coordinates so a drawing can communicate how something should be built.",
   ),
   gridcraft: msg(
-    "Enter data into cells, build totals with formulas, and format results with conditional rules and sparklines. Turn ranges into live charts for a dashboard, sort and filter large tables, and save spreadsheets in familiar file formats.",
+    "GridCraft is a spreadsheet app for organizing data, calculating results and exploring what changes when the numbers do. Build a budget, compare sales across months or turn a table into a dashboard. Formulas and charts stay connected to the cells behind them.",
   ),
   texturecraft: msg(
-    "Paint color, roughness and other PBR maps directly onto a 3D model in layers, with masks controlling where each layer appears. Bake mesh maps from high-detail geometry, reuse smart materials across parts, and export textures for a game engine.",
+    "TextureCraft is a 3D painting app for artists making game props, characters and digital sets. Start with a model and paint directly on its surface. The way light catches a polished edge or a scuffed panel can tell as much of the story as the color.",
   ),
   materialcraft: msg(
-    "Wire primitives and mathematical functions together in a node graph to build procedural surface materials. Preview changes live in 2D and on a 3D model, tune noise and wear by hand, and export the maps your engine needs.",
+    "MaterialCraft is a visual editor for making digital materials such as wood, stone, fabric and metal. You build a surface from a connected set of patterns and effects. Change the recipe to create variations, from clean floor tiles to worn pavement, without repainting the texture.",
   ),
   solidcraft: msg(
-    "Sketch a profile, constrain it with dimensions, and extrude or revolve it into a solid part. Edit the parametric feature timeline whenever a measurement changes and watch the model rebuild, then add fillets, shells and patterned holes.",
+    "SolidCraft is a 3D design tool for mechanical parts and objects you plan to build. Start with a measured drawing, turn it into a solid and refine its shape. The model remembers the design steps, so changing a dimension can update all the features that depend on it.",
   ),
   notecraft: msg(
-    "Keep notebooks, sections and pages as ordinary folders and files on your own device. Write and sketch on pages with pictures and attachments nearby, reorganize sections as a project grows, and choose how those files sync.",
+    "NoteCraft is a digital notebook for keeping written notes, sketches and reference material together. A page can hold a diagram alongside meeting notes or a photo beside a handwritten idea. Your notebooks live in ordinary folders on your device, so you decide how to organize and back them up.",
   ),
   mailcraft: msg(
-    "Browse folders and read conversations in a side-by-side layout. Flag a message to follow up, organize the inbox with categories and rules, and switch to your calendar, contacts or tasks from the same window.",
+    "MailCraft is a desktop email client that brings messages, appointments, contacts and tasks into one window. A familiar folder list, message list and reading pane let you move through a busy inbox while keeping the current conversation in view.",
   ),
   artcraft: msg(
-    "Block out a shot by placing characters and cameras in a 3D scene. Experiment with lighting and framing, then choose a model to turn the composition into an image or video.",
+    "ArtCraft is a creative studio for making images and videos with generative AI. You can start with a written idea or arrange the scene yourself before generating a shot. Placing the subjects and camera first gives you direct control over framing and composition.",
   ),
   "craft-launcher": msg(
-    "Browse the Craft suite in a grid or list. See which versions are available, check each editor’s status and manage builds from the publisher’s desktop launcher.",
+    "ArtCraft Launcher is a desktop library for the Craft suite of open-source creative apps. It gives you one place to find, install and update tools for photography, illustration, design, video and more. You can also browse fonts for use across creative projects.",
   ),
   anicraft: msg(
-    "Animate vector characters on a stage with onion skinning showing poses before and after the current frame. Tween movement and shape changes along a layered timeline, ease the motion with editable curves, and reuse symbols across scenes.",
+    "AniCraft is a 2D animation studio for cartoons, characters and motion graphics. Draw with vector tools, arrange artwork on a stage and bring it to life on a timeline. You can draw each frame yourself or let the app create the movement between key poses.",
   ),
   fontcraft: msg(
-    "Point the library at folders you already keep fonts in and browse them by family, with glyph previews for closer inspection. Compare similar typefaces side by side, organize collections for a project, and add families from shared collections.",
+    "FontCraft is a font manager for designers choosing type for brands, publications and digital products. Bring your font folders into one visual library, compare how different families set the same words and save a shortlist for each project.",
   ),
   loopcraft: msg(
-    "Build a song pattern by pattern in a piano roll, setting note velocity as you draw each line. Arrange finished patterns into sections in the lane below, layer synthesized parts together, and mix the result into a complete track.",
+    "LoopCraft is a music production app for building songs from beats, melodies and loops. Start with a short pattern, layer instruments over it and arrange the parts into a complete track. You can change the rhythm or harmony while listening to the rest of the arrangement.",
   ),
   stencilcraft: msg(
-    "Design stencils from shapes, stars and compound paths, then plan bridges and islands before anything gets cut. Preview how separate pieces hold together at cutting size, clean up the artwork, and prepare files for laser, vinyl or blade cutters.",
+    "StencilCraft is a design tool for artwork you plan to cut out of a physical sheet. It helps turn lettering, logos and illustrations into stencils that hold together when cut. You can plan the design, check its structure and prepare it for a laser, vinyl or blade cutter.",
   ),
   markmap: msg(
-    "Write an outline in Markdown and watch headings become branches you can fold, zoom and pan. Keep paragraphs and code attached to their branch as notes, use task lists and links inside the map, and share the result as a page.",
+    "Markmap turns a Markdown outline into an interactive mind map. Headings become branches and the notes beneath them stay connected to the right topic. It’s a way to see how ideas fit together without drawing a diagram or positioning every label by hand.",
   ),
   opencut: msg(
-    "Trim clips and place video, audio and titles along a timeline with direct handles for the basics. Stack layers for captions and overlays, adjust playback speed, and export a finished edit.",
+    "OpenCut Classic is a browser-based video editor for making short videos from clips, images and audio. Work directly on a timeline to assemble a rough cut, add titles and match the picture to a soundtrack. This listing covers the classic editor.",
   ),
   mermaid: msg(
-    "Write diagram text for flowcharts, sequence charts and Gantt timelines and see the drawing update as you type. Fix syntax errors from immediate feedback, save a finished chart as SVG, and share links that open a view or editable copy.",
+    "Mermaid Live Editor turns a short text description into a diagram. It’s especially useful for explaining software, processes and schedules in documentation. You describe how the parts relate, and Mermaid handles the layout as the diagram changes.",
   ),
   squoosh: msg(
-    "Drop in a photo and compare compressed versions side by side before you download the smaller file. Try different formats and quality settings, watch the file size change live, and inspect details at full resolution to judge artifacts.",
+    "Squoosh is an image compression tool for making smaller files while keeping control over how they look. Compare an original image with the compressed result in the same view. It’s especially useful when preparing photos and graphics for a website where file size affects loading time.",
   ),
   jsoncrack: msg(
-    "Paste JSON, YAML, CSV or XML and explore the structure as an interactive graph beside the text. Expand branches to trace nested values, convert data between formats, validate formatting, and generate typed models for your code.",
+    "JSON Crack is a visual explorer for structured data. It turns a long, nested file into a diagram so you can see how records fit together. Developers use it to understand responses from web services, debug configuration files and explain data structures to teammates.",
   ),
   stackedit: msg(
-    "Write Markdown in a focused editor with a live rendered preview beside your text. Sync documents with cloud storage, apply themes and custom styling, publish pages through connected services, and keep longer writing in one workspace.",
+    "StackEdit is a browser-based writing app for Markdown, a plain-text format for writing documents with headings, links and lists. You can work on an article, project README or set of notes while seeing the formatted page beside your draft.",
   ),
   svgedit: msg(
-    "Open an SVG file and edit its paths, shapes and text on a canvas with familiar drawing tools. Change colors and alignment, import artwork to trace or adjust, and save the result back as scalable vector markup.",
+    "SVG-Edit is a browser-based drawing app for creating icons, diagrams and illustrations. It works directly with SVG, a format that keeps artwork sharp from a small toolbar icon to a large display. Open an existing graphic or draw a new one without writing code.",
   ),
   jspaint: msg(
-    "Paint with the classic toolbox of pencils, brushes, airbrush, polygon selection and fill tools on a pixel canvas. Rotate and resize the image, work with text labels and colors, and save drawings in the bitmap formats.",
+    "JS Paint brings the familiar feel of classic Microsoft Paint to the browser. Use it for quick sketches, pixel art and simple image edits. A small toolbox and a visible palette make it easy to start drawing with a mouse or touchscreen.",
   ),
   graphviz: msg(
-    "Write a graph definition in DOT and render nodes and edges in the preview pane. Load a definition from a shared link or gist, toggle back to the editor when revising, and share a presentation link with the graph prefilled.",
+    "Graphviz Online turns a list of connections into a diagram. Describe what links to what in DOT, a small text language for graphs, and Graphviz positions the shapes and draws the lines. It’s useful for exploring dependencies, organizational charts and networks that would be tedious to arrange by hand.",
   ),
   excalidraw: msg(
-    "Start with a few boxes and arrows, then invite someone to sketch with you on the same whiteboard. Group ideas into frames, save a reusable diagram to your library, or export the finished board as an SVG or PNG.",
+    "Excalidraw is an open-source whiteboard for sketching ideas together. Its hand-drawn style keeps early plans looking like drafts, so people can focus on the idea while it’s still easy to change. Use it for a workshop, a quick wireframe or a map of how a system works.",
   ),
   t3: msg(
-    "Give each coding task its own thread. Follow the agent’s progress, inspect the files it changed and review a diff alongside the conversation. Switch projects from the sidebar when another thread needs your input.",
+    "T3 brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This unofficial edition is based on the open-source T3 Code project.",
   ),
   blender: msg(
-    "Shape a 3D scene with modeling and sculpting tools. Rig a character, animate it on the timeline and position the camera. Adjust lighting, render a sequence or put the shots together in the video editor.",
+    "Blender is a free, open-source studio for making 3D art, animated films and visual effects. Artists use it to build game characters, visualize buildings and show how products will look before they exist. You can take a scene from its first rough shapes to a finished image or movie in one app.",
   ),
   hyperframes: msg(
-    "Arrange footage, HTML animations, captions and audio on the same timeline in Studio. Scrub to a frame, adjust the timing of a title and preview the cut before rendering the composition to MP4.",
+    "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),
   orca: msg(
-    "Give an agent its own Git worktree so it can make changes while you keep working on another branch. Open the diff, run a command in the terminal or return to the conversation, all within the same workspace.",
+    "Orca is a desktop workspace for running several coding agents in parallel. Give each task its own branch, terminal and conversation, then move between them to check progress. It’s useful when you want to keep building a feature while another agent investigates a bug.",
   ),
   "mail-2": msg(
-    "Use keyboard shortcuts to move from one conversation to the next. Search for an older message, reply in the thread and set a reminder to follow up if you don’t hear back.",
+    "Mail is an email workspace for reading conversations, replying and following up. It brings messages that need attention to the front of a busy inbox and keeps replies together with their history. You can work through a queue with the keyboard or jump straight to a particular conversation.",
   ),
   "calendar-2": msg(
-    "See your day, week or month at a glance. Search for a meeting, open it to check the guest list and adjust its time or details. Connect Google Calendar to keep your schedule in sync.",
+    "Calendar brings your schedule, meeting invitations and bookable hours into one place. See how your week fits together, find time with colleagues and let guests choose an available slot. Connect Google Calendar to keep changes in sync with your existing schedule.",
   ),
   "content-2": msg(
-    "Write private pages from rich text blocks, organized with nested navigation, favorites and recent visits in the sidebar. Build lightweight collections with rows, status and due dates, comment on pages, share them with teammates, and search everything.",
+    "Docs is a shared workspace for writing documents, building a team wiki and tracking projects. Start with a private note and turn it into a page your team can discuss. Organize related pages together or use a collection when you need to compare many items at once.",
   ),
   "slack-2": msg(
-    "Read channels, threads and direct messages mirrored from Slack, with reactions and read markers kept in sync. Triage an Important and Other priority inbox, jump into a thread without losing your place, and catch up from one workspace.",
+    "Team Chat brings Slack channels, direct messages and threads into one workspace. You can catch up on what needs attention across several conversations and reply with the original discussion in view. Read status and reactions stay connected to Slack.",
   ),
   "merge-2": msg(
-    "Find a pull request by repository, read the conversation and inspect the changed files. Jump between discussions and the relevant lines of code, then check the latest build results before merging.",
+    "Merge is a code review inbox for GitHub pull requests. It brings review requests, conversations, file changes and automated checks together across repositories. Start with the work that needs a decision, then follow the discussion down to the exact lines of code.",
   ),
   clips: msg(
-    "Record a walkthrough with your screen and camera. Use the transcript to find a moment, jump to it in the recording and share the clip with a teammate.",
+    "Clips is a screen recorder for sharing walkthroughs, demos and feedback. Record what’s happening on screen as you explain it, then give teammates a link they can watch on their own time. A searchable transcript makes it easy to find a moment without replaying the entire video.",
   ),
   design: msg(
-    "Describe a screen and receive a complete working HTML prototype you can refine with prompts and visual tweak controls. Compare several directions, keep your design system preferences for consistency, add element-anchored review comments, and export HTML or PDF.",
+    "Design turns a written idea, visual reference or existing HTML page into a working web prototype. Explore several directions before committing to one, then refine the result on the canvas or through conversation. The design stays in HTML so you can try it in a browser.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",

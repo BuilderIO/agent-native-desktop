@@ -49,6 +49,9 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
   await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  const detail = page.getByRole("dialog");
+  await expect.element(detail.getByRole("link")).not.toBeInTheDocument();
+  expect(detail.element().querySelectorAll("ul li")).toHaveLength(2);
   expect(change).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();

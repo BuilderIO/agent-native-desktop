@@ -34,7 +34,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
     <>
       {images ? <Gallery key={id} name={name} images={images} /> : null}
       {description ? (
-        <section className="space-y-2 border-t pt-5">
+        <section className={images ? "space-y-2 border-t pt-5" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">{gt("About {name}", { name })}</h2>
           <p className="max-w-4xl text-base leading-relaxed text-foreground/85">{description}</p>
           <StoreHighlights id={id} />

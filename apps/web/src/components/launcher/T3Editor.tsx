@@ -434,7 +434,6 @@ export function T3Editor({
                     <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
                       {requestedMod.instructions}
                     </p>
-                    <StoreHighlights id={art} />
                     {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
                     <ModCode patch={requestedMod.patch} />
                     {incompatible ? (
@@ -465,6 +464,7 @@ export function T3Editor({
                         {gt("Adapt with agent")}
                       </Button>
                     </div>
+                    <StoreHighlights id={art} />
                   </>
                 ) : review?.saved ? (
                   <>

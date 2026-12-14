@@ -418,7 +418,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
       await removeEditor(app);
   }
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
@@ -430,9 +430,11 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
         <div className="min-w-44 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
           <p className="text-sm text-muted-foreground">{app.summary}</p>
-          <div className="mt-3">
-            <AppAction app={app} />
-          </div>
+          {canLaunch(app) || publisherLink(app) ? (
+            <div className="mt-3">
+              <AppAction app={app} />
+            </div>
+          ) : null}
         </div>
         {installed ? (
           <Button
@@ -479,9 +481,9 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
             <T>Editable source</T>
           </Badge>
         ) : null}
-        <ProjectLinks app={app} />
       </div>
       <AppPreview app={app} />
+      <ProjectLinks app={app} />
       {sourceApp && canLaunch(app) ? (
         <SourceMods query="" />
       ) : nativeApp && canLaunch(app) ? (

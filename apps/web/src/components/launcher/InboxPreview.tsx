@@ -4,8 +4,6 @@ import { ChevronRightIcon, InboxIcon, PanelLeftIcon } from "lucide-react";
 import { useState } from "react";
 import { Dialog, DialogClose, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { ProjectLinks } from "./ProjectLinks";
-import { t3App } from "./library";
 import { galleryImages } from "./StoreGallery";
 import { descriptionFor } from "./storeDescriptions";
 import styles from "./launcher-art.module.css";
@@ -66,6 +64,14 @@ export function InboxPreview({
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState<string | null>(null);
   const screenshots = galleryImages("needs-you")!;
+  const fullImage =
+    zoom === "stock"
+      ? galleryImages("sidebar")?.[0]
+      : zoom === "answered"
+        ? screenshots[2]
+        : sidebar || zoom === "footer"
+          ? screenshots[1]
+          : screenshots[0];
   const message = descriptionFor(kind);
   const steps = sidebar
     ? [
@@ -129,7 +135,6 @@ export function InboxPreview({
                 variant="outline"
                 aria-pressed={full}
                 onClick={() => {
-                  setZoom(null);
                   setFull(!full);
                 }}
               >
@@ -138,7 +143,7 @@ export function InboxPreview({
             </div>
             {full ? (
               <img
-                src={screenshots[1]}
+                src={fullImage}
                 alt={title}
                 className="mx-auto max-h-[55vh] rounded-lg object-contain"
               />
@@ -167,7 +172,6 @@ export function InboxPreview({
               <p className="max-w-3xl text-base leading-relaxed">{message}</p>
               <StoreHighlights id={kind} />
             </div>
-            <ProjectLinks app={t3App} />
           </div>
         </DialogPopup>
       </Dialog>

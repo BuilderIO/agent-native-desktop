@@ -46,7 +46,7 @@ export function WorkspaceAppDetail({
 }) {
   const gt = useGT();
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
@@ -58,8 +58,8 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
-      <ProjectLinks />
       {detail.catalogId ? <StoreGallery id={detail.catalogId} name={detail.displayName} /> : null}
+      <ProjectLinks />
       {hasWorkspaceMods(detail) ? (
         <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
       ) : null}
