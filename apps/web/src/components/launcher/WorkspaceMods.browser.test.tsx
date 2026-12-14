@@ -85,6 +85,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await listing("Calendar").click();
   await expect.element(screen.getByRole("button", { name: "Preview Focus Blocks" })).toBeVisible();
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
   await listing("Team Chat").click();
   await expect.element(screen.getByRole("button", { name: "Preview Priority Feed" })).toBeVisible();

@@ -197,4 +197,23 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
       triggers: msg("When you open a reply in Mail"),
     },
   },
+  {
+    id: "calendar-conflict-preview",
+    requiresCatalog: true,
+    appCatalogId: "calendar-2",
+    appName: msg("Calendar"),
+    appIcon: "calendar",
+    kind: "ui",
+    title: msg("Conflict Preview"),
+    tagline: msg("See overlapping events and preview a new time before you save."),
+    permissions: {
+      data: msg(
+        "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
+      ),
+      actions: msg(
+        "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",
+      ),
+      triggers: msg("When you open an event that overlaps another"),
+    },
+  },
 ];
