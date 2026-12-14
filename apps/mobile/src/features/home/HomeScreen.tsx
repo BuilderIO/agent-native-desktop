@@ -21,7 +21,11 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type SidebarProjectGroupingMode,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -69,6 +73,8 @@ import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import { useThreadListV2 } from "../threads/useThreadListV2";
+import { NeedsYouSection } from "../threads/NeedsYouSection";
+import { useNeedsYouRows } from "./useNeedsYouRows";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
@@ -132,6 +138,7 @@ interface HomeScreenProps {
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  readonly onOpenNeedsYouThread: (thread: ScopedThreadRef) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -430,6 +437,7 @@ export function HomeScreen(props: HomeScreenProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const needsYouRows = useNeedsYouRows(props.visible);
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -635,7 +643,9 @@ export function HomeScreen(props: HomeScreenProps) {
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
   const showAgentSection = alwaysOn.status.kind !== "none";
-  if (!hasAnyThreads && !showAgentSection) {
+  // Waiting chats outrank an empty list: the quiet shells they come from arrive before the steady ones.
+  const showNeedsYou = !hasSearchQuery && needsYouRows.length > 0;
+  if (!hasAnyThreads && !showAgentSection && !showNeedsYou) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -688,6 +698,16 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      {showNeedsYou ? (
+        <NeedsYouSection
+          rows={needsYouRows}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          selectedThreadKey={selectedThreadKey}
+          projectByKey={projectByKey}
+          savedConnectionsById={props.savedConnectionsById}
+          onOpenThread={props.onOpenNeedsYouThread}
+        />
+      ) : null}
       <AlwaysOnHomeSection alwaysOn={alwaysOn} selected={agentSelected} />
       <AppsHomeSection
         onOpenApp={(app) => {
@@ -760,7 +780,12 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0 && !showAgentSection) {
+  if (
+    Platform.OS === "android" &&
+    threadListV2Items.length === 0 &&
+    !showAgentSection &&
+    !showNeedsYou
+  ) {
     return (
       <ScreenContent surface="screen">
         <View

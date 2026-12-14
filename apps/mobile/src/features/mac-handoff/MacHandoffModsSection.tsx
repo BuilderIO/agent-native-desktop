@@ -1,0 +1,258 @@
+import type {
+  DesktopHandoffReviewSummary,
+  DesktopHandoffReviewTargetKind,
+} from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react-native";
+import { useState } from "react";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
+import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
+import { useMacHandoff, usePairedMacs } from "./macHandoffState";
+
+interface ReviewSheetTarget {
+  readonly targetKind: DesktopHandoffReviewTargetKind;
+  readonly targetId: string;
+  readonly targetName: string;
+  readonly canKeep: boolean;
+  readonly canDiscard: boolean;
+  readonly canRollback: boolean;
+}
+
+export function MacHandoffModsSection(props: { readonly query: string }) {
+  const gt = useGT();
+  const { selectedDestination } = usePairedMacs();
+  const handoff = useMacHandoff(selectedDestination);
+  const [reviewTarget, setReviewTarget] = useState<ReviewSheetTarget | null>(null);
+  const [reviewData, setReviewData] = useState<DesktopHandoffReviewSummary | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  if (!selectedDestination) return null;
+
+  const snapshot = handoff.snapshot;
+  const anyActive = snapshot?.activeRequest !== undefined;
+  const normalizedQuery = props.query.trim().toLowerCase();
+
+  const openReview = async (target: ReviewSheetTarget) => {
+    setReviewTarget(target);
+    setReviewData(null);
+    setReviewError(null);
+    setReviewLoading(true);
+    const result = await handoff.fetchReview(target.targetKind, target.targetId);
+    setReviewData(result.review);
+    setReviewError(result.error);
+    setReviewLoading(false);
+  };
+
+  const previewItems: ReviewSheetTarget[] = [];
+  const keptItems: Array<{
+    readonly targetKind: DesktopHandoffReviewTargetKind;
+    readonly targetId: string;
+    readonly targetName: string;
+    readonly canRollback: boolean;
+    readonly unavailableReason?: string;
+  }> = [];
+
+  if (snapshot) {
+    if (snapshot.t3.supported) {
+      if (snapshot.t3.previewing) {
+        previewItems.push({
+          targetKind: "t3_mod",
+          targetId: "t3",
+          targetName: "T3",
+          canKeep: true,
+          canDiscard: true,
+          canRollback: snapshot.t3.canRollback,
+        });
+      } else if (snapshot.t3.saved) {
+        keptItems.push({
+          targetKind: "t3_mod",
+          targetId: "t3",
+          targetName: "T3",
+          canRollback: snapshot.t3.canRollback,
+        });
+      }
+    }
+
+    for (const editor of snapshot.editors) {
+      if (editor.previewing) {
+        previewItems.push({
+          targetKind: "editor_source",
+          targetId: editor.id,
+          targetName: editor.name,
+          canKeep: true,
+          canDiscard: true,
+          canRollback: editor.canRollback,
+        });
+      } else if (editor.saved) {
+        keptItems.push({
+          targetKind: "editor_source",
+          targetId: editor.id,
+          targetName: editor.name,
+          canRollback: editor.canRollback,
+          ...(editor.rollbackUnavailableReason
+            ? { unavailableReason: editor.rollbackUnavailableReason }
+            : {}),
+        });
+      }
+    }
+  }
+
+  const catalogMods = (snapshot?.t3.mods ?? []).filter((mod) =>
+    normalizedQuery.length === 0
+      ? true
+      : [mod.name, mod.instructions].some((value) => value.toLowerCase().includes(normalizedQuery)),
+  );
+
+  return (
+    <View className="gap-3">
+      <MacHandoffDestinationBar />
+
+      {selectedDestination.availability === "ready" && previewItems.length > 0 ? (
+        <SettingsSection title={gt("Ready for review on {mac}", { mac: selectedDestination.name })}>
+          {previewItems.map((item) => (
+            <View
+              key={`${item.targetKind}:${item.targetId}`}
+              className="gap-2.5 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+            >
+              <View className="gap-0.5">
+                <Text className="text-sm font-t3-bold text-foreground">{item.targetName}</Text>
+                <Text className="text-xs text-foreground-muted">
+                  <T>
+                    Preview built on <Var>{selectedDestination.name}</Var>. Review the diff before
+                    keeping, or discard it.
+                  </T>
+                </Text>
+              </View>
+              <View className="flex-row flex-wrap gap-2">
+                <Button
+                  size="compact"
+                  tone="primary"
+                  icon="doc.text"
+                  label={gt("Review & Keep")}
+                  accessibilityLabel={gt("Review {name} changes", { name: item.targetName })}
+                  onPress={() => void openReview(item)}
+                />
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={gt("Discard")}
+                  accessibilityLabel={gt("Discard {name} preview", { name: item.targetName })}
+                  disabled={anyActive || handoff.submitting}
+                  onPress={() => void handoff.requestDiscard(item.targetKind, item.targetId)}
+                />
+              </View>
+            </View>
+          ))}
+        </SettingsSection>
+      ) : null}
+
+      {selectedDestination.availability === "ready" && keptItems.length > 0 ? (
+        <SettingsSection title={gt("Kept on {mac}", { mac: selectedDestination.name })}>
+          {keptItems.map((item) => (
+            <View
+              key={`${item.targetKind}:${item.targetId}`}
+              className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+            >
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
+                <Text className="text-xs text-foreground-muted">
+                  {item.canRollback
+                    ? gt("Custom edition active · Rollback available")
+                    : (item.unavailableReason ?? gt("Custom edition active"))}
+                </Text>
+              </View>
+              {item.canRollback ? (
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  icon="arrow.uturn.backward"
+                  label={gt("Roll back")}
+                  accessibilityLabel={gt("Roll back {name} on {mac}", {
+                    name: item.targetName,
+                    mac: selectedDestination.name,
+                  })}
+                  disabled={anyActive || handoff.submitting}
+                  onPress={() => void handoff.requestRollback(item.targetKind, item.targetId)}
+                />
+              ) : null}
+            </View>
+          ))}
+        </SettingsSection>
+      ) : null}
+
+      {selectedDestination.availability === "ready" &&
+      snapshot?.t3.supported &&
+      catalogMods.length > 0 ? (
+        <SettingsSection title={gt("T3 mods on {mac}", { mac: selectedDestination.name })}>
+          {catalogMods.map((mod) => (
+            <View
+              key={mod.id}
+              className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+            >
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-sm font-t3-medium text-foreground">{mod.name}</Text>
+                <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                  {mod.instructions}
+                </Text>
+              </View>
+              {mod.installed ? (
+                <Text className="text-xs font-t3-medium text-foreground-muted">
+                  <T>Installed</T>
+                </Text>
+              ) : (
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={gt("Preview on Mac")}
+                  accessibilityLabel={gt("Preview {name} on {mac}", {
+                    name: mod.name,
+                    mac: selectedDestination.name,
+                  })}
+                  disabled={anyActive || handoff.submitting || snapshot.t3.previewing}
+                  onPress={() => void handoff.requestT3ModPreview(mod.id)}
+                />
+              )}
+            </View>
+          ))}
+        </SettingsSection>
+      ) : null}
+
+      {reviewTarget ? (
+        <MacHandoffReviewSheet
+          macName={selectedDestination.name}
+          targetName={reviewTarget.targetName}
+          loading={reviewLoading}
+          review={reviewData}
+          error={reviewError}
+          busy={handoff.submitting}
+          canKeep={reviewTarget.canKeep && reviewData !== null}
+          canDiscard={reviewTarget.canDiscard}
+          canRollback={reviewTarget.canRollback}
+          onKeep={() => {
+            if (!reviewData) return;
+            void handoff
+              .requestKeep(reviewTarget.targetKind, reviewTarget.targetId, reviewData.reviewDigest)
+              .then(() => setReviewTarget(null));
+          }}
+          onDiscard={() => {
+            void handoff
+              .requestDiscard(reviewTarget.targetKind, reviewTarget.targetId)
+              .then(() => setReviewTarget(null));
+          }}
+          onRollback={() => {
+            void handoff
+              .requestRollback(reviewTarget.targetKind, reviewTarget.targetId)
+              .then(() => setReviewTarget(null));
+          }}
+          onRetry={() => void openReview(reviewTarget)}
+          onClose={() => setReviewTarget(null)}
+        />
+      ) : null}
+    </View>
+  );
+}

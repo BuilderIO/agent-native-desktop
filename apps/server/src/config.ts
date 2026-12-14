@@ -105,6 +105,7 @@ export class ServerConfig extends Context.Service<
     readonly desktopTelemetryFd?: number | undefined;
     readonly desktopTelemetryControlFd?: number | undefined;
     readonly desktopAppUpdate?: boolean | undefined;
+    readonly desktopHandoff?: boolean | undefined;
     readonly desktopAppVersion?: string;
     readonly desktopAppBuiltAt?: string;
     readonly desktopBrowserFd?: number | undefined;

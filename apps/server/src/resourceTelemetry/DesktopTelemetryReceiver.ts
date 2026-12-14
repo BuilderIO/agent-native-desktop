@@ -6,6 +6,13 @@ import * as NodeTls from "node:tls";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
   DesktopHostTelemetryMessage,
+  type DesktopHandoffAction,
+  type DesktopHandoffReviewDigest,
+  type DesktopHandoffReviewReport,
+  type DesktopHandoffReviewTargetKind,
+  type DesktopHandoffStatusReport,
+  type DesktopHandoffTargetId,
+  type DesktopHandoffTargetKind,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
   type DesktopShellEnvironmentSnapshot,
@@ -206,6 +213,37 @@ export class DesktopTelemetryReceiver extends Context.Service<
         readonly latest: Option.Option<DesktopUpdateStatusReport>;
         readonly changes: Stream.Stream<DesktopUpdateStatusReport>;
       },
+      never,
+      Scope.Scope
+    >;
+    readonly queryDesktopHandoffStatus: (
+      queryId: string,
+    ) => Effect.Effect<void, DesktopTelemetryControlError>;
+    readonly queryDesktopHandoffReview: (input: {
+      readonly queryId: string;
+      readonly targetKind: DesktopHandoffReviewTargetKind;
+      readonly targetId: DesktopHandoffTargetId;
+    }) => Effect.Effect<void, DesktopTelemetryControlError>;
+    readonly requestDesktopHandoff: (input: {
+      readonly requestId: string;
+      readonly targetKind: DesktopHandoffTargetKind;
+      readonly targetId: DesktopHandoffTargetId;
+      readonly action: DesktopHandoffAction;
+      readonly expectedReviewDigest?: DesktopHandoffReviewDigest;
+    }) => Effect.Effect<void, DesktopTelemetryControlError>;
+    readonly cancelDesktopHandoff: (
+      requestId: string,
+    ) => Effect.Effect<void, DesktopTelemetryControlError>;
+    readonly desktopHandoffStatus: Effect.Effect<
+      {
+        readonly latest: Option.Option<DesktopHandoffStatusReport>;
+        readonly changes: Stream.Stream<DesktopHandoffStatusReport>;
+      },
+      never,
+      Scope.Scope
+    >;
+    readonly desktopHandoffReviews: Effect.Effect<
+      Stream.Stream<DesktopHandoffReviewReport>,
       never,
       Scope.Scope
     >;
@@ -443,6 +481,9 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const healthChanges = yield* PubSub.sliding<DesktopTelemetryReceiverHealth>(4);
   const latestUpdateReport = yield* Ref.make(Option.none<DesktopUpdateStatusReport>());
   const updateReportChanges = yield* PubSub.sliding<DesktopUpdateStatusReport>(16);
+  const latestHandoffStatus = yield* Ref.make(Option.none<DesktopHandoffStatusReport>());
+  const handoffStatusChanges = yield* PubSub.sliding<DesktopHandoffStatusReport>(32);
+  const handoffReviewChanges = yield* PubSub.sliding<DesktopHandoffReviewReport>(16);
   const controlMutex = yield* Semaphore.make(1);
   const snapshotMutex = yield* Semaphore.make(1);
   const health = yield* Ref.make<DesktopTelemetryReceiverHealth>({
@@ -631,6 +672,21 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           );
         }
 
+        if (message.type === "desktopHandoffStatus") {
+          return recordContact.pipe(
+            Effect.andThen(Ref.set(latestHandoffStatus, Option.some(message))),
+            Effect.andThen(PubSub.publish(handoffStatusChanges, message)),
+            Effect.asVoid,
+          );
+        }
+
+        if (message.type === "desktopHandoffReview") {
+          return recordContact.pipe(
+            Effect.andThen(PubSub.publish(handoffReviewChanges, message)),
+            Effect.asVoid,
+          );
+        }
+
         const sampledAt = DateTime.makeUnsafe(message.sampledAtUnixMs);
         return snapshotMutex.withPermits(1)(
           recordContact.pipe(
@@ -772,6 +828,62 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         changes: Stream.fromSubscription(subscription),
       };
     }),
+    queryDesktopHandoffStatus: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffStatus")(
+      function (queryId) {
+        return sendControlMessage({
+          version: 1,
+          type: "queryDesktopHandoffStatus",
+          queryId,
+        });
+      },
+    ),
+    queryDesktopHandoffReview: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffReview")(
+      function (input) {
+        return sendControlMessage({
+          version: 1,
+          type: "queryDesktopHandoffReview",
+          queryId: input.queryId,
+          targetKind: input.targetKind,
+          targetId: input.targetId,
+        });
+      },
+    ),
+    requestDesktopHandoff: Effect.fn("DesktopTelemetryReceiver.requestDesktopHandoff")(
+      function (input) {
+        return sendControlMessage({
+          version: 1,
+          type: "requestDesktopHandoff",
+          requestId: input.requestId,
+          targetKind: input.targetKind,
+          targetId: input.targetId,
+          action: input.action,
+          ...(input.expectedReviewDigest !== undefined
+            ? { expectedReviewDigest: input.expectedReviewDigest }
+            : {}),
+        });
+      },
+    ),
+    cancelDesktopHandoff: Effect.fn("DesktopTelemetryReceiver.cancelDesktopHandoff")(
+      function (requestId) {
+        return sendControlMessage({
+          version: 1,
+          type: "cancelDesktopHandoff",
+          requestId,
+        });
+      },
+    ),
+    desktopHandoffStatus: Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(handoffStatusChanges);
+      const initial = yield* Ref.get(latestHandoffStatus);
+      return {
+        latest: initial,
+        changes: Stream.fromSubscription(subscription),
+      };
+    }),
+    desktopHandoffReviews: Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(handoffReviewChanges);
+      return Stream.fromSubscription(subscription);
+    }),
   });
 });
 
@@ -831,6 +943,31 @@ export const layerTest = (
           latest: Option.none<DesktopUpdateStatusReport>(),
           changes: Stream.empty,
         }),
+      queryDesktopHandoffStatus: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffStatus")(
+        function () {
+          return Effect.void;
+        },
+      ),
+      queryDesktopHandoffReview: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffReview")(
+        function () {
+          return Effect.void;
+        },
+      ),
+      requestDesktopHandoff: Effect.fn("DesktopTelemetryReceiver.requestDesktopHandoff")(
+        function () {
+          return Effect.void;
+        },
+      ),
+      cancelDesktopHandoff: Effect.fn("DesktopTelemetryReceiver.cancelDesktopHandoff")(function () {
+        return Effect.void;
+      }),
+      desktopHandoffStatus:
+        overrides.desktopHandoffStatus ??
+        Effect.succeed({
+          latest: Option.none<DesktopHandoffStatusReport>(),
+          changes: Stream.empty,
+        }),
+      desktopHandoffReviews: overrides.desktopHandoffReviews ?? Effect.succeed(Stream.empty),
       ...overrides,
     }),
   );

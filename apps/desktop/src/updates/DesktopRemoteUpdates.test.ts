@@ -64,6 +64,12 @@ function runRemoteUpdatesTest(
         updateRequests: Stream.fromQueue(requests),
         updateCommits: Stream.fromQueue(commits),
         updateCancellations: Stream.fromQueue(cancellations),
+        publishHandoffStatus: () => Effect.void,
+        publishHandoffReview: () => Effect.void,
+        handoffStatusQueries: Stream.empty,
+        handoffReviewQueries: Stream.empty,
+        handoffRequests: Stream.empty,
+        handoffCancellations: Stream.empty,
       });
 
       const updates = yield* DesktopUpdates.DesktopUpdates;

@@ -83,6 +83,8 @@ import {
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { useNeedsYouRows } from "../home/useNeedsYouRows";
+import { NeedsYouSection } from "./NeedsYouSection";
 
 type SidebarListItem =
   | ThreadListV2ListItem
@@ -274,6 +276,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const needsYouRows = useNeedsYouRows();
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -597,6 +600,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     </View>
   );
 
+  const needsYou =
+    props.searchQuery.trim().length > 0 || needsYouRows.length === 0 ? null : (
+      <NeedsYouSection
+        rows={needsYouRows}
+        pane="sidebar"
+        selectedThreadKey={selectedThreadKey}
+        projectByKey={projectByKey}
+        savedConnectionsById={savedConnectionsById}
+        onOpenThread={(thread) => {
+          openSwipeableRef.current?.close();
+          selectDetail({
+            name: "Thread",
+            params: {
+              environmentId: String(thread.environmentId),
+              threadId: String(thread.threadId),
+            },
+          });
+        }}
+      />
+    );
   const pinnedAgent = (
     <AlwaysOnDrawerEntry
       onOpenThread={(thread) =>
@@ -648,6 +671,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={needsYou}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -702,6 +726,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={needsYou}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

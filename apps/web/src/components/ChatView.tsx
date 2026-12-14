@@ -694,7 +694,7 @@ export default function ChatView(props: ChatViewProps) {
   ) as AssistantCitationRequest | null;
   useSideChatCitationReveal(embedded ? null : routeThreadRef, locationCitation, citationActivation);
   const citationHistory = useCitedHistory(citationRequest);
-  const { resolvedTheme } = useTheme();
+  const { resolvedTheme, theme: chatTheme, themeHalves } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
   );
@@ -1533,18 +1533,24 @@ export default function ChatView(props: ChatViewProps) {
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const stylePreference = useLauncherChatStyle();
   const launcherPreview = useLauncherPreview();
-  const { appearance, showAcp, override } = sidebarAppearance(
-    launcherChat || (launcherPreview && workspaceCompact && !embedded && IS_AGENT_NATIVE)
-      ? stylePreference
-      : "native",
-    selectedProvider,
-    selectedProviderEntry?.acpRegistryAgentId,
-  );
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+  const brandedHeader =
+    launcherChat || (launcherPreview && workspaceCompact && !embedded && IS_AGENT_NATIVE);
+  const { appearance, showAcp, override } = sidebarAppearance(
+    brandedHeader || (!embedded && IS_AGENT_NATIVE && chatTheme === "agent-native" && !themeHalves)
+      ? stylePreference
+      : "native",
+    selectedProvider,
+    selectedProviderEntry?.acpRegistryAgentId,
+    activeUsageModel ??
+      (activeProjectDefaultModelSelection?.instanceId === activeProviderInstanceId
+        ? activeProjectDefaultModelSelection.model
+        : null),
+  );
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -3814,7 +3820,7 @@ export default function ChatView(props: ChatViewProps) {
               : null}
             {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
-            {appearance ? (
+            {brandedHeader && appearance ? (
               <SidebarBrand
                 appearance={appearance}
                 showAcp={showAcp}
@@ -3824,7 +3830,7 @@ export default function ChatView(props: ChatViewProps) {
                 }
               />
             ) : null}
-            {!appearance || isServerThread ? (
+            {!brandedHeader || !appearance || isServerThread ? (
               <ChatHeader
                 activeThreadEnvironmentId={activeThread.environmentId}
                 activeThreadId={activeThread.id}

@@ -13,6 +13,8 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  CODEX_PROVIDER,
+  CLAUDE_PROVIDER,
   dispatchedCommands,
   installFakeEnvironment,
   threadWithHistory,
@@ -39,7 +41,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {
   const stored = {
     instanceId: ProviderInstanceId.make("codex"),
-    model: "gpt-5.4",
+    model: "gpt-6.2-sol",
     options: [{ id: "reasoningEffort", value: "high" }],
   };
   const thread = { ...threadWithHistory("thread-model-pick", 1), modelSelection: stored };
@@ -47,7 +49,13 @@ it("a model picked for an existing thread reaches the server before any message 
     ...threadWithHistory("thread-model-alias", 1),
     modelSelection: { ...stored, model: "gpt-5-codex" },
   };
-  using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
+  using _environment = installFakeEnvironment([thread, aliasThread], {
+    acceptCommands: true,
+    providers: [
+      { ...CODEX_PROVIDER, models: [...CODEX_PROVIDER.models, ...CLAUDE_PROVIDER.models] },
+      CLAUDE_PROVIDER,
+    ],
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -65,26 +73,38 @@ it("a model picked for an existing thread reaches the server before any message 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
-  await page.getByRole("option", { name: /GPT-5\.5/ }).click();
+  await page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }).click();
+  await page.getByRole("option", { name: /GPT-6\.3/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([
       expect.objectContaining({
         threadId: thread.id,
-        modelSelection: { instanceId: "codex", model: "gpt-5.5" },
+        modelSelection: { instanceId: "codex", model: "gpt-6.3-astra" },
       }),
     ]),
   );
 
-  // A thread stored under an alias keeps its options when its canonical model is picked.
+  // A model switch within one connection must keep the same composer and its draft.
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(editor);
+  await userEvent.keyboard("Keep this draft");
+  const original = editor.element();
+  const column = original.closest("[data-chat-column]");
+  expect(column?.getAttribute("data-sidebar-style")).toBe("chatgpt");
+  await page.getByRole("button", { name: "GPT-6.3 Astra", exact: true }).click();
+  await page
+    .getByRole("option", { name: /Opus 5\.5/ })
+    .first()
+    .click();
+  await vi.waitFor(() => expect(column?.getAttribute("data-sidebar-style")).toBe("claude"));
+  expect(modelSets().at(-1)?.modelSelection.instanceId).toBe("codex");
+  expect(editor.element()).toBe(original);
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+
+  // An old thread still opens under its original alias without advertising it for new turns.
   await userEvent.keyboard("{Escape}");
   await router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
-  await page.getByRole("option", { name: /GPT-5\.4/ }).click();
-  await vi.waitFor(() =>
-    expect(modelSets().at(-1)).toEqual(
-      expect.objectContaining({ threadId: aliasThread.id, modelSelection: stored }),
-    ),
-  );
+  expect(modelSets().every((command) => command.threadId !== aliasThread.id)).toBe(true);
 });

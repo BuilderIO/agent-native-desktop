@@ -50,7 +50,7 @@ const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 function coldClaudeThread(threadId = "thread-claude") {
   const thread = threadWithHistory(threadId, 3, {
     instanceId: CLAUDE,
-    model: "claude-opus-4-6",
+    model: "claude-opus-5-5",
   });
   const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
   const providerThread: OrchestrationV2ProviderThread = {
@@ -99,11 +99,13 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await page.getByRole("button", { name: "Claude Opus 5.5", exact: true }).click();
   // The picker lists only the active provider's models until you search.
-  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
-  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-6.2 Sol");
+  await page.getByRole("option", { name: "GPT-6.2 Sol", exact: false }).click();
+  await expect
+    .element(page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }))
+    .toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
   await userEvent.keyboard("{Escape}");

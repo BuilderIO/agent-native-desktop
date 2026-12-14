@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderInstanceId, type ModelCapabilities } from "@t3tools/contracts";
 
 import {
+  isCurrentChatModel,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   buildProviderOptionSelectionsFromDescriptors,
@@ -282,5 +283,36 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("chat model suggestions", () => {
+  it("leaves current and future provider models selectable without inventing options", () => {
+    const reported = [
+      "openai/gpt-5.5",
+      "gpt-6.1-sol",
+      "gpt-6.2-sol",
+      "gpt-6.3-astra",
+      "claude-opus-4-6",
+      "anthropic/claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "gpt-6.10",
+      "claude-opus-6",
+      "qwen3",
+    ];
+    expect(reported.filter((slug) => isCurrentChatModel(slug))).toEqual([
+      "gpt-6.2-sol",
+      "gpt-6.3-astra",
+      "anthropic/claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "gpt-6.10",
+      "claude-opus-6",
+      "qwen3",
+    ]);
+    expect(isCurrentChatModel("default", "Default (GPT-5.4)")).toBe(false);
+    expect(isCurrentChatModel("custom", "Claude Opus 4.6")).toBe(false);
+    expect(isCurrentChatModel("us.anthropic.claude-3-5-sonnet-20241022-v2:0")).toBe(false);
   });
 });

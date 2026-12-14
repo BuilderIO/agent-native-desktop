@@ -89,10 +89,15 @@ describe("mobile model options", () => {
           auth: { status: "authenticated" },
           subProviders,
           models: [
-            { slug: "default", name: "Default (gpt-5.5)", isCustom: false, capabilities: null },
             {
-              slug: "codex:gpt-5.5",
-              name: "gpt-5.5",
+              slug: "default",
+              name: "Default (gpt-6.3-astra)",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: "codex:gpt-6.3-astra",
+              name: "gpt-6.3-astra",
               subProvider: "Codex subscription",
               isCustom: false,
               capabilities: null,

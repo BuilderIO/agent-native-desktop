@@ -1,0 +1,233 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  AuthEnvironmentMaintainScope,
+  WS_METHODS,
+  type DesktopHandoffReviewReport,
+  type DesktopHandoffSnapshot,
+  type DesktopHandoffStatusReport,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import { RPC_REQUIRED_SCOPES } from "../auth/RpcAuthorization.ts";
+import * as ServerConfig from "../config.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as DesktopHandoffService from "./DesktopHandoffService.ts";
+
+const sampleSnapshot = (
+  overrides: Partial<DesktopHandoffSnapshot> = {},
+): DesktopHandoffSnapshot => ({
+  available: true,
+  hostName: "Steve's MacBook Pro",
+  packages: [
+    {
+      id: "figcraft",
+      name: "FigCraft",
+      catalogVersion: "0.20.0",
+      installedVersion: "0.20.0",
+      canRollback: false,
+      sourceEditable: true,
+    },
+  ],
+  editors: [],
+  t3: {
+    supported: true,
+    prepared: false,
+    saved: false,
+    previewing: false,
+    updating: false,
+    canRollback: false,
+    mods: [],
+  },
+  updatedAt: 1_700_000_000_000,
+  ...overrides,
+});
+
+describe("DesktopHandoffService", () => {
+  it("gates review, request, and cancel RPCs behind AuthEnvironmentMaintainScope", () => {
+    assert.equal(
+      RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffGetReview],
+      AuthEnvironmentMaintainScope,
+    );
+    assert.equal(
+      RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffRequest],
+      AuthEnvironmentMaintainScope,
+    );
+    assert.equal(
+      RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffCancel],
+      AuthEnvironmentMaintainScope,
+    );
+  });
+
+  it.effect("fails closed when desktopHandoff flag is off or host is non-darwin", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-off-" });
+      const baseConfig = yield* ServerConfig.ServerConfig.pipe(
+        Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+      );
+      const offService = yield* DesktopHandoffService.make().pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.succeed(HostProcess.Platform, "darwin"),
+            Layer.succeed(ServerConfig.ServerConfig, {
+              ...baseConfig,
+              mode: "desktop",
+              desktopTelemetryControlFd: 5,
+            }),
+            DesktopTelemetryReceiver.layerTest(),
+          ),
+        ),
+      );
+      assert.isFalse(offService.available);
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(offService.getStatus)));
+
+      const linuxService = yield* DesktopHandoffService.make().pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(ServerConfig.ServerConfig, {
+              ...baseConfig,
+              mode: "desktop",
+              desktopHandoff: true,
+              desktopTelemetryControlFd: 5,
+            }),
+            DesktopTelemetryReceiver.layerTest(),
+          ),
+        ),
+      );
+      assert.isFalse(linuxService.available);
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(linuxService.getStatus)));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "queries status, forwards expectedReviewDigest on requests, and fetches review summaries over the trusted desktop pipe",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-on-" });
+        const statusBus = yield* PubSub.unbounded<DesktopHandoffStatusReport>();
+        const reviewBus = yield* PubSub.unbounded<DesktopHandoffReviewReport>();
+        const cancelled: string[] = [];
+        const forwardedDigests: Array<string | undefined> = [];
+        const digest = "b".repeat(64);
+
+        const receiverLayer = DesktopTelemetryReceiver.layerTest({
+          desktopHandoffStatus: PubSub.subscribe(statusBus).pipe(
+            Effect.map((sub) => ({
+              latest: Option.none<DesktopHandoffStatusReport>(),
+              changes: Stream.fromSubscription(sub),
+            })),
+          ),
+          desktopHandoffReviews: PubSub.subscribe(reviewBus).pipe(
+            Effect.map((sub) => Stream.fromSubscription(sub)),
+          ),
+          queryDesktopHandoffStatus: (queryId) =>
+            PubSub.publish(statusBus, {
+              version: 1,
+              type: "desktopHandoffStatus",
+              queryId,
+              snapshot: sampleSnapshot(),
+            }).pipe(Effect.asVoid),
+          requestDesktopHandoff: (input) => {
+            forwardedDigests.push(input.expectedReviewDigest);
+            return PubSub.publish(statusBus, {
+              version: 1,
+              type: "desktopHandoffStatus",
+              snapshot: sampleSnapshot({
+                activeRequest: {
+                  requestId: input.requestId,
+                  targetKind: input.targetKind,
+                  targetId: input.targetId,
+                  targetName: "FigCraft",
+                  action: input.action,
+                  stage: "awaiting_approval",
+                  message: "Approve on Steve's MacBook Pro",
+                  updatedAt: 1_700_000_000_100,
+                },
+              }),
+            }).pipe(Effect.asVoid);
+          },
+          queryDesktopHandoffReview: (input) =>
+            PubSub.publish(reviewBus, {
+              version: 1,
+              type: "desktopHandoffReview",
+              queryId: input.queryId,
+              review: {
+                targetKind: input.targetKind,
+                targetId: input.targetId,
+                targetName: "FigCraft",
+                reviewDigest: digest,
+                files: ["apps/figcraft-web/src/ui.rs"],
+                additions: 12,
+                deletions: 2,
+                diffExcerpt:
+                  "diff --git a/apps/figcraft-web/src/ui.rs b/apps/figcraft-web/src/ui.rs\n+hello\n",
+                truncated: false,
+              },
+            }).pipe(Effect.asVoid),
+          cancelDesktopHandoff: (requestId) =>
+            Effect.sync(() => {
+              cancelled.push(requestId);
+            }),
+        });
+
+        const baseConfig = yield* ServerConfig.ServerConfig.pipe(
+          Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+        );
+        const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
+          ...baseConfig,
+          mode: "desktop",
+          desktopHandoff: true,
+          desktopTelemetryControlFd: 5,
+        });
+
+        const service = yield* DesktopHandoffService.make().pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeCrypto.layer,
+              Layer.succeed(HostProcess.Platform, "darwin"),
+              configLayer,
+              receiverLayer,
+            ),
+          ),
+        );
+
+        assert.isTrue(service.available);
+        const status = yield* service.getStatus;
+        assert.equal(status.hostName, "Steve's MacBook Pro");
+        assert.equal(status.packages[0]?.id, "figcraft");
+
+        const review = yield* service.getReview({
+          targetKind: "editor_source",
+          targetId: "figcraft",
+        });
+        assert.deepEqual(review.files, ["apps/figcraft-web/src/ui.rs"]);
+        assert.equal(review.reviewDigest, digest);
+
+        const req = yield* service.request({
+          targetKind: "editor_source",
+          targetId: "figcraft",
+          action: "keep",
+          expectedReviewDigest: digest,
+        });
+        assert.equal(req.stage, "awaiting_approval");
+        assert.deepEqual(forwardedDigests, [digest]);
+
+        const cancelResult = yield* service.cancel({ requestId: req.requestId });
+        assert.isTrue(cancelResult.cancelled);
+        assert.deepEqual(cancelled, [req.requestId]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});

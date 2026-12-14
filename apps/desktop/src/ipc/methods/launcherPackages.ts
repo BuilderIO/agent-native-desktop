@@ -16,6 +16,35 @@ const expectedCanvasIds: Readonly<Record<string, string>> = {
   photocraft: "photocraft_canvas",
 };
 
+export interface DesktopLauncherHandoffRuntime {
+  readonly packages: {
+    readonly ensure: (
+      id: string,
+      frequency: "daily" | "weekly" | "manual" | "now",
+    ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
+    readonly status: (id: string) => Promise<{
+      readonly version?: string;
+      readonly previousVersion?: string;
+      readonly canRollback: boolean;
+      readonly skippedSha256?: string;
+      readonly sourceVersion?: string;
+      readonly rollbackBlockedReason?: string;
+    }>;
+    readonly rollback: (
+      id: string,
+    ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
+  };
+  readonly source?: {
+    readonly handle: (request: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  };
+  readonly t3Supported: boolean;
+}
+
+export interface InstalledLauncherPackages {
+  readonly serve: (request: Request) => Promise<Response>;
+  readonly handoff: DesktopLauncherHandoffRuntime;
+}
+
 export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")(function* (
   directory: string,
   origin: string,
@@ -164,12 +193,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
-    const launcher = createSourceLauncher(
-      directory,
-      origin,
-      packages.version,
-      (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64",
-    );
+    const t3Supported =
+      (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64";
+    const launcher = createSourceLauncher(directory, origin, packages.version, t3Supported);
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
     beforeEditorRollback = launcher.beforeEditorRollback;
@@ -187,10 +213,29 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           ),
       }),
     );
-    return (request: Request) =>
+    const serve = (request: Request) =>
       new URL(request.url).hostname.endsWith(".localapp.invalid")
         ? launcher.serve(request)
         : packages.serve(request);
+    return {
+      serve,
+      handoff: {
+        packages,
+        source: {
+          handle: (request) =>
+            launcher.handle(Schema.decodeUnknownSync(sourceRequest)(request)) as Promise<
+              Record<string, unknown>
+            >,
+        },
+        t3Supported,
+      },
+    } satisfies InstalledLauncherPackages;
   }
-  return packages.serve;
+  return {
+    serve: packages.serve,
+    handoff: {
+      packages,
+      t3Supported: false,
+    },
+  } satisfies InstalledLauncherPackages;
 });

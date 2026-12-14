@@ -1,5 +1,7 @@
 import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
 import { customAppsRpcs } from "./customAppsRpc.ts";
+import { DESKTOP_HANDOFF_WS_METHODS } from "./desktopHandoff.ts";
+import { desktopHandoffRpcs } from "./desktopHandoffRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   ActionReceiptUndoError,
@@ -558,6 +560,7 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...CUSTOM_APPS_WS_METHODS,
+  ...DESKTOP_HANDOFF_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2803,6 +2806,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   ...customAppsRpcs,
+  ...desktopHandoffRpcs,
   WsWorkspaceAppHostSubscribeRpc,
   WsWorkspaceAppHostRespondRpc,
   WsIssuesListRpc,

@@ -1,5 +1,5 @@
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
-import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { Preferences } from "../../persistence/mobile-preferences";
 
 export type LauncherApps = NonNullable<Preferences["launcherApps"]>;
@@ -60,3 +60,10 @@ export function updateEditor(
   else next[id] = mode;
   return next;
 }
+
+const touchIds = new Set(editors.map(({ id }) => id));
+
+/** Shared catalog entries with no mobile launch URL. They are listed for discovery only. */
+export const desktopOnlyApps = artcraftCatalog
+  .filter(({ id }) => !touchIds.has(id))
+  .map(({ id, name, category, summary, source }) => ({ id, name, category, summary, source }));

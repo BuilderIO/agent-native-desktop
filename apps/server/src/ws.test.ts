@@ -1,5 +1,6 @@
 import * as ActionReceipts from "./agentNativeApps/ActionReceipts.ts";
 import * as CustomApps from "./customApps/CustomApps.ts";
+import * as DesktopHandoffService from "./desktopHandoff/DesktopHandoffService.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -917,6 +918,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(FleetBoardBridge.FleetBoardBridge)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(CustomApps.CustomApps)({}),
+  DesktopHandoffService.layerUnavailable,
   Layer.mock(ActionReceipts.ActionReceipts)({}),
   Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
