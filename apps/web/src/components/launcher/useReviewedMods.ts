@@ -15,6 +15,7 @@ export type ReviewedMod = {
 export type ReviewedMods = {
   items: readonly ReviewedMod[];
   busy: boolean;
+  loading?: boolean;
   error?: string;
   canRetry: boolean;
   install(ids: readonly string[]): Promise<void>;
@@ -30,7 +31,10 @@ import { useMessages } from "gt-react";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 
-export type ReviewedStatus = Pick<ReviewedMods, "items" | "busy" | "canRetry" | "error">;
+export type ReviewedStatus = Pick<
+  ReviewedMods,
+  "items" | "busy" | "canRetry" | "error" | "loading"
+>;
 type Command =
   | "reviewedList"
   | "reviewedInstall"
@@ -39,7 +43,7 @@ type Command =
   | "reviewedRetry"
   | "reviewedCancel";
 const subscribers = new Set<() => void>();
-let state: ReviewedStatus = { items: [], busy: false, canRetry: false };
+let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
@@ -66,10 +70,16 @@ async function request(action: Command, ids: readonly string[] = []) {
   const token = ++sequence;
   clearTimeout(timer);
   const wasBusy = state.busy;
+  if (action === "reviewedList" && !state.items.length && !state.loading)
+    update({ ...state, loading: true });
   if (action !== "reviewedList") update({ ...state, busy: true });
   try {
     const { reviewedStatus } = await source({ action, ids });
-    if (token !== sequence || !reviewedStatus) return;
+    if (token !== sequence) return;
+    if (!reviewedStatus) {
+      if (state.loading) update({ ...state, loading: false });
+      return;
+    }
     update(reviewedStatus);
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
@@ -77,7 +87,12 @@ async function request(action: Command, ids: readonly string[] = []) {
     }
   } catch (error) {
     if (token === sequence) {
-      update({ ...state, busy: wasBusy && action !== "reviewedList", error: String(error) });
+      update({
+        ...state,
+        loading: false,
+        busy: wasBusy && action !== "reviewedList",
+        error: String(error),
+      });
       if (state.busy) timer = setTimeout(() => void refresh(), 600);
     }
   }
