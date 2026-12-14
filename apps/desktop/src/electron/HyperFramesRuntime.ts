@@ -1,0 +1,189 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The signed Mac launcher owns a private, pinned Studio installation and its foreground server.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeUtil from "node:util";
+import lock from "./hyperframes.lock.json" with { type: "json" };
+import { unpackNodeWithNpm } from "./T3BuildTools.ts";
+
+const version = lock.packages[""].dependencies.hyperframes;
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+const cli = "node_modules/hyperframes/dist/cli.js";
+const starter = `<!doctype html>
+<html><head><meta charset="utf-8"><title>My first video</title>
+<style>body{margin:0;background:#172740;color:#fff}#main{width:1280px;height:720px;display:grid;place-items:center;font:600 88px system-ui}</style>
+</head><body>
+<div id="main" data-composition-id="main" data-width="1280" data-height="720" data-duration="8" data-start="0">
+<div id="title" class="clip" data-start="0" data-duration="8" data-track-index="0">My first video</div>
+</div>
+<script src="./gsap.min.js"></script>
+<script>window.__timelines = {main: gsap.timeline({paused:true}).fromTo("#title",{x:-120},{x:120,duration:8,ease:"none"})};</script>
+</body></html>`;
+
+async function directory(path: string) {
+  await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
+  if (!(await NodeFSP.lstat(path)).isDirectory()) throw new Error("Invalid Studio directory.");
+  return NodeFSP.realpath(path);
+}
+
+async function install(root: string, signal: AbortSignal) {
+  const runtime = NodePath.join(root, "runtime", version);
+  if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) return runtime;
+  const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
+  try {
+    const cwd = await unpackNodeWithNpm(stage, signal);
+    await NodeFSP.writeFile(NodePath.join(cwd, "package.json"), JSON.stringify(lock.packages[""]));
+    await NodeFSP.writeFile(NodePath.join(cwd, "package-lock.json"), JSON.stringify(lock));
+    await execFile(
+      NodePath.join(cwd, "bin/node"),
+      [
+        "lib/node_modules/npm/bin/npm-cli.js",
+        "ci",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--no-update-notifier",
+      ],
+      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal, timeout: 180_000 },
+    );
+    await NodeFSP.access(NodePath.join(cwd, cli));
+    await directory(NodePath.dirname(runtime));
+    await NodeFSP.rename(cwd, runtime);
+    return runtime;
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+  }
+}
+
+const policy = `(version 1)
+(allow default)
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private"))
+(allow file-read-data (subpath "/private/etc") (subpath (param "ROOT")))
+(deny file-write*)
+(allow file-write* (subpath (param "PROJECT")) (subpath (param "HOME")) (literal "/dev/null"))
+(deny network-outbound)`;
+
+export function studioUrl(line: string, pid: number | undefined, project: string) {
+  const { result } = JSON.parse(line);
+  if (
+    !pid ||
+    result?.pid !== pid ||
+    result.mode !== "foreground" ||
+    result.state !== "started" ||
+    result.ready !== true ||
+    result.host !== "127.0.0.1" ||
+    result.projectDir !== project ||
+    !Number.isInteger(result.port) ||
+    result.port < 1024 ||
+    result.port > 65535
+  )
+    throw new Error("Unexpected Studio server.");
+  const origin = "http://127.0.0.1:" + result.port;
+  const url = origin + "/#project/project";
+  if (result.serverUrl !== origin || result.studioUrl !== url)
+    throw new Error("Unexpected Studio URL.");
+  return { origin, url };
+}
+
+export async function startStudio(base: string, signal: AbortSignal) {
+  const root = await directory(base);
+  const runtime = await install(root, AbortSignal.any([signal, AbortSignal.timeout(300_000)]));
+  const home = await directory(NodePath.join(root, "profile"));
+  const tmp = await directory(NodePath.join(home, "tmp"));
+  const project = await directory(NodePath.join(root, "project"));
+  const index = NodePath.join(project, "index.html");
+  if (!(await NodeFSP.lstat(index).catch(() => false))) {
+    await NodeFSP.copyFile(
+      NodePath.join(
+        runtime,
+        "node_modules/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js",
+      ),
+      NodePath.join(project, "gsap.min.js"),
+      NodeFSP.constants.COPYFILE_EXCL,
+    ).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    await NodeFSP.writeFile(index, starter, { flag: "wx" });
+  }
+  signal.throwIfAborted();
+  const child = NodeChildProcess.spawn(
+    "/usr/bin/sandbox-exec",
+    [
+      "-D",
+      "ROOT=" + root,
+      "-D",
+      "PROJECT=" + project,
+      "-D",
+      "HOME=" + home,
+      "-p",
+      policy,
+      NodePath.join(runtime, "bin/node"),
+      NodePath.join(runtime, cli),
+      "preview",
+      project,
+      "--port=" + NodeCrypto.randomInt(49152, 65500),
+      "--no-open",
+      "--foreground",
+      "--force-new",
+      "--no-proxy",
+      "--json",
+    ],
+    {
+      cwd: root,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: {
+        HOME: home,
+        TMPDIR: tmp,
+        PATH: "/usr/bin:/bin",
+        HYPERFRAMES_PREVIEW_HOST: "127.0.0.1",
+        HYPERFRAMES_NO_UPDATE_CHECK: "1",
+        HYPERFRAMES_NO_TELEMETRY: "1",
+        DO_NOT_TRACK: "1",
+        CI: "1",
+      },
+    },
+  );
+  const lines = NodeReadline.createInterface({ input: child.stdout });
+  const exited = new Promise<void>((resolve) => {
+    child.once("error", () => resolve());
+    child.once("exit", () => resolve());
+  });
+  async function stop() {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill("SIGTERM");
+    // @effect-diagnostics-next-line globalTimers:off -- Force only the owned foreground process after its graceful shutdown window.
+    const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
+    await exited;
+    clearTimeout(timer);
+  }
+  try {
+    const ready = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+    const line = await new Promise<string>((resolve, reject) => {
+      lines.once("line", resolve);
+      lines.once("close", () => reject(new Error("Studio stopped before opening.")));
+      ready.addEventListener("abort", () => reject(ready.reason), { once: true });
+    });
+    const target = studioUrl(line, child.pid, project);
+    // @effect-diagnostics-next-line globalFetch:off -- Verify the loopback listener without using the main Electron session.
+    const response = await fetch(target.origin + "/api/projects", {
+      signal: ready,
+      redirect: "error",
+      credentials: "omit",
+    });
+    const { projects } = await response.json();
+    if (
+      !response.ok ||
+      !Array.isArray(projects) ||
+      projects.length !== 1 ||
+      projects[0]?.dir !== project ||
+      projects[0]?.id !== "project"
+    )
+      throw new Error("Unexpected Studio project.");
+    return { ...target, version, exited, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}

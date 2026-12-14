@@ -1013,7 +1013,14 @@ interface StagePackageJson {
 
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
+const editorResources = [
+  { from: "agent-native/mods", to: "editor-mods" },
+  { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
+] as const;
+type EditorResource = (typeof editorResources)[number];
+
 export const DESKTOP_FILE_EXCLUSIONS = [
+  ...editorResources.flatMap(({ from }) => [`!${from}`, `!${from}/**/*`]),
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
   "!apps/desktop/prod-resources/cursor-sdk",
@@ -2851,6 +2858,26 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "T3 Code");
 }
 
+// electron-builder resolves extraResources relative to --projectDir, not the checkout.
+// Local builds can omit prebuilt editors. Team builds additionally verify the mounted DMG.
+export const stageEditorResources = Effect.fn("stageEditorResources")(function* (
+  repoRoot: string,
+  stageAppDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const staged: Array<EditorResource> = [];
+  for (const resource of editorResources) {
+    const source = path.join(repoRoot, resource.from);
+    if (!(yield* fs.exists(source))) continue;
+    const target = path.join(stageAppDir, resource.from);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    yield* fs.copy(source, target);
+    staged.push(resource);
+  }
+  return staged;
+});
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2867,6 +2894,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
   localCompanionBundled = false,
+  stagedEditors: ReadonlyArray<EditorResource> = [],
 ) {
   if (localCompanionBundled && (signed || platform !== "mac" || target !== "dir"))
     return yield* new BuildCommandFailedError({
@@ -2876,13 +2904,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     });
   const backgroundProof = yield* Config.Boolean("AGENT_NATIVE_BACKGROUND_PROOF").pipe(
     Config.withDefault(false),
-  );
-  const path = yield* Path.Path;
-  const repoRoot = yield* RepoRoot;
-  const fsService = yield* FileSystem.FileSystem;
-  const hasEditorMods = yield* fsService.exists(path.join(repoRoot, "agent-native/mods"));
-  const hasEditorDefaults = yield* fsService.exists(
-    path.join(repoRoot, "apps/desktop/prod-resources/editor-defaults"),
   );
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2909,10 +2930,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(hasEditorMods ? [{ from: "agent-native/mods", to: "editor-mods" }] : []),
-      ...(hasEditorDefaults
-        ? [{ from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" }]
-        : []),
+      ...stagedEditors,
       ...(localCompanionBundled
         ? [{ from: "apps/desktop/prod-resources/companion", to: "companion" }]
         : []),
@@ -3681,7 +3699,11 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
 }
 
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
-  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+  function* (input: {
+    readonly stageDistDir: string;
+    readonly verbose?: boolean;
+    readonly stagedEditors?: ReadonlyArray<EditorResource>;
+  }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const asarPaths: string[] = [];
@@ -3699,6 +3721,16 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
       return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
     }
     for (const asarPath of asarPaths) {
+      for (const resource of input.stagedEditors ?? []) {
+        const dir = path.join(path.dirname(asarPath), resource.to);
+        if (!(yield* fs.exists(dir)) || (yield* fs.readDirectory(dir)).length === 0) {
+          return yield* new BuildCommandFailedError({
+            command: "verify packaged editors",
+            exitCode: 1,
+            stderrTail: `Missing or empty editor resource: ${dir}`,
+          });
+        }
+      }
       yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
     }
     yield* Effect.log(
@@ -4048,6 +4080,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  const stagedEditors = yield* stageEditorResources(repoRoot, stageAppDir);
 
   const macRepoEnv = options.platform === "mac" && options.signed ? loadRepoEnv({ repoRoot }) : {};
   const configuredMacPasskeySigning = macRepoEnv.T3CODE_MACOS_PROVISIONING_PROFILE?.trim()
@@ -4141,6 +4174,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
       options.companionBundle !== undefined,
+      stagedEditors,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4317,7 +4351,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
-    yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
+    yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose, stagedEditors });
   }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(

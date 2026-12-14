@@ -1,0 +1,186 @@
+import * as NodeEvents from "node:events";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  attachEditorDownloadBridge,
+  formatEditorDownloadDispatchScript,
+  parseEditorBlobOriginKey,
+  type EditorDownloadFrameLike,
+  type EditorDownloadItemLike,
+  type EditorDownloadSessionLike,
+  type EditorDownloadState,
+  type EditorDownloadWebContentsLike,
+} from "./EditorDownloadBridge.ts";
+
+class FakeSession extends NodeEvents.EventEmitter implements EditorDownloadSessionLike {}
+
+class FakeDownloadItem extends NodeEvents.EventEmitter implements EditorDownloadItemLike {
+  readonly #url: string;
+  constructor(url: string) {
+    super();
+    this.#url = url;
+  }
+  getURL() {
+    return this.#url;
+  }
+  finish(state: EditorDownloadState) {
+    this.emit("done", {}, state);
+  }
+}
+
+describe("parseEditorBlobOriginKey", () => {
+  it("extracts scheme+host for packaged artcraft editor blob URLs on custom schemes", () => {
+    expect(parseEditorBlobOriginKey("blob:t3code://figcraft.artcraft.invalid/1234-5678")).toBe(
+      "t3code://figcraft.artcraft.invalid",
+    );
+    expect(
+      parseEditorBlobOriginKey("blob:t3code-dev://photocraft.artcraft.invalid/abcd-efgh"),
+    ).toBe("t3code-dev://photocraft.artcraft.invalid");
+    expect(parseEditorBlobOriginKey("blob:T3CODE://FigCraft.ArtCraft.Invalid/uuid")).toBe(
+      "t3code://figcraft.artcraft.invalid",
+    );
+  });
+
+  it("ignores non-blob URLs and non-artcraft hosts", () => {
+    expect(parseEditorBlobOriginKey("t3code://figcraft.artcraft.invalid/file.fig")).toBeUndefined();
+    expect(parseEditorBlobOriginKey("https://figcraft.artcraft.invalid/file.fig")).toBeUndefined();
+    expect(parseEditorBlobOriginKey("blob:https://example.com/1234")).toBeUndefined();
+    expect(parseEditorBlobOriginKey("blob:t3code://app/1234")).toBeUndefined();
+    expect(parseEditorBlobOriginKey("blob:not-a-valid-url")).toBeUndefined();
+  });
+});
+
+describe("attachEditorDownloadBridge", () => {
+  it.each(["completed", "cancelled", "interrupted"] as const)(
+    "dispatches agentNative.download (%s) only to the matching FigCraft frame without path or data",
+    (state) => {
+      const session = new FakeSession();
+      const detach = attachEditorDownloadBridge(session);
+      try {
+        const shellExec = vi.fn().mockResolvedValue(undefined);
+        const figExec = vi.fn().mockResolvedValue(undefined);
+        const photoExec = vi.fn().mockResolvedValue(undefined);
+
+        const frames: EditorDownloadFrameLike[] = [
+          { url: "t3code://app/", executeJavaScript: shellExec },
+          { url: "t3code://figcraft.artcraft.invalid/index.html", executeJavaScript: figExec },
+          { url: "t3code://photocraft.artcraft.invalid/", executeJavaScript: photoExec },
+        ];
+        const webContents: EditorDownloadWebContentsLike = {
+          isDestroyed: () => false,
+          mainFrame: { framesInSubtree: frames },
+        };
+
+        const blobUrl = "blob:t3code://figcraft.artcraft.invalid/save-rev-1";
+        const item = new FakeDownloadItem(blobUrl);
+        session.emit("will-download", {}, item, webContents);
+
+        // Must not dispatch before the OS save dialog finishes.
+        expect(figExec).not.toHaveBeenCalled();
+
+        item.finish(state);
+
+        expect(shellExec).not.toHaveBeenCalled();
+        expect(photoExec).not.toHaveBeenCalled();
+        expect(figExec).toHaveBeenCalledTimes(1);
+        const dispatchedScript = figExec.mock.calls[0]?.[0] as string;
+        expect(dispatchedScript).toBe(formatEditorDownloadDispatchScript({ url: blobUrl, state }));
+        expect(dispatchedScript).toContain('"agentNative.download"');
+        expect(dispatchedScript).toContain(JSON.stringify({ url: blobUrl, state }));
+        expect(dispatchedScript).not.toContain("savePath");
+      } finally {
+        detach();
+      }
+    },
+  );
+
+  it("routes PhotoCraft blob downloads to the matching PhotoCraft frame on dev schemes", () => {
+    const session = new FakeSession();
+    const detach = attachEditorDownloadBridge(session);
+    try {
+      const figExec = vi.fn().mockResolvedValue(undefined);
+      const photoExec = vi.fn().mockResolvedValue(undefined);
+      const webContents: EditorDownloadWebContentsLike = {
+        mainFrame: {
+          framesInSubtree: [
+            { url: "t3code-dev://figcraft.artcraft.invalid/", executeJavaScript: figExec },
+            { url: "t3code-dev://photocraft.artcraft.invalid/", executeJavaScript: photoExec },
+          ],
+        },
+      };
+      const blobUrl = "blob:t3code-dev://photocraft.artcraft.invalid/doc-42";
+      const item = new FakeDownloadItem(blobUrl);
+      session.emit("will-download", {}, item, webContents);
+      item.finish("cancelled");
+
+      expect(figExec).not.toHaveBeenCalled();
+      expect(photoExec).toHaveBeenCalledTimes(1);
+      expect(photoExec).toHaveBeenCalledWith(
+        formatEditorDownloadDispatchScript({ url: blobUrl, state: "cancelled" }),
+      );
+    } finally {
+      detach();
+    }
+  });
+
+  it("ignores non-editor downloads and skips destroyed webContents or frames safely", () => {
+    const session = new FakeSession();
+    const detach = attachEditorDownloadBridge(session);
+    try {
+      const activeExec = vi.fn().mockResolvedValue(undefined);
+      const destroyedFrameExec = vi.fn().mockResolvedValue(undefined);
+      const webContents: EditorDownloadWebContentsLike = {
+        isDestroyed: () => false,
+        mainFrame: {
+          framesInSubtree: [
+            {
+              url: "t3code://figcraft.artcraft.invalid/",
+              isDestroyed: () => true,
+              executeJavaScript: destroyedFrameExec,
+            },
+            {
+              url: "t3code://figcraft.artcraft.invalid/",
+              isDestroyed: () => false,
+              executeJavaScript: activeExec,
+            },
+          ],
+        },
+      };
+
+      const nonEditor = new FakeDownloadItem("blob:https://example.com/123");
+      session.emit("will-download", {}, nonEditor, webContents);
+      nonEditor.finish("completed");
+      expect(activeExec).not.toHaveBeenCalled();
+
+      const editorItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/999");
+      session.emit("will-download", {}, editorItem, webContents);
+      editorItem.finish("completed");
+      expect(destroyedFrameExec).not.toHaveBeenCalled();
+      expect(activeExec).toHaveBeenCalledTimes(1);
+
+      // Destroyed webContents must not throw or dispatch.
+      const deadExec = vi.fn().mockResolvedValue(undefined);
+      const deadWebContents: EditorDownloadWebContentsLike = {
+        isDestroyed: () => true,
+        mainFrame: {
+          framesInSubtree: [
+            { url: "t3code://figcraft.artcraft.invalid/", executeJavaScript: deadExec },
+          ],
+        },
+      };
+      const deadItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/dead");
+      session.emit("will-download", {}, deadItem, deadWebContents);
+      deadItem.finish("interrupted");
+      expect(deadExec).not.toHaveBeenCalled();
+    } finally {
+      detach();
+    }
+  });
+
+  it("unregisters the session listener when detached", () => {
+    const session = new FakeSession();
+    const detach = attachEditorDownloadBridge(session);
+    expect(session.listenerCount("will-download")).toBe(1);
+    detach();
+    expect(session.listenerCount("will-download")).toBe(0);
+  });
+});
