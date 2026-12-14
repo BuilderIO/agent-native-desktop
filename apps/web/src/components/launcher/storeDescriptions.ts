@@ -2,6 +2,21 @@ import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
+  "super-productivity": msg(
+    "Turn a backlog into a plan for today. Pick tasks from your inbox, schedule focused work and compare your estimates with the time you actually spent.",
+  ),
+  pixelorama: msg(
+    "Build a tiny character or a whole landscape with a pixel brush. Separate the background from moving objects on layers, then test the motion in the timeline. Save a copy of your work before closing the tab.",
+  ),
+  readest: msg(
+    "Open a book from your device and adjust the reading view to suit you. Follow the table of contents, mark a passage and revisit your notes as you read.",
+  ),
+  marimo: msg(
+    "Write Python in a browser playground where changing one cell updates the cells that depend on it. The playground runs WebAssembly-compatible packages and starts a temporary session. Download your notebook before closing it.",
+  ),
+  drawdb: msg(
+    "Design a database on a canvas and inspect the SQL it produces. Diagrams stay in this Desktop profile. This tab supports local editing without account sign-in or cloud sharing.",
+  ),
   figcraft: msg(
     "FigCraft is an open-source alternative to Figma for designing websites and apps. Lay out screens side by side, turn them into a clickable prototype and try a journey like signing up or checking out before anyone writes code.",
   ),

@@ -4,6 +4,66 @@ import { m } from "~/i18n/messages";
 
 export const openApps: readonly ArtcraftApp[] = [
   {
+    id: "super-productivity",
+    name: "Super Productivity",
+    get summary() {
+      return m(msg("Plan tasks, block out time and track what you finish."));
+    },
+    get category() {
+      return m(msg("Productivity"));
+    },
+    url: "https://app.super-productivity.com/",
+    source: "https://github.com/super-productivity/super-productivity",
+  },
+  {
+    id: "pixelorama",
+    name: "Pixelorama",
+    get summary() {
+      return m(msg("Draw pixel art and animate sprites one frame at a time."));
+    },
+    get category() {
+      return m(msg("Drawing"));
+    },
+    url: "https://www.oramainteractive.com/Pixelorama/",
+    source: "https://github.com/Orama-Interactive/Pixelorama",
+  },
+  {
+    id: "readest",
+    name: "Readest",
+    get summary() {
+      return m(msg("Read ebooks, highlight passages and take notes."));
+    },
+    get category() {
+      return m(msg("Reading"));
+    },
+    url: "https://web.readest.com/",
+    source: "https://github.com/readest/readest",
+  },
+  {
+    id: "marimo",
+    name: "marimo",
+    get summary() {
+      return m(msg("Explore data in a reactive Python notebook."));
+    },
+    get category() {
+      return m(msg("Developer tools"));
+    },
+    url: "https://marimo.app/",
+    source: "https://github.com/marimo-team/marimo",
+  },
+  {
+    id: "drawdb",
+    name: "drawDB",
+    get summary() {
+      return m(msg("Model database tables and generate SQL from a diagram."));
+    },
+    get category() {
+      return m(msg("Developer tools"));
+    },
+    url: "https://www.drawdb.app/editor",
+    source: "https://github.com/drawdb-io/drawdb",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     get summary() {
