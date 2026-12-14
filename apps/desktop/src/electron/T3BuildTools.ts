@@ -52,16 +52,24 @@ function compatible(name: Tool, version: string) {
   return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
 
-async function verify(path: string, expected: string) {
-  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 tool.");
+export async function verifyTool(path: string, expected: string) {
+  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid tool.");
   const hash = NodeCrypto.createHash("sha256");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash);
-  if (hash.digest("hex") !== expected) throw new Error("The T3 tool checksum did not match.");
+  if (hash.digest("hex") !== expected) throw new Error("The tool checksum did not match.");
 }
 
 async function unpack(stage: string, name: Tool, entries: string[], signal: AbortSignal) {
-  const spec = releases[name];
-  const archive = NodePath.join(stage, "archive.tar.gz");
+  await unpackPinnedTool(stage, releases[name], entries, signal);
+}
+
+export async function unpackPinnedTool(
+  stage: string,
+  spec: { title: string; url: string; bytes: number; hash: string },
+  entries: string[],
+  signal: AbortSignal,
+) {
+  const archive = NodePath.join(stage, "archive");
   // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
   const response = await fetch(spec.url, { credentials: "omit", signal });
   if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
@@ -71,15 +79,15 @@ async function unpack(stage: string, name: Tool, entries: string[], signal: Abor
     async function* (chunks) {
       for await (const chunk of chunks) {
         bytes += chunk.byteLength;
-        if (bytes > spec.bytes) throw new Error("The T3 tool download is too large.");
+        if (bytes > spec.bytes) throw new Error("The tool download is too large.");
         yield chunk;
       }
     },
     NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
     { signal },
   );
-  await verify(archive, spec.hash);
-  await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...entries], {
+  await verifyTool(archive, spec.hash);
+  await execFile("/usr/bin/tar", ["-xf", archive, "-C", stage, ...entries], {
     env: { PATH: "/usr/bin:/bin" },
     timeout: 60_000,
     signal,
@@ -91,7 +99,7 @@ export async function unpackNodeWithNpm(stage: string, signal: AbortSignal) {
   const prefix = NodePath.dirname(NodePath.dirname(spec.entries[0]!));
   await unpack(stage, "node", [...spec.entries, prefix + "/lib/node_modules/npm"], signal);
   const distribution = NodePath.join(stage, prefix);
-  await verify(NodePath.join(distribution, "bin/node"), spec.executable);
+  await verifyTool(NodePath.join(distribution, "bin/node"), spec.executable);
   return distribution;
 }
 
@@ -109,8 +117,8 @@ async function install(root: string, name: Tool, destination: string) {
         NodePath.basename(entry) === "git-remote-http"
           ? "git-remote-https"
           : NodePath.basename(entry);
-      if (target === name) await verify(file, spec.executable);
-      if (target === "git-remote-https") await verify(file, helperHash);
+      if (target === name) await verifyTool(file, spec.executable);
+      if (target === "git-remote-https") await verifyTool(file, helperHash);
       await NodeFSP.rename(file, NodePath.join(destination, target));
     }
   } finally {
@@ -130,7 +138,7 @@ export function createT3BuildTools(root: string, env: NodeJS.ProcessEnv) {
     if (!stat.isFile() || !(stat.mode & 0o111n)) throw new Error("Invalid T3 executable.");
     const stamp = [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(":");
     if (checksums.get(file) !== stamp) {
-      await verify(file, expected);
+      await verifyTool(file, expected);
       checksums.set(file, stamp);
     }
   }

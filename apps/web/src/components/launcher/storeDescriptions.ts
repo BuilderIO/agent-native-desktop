@@ -86,6 +86,9 @@ const descriptions: Readonly<Record<string, string>> = {
   squoosh: msg(
     "Squoosh is an image compression tool for making smaller files while keeping control over how they look. Compare an original image with the compressed result in the same view. It’s especially useful when preparing photos and graphics for a website where file size affects loading time.",
   ),
+  plannotator: msg(
+    "Plannotator is a Markdown editor for reviewing a plan before work begins. Read through a proposal, revise the wording and attach questions to the passages that need a decision. The Desktop tab works with one local plan.",
+  ),
   worldmonitor: msg(
     "World Monitor is a live map of global news and events. It brings reporting, weather and economic data into a single dashboard so you can see where events are happening and how they relate to the surrounding region.",
   ),

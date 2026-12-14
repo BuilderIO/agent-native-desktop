@@ -77,6 +77,25 @@ it("links the unofficial T3 listing to the guest README and repository", async (
     .toHaveAttribute("href", t3Guest.source);
 });
 
+it("explains the local Plannotator review and where Send returns feedback", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: /Plannotator Developer tools/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
+  await expect.element(screen.getByText(/one local plan/)).toBeVisible();
+  await expect
+    .element(screen.getByText(/Send to bring the review notes back to this tab/))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Project README" }))
+    .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
+});
+
 it("mixes the six featured apps and opens Excalidraw as a website without claiming a download or mods", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
@@ -160,6 +179,7 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
 
 it.each([
   { id: "hyperframes", button: "Get HyperFrames", version: "0.10.42" },
+  { id: "plannotator", button: "Get Plannotator", version: "0.29.29" },
   { id: "worldmonitor", button: "Open World Monitor website", version: "web" },
 ])("retries a failed $id launch from the Store", async ({ id, button, version }) => {
   const app = editors.find((editor) => editor.id === id)!;

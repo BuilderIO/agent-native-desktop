@@ -526,6 +526,23 @@ const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = 
       msg("Download the version that gives you the right balance of quality and file size."),
     ],
   ],
+  plannotator: [
+    [
+      msg("Edit the plan"),
+      msg("Choose Edit to replace the sample text with your own Markdown."),
+      msg("Save your changes to review the updated plan."),
+    ],
+    [
+      msg("Comment in context"),
+      msg("Select a passage to attach a comment directly to it."),
+      msg("Flag an unclear requirement or suggest a change beside the step it affects."),
+    ],
+    [
+      msg("Collect feedback"),
+      msg("Choose Send to bring the review notes back to this tab."),
+      msg("Copy the feedback into a message or document to share it yourself."),
+    ],
+  ],
   worldmonitor: [
     [
       msg("Interactive world map"),
