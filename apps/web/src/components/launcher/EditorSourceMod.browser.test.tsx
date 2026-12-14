@@ -359,7 +359,16 @@ it("shares only the saved edition after consent and stages an imported file for 
       case "editorExport":
         return {};
       case "editorImport":
-        return { item: { name: "Bigger menu", app: "figcraft" }, patch: samplePatch };
+        return {
+          item: {
+            name: "Bigger menu",
+            app: "figcraft",
+            intent: "Bigger touch targets in the menu.",
+            goal: "Make the menu easier to hit on a tablet.",
+            acceptanceChecks: ["Menu rows are at least 44px tall."],
+          },
+          patch: samplePatch,
+        };
       default:
         return { prepared: true, saved: true, canRollback: true, coldBuild: false };
     }
@@ -425,7 +434,15 @@ it("imports a mod file into review and shows why a refused file failed", async (
   mocks.source.mockImplementation(async (request) => {
     if (request.action === "editorImport") {
       if (refuse) throw new Error("This mod targets another version of FigCraft.");
-      return { item: { name: "Bigger menu", app: "figcraft" }, patch: samplePatch };
+      return {
+        item: {
+          name: "Bigger menu",
+          app: "figcraft",
+          goal: "Make the menu easier to hit on a tablet.",
+          acceptanceChecks: ["Menu rows are at least 44px tall."],
+        },
+        patch: samplePatch,
+      };
     }
     return { prepared: false, saved: false, coldBuild: true };
   });
@@ -442,6 +459,10 @@ it("imports a mod file into review and shows why a refused file failed", async (
   await expect
     .element(page.getByText("Imported from a file. The team has not reviewed it."))
     .toBeVisible();
+  await expect.element(page.getByText("Bigger menu")).toBeVisible();
+  await page.getByText("Notes for an agent").click();
+  await expect.element(page.getByText("Make the menu easier to hit on a tablet.")).toBeVisible();
+  await expect.element(page.getByText("Menu rows are at least 44px tall.")).toBeVisible();
   await expect.element(button("Build preview")).toBeVisible();
   void screen;
 });
