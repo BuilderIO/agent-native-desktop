@@ -23,6 +23,11 @@ const entries = vi.hoisted(() => ({ current: [] as ShellAppEntry[] }));
 const openWorkspaceApp = vi.hoisted(() => vi.fn(async () => {}));
 const hideWorkspaceApp = vi.hoisted(() => vi.fn());
 
+// Keep this workspace-only fixture independent of editors installed by other suites.
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  editors: [],
+}));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: false, source: vi.fn() }));
 vi.mock("@agent-native/shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agent-native/shell")>()),

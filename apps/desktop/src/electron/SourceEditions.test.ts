@@ -487,3 +487,56 @@ it("recovers an exact interrupted install on restart but never cleans a later us
   expect(await fresh.diff()).toBe("");
   expect(await fresh.installedPatches([patch])).toEqual([patch]);
 });
+
+it("isolates an adaptation until the exact suggestion is reviewed and rejects edits made during review", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-t3-"));
+  const { engine, css, pin } = await setup(root.path);
+  const mods = [
+    {
+      app: "t3" as const,
+      version: 1 as const,
+      base: pin,
+      name: "Demo",
+      instructions: "Keep existing work",
+      patch: addition(),
+      goal: "A new label",
+      acceptanceChecks: ["Verify label"],
+    },
+  ];
+  const request = await engine.adapt({ action: "reviewedAdapt", mods });
+  expect(request.prompt).toContain("Verify label");
+  const candidate = request.candidate!;
+  try {
+    expect(await NodeFSP.readdir(candidate.workspace)).toEqual(["apps"]);
+    const file = NodePath.join(candidate.workspace, "apps/web/src/index.css");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("body {}\n");
+    const review = () => engine.adapt({ action: "reviewedInspect", mods, candidate });
+    await expect(review()).rejects.toThrow("no changes");
+    await NodeFSP.writeFile(file, "body { color: green; }\n");
+    const expected = (await review()).patch!;
+    expect(expected).toContain("color: green");
+    const stage = () => engine.adapt({ action: "reviewedStage", candidate, mods, expected });
+    expect(await engine.diff()).toBe("");
+    await NodeFSP.writeFile(file, "body { color: red; }\n");
+    await expect(stage()).rejects.toThrow("changed");
+    await NodeFSP.writeFile(file, "body { color: green; }\n");
+    const outside = NodePath.join(candidate.workspace, "unexpected.txt");
+    await NodeFSP.writeFile(outside, "do not remove");
+    await expect(stage()).rejects.toThrow("disallowed");
+    expect(await NodeFSP.readFile(outside, "utf8")).toBe("do not remove");
+    await NodeFSP.unlink(outside);
+    await NodeFSP.writeFile(css, "unrelated draft");
+    await expect(stage()).rejects.toThrow();
+    expect(await NodeFSP.readFile(css, "utf8")).toBe("unrelated draft");
+    await NodeFSP.writeFile(css, "body {}\n");
+    expect((await stage()).staged).toBe(true);
+    expect(await engine.diff()).toBe(expected);
+    const dist = await engine.preview(expected);
+    expect(await NodeFSP.readFile(NodePath.join(dist, "index.html"), "utf8")).toContain("green");
+    await engine.save();
+    await engine.rollback();
+    expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+});

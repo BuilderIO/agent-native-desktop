@@ -47,12 +47,14 @@ const visuals = new Map<string, Artwork>([
   ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
 ]);
 
+export function artworkForDigest(digest: string) {
+  return visuals.get(digest) ?? "custom";
+}
+
 export function modArtwork(mod: SourceMod) {
   // All illustrated patches fit within 64 KiB. Skip hashing large imports while browsing.
   if (mod.patch.length > 64 * 1024) return "custom";
-  return (
-    visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
-  );
+  return artworkForDigest(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))));
 }
 
 const priority: readonly Artwork[] = [
@@ -63,13 +65,18 @@ const priority: readonly Artwork[] = [
   "sidebar",
 ];
 
+export function artworkRank(kind: Artwork) {
+  const index = priority.indexOf(kind);
+  return index === -1 ? priority.length : index;
+}
+
 export function orderedT3Mods(mods: readonly SourceMod[]) {
   return (
     mods
       .map((mod) => {
         const kind = modArtwork(mod);
-        const index = priority.indexOf(kind);
-        return { mod, kind, rank: index === -1 ? priority.length : index };
+
+        return { mod, kind, rank: artworkRank(kind) };
       })
       // Keep private imports available while retiring the older public demos.
       .filter(
@@ -191,6 +198,12 @@ export function InstalledMod() {
   );
 }
 
+export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
+  if (!reviewed?.items.length) return;
+  const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+  return reviewed.items.find((row) => row.id === id);
+}
+
 export function T3ModCard({
   mod,
   kind = modArtwork(mod),
@@ -219,12 +232,10 @@ export function T3ModCard({
             : kind === "titles"
               ? gt("Tell matching threads apart by project.")
               : (descriptionFor(kind) ?? mod.instructions);
-  const item = reviewed?.items.find(
-    (row) => row.id === "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))),
-  );
+  const item = reviewedT3Item(mod, reviewed);
   const action = useReviewedAction(item, reviewed);
   const select =
-    action && !item?.installed
+    action && !item?.installed && !item?.canAdapt
       ? () => {
           if (!item?.disabledReason) action.run?.();
         }
@@ -234,7 +245,7 @@ export function T3ModCard({
   const crop = guestCrops.get(kind);
   if (image && crop) {
     return (
-      <>
+      <div className="flex h-full flex-col gap-2">
         <button
           type="button"
           disabled={!!item?.disabledReason}
@@ -272,7 +283,7 @@ export function T3ModCard({
           </span>
         </button>
         {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
-      </>
+      </div>
     );
   }
   return (

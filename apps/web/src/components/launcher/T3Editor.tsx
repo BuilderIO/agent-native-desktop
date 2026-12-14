@@ -1,8 +1,9 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
-import { useLayoutEffect, useRef, useState, useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -22,7 +23,17 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Textarea } from "../ui/textarea";
+import { Checkbox } from "../ui/checkbox";
+import {
+  EMPTY_DRAFT,
+  ModIntent,
+  ModTransferDescribe,
+  PrivacyFindings,
+  toDescription,
+  type Draft,
+  type IntentDetails,
+} from "../customApps/ModTransfer";
+import { mergeModPrivacy, scanModText, scanPatchPrivacy } from "@t3tools/shared/modPrivacy";
 import {
   hasT3Shortcut,
   source,
@@ -76,6 +87,42 @@ function SeparateWindow() {
   );
 }
 
+/** Author intent that came with a mod, if any. Everything in it is self-declared. */
+function modDetails(mod: SourceMod): IntentDetails | undefined {
+  const { goal, context, author, sharedAt, screenshots } = mod;
+  const lists = [
+    mod.examples,
+    mod.preservedBehaviors,
+    mod.surfaces,
+    mod.changes,
+    mod.acceptanceChecks,
+  ];
+  if (
+    !mod.intent &&
+    !goal &&
+    !context &&
+    !author &&
+    !sharedAt &&
+    !screenshots?.length &&
+    !lists.some((list) => list?.length)
+  ) {
+    return undefined;
+  }
+  return {
+    intent: mod.intent ?? mod.instructions,
+    ...(context && { context }),
+    ...(author && { author }),
+    ...(goal && { goal }),
+    ...(mod.examples && { examples: mod.examples }),
+    ...(mod.preservedBehaviors && { preservedBehaviors: mod.preservedBehaviors }),
+    ...(mod.surfaces && { surfaces: mod.surfaces }),
+    ...(mod.changes && { changes: mod.changes }),
+    ...(mod.acceptanceChecks && { acceptanceChecks: mod.acceptanceChecks }),
+    ...(screenshots && { screenshots }),
+    ...(sharedAt && { sharedAt }),
+  };
+}
+
 export function T3Editor({
   visible,
   drawer,
@@ -97,13 +144,16 @@ export function T3Editor({
   const [error, setError] = useState("");
   const [startFailure, setStartFailure] = useState({ summary: "", detail: "" });
   const [note, setNote] = useState("");
-  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [consented, setConsented] = useState(false);
+  const [imported, setImported] = useState("");
   const [name, setName] = useState("");
   const [review, setReview] = useState<
     { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
   >(null);
   const requestedMod = status.previewing ? null : selected;
   const art = requestedMod ? modArtwork(requestedMod) : "custom";
+  const intentDetails = requestedMod ? modDetails(requestedMod) : undefined;
   const incompatible =
     requestedMod &&
     catalog &&
@@ -116,10 +166,58 @@ export function T3Editor({
     catalog &&
     catalog !== "error" &&
     catalog.installedPatches?.includes(requestedMod.patch);
-  const canShare = !status.updatePending && !!name.trim() && !!description.trim();
+  const details = toDescription(draft);
+  const patchPrivacy = review?.saved ? scanPatchPrivacy(review.patch) : null;
+  const privacy = patchPrivacy
+    ? mergeModPrivacy(
+        patchPrivacy,
+        scanModText(name, "name"),
+        scanModText(
+          [draft.intent, draft.context, draft.goal, draft.examples, draft.preservedBehaviors]
+            .concat(draft.surfaces, draft.changes, draft.acceptanceChecks)
+            .join("\n"),
+          "details",
+        ),
+      )
+    : null;
+  const canShare =
+    !status.updatePending &&
+    !!name.trim() &&
+    !!details &&
+    !!privacy &&
+    privacy.blocking.length === 0 &&
+    consented;
+  const describe = (next: Draft) => {
+    setDraft(next);
+    setConsented(false);
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
+  const separateCaptureReason = gt("Move T3 back to this tab to capture its screen.");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register embedded T3 WebContentsView for explicit active-app capture.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (separate) {
+      return registerAppCaptureTarget({
+        key: "editor:t3",
+        appId: "t3",
+        appName: t3App.name,
+        kind: "unsupported",
+        token: "t3:separate",
+        unsupportedReason: separateCaptureReason,
+      });
+    }
+    return registerAppCaptureTarget({
+      key: "editor:t3",
+      appId: "t3",
+      appName: t3App.name,
+      kind: "t3-view",
+      routeKind: "local",
+      token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
+      autoFallback: false,
+    });
+  }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
   const refresh = useStableCallback(() => {
     setCatalog(null);
@@ -143,7 +241,8 @@ export function T3Editor({
     function updated() {
       setReview(null);
       setName("");
-      setDescription("");
+      setDraft(EMPTY_DRAFT);
+      setConsented(false);
       setNote("");
       setError("");
       refresh();
@@ -216,7 +315,7 @@ export function T3Editor({
         }
         await chat(workspace, mod?.instructions ?? "");
         setName(mod?.name ?? "");
-        setDescription("");
+        describe(EMPTY_DRAFT);
         setReview(null);
         setStatus((prev) => ({ ...prev, prepared: true }));
         setEditor("t3", true, { source: workspace });
@@ -270,7 +369,7 @@ export function T3Editor({
         setPreviewPatch("");
         if (action !== "save") {
           setName("");
-          setDescription("");
+          describe(EMPTY_DRAFT);
         }
         if (action === "save") {
           markStoreStep("customization-kept");
@@ -287,7 +386,7 @@ export function T3Editor({
     );
   }
   function share(action: "submit" | "export") {
-    if (!review?.saved || !canShare) return;
+    if (!review?.saved || !canShare || !details) return;
     const { patch, base } = review;
     const failure = gt("Could not submit this mod. Try again.");
     return run(
@@ -296,12 +395,14 @@ export function T3Editor({
         const result = await source({
           action,
           mod: {
+            ...details,
             name: name.trim(),
-            instructions: description.trim(),
+            instructions: details.intent,
             patch,
             version: 1,
             base,
             app: "t3",
+            sharedAt: new Date().toISOString(),
           },
         });
         if (action === "submit") {
@@ -332,7 +433,7 @@ export function T3Editor({
           if (setupInterrupted(applied)) return;
           selectSourceMod(null);
           setName(mod.name);
-          setDescription("");
+          describe(EMPTY_DRAFT);
           setStatus((prev) => ({ ...prev, prepared: true }));
           patch = applied.patch;
           setReview(patch ? { patch, saved: false } : null);
@@ -454,9 +555,18 @@ export function T3Editor({
                         {requestedMod.name}
                       </h3>
                     </div>
-                    <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-                      {requestedMod.instructions}
-                    </p>
+                    {imported === requestedMod.patch ? (
+                      <p role="status" className="text-xs text-muted-foreground">
+                        {gt("Imported from a file. The team has not reviewed it.")}
+                      </p>
+                    ) : null}
+                    {intentDetails ? (
+                      <ModIntent details={intentDetails} importing={false} />
+                    ) : (
+                      <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+                        {requestedMod.instructions}
+                      </p>
+                    )}
                     {guestCrops.has(art) ? (
                       <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
                     ) : null}
@@ -503,45 +613,44 @@ export function T3Editor({
                         maxLength={100}
                       />
                     </label>
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-medium">{gt("Description")}</span>
-                      <Textarea
-                        value={description}
-                        onChange={(event) => setDescription(event.target.value)}
-                        rows={3}
-                        maxLength={180}
-                        placeholder={gt("What does your mod do?")}
-                      />
-                    </label>
+                    <ModTransferDescribe draft={draft} onChange={describe} disabled={!!busy} />
                     <p className="text-xs leading-relaxed text-muted-foreground">
                       {gt(
                         "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
                       )}
                     </p>
                     <ModCode patch={review.patch} />
-                    <Button
-                      className="w-full"
-                      disabled={!canShare}
-                      onClick={() => void share("submit")}
-                    >
-                      {gt("Submit for review")}
-                    </Button>
-                    <details className="group/advanced border-t pt-3">
-                      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
-                        <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
-                        {gt("Advanced")}
-                      </summary>
+                    {privacy ? <PrivacyFindings privacy={privacy} /> : null}
+                    <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
+                      <Checkbox
+                        checked={consented}
+                        disabled={!privacy || privacy.blocking.length > 0 || !details}
+                        onCheckedChange={(checked) => setConsented(checked === true)}
+                      />
+                      <span className="min-w-0">
+                        {gt(
+                          "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
+                        )}
+                      </span>
+                    </label>
+                    <div className="space-y-2">
                       <Button
-                        className="mt-2"
-                        size="sm"
-                        variant="ghost"
+                        className="w-full"
                         disabled={!canShare}
                         onClick={() => void share("export")}
                       >
                         <FileDownIcon />
-                        {gt("Export file")}
+                        {gt("Save mod file")}
                       </Button>
-                    </details>
+                      <Button
+                        className="w-full"
+                        variant="outline"
+                        disabled={!canShare}
+                        onClick={() => void share("submit")}
+                      >
+                        {gt("Submit for review")}
+                      </Button>
+                    </div>
                   </>
                 ) : review ? (
                   <>
@@ -676,6 +785,7 @@ export function T3Editor({
                                 request.current++;
                                 setCatalog(result);
                                 choose(result.item);
+                                setImported(result.item.patch);
                               })
                             }
                           >

@@ -1,4 +1,5 @@
 import "~/index.css";
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -58,6 +59,18 @@ it("retries the same editor after a failed first download without installing ext
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
     ).toEqual([]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
+    await act(() => closeEditor(app.id));
+    await screen.getByRole("button", { name: /FigCraft View app/ }).click();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    const tabs = screen.getByRole("switch", { name: "Use Agent Native tabs" });
+    await expect.element(tabs).toBeChecked();
+    await tabs.click();
+    await screen.getByRole("button", { name: "Back", exact: true }).click();
+    await screen.getByRole("button", { name: /FigCraft View app/ }).click();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    await expect.element(tabs).not.toBeChecked();
+    await expect.element(screen.getByText("Comment tool")).toBeVisible();
+    expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
@@ -179,7 +192,7 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
     const hosted = screen.getByText("Hosted app", { exact: true });
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
-    await expect.element(screen.getByText("Mods", { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
@@ -229,6 +242,7 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
         ([request]) =>
           request.action === "localList" ||
           request.action === "catalog" ||
+          request.action === "reviewedList" ||
           (request.action === "editorStatus" && request.id === "excalidraw"),
       ),
     ).toBe(true);
@@ -362,4 +376,136 @@ it("keeps My Apps outside the Store tabs", async () => {
   await using screen = await renderStore("home");
   await expect.element(screen.getByRole("heading", { name: "My Apps", level: 1 })).toBeVisible();
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
+});
+
+it("opens Mods from uninstalled store entries, keeps other Adds usable, and restores progress on return", async () => {
+  const first = "t3:first";
+  const second = "t3:second";
+  const photo = "photocraft:" + editorSourceById("photocraft")!.reviewedPatchSha256;
+  const phases = new Map<string, string>();
+  const commands: [string, string][] = [];
+  source.mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+    if (!action.startsWith("reviewed")) return { apps: [] };
+    const id = ids?.[0];
+    if (id) {
+      commands.push([action, id]);
+      if (action === "reviewedInstall") phases.set(id, "building");
+      if (action === "reviewedCancel") phases.set(id, "cancelled");
+      if (action === "reviewedRetry") phases.set(id, "installed");
+      if (action === "reviewedUndo") phases.set(first, "idle");
+    }
+    const items = (
+      [
+        [first, "Simple Sidebar"],
+        [second, "Browser Element Picker"],
+        [photo, "History wipe"],
+        ["photocraft:custom", "Existing adjustment"],
+        ["pdfcraft:" + editorSourceById("pdfcraft")!.reviewedPatchSha256, "Compare OCR"],
+      ] as const
+    ).map(([key, name]) => {
+      const phase = phases.get(key) ?? "idle";
+      return {
+        id: key,
+        appId: key.split(":")[0],
+        name,
+        description: "Optional change",
+        ...(key === "photocraft:custom" && { disabledReason: "Adapt to the saved version first." }),
+        setupGB: 6,
+        installed: phase === "installed",
+        phase,
+        canUndo: phase === "installed",
+        ...(phase === "failed" && { error: "Local build failed" }),
+      };
+    });
+    return {
+      reviewedStatus: { items, busy: items.some((i) => i.phase === "building"), canRetry: true },
+    };
+  });
+  try {
+    await page.viewport(1120, 800);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="store" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
+    const tab = screen.getByRole("tab", { name: "Mods" });
+    await button(/T3 View app/).click();
+    await screen.getByRole("tab", { name: "Overview" }).click();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(tab).toHaveAttribute("aria-selected", "true");
+    await expect.element(screen.getByText(/6 GB/)).toBeVisible();
+    expect(commands).toEqual([]);
+    await button("Add Simple Sidebar").click();
+    await button("Add Browser Element Picker").click();
+    await button("Back").click();
+    await button(/PhotoCraft View app/).click();
+    await tab.click();
+    await expect.element(screen.getByText("Layer comments", { exact: true })).toBeVisible();
+    await expect.element(button("Add Existing adjustment")).toBeDisabled();
+    await expect.element(screen.getByText("Adapt to the saved version first.")).toBeVisible();
+    await expect.element(button("Enlarge Existing adjustment")).not.toBeInTheDocument();
+    await button("Enlarge History wipe").click();
+    const image = page.getByRole("dialog").getByRole("img");
+    await expect.element(image).toBeVisible();
+    const after = image.element().getAttribute("src")!;
+    await page.getByRole("button", { name: "Before", exact: true }).click();
+    await expect.element(image).not.toHaveAttribute("src", after);
+    await page.getByRole("button", { name: "After", exact: true }).click();
+    await expect.element(image).toHaveAttribute("src", after);
+    await userEvent.keyboard("{Escape}");
+    await button("Add History wipe").click();
+    expect(commands).toEqual([
+      ["reviewedInstall", first],
+      ["reviewedInstall", second],
+      ["reviewedInstall", photo],
+    ]);
+    await button("Cancel History wipe").click();
+    await button("Back").click();
+    await button(/T3 View app/).click();
+    await tab.click();
+    await button("Cancel Browser Element Picker").click();
+    await expect.element(button("Retry Browser Element Picker")).toBeDisabled();
+    phases.set(first, "failed");
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+    });
+    await expect.element(screen.getByText("Local build failed")).toBeVisible();
+    await button("Retry Simple Sidebar").click();
+    await expect.element(screen.getByText("Ready")).toBeVisible();
+    await expect.element(button("Open T3")).toBeVisible();
+    await expect.element(button("Get T3")).not.toBeInTheDocument();
+    await button("Back").click();
+    await expect.element(button("Open T3")).toBeVisible();
+    await button(/T3 View app/).click();
+    await tab.click();
+    phases.set(second, "idle");
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+    });
+    await button("Add Browser Element Picker").click();
+    await expect.element(screen.getByText("Ready")).toBeVisible();
+    await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
+    await button("Cancel Browser Element Picker").click();
+    await button("Undo").click();
+    await expect.element(button("Add Simple Sidebar")).toBeVisible();
+    expect(commands.slice(3)).toEqual([
+      ["reviewedCancel", photo],
+      ["reviewedCancel", second],
+      ["reviewedRetry", first],
+      ["reviewedInstall", second],
+      ["reviewedCancel", second],
+      ["reviewedUndo", "t3"],
+    ]);
+    await button("Back").click();
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    await button(/^PdfCraft /).click();
+    await tab.click();
+    await expect.element(button("Add Compare OCR")).toBeVisible();
+    await expect.element(button("Add History wipe")).not.toBeInTheDocument();
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
 });

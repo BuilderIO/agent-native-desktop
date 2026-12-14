@@ -53,6 +53,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Mail").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
   await expect.element(page.getByText("Requested permissions")).toBeVisible();
@@ -71,6 +72,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await listing("Mail").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await screen.getByRole("button", { name: "Pause Split Reading Pane" }).click();
   expect(state.enabledStarterMods).toEqual(["slack-priority-feed"]);
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
@@ -91,11 +93,13 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   const back = screen.getByRole("button", { name: "Back", exact: true });
   await listing("Calendar").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByRole("button", { name: "Preview Focus Blocks" })).toBeVisible();
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
   await listing("Team Chat").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByRole("button", { name: "Preview Priority Feed" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Preview Assistant Mentions" }))
@@ -103,6 +107,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
   await back.click();
   await listing("Docs").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Assistant Mentions" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
@@ -114,6 +119,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await listing("Merge").click();
   await expect.element(page.getByRole("heading", { name: "Merge" })).toBeVisible();
   await expect.element(page.getByRole("group", { name: "Screenshots" })).toBeVisible();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   installer.mockReturnValue({ ...current, available: ["merge-review-draft-tray"] });
   await screen.rerender(store());
@@ -139,6 +145,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
   await back.click();
   await listing("Mail").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
 });
@@ -157,11 +164,13 @@ it("disables saving while the workspace is unavailable and hides stale opt-in li
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Calendar").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByRole("status")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await listing("Mail").click();
+  await screen.getByRole("tab", { name: "Mods" }).click();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
   await expect.element(page.getByRole("button", { name: "Install", exact: true })).toBeDisabled();
   expect(change).not.toHaveBeenCalled();

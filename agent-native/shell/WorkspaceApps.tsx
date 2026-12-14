@@ -1,4 +1,5 @@
 import { publishAppSelection } from "./appSelection";
+import { registerAppCaptureTarget } from "./appCaptureTarget";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 import {
   isWorkspaceAppApprovalUrl,
@@ -2875,6 +2876,7 @@ export function WorkspaceAppSurface({
   // the guest off the app's own origin. The pane then has no way back on its own,
   // so it names the host and offers one.
   const [foreignSignInKey, setForeignSignInKey] = useState<string | null>(null);
+  const [captureNavRevision, setCaptureNavRevision] = useState(0);
   // The effect cleanup cancels the latest request, including a manual Retry,
   // so a late response cannot replace the next app or environment session.
   const cancelConfig = useRef<() => void>(() => {});
@@ -2940,6 +2942,71 @@ export function WorkspaceAppSurface({
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
   useWorkspaceAppKeyboardFocus(guestRef, current?.partition, active && visible);
+  useLayoutEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!active || !visible || !current?.partition || !guest) return;
+    const onNavigate = () => setCaptureNavRevision((n) => n + 1);
+    guest.addEventListener("did-navigate", onNavigate);
+    guest.addEventListener("did-navigate-in-page", onNavigate);
+    return () => {
+      guest.removeEventListener("did-navigate", onNavigate);
+      guest.removeEventListener("did-navigate-in-page", onNavigate);
+    };
+  }, [active, visible, current?.partition]);
+  useLayoutEffect(() => {
+    if (!active || !visible) return;
+    if (settingsMounted || foreignSignInKey === key) {
+      return registerAppCaptureTarget({
+        key: appKey,
+        appId: entry.appId,
+        appName: entry.displayName,
+        kind: "unsupported",
+        token: `${appKey}:blocked:${settingsMounted ? "settings" : "signin"}`,
+        unsupportedReason: "Sign-in and settings screens cannot be captured.",
+      });
+    }
+    if (!current?.partition) return;
+    return registerAppCaptureTarget({
+      key: appKey,
+      appId: entry.appId,
+      appName: entry.displayName,
+      kind: "workspace-webview",
+      routeKind: "hosted",
+      token: `${appKey}:${readyKey ?? "loading"}:${captureNavRevision}`,
+      autoFallback: false,
+      getGuestWebContentsId: () => {
+        try {
+          const guest = guestRef.current as
+            | (HTMLElement & { getWebContentsId?: () => number })
+            | null;
+          return guest?.getWebContentsId?.() ?? null;
+        } catch {
+          return null;
+        }
+      },
+      getUrl: () => {
+        try {
+          const guest = guestRef.current as WorkspaceAppGuest | null;
+          return guest?.getURL?.() || entry.url;
+        } catch {
+          return entry.url;
+        }
+      },
+    });
+  }, [
+    active,
+    visible,
+    settingsMounted,
+    foreignSignInKey,
+    key,
+    appKey,
+    entry.appId,
+    entry.displayName,
+    entry.url,
+    current?.partition,
+    readyKey,
+    captureNavRevision,
+  ]);
   useLayoutEffect(() => {
     const guest = guestRef.current as WorkspaceAppGuest | null;
     if (!active || !visible || !current?.partition || !guest?.getURL || !guest.executeJavaScript)

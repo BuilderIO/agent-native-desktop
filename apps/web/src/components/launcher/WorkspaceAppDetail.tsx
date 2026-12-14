@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { StoreGallery, galleryImages } from "./StoreGallery";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
+import { AppDetailTabs } from "./AppDetailTabs";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
@@ -63,11 +64,21 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
-      {detail.catalogId ? <StoreGallery id={detail.catalogId} name={detail.displayName} /> : null}
-      <ProjectLinks />
-      {hasWorkspaceMods(detail) ? (
-        <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
-      ) : null}
+      <AppDetailTabs
+        name={detail.displayName}
+        mods={
+          hasWorkspaceMods(detail) ? (
+            <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              <T>No mods yet.</T>
+            </p>
+          )
+        }
+      >
+        {detail.catalogId ? <StoreGallery id={detail.catalogId} name={detail.displayName} /> : null}
+        <ProjectLinks />
+      </AppDetailTabs>
     </div>
   );
 }
