@@ -9,6 +9,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { FilePlus2Icon, MessagesSquareIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
@@ -85,6 +86,7 @@ export function LauncherTabs() {
     (current.id === "t3" ||
       supportsCanvasRecipes(current.id) ||
       canMatchTheme(activeTab) ||
+      (hasSource && isSourceEditableEditor(current.id)) ||
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));

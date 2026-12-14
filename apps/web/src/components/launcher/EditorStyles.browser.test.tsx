@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   editor: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
 }));
-vi.mock("./sourceClient", () => ({ source: mocks.source }));
+vi.mock("./sourceClient", () => ({ hasSource: true, source: mocks.source }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("./library", () => ({ setEditor: mocks.editor }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));

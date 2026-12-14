@@ -98,6 +98,7 @@ async function createTestHarness(basePath: string) {
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
+          kind: "rust-trunk",
           id: "figcraft",
           name: "FigCraft",
           source: currentSource,
@@ -150,6 +151,7 @@ async function createTestHarness(basePath: string) {
 
 it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
   const spec: EditorSourceSpec = {
+    kind: "rust-trunk",
     id: "figcraft",
     name: "FigCraft",
     source: "https://example.invalid/figcraft",
@@ -589,6 +591,7 @@ async function createCoordinatedHarness(
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === app.id
       ? {
+          kind: "rust-trunk",
           id: app.id,
           name: app.name,
           source: activeSource,
@@ -982,5 +985,143 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   } finally {
     s.packages.close();
     fetchSpy.mockRestore();
+  }
+});
+
+it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reopen, and rollback to hosted fallback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-src-"));
+  const upstreamDir = NodePath.join(tmp.path, "excalidraw-upstream");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const storeRoot = NodePath.join(tmp.path, "store");
+  const pkgRoot = NodePath.join(tmp.path, "packages");
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  const writeExe = (name: string, script: string) =>
+    NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeExe("node", `echo "v22.24.0"`);
+  await writeExe("yarn", `echo "1.22.22"`);
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "package.json": `{"name":"excalidraw-monorepo"}\n`,
+    "yarn.lock": "# lockfile\n",
+    "excalidraw-app/index.html": `<!doctype html><title>Excalidraw</title><body><div id="root"></div></body>\n`,
+    "packages/excalidraw/components/Actions.tsx": `export const toolbar = "stock";\n`,
+  });
+
+  const spec: EditorSourceSpec = {
+    kind: "node-vite",
+    id: "excalidraw",
+    name: "Excalidraw",
+    source: upstreamDir,
+    version: "0.18.1",
+    revision: rev,
+    webDir: "excalidraw-app",
+    nodeMajor: 22,
+    yarnVersion: "1.22.22",
+    entryMarker: "excalidraw",
+    editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
+  };
+
+  // Patch allowlist checks: allow TypeScript/React in packages/excalidraw and excalidraw-app; block manifests/configs/build outputs.
+  const validCodeWindowDiff = [
+    "diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/packages/excalidraw/element/codeWindow.ts",
+    "@@ -0,0 +1 @@",
+    `+export const CODE_WINDOW_META_KEY = "codeWindow";`,
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, validCodeWindowDiff)).toBe(true);
+
+  for (const forbidden of [
+    "package.json",
+    "excalidraw-app/package.json",
+    "excalidraw-app/vite.config.mts",
+    "packages/excalidraw/tsconfig.json",
+    "excalidraw-app/build/index.html",
+    "scripts/release.js",
+  ]) {
+    const blocked = [
+      `diff --git a/${forbidden} b/${forbidden}`,
+      `--- a/${forbidden}`,
+      `+++ b/${forbidden}`,
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+      "",
+    ].join("\n");
+    expect(validEditorPatch(spec, blocked)).toBe(false);
+  }
+
+  const makeEditions = () =>
+    createEditorSourceEditions(storeRoot, {
+      resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+      env: { PATH: binDir },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        const html = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/index.html"),
+          "utf8",
+        );
+        const actions = await NodeFSP.readFile(
+          NodePath.join(workspace, "packages/excalidraw/components/Actions.tsx"),
+          "utf8",
+        );
+        await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+        await NodeFSP.writeFile(NodePath.join(distDir, "bundle.js"), actions);
+      },
+    });
+
+  let editions = makeEditions();
+  const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", [], () => 1000, {
+    resolveEdition: async (id) => {
+      const active = await editions.activeDist(id);
+      return active ? { dir: active.dir, id: active.id } : undefined;
+    },
+  });
+
+  try {
+    // Before setup, no local edition is mounted -> 404 (caller keeps hosted https://excalidraw.com/ fallback).
+    expect(
+      (await packages.serve(new Request("t3code-dev://excalidraw.artcraft.invalid/"))).status,
+    ).toBe(404);
+
+    await editions.ensureTools("excalidraw", async () => true);
+    const ws = await editions.prepare("excalidraw");
+    await NodeFSP.writeFile(
+      NodePath.join(ws, "packages/excalidraw/components/Actions.tsx"),
+      `export const toolbar = "code-window";\n`,
+    );
+    const patch = await editions.diff("excalidraw");
+    expect(patch).toContain("code-window");
+
+    // Preview builds and serves on the isolated local origin under strict CSP.
+    await editions.preview("excalidraw", patch);
+    const previewRes = await packages.serve(
+      new Request("t3code-dev://excalidraw.artcraft.invalid/bundle.js"),
+    );
+    expect(previewRes.status).toBe(200);
+    expect(await previewRes.text()).toContain("code-window");
+
+    // Keep + cold reopen (new manager instance) preserves the built local edition.
+    await editions.save("excalidraw");
+    editions = makeEditions();
+    const coldRes = await packages.serve(
+      new Request("t3code-dev://excalidraw.artcraft.invalid/bundle.js"),
+    );
+    expect(coldRes.status).toBe(200);
+    expect(await coldRes.text()).toContain("code-window");
+
+    // Roll back to stock clears the local edition cleanly (404 -> hosted fallback) and restores the workspace.
+    const rolled = await editions.rollback("excalidraw");
+    expect(rolled.saved).toBe(false);
+    expect(await editions.diff("excalidraw")).toBe("");
+    expect(
+      (await packages.serve(new Request("t3code-dev://excalidraw.artcraft.invalid/"))).status,
+    ).toBe(404);
+  } finally {
+    packages.close();
   }
 });

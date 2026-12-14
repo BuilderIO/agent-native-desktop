@@ -1,4 +1,5 @@
-export interface EditorSourceSpec {
+export interface RustTrunkEditorSourceSpec {
+  readonly kind: "rust-trunk";
   readonly id: "figcraft" | "photocraft";
   readonly name: string;
   readonly source: string;
@@ -16,8 +17,25 @@ export interface EditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
+export interface NodeViteEditorSourceSpec {
+  readonly kind: "node-vite";
+  readonly id: "excalidraw";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 22;
+  readonly yarnVersion: "1.22.22";
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+}
+
+export type EditorSourceSpec = RustTrunkEditorSourceSpec | NodeViteEditorSourceSpec;
+
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
+    kind: "rust-trunk",
     id: "figcraft",
     name: "FigCraft",
     source: "https://github.com/storytold/figcraft",
@@ -34,6 +52,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/figcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
     id: "photocraft",
     name: "PhotoCraft",
     source: "https://github.com/storytold/photocraft",
@@ -49,6 +68,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
+  },
+  {
+    kind: "node-vite",
+    id: "excalidraw",
+    name: "Excalidraw",
+    source: "https://github.com/excalidraw/excalidraw",
+    version: "0.18.1",
+    revision: "a2ec2889babf7d2295469c6d90ebe77fae57df84",
+    webDir: "excalidraw-app",
+    nodeMajor: 22,
+    yarnVersion: "1.22.22",
+    entryMarker: "excalidraw",
+    editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
   },
 ];
 

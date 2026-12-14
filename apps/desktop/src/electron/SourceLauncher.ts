@@ -442,9 +442,17 @@ export function createSourceLauncher(
           return { setupIssue: "failed" as const };
         }
       }
+      const editionScheme = new URL(origin).protocol;
+      async function withEditionUrl<T extends object>(reply: T) {
+        const active = await editorEditions.activeDist(id!);
+        return {
+          ...reply,
+          ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
+        };
+      }
       switch (action) {
         case "editorStatus":
-          return editorEditions.status(id);
+          return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
         case "editorReview": {
@@ -459,19 +467,22 @@ export function createSourceLauncher(
           const setupIssue = await setupEditor();
           if (setupIssue) return { setupIssue };
           const built = await editorEditions.preview(id, reviewedPatch);
-          return { ...(await editorEditions.status(id)), editionId: built.editionId };
+          return withEditionUrl({
+            ...(await editorEditions.status(id)),
+            editionId: built.editionId,
+          });
         }
         case "editorSave":
-          return editorEditions.save(id);
+          return withEditionUrl(await editorEditions.save(id));
         case "editorDiscard":
-          return editorEditions.discard(id, reviewedPatch);
+          return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
-          return editorEditions.rollback(id);
+          return withEditionUrl(await editorEditions.rollback(id));
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
           if (setupIssue) return { setupIssue };
           await editorEditions.upgrade(id, false);
-          return editorEditions.status(id);
+          return withEditionUrl(await editorEditions.status(id));
         }
         default:
           throw new Error("Unknown editor source action.");
