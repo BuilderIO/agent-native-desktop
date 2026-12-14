@@ -142,7 +142,7 @@ const bridge = (
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
       source?: (request: Request) => Promise<Reply>;
-      onStudioStopped?: (listener: () => void) => () => void;
+      onAppTabStopped?: (listener: (id: string) => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
@@ -150,8 +150,8 @@ const bridge = (
 export const hasSource = !!bridge?.source;
 export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
-export function subscribeToStudioStop(listener: () => void) {
-  return bridge?.onStudioStopped?.(listener);
+export function subscribeToTabStop(listener: (id: string) => void) {
+  return bridge?.onAppTabStopped?.(listener);
 }
 export function subscribeToT3Window(listener: (separate: boolean) => void) {
   return bridge?.onT3WindowChange?.(listener);

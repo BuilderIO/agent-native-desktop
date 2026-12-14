@@ -12,19 +12,66 @@ let nextPartition = 0;
 
 export function createLocalTab(origin: string, preload?: string) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
+  const socketOrigin = origin.replace("http:", "ws:");
+  return isolatedView(
+    (url) => localAppOrigin(url) === origin,
+    (url) => url.origin === origin || url.origin === socketOrigin || url.protocol === "data:",
+    preload,
+  );
+}
+
+const dashboard = "https://www.worldmonitor.app";
+const api = "https://api.worldmonitor.app";
+export const worldMonitorUrl = dashboard + "/dashboard";
+const resources = new Set([
+  dashboard,
+  api,
+  "https://maps.worldmonitor.app",
+  "https://tiles.openfreemap.org",
+  "https://protomaps.github.io",
+]);
+
+export function worldMonitorRequest(url: URL, method: string) {
+  if (url.protocol === "data:") return true;
+  if (url.protocol === "blob:") return url.origin === dashboard;
+  if (url.protocol !== "https:" || url.username || url.password || !resources.has(url.origin))
+    return false;
+  // Public dashboard data needs an anonymous session. Account and telemetry endpoints stay outside this guest.
+  return (
+    method === "GET" ||
+    method === "HEAD" ||
+    method === "OPTIONS" ||
+    (method === "POST" && url.origin === api && url.pathname === "/api/wm-session")
+  );
+}
+
+export function createWorldMonitorTab() {
+  return isolatedView((url) => {
+    const target = URL.parse(url);
+    return (
+      target?.origin === dashboard &&
+      target.pathname === "/dashboard" &&
+      !target.username &&
+      !target.password
+    );
+  }, worldMonitorRequest);
+}
+
+function isolatedView(
+  canNavigate: (url: string) => boolean,
+  allow: (url: URL, method: string) => boolean,
+  preload?: string,
+) {
   // Cookies ignore ports. A replacement server must never receive its predecessor's cookie.
   const session = Electron.session.fromPartition(`local-tab-${++nextPartition}`);
-  const socketOrigin = origin.replace("http:", "ws:");
   session.setPermissionCheckHandler(() => false);
   session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   session.on("will-download", (event) => event.preventDefault());
-  session.webRequest.onBeforeRequest(({ url }, answer) => {
+  session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
     answer({
       cancel:
-        target?.origin !== origin &&
-        target?.origin !== socketOrigin &&
-        target?.protocol !== "data:",
+        !target || !allow(target, method) || (resourceType === "mainFrame" && !canNavigate(url)),
     });
   });
 
@@ -37,10 +84,10 @@ export function createLocalTab(origin: string, preload?: string) {
   });
   const contents = view.webContents;
   contents.on("will-navigate", (event) => {
-    if (localAppOrigin(event.url) !== origin) event.preventDefault();
+    if (!canNavigate(event.url)) event.preventDefault();
   });
   contents.on("will-redirect", (event) => {
-    if (event.isMainFrame && localAppOrigin(event.url) !== origin) event.preventDefault();
+    if (event.isMainFrame && !canNavigate(event.url)) event.preventDefault();
   });
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   let attached: Electron.BrowserWindow | undefined;

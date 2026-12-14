@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { createAppTab } from "./AppTab.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
@@ -209,6 +210,7 @@ export function createSourceLauncher(
   },
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const worldMonitor = createAppTab({ id: "worldmonitor" });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -472,16 +474,17 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (id === "worldmonitor" || (id === "hyperframes" && t3Supported)) {
+      const tab = id === "worldmonitor" ? worldMonitor : studio;
+      if (action === "close") await tab.close();
+      else if (action === "open" && owner) return tab.open(owner);
+      else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
+      else throw new Error("Invalid app tab request.");
+      return {};
+    }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "studioRemove") {
       await studio.remove();
-      return {};
-    }
-    if (id === "hyperframes") {
-      if (action === "close") await studio.close();
-      else if (action === "open" && owner) return studio.open(owner);
-      else if (action === "bounds" && owner) studio.bounds(owner, rect ?? null);
-      else throw new Error("Invalid Studio request.");
       return {};
     }
     if (action === "bounds") {
@@ -760,7 +763,7 @@ export function createSourceLauncher(
       disposed = true;
       unsubscribe();
       closeRequested = true;
-      await Promise.all([close(), studio.close()]);
+      await Promise.all([close(), studio.close(), worldMonitor.close()]);
     },
   };
 }
