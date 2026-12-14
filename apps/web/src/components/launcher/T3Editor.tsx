@@ -1,4 +1,4 @@
-import { StoreModArt } from "./StoreModArt";
+import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
 import { useLayoutEffect, useRef, useState, useEffect } from "react";
@@ -436,7 +436,7 @@ export function T3Editor({
                     <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
                       {requestedMod.instructions}
                     </p>
-                    {art === "simple-sidebar" ? (
+                    {guestCrops.has(art) ? (
                       <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
                     ) : null}
                     {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}

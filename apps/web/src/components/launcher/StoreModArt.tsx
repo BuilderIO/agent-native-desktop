@@ -7,8 +7,24 @@ import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { galleryImages } from "./StoreGallery";
 
 const fullWindow = "0 0 1440 900";
-const closeUps = new Map([
+export const guestCrops = new Map([
   ["simple-sidebar", { tile: "0 96 256 266", width: 1024, height: 768, before: "0 310 256 266" }],
+  [
+    "browser-element-picker",
+    { tile: "292 354 492 172", width: 1360, height: 840, before: "867 240 446 278" },
+  ],
+]);
+const closeUps = new Map<
+  string,
+  {
+    tile: string;
+    detail?: string;
+    before?: string;
+    width?: number;
+    height?: number;
+  }
+>([
+  ...guestCrops,
   ["mail-compose-dock", { tile: "475 318 680 582" }],
   ["mail-priority-inbox", { tile: "64 0 800 420" }],
   ["calendar-conflict-preview", { tile: "1167 258 262 89", detail: "1157 256 283 354" }],
