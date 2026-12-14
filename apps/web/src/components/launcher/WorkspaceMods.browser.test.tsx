@@ -66,7 +66,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
 });
 
-it("scopes shared mentions and Calendar to the live listing and leaves Merge on direct open", async () => {
+it("scopes shared mentions and Calendar to the live listing and keeps Merge separate from starter mods", async () => {
   const state = { enabledStarterMods: [], pausedStarterMods: [] };
   const change = vi.fn();
   const current = {
@@ -98,6 +98,10 @@ it("scopes shared mentions and Calendar to the live listing and leaves Merge on 
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Merge").click();
+  await expect.element(page.getByRole("heading", { name: "Merge" })).toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Screenshots" })).toBeVisible();
+  await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Open Merge" }).click();
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
   expect(change).not.toHaveBeenCalled();
 });

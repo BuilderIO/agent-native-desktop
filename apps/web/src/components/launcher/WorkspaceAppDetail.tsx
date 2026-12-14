@@ -7,19 +7,32 @@ import {
 import { T, useGT } from "gt-react";
 import { ChevronLeftIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import { StoreGallery, galleryImages } from "./StoreGallery";
+import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
-export function hasWorkspaceMods(app: ShellAppEntry) {
+function isWorkspaceApp(app: ShellAppEntry) {
   return (
     app.workspaceId === LABS_WORKSPACE_ID &&
     app.catalogId &&
-    app.url === `${LABS_ORIGIN}/${app.catalogId}` &&
-    Object.values(DISPATCH_STARTER_SETUP_APPS).some((ids) => ids.some((id) => id === app.catalogId))
+    app.url === `${LABS_ORIGIN}/${app.catalogId}`
   );
 }
 
+function hasWorkspaceMods(app: ShellAppEntry) {
+  return (
+    isWorkspaceApp(app) &&
+    Object.values(DISPATCH_STARTER_SETUP_APPS).some((ids) => ids.some((id) => id === app.catalogId))
+  );
+}
+export function hasWorkspaceDetail(app: ShellAppEntry) {
+  return (
+    hasWorkspaceMods(app) ||
+    (isWorkspaceApp(app) && app.catalogId && !!galleryImages(app.catalogId))
+  );
+}
 export function WorkspaceAppDetail({
   detail,
   back,
@@ -45,7 +58,11 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
-      <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
+      <ProjectLinks />
+      {detail.catalogId ? <StoreGallery id={detail.catalogId} name={detail.displayName} /> : null}
+      {hasWorkspaceMods(detail) ? (
+        <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
+      ) : null}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { StoreHighlights } from "./StoreHighlights";
 import { observeResize } from "~/lib/observeResize";
 import { useLayoutEffect, useRef, useState, useEffect } from "react";
 import { useGT } from "gt-react";
@@ -467,6 +468,7 @@ export function T3Editor({
                     <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
                       {requestedMod.instructions}
                     </p>
+                    <StoreHighlights id={art} />
                     {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
                     <ModCode patch={requestedMod.patch} />
                     {incompatible ? (
