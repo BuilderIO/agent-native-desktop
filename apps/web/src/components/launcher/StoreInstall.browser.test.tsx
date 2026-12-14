@@ -102,13 +102,16 @@ it("leads with T3 and opens Excalidraw as a website without claiming a download 
   }
 });
 
-it("installs Studio from the Store and recovers from a failed launch", async () => {
-  const app = editors.find((editor) => editor.id === "hyperframes")!;
+it.each([
+  { id: "hyperframes", button: "Get HyperFrames", version: "0.10.42" },
+  { id: "worldmonitor", button: "Open World Monitor website", version: "web" },
+])("retries a failed $id launch from the Store", async ({ id, button, version }) => {
+  const app = editors.find((editor) => editor.id === id)!;
   let attempts = 0;
   source.mockImplementation(async ({ action, id }) => {
     if (action === "open" && id === app.id) {
-      if (++attempts === 1) throw new Error("Studio unavailable");
-      return { version: "0.10.42" };
+      if (++attempts === 1) throw new Error("App unavailable");
+      return { version };
     }
     return { apps: [] };
   });
@@ -120,8 +123,8 @@ it("installs Studio from the Store and recovers from a failed launch", async () 
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get HyperFrames", exact: true }).click();
-    await expect.element(screen.getByText("Studio unavailable")).toBeVisible();
+    await screen.getByRole("button", { name: button, exact: true }).click();
+    await expect.element(screen.getByText("App unavailable")).toBeVisible();
     expect(activeEditor()).toBeNull();
     await screen.getByRole("button", { name: "Retry", exact: true }).click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
