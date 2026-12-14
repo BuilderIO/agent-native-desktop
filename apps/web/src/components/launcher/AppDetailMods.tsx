@@ -1,4 +1,3 @@
-import { AdaptMod } from "./AdaptMod";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
@@ -13,7 +12,7 @@ import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
-import { useReviewedAction } from "./ReviewedAction";
+import { AdaptationAction, useReviewedAction } from "./ReviewedAction";
 import { SourceMods } from "./StoreMods";
 import {
   canLaunch,
@@ -233,7 +232,7 @@ function ReviewedCard({
           )}
         </p>
       )}
-      {item.canAdapt && <AdaptMod item={item} controller={mods} />}
+      <AdaptationAction item={item} controller={mods} />
       {item.error ? (
         <p role="alert" className="text-sm wrap-anywhere text-destructive">
           {item.error}

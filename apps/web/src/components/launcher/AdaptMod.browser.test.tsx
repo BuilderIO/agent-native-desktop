@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render, stubGlobal } from "../../../test/render";
+import { render } from "../../../test/render";
 import { ReviewedAction } from "./ReviewedAction";
 import { useState } from "react";
 import { useAdaptationHost } from "./useAdaptationHost";
@@ -85,6 +85,7 @@ function fixture(driver: string, model: string) {
     (ref) =>
       ({
         localId,
+        platform: "darwin",
         config,
         currentConfig,
         requestConfirmDialog: confirm,
@@ -155,7 +156,6 @@ it.each([
 ])(
   "routes a conflict to the approved %s account and stages only the displayed suggestion (%s)",
   async (driver, model) => {
-    using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
     const f = fixture(driver, model);
     await using screen = await render(f.element);
     await screen.getByRole("button", { name: "Add Inbox" }).click();
@@ -198,7 +198,6 @@ it.each([
   },
 );
 it("does not send when the provider profile changes after consent", async () => {
-  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   const f = fixture("codex", "gpt-6.2-sol");
   f.currentConfig.mockReturnValue({
     ...f.config,

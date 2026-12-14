@@ -159,7 +159,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
     name: string,
     auth: ProviderInstanceEntry["snapshot"]["auth"],
   ) {
-    const platform = window.desktopBridge?.getClientPlatform();
+    const { platform } = host;
     if (!isPlatform(platform) || !local.ready || !localId || active.has(id))
       throw new Error(gt("This computer's server is not connected yet"));
     if (

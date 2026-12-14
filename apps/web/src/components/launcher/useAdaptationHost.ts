@@ -17,6 +17,7 @@ export function useAdaptationHost(ref: ScopedThreadRef | null) {
   const configs = useAtomValue(environmentServerConfigsAtom);
   const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   return {
+    platform: window.desktopBridge?.getClientPlatform(),
     thread,
     local,
     localId,
