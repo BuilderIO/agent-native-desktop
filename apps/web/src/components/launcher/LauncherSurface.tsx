@@ -179,8 +179,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   };
   const tab = tabs.find((t) => t.app.id === active);
-  // Keep open editor frames mounted when switching layouts in Labs.
-  if (tabs.length === 0) return children;
+  // Keep the workspace mounted when the first editor opens or the last one closes.
   const show = enabled && !!tab && (home || sideChat);
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
