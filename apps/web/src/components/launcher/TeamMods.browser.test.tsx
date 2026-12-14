@@ -127,3 +127,75 @@ it("says so when the team service is unavailable, only after Team is opened", as
   await teamToggle(screen).click();
   await expect.element(screen.getByText("Team mods are not available right now.")).toBeVisible();
 });
+
+function scoped(base: string, onInstall = vi.fn(async () => {})) {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="w-[360px] p-4">
+        <TeamBrowse appId="t3" base={base} disabled={false} refreshKey={0} onInstall={onInstall} />
+      </div>
+    </GTProvider>
+  );
+}
+
+it("never shows or acts on the previous scope's mods while a new scope loads", async () => {
+  const install = vi.fn(async () => {});
+  let release: (value: unknown) => void = () => {};
+  mocks.source.mockImplementation(async (request: { teamBase?: string }) =>
+    request.teamBase === "rev-1"
+      ? { team: { available: true, preview: false, items: [entry({ isAuthor: true })] } }
+      : new Promise((resolve) => {
+          release = resolve;
+        }),
+  );
+  await using screen = await render(scoped("rev-1", install));
+  await teamToggle(screen).click();
+  await expect.element(screen.getByText("Compact rows")).toBeVisible();
+  await screen.rerender(scoped("rev-2", install));
+  await expect.element(screen.getByText("Loading team mods…")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Compact rows");
+  expect(screen.container.querySelector("li")).toBeNull();
+  release({
+    team: {
+      available: true,
+      preview: false,
+      items: [entry({ key: "k2", listing: { ...entry().listing, title: "Wide gutters" } })],
+    },
+  });
+  await expect.element(screen.getByText("Wide gutters")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Compact rows");
+  expect(install).not.toHaveBeenCalled();
+});
+
+it("drops the previous scope's mods when the new scope's request fails, and keeps same-scope mods on a failed refresh", async () => {
+  let fail = false;
+  mocks.source.mockImplementation(async (request: { teamBase?: string }) => {
+    if (fail && request.teamBase === "rev-2") throw new Error("unavailable");
+    if (fail && request.teamBase === "rev-1") throw new Error("unavailable");
+    return { team: { available: true, preview: false, items: [entry()] } };
+  });
+  await using screen = await render(scoped("rev-1"));
+  await teamToggle(screen).click();
+  await expect.element(screen.getByText("Compact rows")).toBeVisible();
+  fail = true;
+  await screen.getByRole("button", { name: "Refresh team mods" }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText("Compact rows")).toBeVisible();
+  await screen.rerender(scoped("rev-2"));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Compact rows");
+  expect(screen.container.querySelector("li")).toBeNull();
+});
+
+it("opens straight away when a share already happened before it mounted", async () => {
+  mocks.source.mockResolvedValue({ team: { available: true, preview: false, items: [entry()] } });
+  await using screen = await render(
+    view(
+      [entry({ isAuthor: true })],
+      vi.fn(async () => {}),
+      1,
+    ),
+  );
+  await expect.element(screen.getByText("Compact rows")).toBeVisible();
+  expect(mocks.source).toHaveBeenCalledExactlyOnceWith({ action: "teamList", id: "t3" });
+});

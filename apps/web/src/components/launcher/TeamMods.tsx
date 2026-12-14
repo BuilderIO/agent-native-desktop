@@ -151,6 +151,21 @@ function TeamCard({
   );
 }
 
+interface TeamList {
+  scope: string;
+  available: boolean;
+  preview: boolean;
+  items: TeamEntry[] | null;
+}
+
+function teamScope(
+  appId: string,
+  base: string | undefined,
+  environmentId: string | null | undefined,
+) {
+  return [appId, base ?? "", environmentId ?? ""].join("|");
+}
+
 function teamRequestKey(
   appId: string,
   base: string | undefined,
@@ -183,14 +198,13 @@ export function TeamBrowse({
   onInstall: (entry: TeamEntry) => Promise<void>;
 }) {
   const gt = useGT();
-  const [items, setItems] = useState<TeamEntry[] | null>(null);
-  const [preview, setPreview] = useState(false);
-  const [available, setAvailable] = useState(true);
+  const [list, setList] = useState<TeamList | null>(null);
   const [loadedKey, setLoadedKey] = useState("");
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [expanded, setExpanded] = useState(false);
+  // A share before this mounted (the form and the list never show together) opens the list.
+  const [expanded, setExpanded] = useState(refreshKey > 0);
   const [seenRefresh, setSeenRefresh] = useState(refreshKey);
   const environmentId = usePrimaryEnvironmentId();
   const requestKey = teamRequestKey(appId, base, environmentId, refreshKey, reload);
@@ -199,6 +213,9 @@ export function TeamBrowse({
     setExpanded(true);
   }
   const loading = expanded && loadedKey !== requestKey;
+  const scope = teamScope(appId, base, environmentId);
+  // Never show or act on a list that was read for another app, revision or environment.
+  const view = list?.scope === scope ? list : null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the user opens Team or the author refreshes.
   useEffect(() => {
@@ -214,16 +231,18 @@ export function TeamBrowse({
       (result) => {
         if (!current) return;
         const team = result.team;
-        setAvailable(team?.available === true);
-        if (team?.available) {
-          setPreview(team.preview);
-          setItems(team.items ?? []);
-        }
+        setList({
+          scope,
+          available: team?.available === true,
+          preview: team?.available ? team.preview : false,
+          items: team?.available ? (team.items ?? []) : null,
+        });
         setError("");
         setLoadedKey(key);
       },
       (failure: unknown) => {
         if (!current) return;
+        setList((previous) => (previous?.scope === scope ? previous : null));
         setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
         setLoadedKey(key);
       },
@@ -231,7 +250,7 @@ export function TeamBrowse({
     return () => {
       current = false;
     };
-  }, [appId, base, environmentId, refreshKey, reload, expanded, gt]);
+  }, [appId, base, environmentId, refreshKey, reload, expanded, scope, gt]);
 
   const install = (entry: TeamEntry) => {
     setBusyKey(entry.key);
@@ -273,7 +292,7 @@ export function TeamBrowse({
               {gt("Team mods")}
             </button>
           </h3>
-          {expanded && preview ? (
+          {expanded && view?.preview ? (
             <Badge size="sm" variant="warning">
               {gt("Preview")}
             </Badge>
@@ -296,19 +315,19 @@ export function TeamBrowse({
           {error}
         </p>
       ) : null}
-      {expanded && loading && !items ? (
+      {expanded && loading && !view ? (
         <p role="status" className="text-muted-foreground text-xs">
           {gt("Loading team mods…")}
         </p>
       ) : null}
-      {expanded && !loading && !available ? (
+      {expanded && !loading && view && !view.available ? (
         <p className="text-muted-foreground text-xs">
           {gt("Team mods are not available right now.")}
         </p>
       ) : null}
-      {expanded && available && items && items.length > 0 ? (
+      {expanded && view?.available && view.items && view.items.length > 0 ? (
         <ul className="space-y-2">
-          {items.map((entry) => (
+          {view.items.map((entry) => (
             <TeamCard
               key={entry.key}
               entry={entry}
@@ -319,7 +338,7 @@ export function TeamBrowse({
             />
           ))}
         </ul>
-      ) : expanded && available && items ? (
+      ) : expanded && view?.available && view.items ? (
         <p className="text-muted-foreground text-xs">
           {gt("Nothing shared with the team yet. Share a mod you made to see it here.")}
         </p>
