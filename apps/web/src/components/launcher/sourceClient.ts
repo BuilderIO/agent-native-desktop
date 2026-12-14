@@ -1,5 +1,33 @@
 import type { BlenderStatus } from "./blenderClient";
 
+export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
+
+export type AppViewCaptureErrorCode =
+  | "unsupported"
+  | "unavailable"
+  | "minimized"
+  | "hidden"
+  | "invalid-rect"
+  | "empty"
+  | "oversized"
+  | "failed";
+
+export type AppViewCaptureReply =
+  | {
+      readonly ok: true;
+      readonly dataUrl: string;
+      readonly mimeType: "image/png";
+      readonly width: number;
+      readonly height: number;
+      readonly byteLength: number;
+      readonly capturedAt: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: AppViewCaptureErrorCode;
+      readonly message: string;
+    };
+
 export type SourceMod = {
   version: 1;
   /** "t3" or the id of a managed editor. */
@@ -46,7 +74,14 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type Request = {
+  ids?: readonly string[];
   action:
+    | "reviewedList"
+    | "reviewedInstall"
+    | "reviewedRemove"
+    | "reviewedUndo"
+    | "reviewedCancel"
+    | "reviewedRetry"
     | "updates"
     | "localList"
     | "localWorkspace"
@@ -106,7 +141,10 @@ type Request = {
     | "blenderLaunch"
     | "blenderSetMod"
     | "blenderAction"
-    | "blenderRemove";
+    | "blenderRemove"
+    | "captureView";
+  captureKind?: AppViewCaptureKind;
+  guestWebContentsId?: number;
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   workspace?: string;
@@ -126,6 +164,7 @@ type Request = {
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
 type Reply = Partial<SourceStatus> & {
+  reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;
   schedule?: "daily" | "manual" | "weekly";
@@ -162,6 +201,7 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
+  capture?: AppViewCaptureReply;
 };
 const bridge = (
   globalThis as typeof globalThis & {

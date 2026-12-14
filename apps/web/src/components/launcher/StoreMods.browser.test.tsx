@@ -1,4 +1,7 @@
 import "~/index.css";
+import { page } from "vite-plus/test/browser";
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -100,3 +103,82 @@ it.each(["Simple Sidebar", "Browser Element Picker"])(
       .not.toBeInTheDocument();
   },
 );
+
+it("adds two T3 mods and an editor without blocking the next card, and reconnects after leaving", async () => {
+  await page.viewport(1050, 700);
+  const base = "0".repeat(40);
+  const mods = ["Compact rows", "Duplicate titles"].map((name) => ({
+    name,
+    base,
+    patch: name,
+    instructions: "Make the Redwood workspace sidebar easier to scan.",
+  }));
+  const items = [
+    ...mods.map((mod) => ({
+      appId: "t3",
+      id: "t3:" + bytesToHex(sha256(new TextEncoder().encode(base + mod.patch))),
+      name: mod.name,
+    })),
+    { appId: "squoosh", id: "squoosh:second", name: "Batch compression" },
+  ];
+  const started = new Set<string>();
+  let finished = false;
+  source.mockImplementation(async ({ action, ids }: { action: string; ids: string[] }) => {
+    if (action === "catalog") return { base, mods, editorPatches: ["squoosh"] };
+    if (action === "reviewedInstall") started.add(ids[0]!);
+    if (action === "reviewedRemove") started.delete(ids[0]!);
+    if (action === "reviewedUndo") {
+      for (const item of items) if (item.appId === ids[0]) started.delete(item.id);
+    }
+    return {
+      reviewedStatus: {
+        busy: started.size > 0 && !finished,
+        canRetry: false,
+        items: items.map((i) => ({
+          ...i,
+          description: "Compress the Redwood photos together.",
+          installed: finished && started.has(i.id),
+          canUndo: finished && started.has(i.id),
+          phase: started.has(i.id) ? (finished ? "installed" : "building") : "idle",
+        })),
+      },
+    };
+  });
+  const view = (query = "redwood") => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="bg-background text-foreground p-8">
+        <StoreMods query={query} onManage={vi.fn()} />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(view());
+  for (const item of items) {
+    const add = screen.getByRole("button", { name: "Add " + item.name });
+    await expect.element(add).toBeEnabled();
+    await add.click();
+  }
+  expect([...started]).toEqual(items.map((i) => i.id));
+  await expect.element(screen.getByRole("button", { name: "Cancel" }).first()).toBeVisible();
+  await screen.rerender(<div />);
+  finished = true;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeVisible();
+  const group = screen.getByRole("button", { name: "Undo last change" });
+  const single = screen.getByRole("button", { name: "Undo", exact: true });
+  await expect.element(group).toBeEnabled();
+  await expect.element(group).toHaveAccessibleDescription("Compact rows, Duplicate titles");
+  await expect.element(single).toBeEnabled();
+  await page.viewport(400, 740);
+  await screen.rerender(view("compact"));
+  await expect.element(single).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compact rows, Duplicate titles")).toBeVisible();
+  await group.click();
+  expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["t3"] });
+  expect([...started]).toEqual(["squoosh:second"]);
+  await screen.rerender(view());
+  await expect.element(group).not.toBeInTheDocument();
+  for (const mod of mods) await screen.getByRole("button", { name: "Add " + mod.name }).click();
+  await screen.getByRole("button", { name: "Remove Compact rows" }).click();
+  await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
+  expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
+});

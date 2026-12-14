@@ -76,3 +76,4 @@ export * from "./appTags";
 export { AppTag, AppTagMenuHeader, AppTagMenuLabel, MessageAppChips } from "./AppTagChips";
 
 export * from "./appSelection";
+export * from "./appCaptureTarget";

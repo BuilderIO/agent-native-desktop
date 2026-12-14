@@ -1,3 +1,4 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
 import { closeEditor } from "./library";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge } from "./editorBridge";
@@ -117,6 +118,7 @@ export function EditorFrame({
   unified,
   appearance,
 }: FrameProps) {
+  const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
   useLayoutEffect(() => {
@@ -151,9 +153,25 @@ export function EditorFrame({
     if (!load || !guest || !local || !unified) return;
     return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
   }, [load, local, origin, unified, editorId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const routeKind = url.includes(".artcraft.invalid") ? "local" : "hosted";
+    return registerAppCaptureTarget({
+      key: "editor:" + editorId,
+      appId: editorId,
+      appName: name,
+      kind: "editor-frame",
+      routeKind,
+      url,
+      token: `${editorId}:${url}:${load}`,
+      autoFallback: editorId === "excalidraw",
+      getElement: () => container.current,
+    });
+  }, [visible, editorId, name, url, load]);
 
   return (
-    <div className="absolute inset-0 overflow-hidden">
+    <div ref={container} className="absolute inset-0 overflow-hidden">
       <iframe
         ref={frame}
         title={name}

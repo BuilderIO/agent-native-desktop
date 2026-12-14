@@ -31,10 +31,17 @@ export interface SelectableModelOption {
 
 export function createModelCapabilities(input: {
   optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  supportsImages?: boolean | undefined;
 }): ModelCapabilities {
   return {
     optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
+    ...(typeof input.supportsImages === "boolean" ? { supportsImages: input.supportsImages } : {}),
   };
+}
+
+/** Whether a model accepts image attachments. Returns true when unknown so vision-capable models without explicit metadata are not blocked. */
+export function modelSupportsImages(capabilities: ModelCapabilities | null | undefined): boolean {
+  return capabilities?.supportsImages !== false;
 }
 
 function getRawSelectionValueById(
@@ -466,7 +473,12 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
       slug,
       name,
       capabilities: capabilities
-        ? createModelCapabilities({ optionDescriptors: capabilities.optionDescriptors ?? [] })
+        ? createModelCapabilities({
+            optionDescriptors: capabilities.optionDescriptors ?? [],
+            ...(typeof capabilities.supportsImages === "boolean"
+              ? { supportsImages: capabilities.supportsImages }
+              : {}),
+          })
         : null,
     });
   }
@@ -475,13 +487,19 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
 
 export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {
   const descriptors = entry.capabilities?.optionDescriptors ?? [];
+  const supportsImages = entry.capabilities?.supportsImages;
   const name = entry.name !== entry.slug ? entry.name : undefined;
-  if (!name && descriptors.length === 0) return entry.slug;
+  if (!name && descriptors.length === 0 && typeof supportsImages !== "boolean") return entry.slug;
   return {
     slug: entry.slug,
     ...(name ? { name } : {}),
-    ...(descriptors.length > 0
-      ? { capabilities: createModelCapabilities({ optionDescriptors: descriptors }) }
+    ...(descriptors.length > 0 || typeof supportsImages === "boolean"
+      ? {
+          capabilities: createModelCapabilities({
+            optionDescriptors: descriptors,
+            ...(typeof supportsImages === "boolean" ? { supportsImages } : {}),
+          }),
+        }
       : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { resolveModAdaptationModel } from "@agent-native/shell/modAdaptationModel";
 import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
@@ -293,4 +294,27 @@ export function resolveProjectDefaultProviderModelSelection(
     ) ?? resolveSelectableProviderInstanceEntry(entries, undefined);
   const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
   return entry && model ? { instanceId: entry.instanceId, model } : null;
+}
+
+// Only for a source-mod draft. A missing model must not turn into another account or driver.
+export function sourceModModel(
+  entries: readonly ProviderInstanceEntry[],
+  selected: ProviderInstanceId | null,
+): ModelSelection | null {
+  const entry = entries.find((candidate) => candidate.instanceId === selected);
+  if (!entry || (entry.driverKind !== "codex" && entry.driverKind !== "claudeAgent")) return null;
+  const ready =
+    entry.enabled &&
+    entry.isAvailable &&
+    entry.installed &&
+    entry.status === "ready" &&
+    entry.snapshot.auth.status === "authenticated";
+  const resolution = resolveModAdaptationModel({
+    driverKind: entry.driverKind,
+    availableModels: ready
+      ? entry.models.filter((m) => !m.isCustom && !m.isLegacy).map((m) => m.slug)
+      : [],
+  });
+  if (!resolution.ok) throw new Error(resolution.message);
+  return { instanceId: entry.instanceId, model: resolution.model };
 }

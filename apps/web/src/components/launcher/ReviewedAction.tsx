@@ -1,0 +1,108 @@
+import { useId } from "react";
+import { useGT } from "gt-react";
+import { Button, InlineButton } from "../ui/button";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+
+export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods) {
+  const gt = useGT();
+  if (!item || !controller) return;
+  const { id, phase } = item;
+  if (phase === "failed" || phase === "cancelled")
+    return { label: gt("Retry"), run: () => void controller.retry(id) };
+  if (phase === "preparing" || phase === "waiting" || phase === "building")
+    return { label: phase === "building" ? gt("Adding…") : gt("Preparing…"), pending: true };
+  if (item.installed) return { label: gt("Ready") };
+  return { label: gt("Add"), run: () => void controller.install([id]) };
+}
+
+// Undo targets an app's entire last change, even when search hides some of its mods.
+export function ReviewedGroupUndo({
+  controller,
+  appId,
+  appName,
+  hasVisibleMember,
+}: {
+  controller: ReviewedMods;
+  appId: string;
+  appName?: string;
+  hasVisibleMember?: () => boolean;
+}) {
+  const gt = useGT();
+  const scope = useId();
+  const group = controller.items.filter((i) => i.appId === appId && i.canUndo);
+  if (group.length < 2 || (hasVisibleMember && !hasVisibleMember())) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
+      <span id={scope} className="min-w-0 flex-1 basis-48 wrap-anywhere">
+        {appName && <span className="mr-2 font-medium">{appName}</span>}
+        {group.map((item) => item.name).join(", ")}
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-describedby={scope}
+        disabled={controller.busy || group.some((item) => !!item.disabledReason)}
+        onClick={() => void controller.undo(appId)}
+      >
+        {gt("Undo last change")}
+      </Button>
+    </div>
+  );
+}
+
+export function ReviewedAction({
+  item,
+  controller,
+  footer = false,
+}: {
+  item: ReviewedMod;
+  controller: ReviewedMods;
+  footer?: boolean;
+}) {
+  const gt = useGT();
+  const action = useReviewedAction(item, controller)!;
+  const singleUndo =
+    item.canUndo &&
+    !controller.items.some((i) => i.appId === item.appId && i.canUndo && i.id !== item.id);
+  const disabled = controller.busy || !!item.disabledReason;
+  const error = item.disabledReason ?? item.error ?? controller.error;
+  return (
+    <div
+      className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden"
+      role="status"
+    >
+      {error ? <span className="max-w-52 text-destructive">{error}</span> : null}
+      {item.setupGB && !action.pending ? <span>~{item.setupGB} GB</span> : null}
+      {!footer &&
+        (action.run ? (
+          <Button
+            size="sm-pill"
+            variant="secondary"
+            aria-label={action.label + " " + item.name}
+            disabled={!!item.disabledReason}
+            onClick={action.run}
+          >
+            {action.label}
+          </Button>
+        ) : (
+          <span>{action.label}</span>
+        ))}
+      {action.pending ? (
+        <InlineButton onClick={() => void controller.cancel(item.id)}>{gt("Cancel")}</InlineButton>
+      ) : singleUndo ? (
+        <InlineButton disabled={disabled} onClick={() => void controller.undo(item.appId)}>
+          {gt("Undo")}
+        </InlineButton>
+      ) : null}
+      {item.installed && !action.pending ? (
+        <InlineButton
+          aria-label={gt("Remove {name}", { name: item.name })}
+          disabled={disabled}
+          onClick={() => void controller.remove(item.id)}
+        >
+          {gt("Remove")}
+        </InlineButton>
+      ) : null}
+    </div>
+  );
+}

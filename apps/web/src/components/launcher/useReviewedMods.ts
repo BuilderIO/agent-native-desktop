@@ -1,0 +1,110 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
+export type ReviewedMod = {
+  id: string;
+  appId: string;
+  name: string;
+  description: string;
+  setupGB?: number;
+  installed: boolean;
+  disabledReason?: string;
+  canUndo: boolean;
+  phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
+  error?: string;
+};
+export type ReviewedMods = {
+  items: readonly ReviewedMod[];
+  busy: boolean;
+  error?: string;
+  canRetry: boolean;
+  install(ids: readonly string[]): Promise<void>;
+  remove(id: string): Promise<void>;
+  undo(appId: string): Promise<void>;
+  refresh(): Promise<void>;
+  cancel(id?: string): Promise<void>;
+  retry(id?: string): Promise<void>;
+};
+
+import { useSyncExternalStore } from "react";
+import { useMessages } from "gt-react";
+import { editorPatchIdea } from "./SourceModIdeas";
+import { hasSource, source } from "./sourceClient";
+
+export type ReviewedStatus = Pick<ReviewedMods, "items" | "busy" | "canRetry" | "error">;
+type Command =
+  | "reviewedList"
+  | "reviewedInstall"
+  | "reviewedRemove"
+  | "reviewedUndo"
+  | "reviewedRetry"
+  | "reviewedCancel";
+const subscribers = new Set<() => void>();
+let state: ReviewedStatus = { items: [], busy: false, canRetry: false };
+let sequence = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+function update(next: ReviewedStatus) {
+  state = next;
+  for (const notify of subscribers) notify();
+}
+function subscribe(notify: () => void) {
+  subscribers.add(notify);
+  if (subscribers.size === 1) {
+    void refresh();
+    window.addEventListener("launcher-source-updated", refresh);
+    window.addEventListener("launcher-mods-changed", refresh);
+  }
+  return () => {
+    subscribers.delete(notify);
+    if (!subscribers.size) {
+      window.removeEventListener("launcher-source-updated", refresh);
+      window.removeEventListener("launcher-mods-changed", refresh);
+    }
+  };
+}
+async function request(action: Command, ids: readonly string[] = []) {
+  if (!hasSource) return;
+  const token = ++sequence;
+  clearTimeout(timer);
+  const wasBusy = state.busy;
+  if (action !== "reviewedList") update({ ...state, busy: true });
+  try {
+    const { reviewedStatus } = await source({ action, ids });
+    if (token !== sequence || !reviewedStatus) return;
+    update(reviewedStatus);
+    if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
+    else if (wasBusy || action !== "reviewedList") {
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+    }
+  } catch (error) {
+    if (token === sequence) {
+      update({ ...state, busy: wasBusy && action !== "reviewedList", error: String(error) });
+      if (state.busy) timer = setTimeout(() => void refresh(), 600);
+    }
+  }
+}
+const refresh = () => request("reviewedList");
+const actions = {
+  install: (ids: readonly string[]) => request("reviewedInstall", ids),
+  remove: (id: string) => request("reviewedRemove", [id]),
+  undo: (id: string) => request("reviewedUndo", [id]),
+  cancel: (id?: string) => request("reviewedCancel", id ? [id] : []),
+  retry: (id?: string) => request("reviewedRetry", id ? [id] : []),
+  refresh,
+};
+const skip = () => () => {};
+export function useReviewedMods(enabled = true): ReviewedMods {
+  const current = useSyncExternalStore(enabled ? subscribe : skip, () => state);
+
+  const m = useMessages();
+  return {
+    ...actions,
+    ...current,
+    items: current.items.map((item) => {
+      const pinned = editorSourceById(item.appId)?.reviewedPatchSha256;
+      const idea =
+        pinned && item.id === item.appId + ":" + pinned ? editorPatchIdea(item.appId) : undefined;
+      return idea
+        ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
+        : item;
+    }),
+  };
+}

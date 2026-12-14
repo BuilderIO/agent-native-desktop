@@ -25,9 +25,11 @@ import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt, publisherApps, publisherLink } from "./StoreArt";
-import { BlenderDetailMods } from "./BlenderSurface";
+import { AppDetailTabs } from "./AppDetailTabs";
+import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
+import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, SourceMods, StoreMods } from "./StoreMods";
+import { FeaturedMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -137,7 +139,13 @@ function editableSource(app: ArtcraftApp) {
     ? canLaunch(app)
     : hasSource && localPackage(app) && isSourceEditableEditor(app.id);
 }
-function AppAction({ app }: { readonly app: ArtcraftApp }) {
+function AppAction({
+  app,
+  reviewed,
+}: {
+  readonly app: ArtcraftApp;
+  readonly reviewed: ReviewedMods;
+}) {
   const { library, busy, tabs } = useLibrary();
   const installed = library.installed[app.id];
   const gt = useGT();
@@ -167,7 +175,8 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
     );
   const hosted = isHosted(app);
   const website = hosted && hostedEdition(app, tabs) === "website";
-  const open = !!installed || hosted;
+  const open =
+    !!installed || hosted || reviewed.items.some((item) => item.appId === app.id && item.installed);
   const action = website ? gt("Open website") : open ? gt("Open") : gt("Get");
   return (
     <Button
@@ -404,7 +413,15 @@ function Updates() {
     </div>
   );
 }
-function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () => void }) {
+function Detail({
+  app,
+  back,
+  reviewed,
+}: {
+  readonly app: ArtcraftApp;
+  readonly back: () => void;
+  readonly reviewed: ReviewedMods;
+}) {
   const { busy, library, tabs } = useLibrary();
   const gt = useGT();
   const installed = library.installed[app.id];
@@ -412,6 +429,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
+  const eligible = canLaunch(app) && (sourceApp || (hasSource && isSourceEditableEditor(app.id)));
   const hosted = isHosted(app);
   const edition = hostedEdition(app, tabs);
   const editionLabel =
@@ -452,7 +470,7 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           <p className="text-sm text-muted-foreground">{app.summary}</p>
           {canLaunch(app) || publisherLink(app) ? (
             <div className="mt-3">
-              <AppAction app={app} />
+              <AppAction app={app} reviewed={reviewed} />
             </div>
           ) : null}
         </div>
@@ -468,69 +486,69 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
           </Button>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
-        <GitHubStars app={app} />
-        <span>{app.category}</span>
-        <span>
-          {sourceApp
-            ? canLaunch(app)
-              ? gt("Mods")
-              : gt("Requires Agent Native on an Apple silicon Mac")
-            : app.id === "plannotator"
+      <AppDetailTabs
+        name={app.name}
+        mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
+      >
+        <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
+          <GitHubStars app={app} />
+          <span>{app.category}</span>
+          <span>
+            {sourceApp
               ? canLaunch(app)
-                ? gt("Local review · 50 MB download")
+                ? gt("Local app")
                 : gt("Requires Agent Native on an Apple silicon Mac")
-              : app.id === "hyperframes"
+              : app.id === "plannotator"
                 ? canLaunch(app)
-                  ? gt("One local project · No thumbnails")
+                  ? gt("Local review · 50 MB download")
                   : gt("Requires Agent Native on an Apple silicon Mac")
-                : nativeApp
+                : app.id === "hyperframes"
                   ? canLaunch(app)
-                    ? gt("Native desktop app · {version}", {
-                        version: installed?.version ?? "5.3.1",
-                      })
+                    ? gt("One local project · No thumbnails")
                     : gt("Requires Agent Native on an Apple silicon Mac")
-                  : localPackage(app)
-                    ? gt("Desktop download · {version}", {
-                        version: installed?.version ?? app.web!.version,
-                      })
-                    : publisherLink(app)
-                      ? gt("External desktop app")
-                      : app.url
-                        ? editionLabel
-                        : app.web
-                          ? gt("Requires Agent Native desktop")
-                          : gt("Source only")}
-        </span>
-        {editableSource(app) ? (
-          <Badge variant="outline">
-            <T>Editable source</T>
-          </Badge>
+                  : nativeApp
+                    ? canLaunch(app)
+                      ? gt("Native desktop app · {version}", {
+                          version: installed?.version ?? "5.3.1",
+                        })
+                      : gt("Requires Agent Native on an Apple silicon Mac")
+                    : localPackage(app)
+                      ? gt("Desktop download · {version}", {
+                          version: installed?.version ?? app.web!.version,
+                        })
+                      : publisherLink(app)
+                        ? gt("External desktop app")
+                        : app.url
+                          ? editionLabel
+                          : app.web
+                            ? gt("Requires Agent Native desktop")
+                            : gt("Source only")}
+          </span>
+          {editableSource(app) ? (
+            <Badge variant="outline">
+              <T>Editable source</T>
+            </Badge>
+          ) : null}
+        </div>
+        <AppPreview app={app} />
+        <ProjectLinks app={app} />
+        {installed && !sourceApp ? (
+          running ? (
+            <p className="text-sm text-muted-foreground">
+              <T>Close the editor before removing it.</T>
+            </p>
+          ) : (
+            <Button
+              variant="destructive-outline"
+              size="sm"
+              disabled={!!busy}
+              onClick={() => void remove()}
+            >
+              {hosted ? <T>Remove from My Apps</T> : <T>Remove app</T>}
+            </Button>
+          )
         ) : null}
-      </div>
-      <AppPreview app={app} />
-      <ProjectLinks app={app} />
-      {sourceApp && canLaunch(app) ? (
-        <SourceMods query="" />
-      ) : nativeApp && canLaunch(app) ? (
-        <BlenderDetailMods />
-      ) : null}
-      {installed && !sourceApp ? (
-        running ? (
-          <p className="text-sm text-muted-foreground">
-            <T>Close the editor before removing it.</T>
-          </p>
-        ) : (
-          <Button
-            variant="destructive-outline"
-            size="sm"
-            disabled={!!busy}
-            onClick={() => void remove()}
-          >
-            {hosted ? <T>Remove from My Apps</T> : <T>Remove app</T>}
-          </Button>
-        )
-      ) : null}
+      </AppDetailTabs>
     </div>
   );
 }
@@ -647,6 +665,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
+  const reviewed = useReviewedMods(
+    hasSource && (page === "store" || (!!detail && !("appId" in detail))),
+  );
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
   const available = editors.filter(canLaunch).sort((a, b) => {
@@ -718,7 +739,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <T>Open</T>
           </Button>
         ) : (
-          <AppAction app={app} />
+          <AppAction app={app} reviewed={reviewed} />
         )}
       </div>
     );
@@ -737,9 +758,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       return app && (page === "store" || editableSource(app)) ? [app] : [];
     },
   );
-  const otherApps = available.filter(
-    (app) => !editableSource(app) && (isHosted(app) || !picks.includes(app)),
-  );
+  const otherApps = available.filter((app) => isHosted(app) || !picks.includes(app));
   const pitches: Record<string, string> = {
     excalidraw: gt("Sketch a diagram and share it with your team."),
     t3: gt("Run coding agents side by side in one workspace."),
@@ -774,7 +793,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </button>
             <div className={styles.action}>
               {canLaunch(app) && !isHosted(app) ? (
-                <AppAction app={app} />
+                <AppAction app={app} reviewed={reviewed} />
               ) : (
                 <button
                   type="button"
@@ -920,7 +939,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               onOpenMods={onOpenMods}
             />
           ) : detail ? (
-            <Detail app={detail} back={() => setDetail(null)} />
+            <Detail app={detail} reviewed={reviewed} back={() => setDetail(null)} />
           ) : page === "updates" ? (
             <Updates />
           ) : page === "mods" ? (

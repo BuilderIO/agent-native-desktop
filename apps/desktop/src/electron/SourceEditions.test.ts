@@ -414,3 +414,76 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
   const preview = await resumed.preview(await resumed.diff());
   expect(await NodeFSP.readFile(NodePath.join(preview, "index.html"), "utf8")).toContain("green");
 });
+
+it("commits a reviewed batch once, isolates conflicts, removes one and undoes after restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-t3-"),
+  );
+  const { engine, pin, css } = await setup(root.path);
+  const patch =
+    "diff --git a/apps/web/src/index.css b/apps/web/src/index.css\n--- a/apps/web/src/index.css\n+++ b/apps/web/src/index.css\n@@ -1 +1 @@\n-body {}\n+body { color: red; }\n";
+  const primary = { id: "a", name: "Colors", patch };
+  const other = { id: "b", name: "Example", patch: addition() };
+  const change = {
+    operation: "install" as const,
+    patches: [primary, other],
+    signal: new AbortController().signal,
+  };
+  fixture.beforeBuild.mockClear();
+  await engine.applyReviewed(change);
+  expect(fixture.beforeBuild).toHaveBeenCalledTimes(1);
+  const dist = (await engine.current())!;
+  expect(await NodeFSP.readFile(NodePath.join(dist, "index.html"), "utf8")).toContain("red");
+  const cold = createSourceEditions(root.path, pin);
+  expect(await cold.installedPatches([patch, other.patch])).toEqual([patch, other.patch]);
+  await expect(
+    cold.applyReviewed({
+      ...change,
+      patches: [{ ...primary, patch: patch.replace("red", "blue") }],
+    }),
+  ).rejects.toThrow("conflicts");
+  expect(await cold.current()).toBe(dist);
+  fixture.beforeBuild.mockRejectedValueOnce(new Error("disk full"));
+  await expect(
+    cold.applyReviewed({ ...change, operation: "remove", patches: [primary] }),
+  ).rejects.toThrow("disk full");
+  expect(await cold.current()).toBe(dist);
+  expect(await cold.diff()).toBe("");
+  await cold.applyReviewed({ ...change, operation: "remove", patches: [primary] });
+  expect(await cold.installedPatches([patch, other.patch])).toEqual([other.patch]);
+  await cold.applyReviewed({ ...change, operation: "undo", patches: [] });
+  expect(await cold.current()).toBe(dist);
+  await NodeFSP.writeFile(css, "user work");
+  await expect(
+    cold.applyReviewed({ ...change, operation: "remove", patches: [primary] }),
+  ).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("user work");
+});
+
+it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-crash-"),
+  );
+  const { engine, pin, localGit, css } = await setup(root.path);
+  const journal = NodePath.join(root.path, "editions.json");
+  const body = JSON.parse(await NodeFSP.readFile(journal, "utf8"));
+  const patch = addition();
+  await engine.apply(patch);
+  localGit("add", file);
+  const pendingTree = localGit("write-tree");
+  localGit("restore", "--staged", file);
+  await NodeFSP.writeFile(journal, JSON.stringify({ ...body, pendingTree }));
+  const fresh = createSourceEditions(root.path, pin);
+  const request = {
+    operation: "install" as const,
+    patches: [{ id: "a", name: "Example", patch }],
+    signal: new AbortController().signal,
+  };
+  await NodeFSP.writeFile(css, "newer");
+  await expect(fresh.applyReviewed(request)).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("newer");
+  await NodeFSP.writeFile(css, "body {}\n");
+  await fresh.applyReviewed(request);
+  expect(await fresh.diff()).toBe("");
+  expect(await fresh.installedPatches([patch])).toEqual([patch]);
+});
