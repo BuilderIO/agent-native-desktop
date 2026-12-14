@@ -2,11 +2,13 @@ import type { ServerProvider } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { BuilderSignInPhase } from "./builderSignIn";
 
 export type BuilderConnectionState =
   | "not-connected"
   | "preparing"
   | "waiting"
+  | "expired"
   | "connecting"
   | "connected"
   | "needs-attention";
@@ -25,7 +27,7 @@ export function deriveBuilderConnection(
   input: {
     readonly instanceConfigured: boolean;
     readonly provider: ServerProvider | undefined;
-    readonly phase: "idle" | "preparing" | "waiting";
+    readonly phase: BuilderSignInPhase;
   },
   resolve: MessageResolver = m,
 ): BuilderConnection {
@@ -37,17 +39,25 @@ export function deriveBuilderConnection(
     };
   }
   if (!input.instanceConfigured) {
-    return input.phase === "waiting"
-      ? {
-          state: "waiting",
-          label: resolve(msg("Waiting for sign-in")),
-          description: resolve(msg("Finish signing in to Builder.io in your browser.")),
-        }
-      : {
-          state: "not-connected",
-          label: resolve(msg("Not connected")),
-          description: resolve(msg("Sign in with your Builder.io account to use its models.")),
-        };
+    if (input.phase === "waiting") {
+      return {
+        state: "waiting",
+        label: resolve(msg("Waiting for sign-in")),
+        description: resolve(msg("Finish signing in to Builder.io in your browser.")),
+      };
+    }
+    if (input.phase === "expired") {
+      return {
+        state: "expired",
+        label: resolve(msg("Sign-in timed out")),
+        description: resolve(msg("Builder.io sign-in was not finished in time. Try again.")),
+      };
+    }
+    return {
+      state: "not-connected",
+      label: resolve(msg("Not connected")),
+      description: resolve(msg("Sign in with your Builder.io account to use its models.")),
+    };
   }
   if (input.provider === undefined) {
     return {

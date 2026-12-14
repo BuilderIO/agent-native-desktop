@@ -933,7 +933,7 @@ const WsProviderConsumeResetCreditRpc = Rpc.make(WS_METHODS.providerConsumeReset
 
 const WsProviderBuilderConnectRpc = Rpc.make(WS_METHODS.providerBuilderConnect, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ authUrl: Schema.String }),
+  success: Schema.Struct({ authUrl: Schema.String, expiresInMs: Schema.Number }),
   error: ProviderSetupRpcError,
 });
 
