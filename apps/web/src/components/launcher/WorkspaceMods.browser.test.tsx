@@ -94,6 +94,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
     .toBeVisible();
   await back.click();
   await listing("Docs").click();
+  await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Assistant Mentions" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
   installer.mockReturnValue({ ...current, available: [] });
