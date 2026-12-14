@@ -18,7 +18,7 @@ export function SidebarBrand({
   const gt = useGT();
   const claude = appearance === "claude";
   return (
-    <div className="flex min-w-0 items-center gap-2" data-sidebar-brand="">
+    <div className="flex min-w-0 grow items-center gap-2" data-sidebar-brand="">
       {claude ? (
         <ClaudeAI aria-hidden className="size-5 shrink-0" />
       ) : (

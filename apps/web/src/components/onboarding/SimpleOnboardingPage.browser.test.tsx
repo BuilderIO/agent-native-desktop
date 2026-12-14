@@ -661,3 +661,39 @@ it("lets the user leave a sign-in pane manually and rechecks even when still sig
   expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
   expect(onDone).not.toHaveBeenCalled();
 });
+
+it("opens the desktop store without checking an account or requesting permissions", async () => {
+  const { onDone, bridge, readAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: /ChatGPT plan/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /Claude plan/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Explore without AI" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(readAgentNativeAccount).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("opens the store once after connecting ChatGPT without a second sign-in", async () => {
+  const onDone = vi.fn();
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} directToStore onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+
+  await act(() => bridge.callback.resolve(callbackUrl));
+  await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("chatgpt"), {
+    timeout: 3500,
+  });
+});

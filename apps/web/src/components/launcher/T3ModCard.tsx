@@ -180,11 +180,15 @@ export function T3ModCard({
 }) {
   const gt = useGT();
   const summary =
-    kind === "rows"
-      ? gt("Fit each thread on one line.")
-      : kind === "titles"
-        ? gt("Tell matching threads apart by project.")
-        : (descriptionFor(kind) ?? mod.instructions);
+    kind === "simple-sidebar"
+      ? gt("Keep pinned chats in place and spot replies at a glance.")
+      : kind === "browser-element-picker"
+        ? gt("Point to a page element to show your agent what to change.")
+        : kind === "rows"
+          ? gt("Fit each thread on one line.")
+          : kind === "titles"
+            ? gt("Tell matching threads apart by project.")
+            : (descriptionFor(kind) ?? mod.instructions);
   const images = featured ? galleryImages(kind) : undefined;
   const image = images?.[1];
   const crop = guestCrops.get(kind);

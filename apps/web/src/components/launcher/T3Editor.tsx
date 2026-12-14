@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
@@ -261,7 +262,10 @@ export function T3Editor({
           setName("");
           setDescription("");
         }
-        if (action === "save") setNote(gt("Saved version"));
+        if (action === "save") {
+          markStoreStep("customization-kept");
+          setNote(gt("Saved version"));
+        }
         if (action !== "discard") {
           refresh();
           window.dispatchEvent(new Event("launcher-mods-changed"));

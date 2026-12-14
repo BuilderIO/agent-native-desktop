@@ -12,7 +12,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
@@ -26,7 +26,7 @@ import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt, publisherApps, publisherLink } from "./StoreArt";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { SourceUpdate } from "./SourceUpdate";
-import { SourceMods, StoreMods } from "./StoreMods";
+import { FeaturedMods, SourceMods, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -155,7 +155,7 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
   if (!canLaunch(app))
     return (
       <a
-        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:underline"
+        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:opacity-75"
         target="_blank"
         rel="noreferrer"
         href={app.source}
@@ -537,6 +537,62 @@ export function LauncherHome(props: Props) {
   const { visit } = useLibrary();
   return <LauncherPageContent key={visit} {...props} />;
 }
+function FeaturedRail({ children }: { children: ReactNode }) {
+  const gt = useGT();
+  const rail = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ first: true, last: false });
+  function scrollCards(direction: number) {
+    const track = rail.current;
+    if (!track) return;
+    const slot = track.children[1]?.getBoundingClientRect().left;
+    const start = track.firstElementChild?.getBoundingClientRect().left;
+    if (slot === undefined || start === undefined) return;
+    track.scrollBy({ left: (slot - start) * direction });
+  }
+  return (
+    <section aria-label={gt("Featured")} className="space-y-3">
+      <Title
+        action={
+          <div className="flex gap-1">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.first}
+              aria-label={gt("Previous featured app")}
+              onClick={() => scrollCards(-1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.last}
+              aria-label={gt("Next featured app")}
+              onClick={() => scrollCards(1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
+        }
+      >
+        <T>Featured</T>
+      </Title>
+      <div
+        ref={rail}
+        onScroll={(event) => {
+          const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+          const first = Math.abs(scrollLeft) < 1;
+          const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
+          if (first !== edges.first || last !== edges.last) setEdges({ first, last });
+        }}
+        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
   const { library, busy, error, active, retry } = useLibrary();
@@ -641,9 +697,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           <AppTile app={app} />
           <span className="min-w-0">
-            <span className="block truncate font-semibold tracking-tight group-hover:underline">
-              {label(app)}
-            </span>
+            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="truncate">{"appId" in app ? app.workspaceName : app.category}</span>
               {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
@@ -684,17 +738,34 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const otherApps = available.filter(
     (app) => !editableSource(app) && (isHosted(app) || !picks.includes(app)),
   );
-  const featured = picks.length ? (
-    <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
+  const pitches: Record<string, string> = {
+    excalidraw: gt("Sketch a diagram and share it with your team."),
+    t3: gt("Run coding agents side by side in one workspace."),
+    photocraft: gt("Retouch photos and edit layered PSD files."),
+    hyperframes: gt("Preview motion graphics built with HTML."),
+    figcraft: gt("Design screens with reusable components."),
+    orca: gt("Give each coding agent its own branch and terminal."),
+  };
+  const cards = (
+    <>
+      {" "}
       {picks.map((app) => (
-        <article key={app.id} className="@container min-w-0">
+        <article key={app.id} className="@container min-w-0 snap-start">
           <div className={styles.cover} data-art={app.id}>
-            <button type="button" className={styles.feature} onClick={() => setDetail(app)}>
-              <span className="text-xs font-semibold tracking-wide uppercase opacity-75">
-                {app.category}
+            <button
+              type="button"
+              className={styles.feature}
+              aria-labelledby={`feature-name-${app.id} feature-action-${app.id}`}
+              aria-describedby={`feature-pitch-${app.id}`}
+              onClick={() => setDetail(app)}
+            >
+              <span id={`feature-name-${app.id}`} className={styles.coverName}>
+                {app.name}
               </span>
-              <span className={styles.coverName}>{app.name}</span>
-              <span className="sr-only">
+              <span id={`feature-pitch-${app.id}`} className={styles.coverPitch}>
+                {pitches[app.id]}
+              </span>
+              <span id={`feature-action-${app.id}`} className="sr-only">
                 <T>View app</T>
               </span>
               <FeatureArt app={app} />
@@ -705,7 +776,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ) : (
                 <button
                   type="button"
-                  className="inline-flex items-center text-xs font-medium hover:underline"
+                  className="inline-flex items-center text-xs font-medium hover:opacity-75"
                   aria-label={gt("View {name}", { name: app.name })}
                   onClick={() => setDetail(app)}
                 >
@@ -717,7 +788,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </div>
         </article>
       ))}
-    </section>
+    </>
+  );
+  const featured = picks.length ? (
+    page === "store" && picks.length > 1 ? (
+      <FeaturedRail>{cards}</FeaturedRail>
+    ) : (
+      <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
+        {cards}
+      </section>
+    )
   ) : null;
   return (
     <div
@@ -870,6 +950,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
+              {hasT3 ? <FeaturedMods /> : null}
               {otherApps.length ? (
                 <section>
                   <Title

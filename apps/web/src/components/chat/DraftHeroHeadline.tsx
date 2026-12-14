@@ -30,6 +30,7 @@ import {
 } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { ClaudeAI } from "../Icons";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
@@ -58,12 +59,14 @@ interface PickerItem {
 }
 
 interface DraftHeroHeadlineProps {
+  readonly appearance: "claude" | "chatgpt" | null;
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
 }
 
 export function DraftHeroHeadline({
+  appearance,
   draftId,
   activeProjectRef,
   activeProjectTitle,
@@ -355,7 +358,25 @@ export function DraftHeroHeadline({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-      {!IS_AGENT_NATIVE && hasResolvedProject && !isScratchDraft ? (
+      {IS_AGENT_NATIVE && appearance ? (
+        <h1
+          data-draft-style={appearance}
+          className="flex items-center justify-center gap-3 text-center text-2xl tracking-tight text-foreground sm:text-3xl"
+        >
+          {appearance === "claude" ? (
+            <>
+              <ClaudeAI aria-hidden className="size-8 shrink-0 sm:size-10" />
+              <span className="font-normal sm:text-4xl">
+                <T>What can I help with?</T>
+              </span>
+            </>
+          ) : (
+            <span className="font-semibold">
+              <T>What can I help with?</T>
+            </span>
+          )}
+        </h1>
+      ) : !IS_AGENT_NATIVE && hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading projectName={activeProjectTitle ?? gt("Choose a project")}>
           {projectSelector}
         </DraftHeroProjectHeading>

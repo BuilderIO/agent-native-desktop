@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -176,6 +177,7 @@ function usePlanCopy(plan: OnboardingPlanId) {
 }
 
 interface SimpleOnboardingPageProps {
+  readonly directToStore?: boolean;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
@@ -183,7 +185,12 @@ interface SimpleOnboardingPageProps {
 
 type OnboardingStage = "plan" | "computer-use" | "account" | "apps";
 
-export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOnboardingPageProps) {
+export function SimpleOnboardingPage({
+  environmentId,
+  onDone,
+  onExit,
+  directToStore = false,
+}: SimpleOnboardingPageProps) {
   const gt = useGT();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
@@ -226,6 +233,12 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
+    if (directToStore) {
+      if (finishing) return;
+      setFinishing(true);
+      void onDone(plan);
+      return;
+    }
     setConnectedPlan(plan);
     setActivePlan(null);
     setStage(plan !== undefined && offerComputerUse ? "computer-use" : beforeApps);
@@ -248,7 +261,12 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
+      <div
+        ref={(node) => {
+          if (node && directToStore) markStoreStep("setup");
+        }}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background"
+      >
         {isElectron || onExit ? (
           <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
             {onExit ? (
@@ -266,7 +284,7 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
               stage === "apps" ? "max-w-xl" : "max-w-md",
             )}
           >
-            {stage !== "computer-use" && activePlan === null ? (
+            {!directToStore && stage !== "computer-use" && activePlan === null ? (
               <StepIndicator
                 current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
                 total={hasAccountStep ? 3 : 2}
@@ -294,10 +312,17 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
               ) : activePlan === null ? (
                 <>
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    <T>Connect your AI accounts</T>
+                    {directToStore ? <T>Connect your AI</T> : <T>Connect your AI accounts</T>}
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Connect an account to start chatting. You can connect more than one.</T>
+                    {directToStore ? (
+                      <T>
+                        Use your existing ChatGPT or Claude subscription to customize apps. Your
+                        plan’s usage limits apply.
+                      </T>
+                    ) : (
+                      <T>Connect an account to start chatting. You can connect more than one.</T>
+                    )}
                   </p>
                 </>
               ) : null}
@@ -324,7 +349,7 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
               />
             ) : activePlan === null ? (
               <div className="mt-7 flex flex-col gap-3">
-                {summaries.map((summary) => (
+                {(directToStore ? [chatgpt, claude] : summaries).map((summary) => (
                   <PlanChoiceButton
                     key={summary.id}
                     summary={summary}
@@ -333,32 +358,54 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
                   />
                 ))}
 
-                <div
-                  className={cn(
-                    "mt-4 flex items-center gap-2",
-                    firstConnected ? "justify-end" : "justify-center",
-                  )}
-                >
-                  {firstConnected ? (
+                {directToStore ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                     <Button
-                      size="lg"
-                      variant="contrast"
+                      size="sm"
+                      variant="ghost-muted"
                       disabled={finishing}
-                      onClick={() => advanceAfterPlan(firstConnected.id)}
+                      onClick={() => handleSelectPlan(builder)}
                     >
-                      <T>Continue</T>
+                      {builder.status === "connected" ? gt("Use Builder") : gt("Connect Builder")}
                     </Button>
-                  ) : (
+                    <span aria-hidden="true" className="h-3 border-l" />
                     <Button
-                      size="xs"
-                      variant="ghost-subtle"
+                      size="sm"
+                      variant="ghost-muted"
                       disabled={finishing}
-                      onClick={() => advanceAfterPlan(undefined)}
+                      onClick={() => advanceAfterPlan()}
                     >
-                      <T>Skip for now</T>
+                      <T>Explore without AI</T>
                     </Button>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div
+                    className={cn(
+                      "mt-4 flex items-center gap-2",
+                      firstConnected ? "justify-end" : "justify-center",
+                    )}
+                  >
+                    {firstConnected ? (
+                      <Button
+                        size="lg"
+                        variant="contrast"
+                        disabled={finishing}
+                        onClick={() => advanceAfterPlan(firstConnected.id)}
+                      >
+                        <T>Continue</T>
+                      </Button>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="ghost-subtle"
+                        disabled={finishing}
+                        onClick={() => advanceAfterPlan(undefined)}
+                      >
+                        <T>Skip for now</T>
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             ) : activePlan === "builder" ? (
               <div className="mt-6">
@@ -398,7 +445,9 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
                       setActivePlan(null);
                     }}
                     onConnected={() => advanceAfterPlan(plan)}
-                    onChooseAnother={() => setActivePlan(null)}
+                    onChooseAnother={
+                      directToStore && activePlan === plan ? undefined : () => setActivePlan(null)
+                    }
                   />
                 </div>
               );
@@ -497,7 +546,7 @@ function ConnectedConfirmation({
   readonly plan: OnboardingPlanId;
   readonly email: string | null;
   readonly onStart: () => void;
-  readonly onChooseAnother?: () => void;
+  readonly onChooseAnother?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const copy = usePlanCopy(plan);
@@ -712,7 +761,7 @@ function CliPlanConnectStep({
   readonly onBack: () => void;
   readonly onCancel: () => void;
   readonly onConnected: () => void;
-  readonly onChooseAnother: () => void;
+  readonly onChooseAnother: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();

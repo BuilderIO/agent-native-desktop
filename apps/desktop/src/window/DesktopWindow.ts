@@ -1111,6 +1111,13 @@ export const make = Effect.gen(function* () {
         void runPromise(electronApp.quit);
       },
     });
+    // An editor iframe shares the host webContents but its keys never bubble to the tab strip.
+    forwardWorkspaceAppShortcuts(
+      window.webContents,
+      window,
+      previewManager.forwardedShortcuts,
+      environment.platform,
+    );
     window.webContents.on("before-input-event", (event, input) => {
       quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;

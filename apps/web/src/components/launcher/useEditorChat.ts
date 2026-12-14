@@ -46,6 +46,7 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
   );
   const key = environment && documentId ? JSON.stringify([environment, documentId]) : null;
   const attached = useRef<{
+    id: string;
     chats: Map<string, ThreadRouteTarget>;
     key: string | null;
     environment: EnvironmentId | null;
@@ -56,6 +57,17 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
   useLayoutEffect(() => {
     const current = attached.current;
     if (!id || !sideChat || styleWorkspace) {
+      attached.current = null;
+      return;
+    }
+    // Switching tabs with chat visible carries the conversation, not the
+    // original document binding. Never overwrite another document’s draft.
+    if (
+      current &&
+      current.id !== id &&
+      current.environment === environment &&
+      !id.startsWith("photo-copy-")
+    ) {
       attached.current = null;
       return;
     }
@@ -86,7 +98,7 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
     if (id === "photocraft" || id === "figcraft" || id.startsWith("photo-copy-")) {
       const chats = conversations.get(id) ?? new Map<string, ThreadRouteTarget>();
       conversations.set(id, chats);
-      attached.current = { chats, key, environment, figcraftDocument };
+      attached.current = { id, chats, key, environment, figcraftDocument };
       const saved = key && chats.get(key);
       const next = saved && environment ? liveChat(saved, environment) : null;
       if (next?.kind === "server") {

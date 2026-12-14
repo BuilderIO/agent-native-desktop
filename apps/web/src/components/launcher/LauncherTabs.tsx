@@ -1,28 +1,38 @@
 import {
-  closeWorkspaceApp,
+  closeWorkspaceAppTab,
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
   shellAppKey,
   useWorkspaceApp,
+  useWorkspaceAppMode,
   useWorkspaceAppCache,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
+import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { FilePlus2Icon, MessagesSquareIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { FilePlus2Icon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { dispatchMenuAction } from "~/shortcuts/dispatcher";
-import { getLastChatHref } from "../sidebar/mainAppLocation";
+import {
+  type CommandHandlers,
+  dispatchMenuAction,
+  registerCommands,
+  registerMenuAction,
+} from "~/shortcuts/dispatcher";
+import { toggleChatBesideApp } from "~/lib/revealChatPane";
+import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
 import { Button } from "../ui/button";
-import { useSidebar } from "../ui/sidebar";
+import { SidebarTrigger } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
@@ -42,18 +52,19 @@ import { AppTile } from "./StoreArt";
 const brand = "Agent Native";
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, panel, sideChat } = useLibrary();
+  const { active, tabs, panel, sideChat, styleWorkspace } = useLibrary();
   const router = useRouter();
   const home = useNavigateToLauncher();
+  const thread = useThreadRouteTarget();
   const index = useLocation({ select: isLauncherIndex });
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
-  const { setOpen, isMobile, setOpenMobile } = useSidebar();
+  const appMode = useWorkspaceAppMode();
   const activeTab =
     !selected && (index || sideChat) ? tabs.find((t) => t.app.id === active) : undefined;
   const current = activeTab?.app;
   const atHome = index && !current && !selected;
-  const atChats = !index && !current && !selected;
+
   const selectedKey = selected ? shellAppKey(selected) : current?.id;
   const figcraft = useFigcraftTabs();
   const activeDocument =
@@ -67,17 +78,64 @@ export function LauncherTabs() {
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedTab]);
-  function chats() {
-    if (isMobile) setOpenMobile(true);
-    else setOpen(true);
-    if (atChats) return;
-    hideWorkspaceApp();
-    setEditor(null);
-    const href = getLastChatHref();
-    if (href) void router.navigate({ href });
-    else dispatchMenuAction("chat.new");
+  function newTab() {
+    selectLauncherPage("home");
+    void home();
   }
-  const chatVisible = panel === "chat";
+  function bindShortcuts(node: HTMLElement | null) {
+    if (!node) return;
+    // Reuse the thread navigation bindings only when the window has app tabs.
+    // The rendered order includes workspace guests and individual FigCraft documents.
+    const commands: CommandHandlers = {};
+    const cleanups: Array<() => void> = [];
+    if (apps.length || tabs.length) {
+      for (const command of APP_TAB_NAVIGATION_COMMANDS) {
+        const activate = () => {
+          const buttons = Array.from(
+            node.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
+          );
+          if (!buttons.length) return;
+          const activeIndex = buttons.findIndex((button) => button.hasAttribute("aria-current"));
+          const jump = threadJumpIndexFromCommand(command);
+          if (jump !== null) {
+            buttons.at(jump === 8 ? -1 : jump)?.click();
+            return;
+          }
+          const next =
+            command === "thread.next"
+              ? (activeIndex + 1) % buttons.length
+              : (activeIndex <= 0 ? buttons.length : activeIndex) - 1;
+          buttons[next]?.click();
+        };
+        commands[command] = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) activate();
+        };
+        cleanups.push(registerMenuAction(command, activate));
+      }
+    }
+    const releaseTabs = registerCommands(commands, {
+      capture: true,
+      when: (event) => event.metaKey || event.ctrlKey,
+    });
+    const unregister = registerCommands({
+      "workspaceApp.newTab": (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) newTab();
+      },
+    });
+    const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
+    return () => {
+      releaseTabs();
+      for (const cleanup of cleanups) cleanup();
+      unregister();
+      unsubscribe();
+    };
+  }
+  const chatVisible = selected ? appMode === "panel" : panel === "chat";
+  const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
   const supportsMods =
     supportsChat &&
@@ -93,20 +151,26 @@ export function LauncherTabs() {
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
+    // Keep the current conversation mounted. Source edits belong to their own checkout.
+    const follow = thread !== null && !styleWorkspace && (selected || current ? chatVisible : true);
     if ("appId" in app) {
       setEditor(null);
-      void openWorkspaceApp(app, "fullPage", { persist: false }).catch(() =>
+      void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
         reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
       );
     } else {
       hideWorkspaceApp();
+      if (follow && !isLocalApp(app)) {
+        setEditor(app.id, true);
+        return;
+      }
       setEditor(app.id);
       if (!index) void router.navigate({ to: "/", search: {} });
     }
   }
   async function close(app: ArtcraftApp | ShellAppEntry) {
     if ("appId" in app) {
-      await closeWorkspaceApp();
+      await closeWorkspaceAppTab(app);
       return;
     }
     if (
@@ -127,6 +191,30 @@ export function LauncherTabs() {
         : app.name;
     const id = workspace ? shellAppKey(app) : app.id;
     const focused = selectedKey === id && (!doc || doc.active);
+    const trigger = (
+      <button
+        type="button"
+        onClick={() => {
+          if (selectedKey !== id) switchTo(app);
+          if (doc) figcraft?.send({ action: "switch", id: doc.id });
+        }}
+        aria-label={doc ? name : undefined}
+        aria-description={doc?.name}
+        data-launcher-tab-target=""
+        aria-current={focused ? "page" : undefined}
+        className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
+      >
+        <AppTile app={app} small />
+        <span className="max-w-36 truncate">{name}</span>
+        {doc?.dirty && (
+          <span
+            aria-label={gt("Unsaved changes")}
+            role="img"
+            className="size-1.5 rounded-full bg-current"
+          />
+        )}
+      </button>
+    );
     return (
       <div
         key={doc ? `${id}-${doc.id}` : id}
@@ -137,41 +225,27 @@ export function LauncherTabs() {
             : "text-muted-foreground hover:bg-hover hover:text-foreground",
         )}
       >
-        <button
-          type="button"
-          onClick={() => {
-            if (selectedKey !== id) switchTo(app);
-            if (doc) figcraft?.send({ action: "switch", id: doc.id });
-          }}
-          aria-label={doc ? name : undefined}
-          aria-description={doc?.name}
-          aria-current={focused ? "page" : undefined}
-          className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
-        >
-          <AppTile app={app} small />
-          <span className="max-w-36 truncate">{name}</span>
-          {doc?.dirty && (
-            <span
-              aria-label={gt("Unsaved changes")}
-              role="img"
-              className="size-1.5 rounded-full bg-current"
-            />
-          )}
-        </button>
-        {focused ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={gt("Close {name}", { name })}
-            className="size-5"
-            onClick={() => {
-              if (!doc) return void close(app);
-              if (selectedKey !== id) switchTo(app);
-              figcraft?.send({ action: "close", id: doc.id });
-            }}
-          >
-            <XIcon className="size-3.5" />
-          </Button>
+        {workspace && focused ? (
+          <AppPaneMoreMenu entry={app} mode={appMode} tab={trigger} />
+        ) : (
+          trigger
+        )}
+        {!doc || focused ? (
+          <span className="flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={gt("Close {name}", { name })}
+              className="size-5"
+              onClick={() => {
+                if (!doc) return void close(app);
+                if (selectedKey !== id) switchTo(app);
+                figcraft?.send({ action: "close", id: doc.id });
+              }}
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          </span>
         ) : null}
       </div>
     );
@@ -182,56 +256,39 @@ export function LauncherTabs() {
   apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
   return (
     <nav
+      ref={bindShortcuts}
       aria-label={gt("Open apps")}
       className="group/launcher-tabs drag-region absolute inset-x-0 top-0 z-40 flex h-(--launcher-bar) min-w-0 items-center gap-1 border-b bg-sidebar pl-(--launcher-controls-left) pr-(--workspace-controls-right)"
     >
+      {selected || current ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          title={chatLabel}
+          aria-expanded={chatVisible}
+          aria-label={chatLabel}
+          onClick={() => {
+            if (selected) toggleChatBesideApp();
+            else if (current && isLocalApp(current))
+              dispatchMenuAction(`launcher.localChat.${current.id}`);
+            else toggleChat();
+          }}
+        >
+          <PanelLeftIcon className="size-4" />
+        </Button>
+      ) : (
+        <SidebarTrigger aria-label={gt("Toggle main sidebar")} title={gt("Toggle main sidebar")} />
+      )}
       <Button
         size="icon-sm"
         variant="ghost"
         title={gt("Home", { $context: "the home screen" })}
         aria-label={gt("Home", { $context: "the home screen" })}
         aria-current={atHome ? "page" : undefined}
-        onClick={() => {
-          selectLauncherPage("home");
-          void home();
-        }}
+        onClick={newTab}
       >
         <img alt={brand} src={brandArt} className="w-6 dark:invert" />
       </Button>
-      {supportsChat && (current.id !== "t3" || sideChat) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant={chatVisible ? "secondary" : "ghost"}
-                aria-expanded={chatVisible}
-                aria-label={chatVisible ? gt("Hide chat") : gt("Chat")}
-                onClick={toggleChat}
-              />
-            }
-          >
-            <MessagesSquareIcon />
-          </TooltipTrigger>
-          <TooltipPopup>
-            {chatVisible
-              ? gt("Hide chat")
-              : gt("Chat alongside the editor. Canvas contents are not shared.")}
-          </TooltipPopup>
-        </Tooltip>
-      )}
-      {!supportsChat && (current || selected) && (
-        <Button
-          size="icon-sm"
-          variant={atChats ? "secondary" : "ghost"}
-          title={gt("Chats")}
-          aria-label={gt("Chats")}
-          aria-current={atChats ? "page" : undefined}
-          onClick={chats}
-        >
-          <MessagesSquareIcon />
-        </Button>
-      )}
       <div className="mx-1 h-5 border-l" />
       <div
         ref={strip}
@@ -259,15 +316,7 @@ export function LauncherTabs() {
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={gt("New tab")}
-                onClick={() => {
-                  selectLauncherPage("home");
-                  void home();
-                }}
-              />
+              <Button variant="ghost" size="icon-sm" aria-label={gt("New tab")} onClick={newTab} />
             }
           >
             <PlusIcon />

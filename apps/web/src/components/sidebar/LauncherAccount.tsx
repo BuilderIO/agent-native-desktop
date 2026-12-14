@@ -1,3 +1,4 @@
+import { markStoreStep } from "~/lib/storeMilestones";
 import type { DesktopPreviewAccount } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CircleUserRoundIcon, LogOutIcon, SettingsIcon, ChartNoAxesColumnIcon } from "lucide-react";
@@ -32,6 +33,7 @@ export function LauncherAccount({
       void bridge.readAgentNativeAccount(id, entry.profileId, entry.url).then(
         (next) => {
           if (version === request) {
+            if (next.status === "signed-in") markStoreStep("signed-in-session");
             setAccount(next);
             setBroken(false);
           }
