@@ -9,7 +9,8 @@ it("accepts only the mounted editor and drops the unified strip on invalid state
   const guest = { postMessage, focus } as unknown as Window;
   const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
   const declined = vi.fn();
-  const disconnect = connectFigcraft(host, guest, origin, publish, declined);
+  const onEmpty = vi.fn();
+  const disconnect = connectFigcraft(host, guest, origin, publish, declined, onEmpty);
   const channel = "figcraft:tabs";
   expect(postMessage).toHaveBeenCalledWith({ channel, action: "sync" }, origin);
   const doc = { id: 7, active: true, dirty: true, name: "Drawing" };
@@ -35,6 +36,10 @@ it("accepts only the mounted editor and drops the unified strip on invalid state
   expect(declined).toHaveBeenCalledOnce();
   session?.send({ action: "close", id: 7 });
   expect(postMessage).toHaveBeenLastCalledWith({ channel, action: "close", id: 7 }, origin);
+  reply([], { source: {}, data: { channel, closedLastDocument: true } });
+  expect(onEmpty).not.toHaveBeenCalled();
+  reply([], { data: { channel, closedLastDocument: true } });
+  expect(onEmpty).toHaveBeenCalledOnce();
   for (const invalid of [
     null,
     [],

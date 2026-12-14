@@ -11,11 +11,13 @@ import {
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { readLocalApi } from "~/localApi";
+import { type ContextMenuItem, APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
 import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { FilePlus2Icon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import { PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -182,7 +184,79 @@ export function LauncherTabs() {
     closeEditor(app.id);
     if (app === current && !index) void router.navigate({ to: "/", search: {} });
   }
-  function tab(app: ArtcraftApp | ShellAppEntry, doc?: FigcraftDocument) {
+  type Tab = { app: ArtcraftApp | ShellAppEntry; doc?: FigcraftDocument };
+  type Action = "new-tab" | "new-file" | "duplicate" | "close" | "others" | "right" | "all";
+  async function closeTab({ app, doc }: Tab) {
+    if (!doc) return close(app);
+    if (selectedKey !== "figcraft") switchTo(app);
+    figcraft?.send({ action: "close", id: doc.id });
+  }
+  async function showMenu(event: React.MouseEvent, target: Tab) {
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const right = ordered.slice(ordered.indexOf(target) + 1);
+    const items: ContextMenuItem<Action>[] = [{ id: "new-tab", label: gt("New tab") }];
+    if (target.doc)
+      items.push(
+        { id: "new-file", label: gt("New file") },
+        { id: "duplicate", label: gt("Duplicate") },
+      );
+    items.push(
+      { id: "close", label: gt("Close tab") },
+      { id: "others", label: gt("Close others"), disabled: ordered.length === 1 },
+      { id: "right", label: gt("Close to the right"), disabled: !right.length },
+      { id: "all", label: gt("Close all") },
+    );
+    const action = await api.contextMenu.show(
+      items,
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    if (!action) return;
+    if (action === "new-tab") return newTab();
+    if (action === "new-file" || action === "duplicate") {
+      if (!target.doc) return;
+      if (selectedKey !== "figcraft") switchTo(target.app);
+      figcraft?.send(
+        action === "new-file" ? { action: "new" } : { action: "duplicate", id: target.doc.id },
+      );
+      return;
+    }
+    if (action === "close") return closeTab(target);
+    if (action !== "others" && action !== "right" && action !== "all") return;
+    const closing =
+      action === "others"
+        ? ordered.filter((item) => item !== target)
+        : action === "right"
+          ? right
+          : ordered;
+    // Ask before retiring any tabs. Workspace guests and individual documents
+    // still have their own veto, including edits made while this menu was open.
+    if (
+      closing.some(({ app, doc }) => !doc && !("appId" in app)) &&
+      !(await requestConfirmDialog(
+        gt("Close these tabs? Save your work first. Unsaved changes may be lost."),
+      ))
+    )
+      return;
+    for (const item of closing) {
+      if (item.doc || "appId" in item.app) await closeTab(item);
+      else closeEditor(item.app.id);
+    }
+    if (
+      action === "others" ||
+      (action === "right" && closing.some((item) => item.app === current || item.app === selected))
+    ) {
+      if (selectedKey !== ("appId" in target.app ? shellAppKey(target.app) : target.app.id))
+        switchTo(target.app);
+      if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id });
+    } else if (!index && closing.some((item) => !item.doc && item.app === current))
+      void router.navigate({ to: "/", search: {} });
+  }
+  function tab(item: Tab) {
+    const { app, doc } = item;
     const workspace = "appId" in app;
     const name = workspace
       ? app.displayName
@@ -200,6 +274,7 @@ export function LauncherTabs() {
         }}
         aria-label={doc ? name : undefined}
         aria-description={doc?.name}
+        onKeyDown={openContextMenuFromKeyboard}
         data-launcher-tab-target=""
         aria-current={focused ? "page" : undefined}
         className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
@@ -217,6 +292,7 @@ export function LauncherTabs() {
     );
     return (
       <div
+        onContextMenu={(event) => void showMenu(event, item)}
         key={doc ? `${id}-${doc.id}` : id}
         className={cn(
           "group/tab flex h-8 shrink-0 items-center rounded-lg border border-transparent px-1 text-sm",
@@ -237,11 +313,7 @@ export function LauncherTabs() {
               size="icon-xs"
               aria-label={gt("Close {name}", { name })}
               className="size-5"
-              onClick={() => {
-                if (!doc) return void close(app);
-                if (selectedKey !== id) switchTo(app);
-                figcraft?.send({ action: "close", id: doc.id });
-              }}
+              onClick={() => void closeTab(item)}
             >
               <XIcon className="size-3.5" />
             </Button>
@@ -254,6 +326,12 @@ export function LauncherTabs() {
   const apps = cache.filter((item) => item.lastUsed > 0).map((item) => item.entry);
   if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
   apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const ordered: Tab[] = apps.map((app) => ({ app }));
+  for (const { app } of tabs) {
+    if (app.id === "figcraft" && figcraft)
+      ordered.push(...figcraft.documents.map((doc) => ({ app, doc })));
+    else ordered.push({ app });
+  }
   return (
     <nav
       ref={bindShortcuts}
@@ -294,24 +372,8 @@ export function LauncherTabs() {
         ref={strip}
         className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
       >
-        {apps.map((app) => tab(app))}
-        {tabs.map(({ app }) =>
-          app.id === "figcraft" && figcraft
-            ? figcraft.documents.map((doc) => tab(app, doc))
-            : tab(app),
-        )}
+        {ordered.map(tab)}
       </div>
-      {current?.id === "figcraft" && figcraft && (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          title={gt("New file")}
-          aria-label={gt("New file")}
-          onClick={() => figcraft.send({ action: "new" })}
-        >
-          <FilePlus2Icon />
-        </Button>
-      )}
       <span className="shrink-0 transition-opacity pointer-fine:opacity-0 group-hover/launcher-tabs:opacity-100 group-focus-within/launcher-tabs:opacity-100 motion-reduce:transition-none">
         <Tooltip>
           <TooltipTrigger

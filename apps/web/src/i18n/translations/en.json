@@ -14459,5 +14459,6 @@
   "6b3e8da6ad7df38b": "Download any images you want to keep before leaving {host}.",
   "ec1785e14cea3ef5": "Batch compression",
   "d9d9445741304472": "Compare sizes and download JPEGs from a batch of images.",
-  "e08f91aa1a3ab847": "Compare embedded text with a new scan and choose which regions to replace."
+  "e08f91aa1a3ab847": "Compare embedded text with a new scan and choose which regions to replace.",
+  "626b6b3b67c1905e": "Close these tabs? Save your work first. Unsaved changes may be lost."
 }

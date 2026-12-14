@@ -1,4 +1,10 @@
 import { MessageId } from "@t3tools/contracts";
+import {
+  subscribeConfirmDialogHost,
+  respondToConfirmDialog,
+  completeConfirmDialogClose,
+  isConfirmDialogActive,
+} from "../confirmDialog";
 import { DraftId } from "../composerDraftStore";
 import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";
 import { use } from "react";
@@ -234,7 +240,25 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await act(async () => {
       await acquire(second, "open");
     });
-    await screen.getByRole("button", { name: "Sketch fixture", exact: true }).click();
+    const firstTab = screen.getByRole("button", { name: "Sketch fixture", exact: true });
+    const unsubscribe = subscribeConfirmDialogHost(() => {});
+    try {
+      for (const confirm of [false, true]) {
+        await firstTab.click({ button: "right" });
+        await page.getByText("Close others", { exact: true }).click();
+        await vi.waitFor(() => expect(isConfirmDialogActive()).toBe(true));
+        await act(async () => {
+          respondToConfirmDialog(confirm);
+          completeConfirmDialogClose();
+        });
+        const other = screen.getByRole("button", { name: "Sketch two", exact: true });
+        if (!confirm) await expect.element(other).toBeVisible();
+        else await expect.element(other).not.toBeInTheDocument();
+      }
+    } finally {
+      unsubscribe();
+    }
+    await firstTab.click();
     await act(async () => {
       closeEditor(second.id);
       await removeEditor(second);
