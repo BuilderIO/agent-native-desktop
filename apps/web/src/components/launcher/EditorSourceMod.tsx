@@ -104,7 +104,7 @@ export function EditorSourceMod(props: Props) {
 
 function SourceSession({ appId, name, version, visible, pendingSwitch, onEditionChange }: Props) {
   const gt = useGT();
-  const chat = useSourceChat();
+  const chat = useSourceChat(true);
   const state = useSyncExternalStore(
     (cb) => subscribeSession(appId, cb),
     () => readSession(appId),

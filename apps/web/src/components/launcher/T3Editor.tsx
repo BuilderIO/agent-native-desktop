@@ -86,7 +86,7 @@ export function T3Editor({
   const gt = useGT();
   const [separate, setSeparate] = useState(false);
   const { requestedMod: selected, sideChat } = useLibrary();
-  const chat = useSourceChat();
+  const chat = useSourceChat(true);
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
   const request = useRef(0);

@@ -105,6 +105,17 @@ async function createTestHarness(basePath: string) {
   await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"));
   const reviewedFile = NodePath.join(patchesDir, "reviewed", rev1 + ".patch");
   await NodeFSP.writeFile(reviewedFile, optionalPatch);
+  const other = [
+    "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+    "--- a/apps/figcraft-web/src/web.rs",
+    "+++ b/apps/figcraft-web/src/web.rs",
+    "@@ -1 +1 @@",
+    '-pub const TITLE: &str = "Stock";',
+    '+pub const TITLE: &str = "Other";',
+    "",
+  ].join("\n");
+  const extra = NodeCrypto.hash("sha256", other);
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", extra + ".patch"), other);
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
@@ -118,6 +129,9 @@ async function createTestHarness(basePath: string) {
           version: currentVersion,
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
+          additionalReviewedPatches: [
+            { name: "Title", description: "Change title", sha256: extra },
+          ],
           webDir: "apps/figcraft-web",
           cargoBin: "figcraft-web",
           cargoProfile: "web-release",
@@ -148,6 +162,7 @@ async function createTestHarness(basePath: string) {
   return {
     upstreamDir,
     reviewedFile,
+    extra,
     setRelease(rev: string, version: string, source = upstreamDir) {
       currentSource = source;
       currentRev = rev;
@@ -1497,4 +1512,68 @@ esac\n`,
   } finally {
     packages.close();
   }
+});
+
+it("installs the exact reviewed editor patch and restores stock on removal with one-step undo", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-editor-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  const entry = (await mgr.batchPatch(id))!;
+  expect(entry.installed).toBe(false);
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const change = {
+    operation: "install" as const,
+    patches: [{ id: "example", name: "Footer", patch: entry.text }],
+    signal: new AbortController().signal,
+  };
+  await mgr.applyReviewed(id, change);
+  const cold = fixture.makeManager();
+  expect((await cold.batchPatch(id))?.installed).toBe(true);
+  const dist = (await cold.activeDist(id))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Custom V1",
+  );
+  await cold.applyReviewed(id, { ...change, operation: "remove" });
+  expect(await cold.activeDist(id)).toBeUndefined();
+  expect((await cold.batchPatch(id))?.installed).toBe(false);
+  await cold.applyReviewed(id, { ...change, operation: "undo" });
+  expect(await cold.activeDist(id)).toEqual(dist);
+  await NodeFSP.appendFile(fixture.reviewedFile, "changed");
+  await expect(cold.applyReviewed(id, change)).rejects.toThrow("changed");
+});
+
+it("retains both reviewed editor listings over saved changes and protects an unsaved draft", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-stack-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  await mgr.ensureReviewed(id, async () => true);
+  const cwd = await mgr.prepare(id);
+  const first = (await mgr.batchPatch(id))!;
+  const change = (name: string, patch: string) => ({
+    operation: "install" as const,
+    patches: [{ id: name, name, patch }],
+    signal: new AbortController().signal,
+  });
+  await mgr.applyReviewed(id, change("footer", first.text));
+  const second = (await mgr.batchPatch(id, fixture.extra))!;
+  expect(second.installed).toBe(false);
+  const path = NodePath.join(cwd, "apps/figcraft-web/src/web.rs");
+  const stock = await NodeFSP.readFile(path, "utf8");
+  await NodeFSP.writeFile(path, "user draft");
+  await expect(mgr.applyReviewed(id, change("title", second.text))).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(path, "utf8")).toBe("user draft");
+  await NodeFSP.writeFile(path, stock);
+  await mgr.applyReviewed(id, change("title", second.text));
+  expect((await mgr.batchPatch(id))?.installed).toBe(true);
+  expect((await mgr.batchPatch(id, fixture.extra))?.installed).toBe(true);
+  expect(await NodeFSP.readFile(path, "utf8")).toContain("Other");
+  fixture.setRelease("a".repeat(40), "0.21.0");
+  expect((await mgr.batchPatch(id, fixture.extra))?.blocked).toContain("adaptation");
 });
