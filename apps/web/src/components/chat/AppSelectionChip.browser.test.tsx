@@ -1,6 +1,6 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { publishAppSelection, readAppSelection } from "@agent-native/shell";
+import { publishAppSelection, publishHighlightedText, readAppSelection } from "@agent-native/shell";
 import { selectedItemForSend } from "~/lib/selectedItem";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { render, act } from "../../../test/render";
@@ -136,5 +136,47 @@ it("limits the selected Blender object to its open chat pane", async () => {
       await removeEditor(app);
       publishAppSelection("editor:blender", "blender", "Blender", null);
     });
+  }
+});
+
+it("attaches a bounded Docs highlight only while its chip is visible", async () => {
+  const highlight = (text: string) =>
+    act(() => publishHighlightedText("doc-view", "content-2", "Docs", text));
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TooltipProvider>
+        <AppSelectionChip scope="docs-chat" workspaceKey="doc-view" launcher={false} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  expect(screen.container.querySelector("[data-app-selection]")).toBeNull();
+  const text = "Follow up on the design\nreview";
+  try {
+    await highlight(text);
+    await expect.element(screen.getByText("Follow up on the design review")).toBeVisible();
+    expect(selectedItemForSend("docs-chat")).toMatchObject({
+      kind: "text",
+      appName: "Docs",
+      metadata: { text },
+    });
+    expect(selectedItemForSend("another-chat")).toBeNull();
+    await screen
+      .getByRole("button", { name: "Remove Follow up on the design review from context" })
+      .click();
+    await highlight(text);
+    expect(selectedItemForSend("docs-chat")).toBeNull();
+    await highlight("");
+    await highlight(text);
+    expect(selectedItemForSend("docs-chat")?.metadata.text).toBe(text);
+    await highlight("a".repeat(3000));
+    expect(selectedItemForSend("docs-chat")?.metadata.text).toHaveLength(2000);
+    expect(selectedItemForSend("docs-chat")?.title).toHaveLength(60);
+    await act(() => publishAppSelection("doc-view", "content-2", "Docs", layer));
+    expect(selectedItemForSend("docs-chat")?.kind).toBe("text");
+    await highlight("");
+    expect(selectedItemForSend("docs-chat")?.kind).toBe("layer");
+  } finally {
+    await highlight("");
+    await act(() => publishAppSelection("doc-view", "content-2", "Docs", null));
   }
 });

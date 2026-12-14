@@ -15,7 +15,6 @@ export interface AppCaptureTarget {
   readonly token: string;
   readonly routeKind?: AppCaptureRouteKind | undefined;
   readonly url?: string | undefined;
-  readonly autoFallback?: boolean | undefined;
   readonly unsupportedReason?: string | undefined;
   readonly getElement?: (() => HTMLElement | null) | undefined;
   readonly getGuestWebContentsId?: (() => number | null) | undefined;

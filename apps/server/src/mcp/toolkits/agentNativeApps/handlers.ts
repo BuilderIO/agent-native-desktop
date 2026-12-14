@@ -41,7 +41,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { loadCaller } from "../../threadAccess.ts";
-import { AgentNativeAppsToolkit, LivePaneView } from "./tools.ts";
+import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import { AgentNativeAppsToolkit, AppScreenshotToolkit, LivePaneView } from "./tools.ts";
 import type {
   PaneSettleDetails,
   PaneSettleOutcome,
@@ -870,6 +871,63 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
       },
     };
   return { apps, entry, connection: outcome.connection, caller };
+});
+
+const maxScreenshotBytes = 8 * 1024 * 1024;
+const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+const pngEnd = Buffer.from("0000000049454e44ae426082", "hex");
+const isAppScreenshot = Schema.is(
+  Schema.Struct({
+    data: Schema.String.check(Schema.isMaxLength(Math.ceil(maxScreenshotBytes / 3) * 4)),
+    width: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16384 })),
+    height: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16384 })),
+  }),
+);
+
+export const layerScreenshot = McpToolAccess.toLayer(AppScreenshotToolkit, {
+  agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This thread cannot access the Desktop app pane.",
+            }),
+        ),
+      );
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const result = yield* broker
+        .invoke<unknown>({
+          scope,
+          operation: "workspaceApp",
+          input: { operation: "captureVisibleApp" },
+          timeoutMs: 10000,
+          updateCurrentTab: false,
+        })
+        .pipe(Effect.option);
+      if (Option.isSome(result) && isAppScreenshot(result.value)) {
+        const { data, width, height } = result.value;
+        const png = Buffer.from(data, "base64");
+        const dimensions = readImageDimensions(png);
+        if (
+          png.length <= maxScreenshotBytes &&
+          png.subarray(0, pngHeader.length).equals(pngHeader) &&
+          png.subarray(-pngEnd.length).equals(pngEnd) &&
+          png.toString("base64") === data &&
+          dimensions?.width === width &&
+          dimensions.height === height
+        ) {
+          return { screenshot: { mimeType: "image/png" as const, data, width, height } };
+        }
+      }
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message:
+          "No app screenshot is available. Only the visible app beside this Desktop chat can be captured.",
+      });
+    }),
+  ),
 });
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {

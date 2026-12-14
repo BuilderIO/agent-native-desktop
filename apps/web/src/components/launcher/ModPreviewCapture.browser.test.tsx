@@ -60,7 +60,6 @@ function register(token: string, kind: "t3-view" | "unsupported" = "t3-view") {
     kind,
     token,
     url: "t3://view",
-    autoFallback: false,
     ...(kind === "unsupported"
       ? { unsupportedReason: "Move T3 back to this tab to capture." }
       : {}),

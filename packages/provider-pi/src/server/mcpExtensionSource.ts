@@ -461,6 +461,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_app_call",
     "agent_native_app_open",
     "agent_native_edit_selection",
+    "agent_native_screenshot",
   ]);
   const ALIAS_PREFIX = "mcp__t3_code__";
   let deferOptionalTools = supportsExposure;
@@ -548,7 +549,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       await client.connect(signal);
       const tools = await client.listTools(signal);
       catalog = SOURCE_WORKSPACE
-        ? tools.filter(({ name }) => !name.startsWith("agent_native_") && !name.startsWith("custom_app_"))
+        ? tools.filter(({ name }) => name === "agent_native_screenshot" || (!name.startsWith("agent_native_") && !name.startsWith("custom_app_")))
         : tools;
       registerTools();
     })();
