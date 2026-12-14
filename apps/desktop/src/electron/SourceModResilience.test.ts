@@ -539,14 +539,15 @@ it("Scenario 4 (Local edits): composes non-overlapping shared mod with local edi
     expect(conflictWithLocal.resolution.hasLocalEdits).toBe(true);
     expect(conflictWithLocal.preservedTree).toBe(localTree);
 
-    // Fail-closed post-adaptation verifier restores preservedTree if an agent writes disallowed files or fails checks.
+    // Pure non-mutating post-adaptation verifier rejects disallowed paths without mutating disk or .git/index.
     const brief = buildModAdaptationBrief("t3", conflictWithLocal.resolution, [
       { id: "clashes-local", patch: conflictLocalPatch },
     ]);
     expect(brief.prompt).toContain("INCOMPATIBLE:");
     expect(brief.prompt).toContain("BEGIN_UNTRUSTED_DATA");
 
-    // Simulate an agent trying to smuggle a file outside apps/web/src.
+    // Simulate an agent trying to smuggle a file outside apps/web/src in a candidate directory.
+    const indexBefore = git(repo.dir, ["write-tree"]).trim();
     await NodeFSP.mkdir(NodePath.join(repo.dir, "apps/server/src"), { recursive: true });
     await NodeFSP.writeFile(NodePath.join(repo.dir, "apps/server/src/bad.ts"), "export {};\n");
     const blocked = await verifyAdaptedWorkspace({
@@ -560,14 +561,13 @@ it("Scenario 4 (Local edits): composes non-overlapping shared mod with local edi
     if (blocked.ok) throw new Error("expected fail-closed on disallowed path");
     expect(blocked.reason).toBe("disallowed-path");
     expect(blocked.preservedState).toBe(true);
-    await expect(
-      NodeFSP.access(NodePath.join(repo.dir, "apps/server/src/bad.ts")),
-    ).rejects.toThrow();
-    const restoredContent = await NodeFSP.readFile(
+    // Verifier is strictly non-mutating: caller owns candidate disposal and real index stays unchanged.
+    expect(git(repo.dir, ["write-tree"]).trim()).toBe(indexBefore);
+    const panelContent = await NodeFSP.readFile(
       NodePath.join(repo.dir, "apps/web/src/components/Panel.tsx"),
       "utf8",
     );
-    expect(restoredContent).toContain("export const userLocal = 'my-custom-value';");
+    expect(panelContent).toContain("export const userLocal = 'my-custom-value';");
   } finally {
     await repo.cleanup();
   }
@@ -717,6 +717,101 @@ it("composes multiple mods + upstream rename + local edits in one transaction an
     expect(combined.patch).toContain("export const gamma = 30;");
     expect(combined.patch).toContain("export const localFlag = 'custom';");
   } finally {
+    await repo.cleanup();
+  }
+});
+
+it("verifyAdaptedWorkspace never deletes private-index saved mod files or unrelated untracked files on rejection", async () => {
+  const repo = await createRepo({
+    "apps/web/src/Original.ts": 'export const label = "baseline";\n',
+  });
+  const privateIndexDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mod-priv-idx-"));
+  try {
+    const privateIndex = NodePath.join(privateIndexDir, "private-index");
+    const keptFile = NodePath.join(repo.dir, "apps/web/src/KeptMod.ts");
+    const unrelatedNote = NodePath.join(repo.dir, "Notes.txt");
+
+    // Record a new mod file in preservedTree via a private index (still untracked in real .git/index).
+    const runWithPrivateIndex = (args: readonly string[]) =>
+      NodeChildProcess.execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+        cwd: repo.dir,
+        encoding: "utf8",
+        env: {
+          PATH: ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", process.env.PATH]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_PAGER: "cat",
+          GIT_INDEX_FILE: privateIndex,
+        },
+      }).trim();
+
+    runWithPrivateIndex(["read-tree", repo.baseTree]);
+    await NodeFSP.writeFile(keptFile, "export const keep = 1;\n");
+    runWithPrivateIndex(["add", "apps/web/src"]);
+    const preservedTree = runWithPrivateIndex(["write-tree"]);
+    const userIndexBefore = git(repo.dir, ["write-tree"]).trim();
+
+    // Pre-existing unrelated file outside editable roots.
+    await NodeFSP.writeFile(unrelatedNote, "pre-existing, outside editable roots\n");
+
+    const rejectedDisallowed = await verifyAdaptedWorkspace({
+      cwd: repo.dir,
+      app: "t3",
+      baseTree: repo.baseTree,
+      preservedTree,
+      editableRoots: ["apps/web/src/"],
+    });
+    expect(rejectedDisallowed.ok).toBe(false);
+    if (rejectedDisallowed.ok) throw new Error("expected disallowed-path rejection");
+    expect(rejectedDisallowed.reason).toBe("disallowed-path");
+    expect(rejectedDisallowed.preservedState).toBe(true);
+    // Tracked file, private-index saved mod file, unrelated Notes.txt, and real .git/index are ALL intact.
+    expect(
+      await NodeFSP.readFile(NodePath.join(repo.dir, "apps/web/src/Original.ts"), "utf8"),
+    ).toContain("baseline");
+    expect(await NodeFSP.readFile(keptFile, "utf8")).toBe("export const keep = 1;\n");
+    expect(await NodeFSP.readFile(unrelatedNote, "utf8")).toBe(
+      "pre-existing, outside editable roots\n",
+    );
+    expect(git(repo.dir, ["write-tree"]).trim()).toBe(userIndexBefore);
+
+    // Also verify empty-adaptation and verification-failed paths leave private-index KeptMod.ts intact.
+    await NodeFSP.rm(unrelatedNote, { force: true });
+    const rejectedEmpty = await verifyAdaptedWorkspace({
+      cwd: repo.dir,
+      app: "t3",
+      baseTree: repo.baseTree,
+      preservedTree,
+      editableRoots: ["apps/web/src/"],
+    });
+    expect(rejectedEmpty.ok).toBe(false);
+    if (rejectedEmpty.ok) throw new Error("expected empty-adaptation rejection");
+    expect(rejectedEmpty.reason).toBe("empty-adaptation");
+    expect(await NodeFSP.readFile(keptFile, "utf8")).toBe("export const keep = 1;\n");
+    expect(git(repo.dir, ["write-tree"]).trim()).toBe(userIndexBefore);
+
+    await NodeFSP.writeFile(
+      NodePath.join(repo.dir, "apps/web/src/Original.ts"),
+      'export const label = "candidate";\n',
+    );
+    const rejectedVerify = await verifyAdaptedWorkspace({
+      cwd: repo.dir,
+      app: "t3",
+      baseTree: repo.baseTree,
+      preservedTree,
+      editableRoots: ["apps/web/src/"],
+      verify: async () => ({ ok: false, message: "behavioral check failed" }),
+    });
+    expect(rejectedVerify.ok).toBe(false);
+    if (rejectedVerify.ok) throw new Error("expected verification-failed rejection");
+    expect(rejectedVerify.reason).toBe("verification-failed");
+    expect(await NodeFSP.readFile(keptFile, "utf8")).toBe("export const keep = 1;\n");
+    expect(git(repo.dir, ["write-tree"]).trim()).toBe(userIndexBefore);
+  } finally {
+    await NodeFSP.rm(privateIndexDir, { recursive: true, force: true });
     await repo.cleanup();
   }
 });

@@ -1081,9 +1081,19 @@ export type VerifyAdaptedWorkspaceResult =
       readonly message: string;
     };
 
+function isWithinEditableRoots(filePath: string, editableRoots: readonly string[]): boolean {
+  if (editableRoots.length === 0) return true;
+  const normalized = filePath.replace(/\\/g, "/");
+  return editableRoots.some((root) => {
+    const clean = root.replace(/\\/g, "/").replace(/\/+$/, "");
+    return clean.length > 0 && (normalized === clean || normalized.startsWith(`${clean}/`));
+  });
+}
+
 /**
- * Fail-closed post-adaptation verifier: validates all touched paths and diff against the
- * app allowlist, runs optional checks, and restores `preservedTree` on any failure.
+ * Pure, non-mutating post-adaptation verifier: snapshots a caller-owned candidate workspace
+ * into a private temp index, validates all touched paths and diff against the app allowlist
+ * and editableRoots, and runs optional checks. Never modifies workspace files or `.git/index`.
  */
 export async function verifyAdaptedWorkspace(options: {
   readonly cwd: string;
@@ -1102,27 +1112,19 @@ export async function verifyAdaptedWorkspace(options: {
   const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-mod-verify-"));
   const privateIndex = NodePath.join(tmpDir, "verify.index");
 
-  const failClosed = async (
+  const reject = (
     reason: "disallowed-path" | "invalid-patch" | "empty-adaptation" | "verification-failed",
     message: string,
-  ): Promise<VerifyAdaptedWorkspaceResult> => {
-    // Restore exact preservedTree on disk so last working state is never corrupted.
-    await runChecked(git, ["read-tree", options.preservedTree], { gitIndex: privateIndex });
-    await runChecked(git, ["checkout-index", "--all", "--force"], { gitIndex: privateIndex });
-    // Remove any untracked files created outside preservedTree inside the repo.
-    await git(["clean", "-fd", "--quiet"]);
-    return {
-      ok: false,
-      preservedState: true,
-      preservedTree: options.preservedTree,
-      reason,
-      message,
-    };
-  };
+  ): VerifyAdaptedWorkspaceResult => ({
+    ok: false,
+    preservedState: true,
+    preservedTree: options.preservedTree,
+    reason,
+    message,
+  });
 
   try {
-    // Capture ALL changes in the entire workspace (including untracked files outside editableRoots)
-    // so an agent cannot smuggle edits outside the app's allowed paths.
+    // Snapshot candidate changes into a private temp index only; never mutate cwd or .git/index.
     await runChecked(git, ["read-tree", options.baseTree], { gitIndex: privateIndex });
     await runChecked(git, ["add", "--all", "--", "."], { gitIndex: privateIndex });
     const candidateTree = (
@@ -1130,7 +1132,7 @@ export async function verifyAdaptedWorkspace(options: {
     ).trim();
 
     if (candidateTree === options.preservedTree) {
-      return await failClosed(
+      return reject(
         "empty-adaptation",
         "Adaptation produced no changes relative to the last working edition.",
       );
@@ -1143,11 +1145,14 @@ export async function verifyAdaptedWorkspace(options: {
       candidateTree,
     );
     const allTouched = [...new Set([...touchedFromBase, ...touchedFromPreserved])];
-    const disallowed = allTouched.filter((f) => !isAllowedSourceModPath(options.app, f));
+    const disallowed = allTouched.filter(
+      (f) =>
+        !isAllowedSourceModPath(options.app, f) || !isWithinEditableRoots(f, options.editableRoots),
+    );
     if (disallowed.length > 0) {
-      return await failClosed(
+      return reject(
         "disallowed-path",
-        `Adaptation attempted to modify disallowed path(s): ${disallowed.join(", ")}. Restored last working edition.`,
+        `Adaptation attempted to modify disallowed path(s): ${disallowed.join(", ")}. Candidate rejected with no workspace mutations.`,
       );
     }
 
@@ -1162,16 +1167,16 @@ export async function verifyAdaptedWorkspace(options: {
     ]);
     const files = extractPatchFiles(options.app, patch);
     if (!files) {
-      return await failClosed(
+      return reject(
         "invalid-patch",
-        "Adapted workspace diff failed strict patch/allowlist validation. Restored last working edition.",
+        "Adapted workspace diff failed strict patch/allowlist validation. Candidate rejected with no workspace mutations.",
       );
     }
 
     if (options.verify) {
       const check = await options.verify({ tree: candidateTree, patch, files });
       if (!check.ok) {
-        return await failClosed("verification-failed", check.message);
+        return reject("verification-failed", check.message);
       }
     }
 
