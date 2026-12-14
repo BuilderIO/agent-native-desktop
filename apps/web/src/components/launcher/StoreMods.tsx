@@ -5,12 +5,13 @@ import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, InlineButton } from "../ui/button";
 import { ModAction } from "./ModListing";
-import { ModPreviewArt } from "../onboarding/ModPreviewArt";
+import { StoreModArt } from "./StoreModArt";
 import { modStatus, discoverMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { acquire, selectSourceMod, t3App, useLibrary } from "./library";
 import { hasT3, source } from "./sourceClient";
-import { T3ModCard } from "./T3ModCard";
+import { InboxPreview } from "./InboxPreview";
+import { modArtwork, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 export function SourceMods({ query }: { readonly query: string }) {
   const gt = useGT();
@@ -74,6 +75,14 @@ export function SourceMods({ query }: { readonly query: string }) {
           [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
         )
       : [];
+  // Only promote the reviewed patch when it is actually in the current results.
+  const inbox = results.find((mod) => modArtwork(mod) === "inbox");
+  const sidebar = results.find((mod) => modArtwork(mod) === "sidebar");
+  const listings = [
+    inbox,
+    sidebar,
+    ...results.filter((mod) => mod !== inbox && mod !== sidebar),
+  ].filter((mod) => mod !== undefined);
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
   const noMatches = !!query && !results.length && catalog !== "error" && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
@@ -113,14 +122,23 @@ export function SourceMods({ query }: { readonly query: string }) {
           disabled={!!busy || syncing}
           className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
         >
-          {results.map((mod) => (
-            <T3ModCard
-              key={mod.name + mod.patch}
-              mod={mod}
-              installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
-              onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
-            />
-          ))}
+          {listings.map((mod) =>
+            mod === inbox || mod === sidebar ? (
+              <InboxPreview
+                kind={mod === inbox ? "inbox" : "sidebar"}
+                key={mod.name + mod.patch}
+                installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
+                onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
+              />
+            ) : (
+              <T3ModCard
+                key={mod.name + mod.patch}
+                mod={mod}
+                installed={catalog?.installedPatches?.includes(mod.patch) ?? false}
+                onSelect={() => void acquire(t3App, "open").then(() => selectSourceMod(mod))}
+              />
+            ),
+          )}
         </fieldset>
       )}
       {catalog && catalog !== "error" && paged ? (
@@ -207,7 +225,14 @@ export function BuiltInMods({
       <div className="grid gap-5 @md:grid-cols-2 @3xl:grid-cols-3">
         {catalog.map((mod) => (
           <article key={mod.id} className="min-w-0 space-y-2">
-            <ModPreviewArt modId={mod.id} className="h-32 rounded-xl" />
+            <button
+              type="button"
+              onClick={() => setPreview(mod.id)}
+              className="block w-full rounded-xl"
+              aria-label={gt("View {name}", { name: m(mod.title) })}
+            >
+              <StoreModArt modId={mod.id} name={m(mod.title)} />
+            </button>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>

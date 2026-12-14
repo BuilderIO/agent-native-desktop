@@ -1,3 +1,4 @@
+import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
 import { useLayoutEffect, useRef, useState, useEffect } from "react";
 import { useGT } from "gt-react";
@@ -463,6 +464,7 @@ export function T3Editor({
                         {gt("Adapt with agent")}
                       </Button>
                     </div>
+                    <StoreHighlights id={art} />
                   </>
                 ) : review?.saved ? (
                   <>

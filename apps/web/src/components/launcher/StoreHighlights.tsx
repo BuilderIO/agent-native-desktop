@@ -1,0 +1,986 @@
+import { msg, useMessages } from "gt-react";
+
+const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = {
+  figcraft: [
+    [
+      msg("Interface design"),
+      msg("Arrange text, images and controls in frames for phones, tablets and desktops."),
+      msg("Use auto layout to keep spacing consistent when labels grow or screens change size."),
+      msg("Draw icons and illustrations with editable vector paths."),
+    ],
+    [
+      msg("Design systems"),
+      msg("Build reusable components for buttons, menus and entire sections of a screen."),
+      msg(
+        "Share styles and color variables across screens so a design change carries through the product.",
+      ),
+    ],
+    [
+      msg("Prototypes and handoff"),
+      msg(
+        "Connect screens with interactions and transitions to demonstrate how the product should feel.",
+      ),
+      msg(
+        "Add notes for developers and inspect sizes, spacing and component properties in Developer Mode.",
+      ),
+    ],
+  ],
+  photocraft: [
+    [
+      msg("Photo editing"),
+      msg("Crop and straighten a shot, adjust exposure and bring out detail in shadows."),
+      msg("Fine-tune colors across the whole photo or limit a correction to one area."),
+    ],
+    [
+      msg("Compositing and illustration"),
+      msg("Select a subject and use masks to blend it into a new background."),
+      msg(
+        "Combine photographs with brushwork, editable text and vector shapes on separate layers.",
+      ),
+    ],
+    [
+      msg("Layered Photoshop files"),
+      msg("Open, edit and save layered PSD documents to continue work started in Photoshop."),
+      msg(
+        "Keep text, masks and adjustments editable so you can revisit the design after sharing a finished image.",
+      ),
+    ],
+  ],
+  vectorcraft: [
+    [
+      msg("Drawing and typography"),
+      msg("Sketch curves with the pen tool and refine their shape by moving points and handles."),
+      msg("Combine text and custom lettering with artwork on the same canvas."),
+    ],
+    [
+      msg("Shape and color"),
+      msg("Cut, join and overlap shapes to build complex illustrations from simple pieces."),
+      msg("Add depth with gradients, blends and color meshes that you can adjust later."),
+    ],
+    [
+      msg("Reusable artwork"),
+      msg("Keep repeated elements as symbols and update their copies from one original."),
+      msg(
+        "Organize artwork in layers and use clipping masks to control which parts remain visible.",
+      ),
+    ],
+  ],
+  filmcraft: [
+    [
+      msg("Editing the story"),
+      msg("Choose the parts of each recording you want to use and arrange them in sequence."),
+      msg("Trim clips and close gaps while keeping the later shots together."),
+    ],
+    [
+      msg("Picture and titles"),
+      msg("Stack video tracks to show extra footage over a continuous interview or narration."),
+      msg("Match color across shots and add titles and subtitles to guide viewers."),
+    ],
+    [
+      msg("Sound and playback"),
+      msg("Balance dialogue, music and effects on separate audio tracks."),
+      msg("Preview the whole edit and adjust volume over time so speech stays clear."),
+    ],
+  ],
+  lightcraft: [
+    [
+      msg("Photo library"),
+      msg("Browse photos by folder and use ratings to narrow a shoot down to your favorites."),
+      msg("Gather images into collections for projects, clients or portfolios."),
+    ],
+    [
+      msg("RAW development"),
+      msg(
+        "Adjust exposure, white balance, contrast and detail using the information captured by the camera.",
+      ),
+      msg("Use masks to brighten a subject or bring back detail in a sky."),
+    ],
+    [
+      msg("Batch editing and export"),
+      msg("Apply a set of corrections to photos taken under similar lighting."),
+      msg(
+        "Compare your edits with earlier versions and export finished images for print or sharing.",
+      ),
+    ],
+  ],
+  pdfcraft: [
+    [
+      msg("Reading and navigation"),
+      msg("Search across a document for a phrase and jump directly to each match."),
+      msg("Use bookmarks to move between chapters or return to important pages."),
+    ],
+    [
+      msg("Review and annotation"),
+      msg("Highlight text and attach comments to the passages you want to discuss."),
+      msg("Follow replies in context as you work through a review."),
+    ],
+    [
+      msg("Page management"),
+      msg("Combine files, extract selected pages and drag sheets into a new order."),
+      msg("Rotate pages that were scanned sideways and add password protection before sharing."),
+    ],
+  ],
+  effectcraft: [
+    [
+      msg("Motion design"),
+      msg("Animate position, scale and opacity by setting key poses on a timeline."),
+      msg(
+        "Shape acceleration and timing with curves, or link motion to other properties with expressions.",
+      ),
+    ],
+    [
+      msg("Compositing"),
+      msg("Combine footage with graphics, text and effects in a single shot."),
+      msg("Nest compositions to reuse an animated title or sequence across a larger project."),
+    ],
+    [
+      msg("Cameras and output"),
+      msg("Arrange layers in 3D space and use cameras and lights to add depth."),
+      msg("Preview the animation and queue finished compositions for rendering."),
+    ],
+  ],
+  designcraft: [
+    [
+      msg("Page layout"),
+      msg("Set margins, columns and guides to build a consistent grid."),
+      msg("Place images and pull quotes in frames and wrap the surrounding text around them."),
+    ],
+    [
+      msg("Typography"),
+      msg("Define paragraph and character styles for headings, captions and body copy."),
+      msg("Align lines of text across columns and refine line breaks and hyphenation."),
+    ],
+    [
+      msg("Long documents"),
+      msg("Reuse page layouts, running headings and page numbers throughout a publication."),
+      msg("Review the complete layout and prepare the finished pages for print."),
+    ],
+  ],
+  wordcraft: [
+    [
+      msg("Writing and formatting"),
+      msg("Apply styles to headings, lists and paragraphs so the document stays consistent."),
+      msg("Arrange information in tables and check spelling as you revise."),
+    ],
+    [
+      msg("Research and structure"),
+      msg("Build a table of contents from headings and refresh it as sections move."),
+      msg("Add citations and footnotes to keep sources close to the text they support."),
+    ],
+    [
+      msg("Review and distribution"),
+      msg("Track edits and accept or reject changes before saving a Word document."),
+      msg("Use mail merge to personalize a letter for people on a mailing list."),
+    ],
+  ],
+  soundcraft: [
+    [
+      msg("Recording and arrangement"),
+      msg("Record takes on separate tracks and edit them as clips on a timeline."),
+      msg("Move, trim and layer clips to build a song or spoken recording."),
+    ],
+    [
+      msg("Writing music"),
+      msg("Compose melodies and chords as MIDI notes in a piano roll."),
+      msg("Adjust timing, note length and playing strength to shape the performance."),
+    ],
+    [
+      msg("Mixing"),
+      msg(
+        "Balance levels, add effects and route several instruments through a shared mixer channel.",
+      ),
+      msg("Automate changes over time and export a finished mix or separate stems."),
+    ],
+  ],
+  deckcraft: [
+    [
+      msg("Slide design"),
+      msg("Choose a theme and use slide layouts to position titles, text and images."),
+      msg("Customize the slide size and arrange objects on the canvas."),
+    ],
+    [
+      msg("Visual storytelling"),
+      msg("Turn numbers into charts or use tables for values people need to compare."),
+      msg("Add illustrations, photos and shapes to explain an idea visually."),
+    ],
+    [
+      msg("Presenting and sharing"),
+      msg("Rehearse transitions and present the deck full screen."),
+      msg("Open and save PowerPoint files to continue editing with people who use other tools."),
+    ],
+  ],
+  cadcraft: [
+    [
+      msg("Precision drafting"),
+      msg("Draw lines, arcs and shapes with drawing tools or the command line."),
+      msg("Snap to endpoints, intersections and centers to connect geometry accurately."),
+    ],
+    [
+      msg("Organized drawings"),
+      msg("Separate walls, fixtures and dimensions into layers you can show or hide."),
+      msg("Create reusable blocks for elements such as doors and fixtures repeated across a plan."),
+    ],
+    [
+      msg("Technical documentation"),
+      msg("Add measurements and hatching to communicate sizes and materials."),
+      msg(
+        "Prepare sheets for printing or exchange drawings with other CAD tools through DXF files.",
+      ),
+    ],
+  ],
+  gridcraft: [
+    [
+      msg("Tables and calculations"),
+      msg("Arrange records in rows and columns, then sort and filter the values you need."),
+      msg("Use formulas and cell references to calculate totals and compare scenarios."),
+    ],
+    [
+      msg("Data analysis"),
+      msg("Summarize a large table by category or date with a pivot table."),
+      msg("Apply formatting rules to flag unusually high or low values."),
+    ],
+    [
+      msg("Charts and reporting"),
+      msg("Create charts that update when the underlying numbers change."),
+      msg("Place small trend lines inside cells to compare patterns across many rows at a glance."),
+    ],
+  ],
+  texturecraft: [
+    [
+      msg("Painting in 3D"),
+      msg("Rotate a model as you paint and inspect the flat texture beside it."),
+      msg("Work in layers so you can change markings, dirt and finishes independently."),
+    ],
+    [
+      msg("Surface detail"),
+      msg("Control how metallic, rough or glossy different parts of the object appear."),
+      msg(
+        "Use masks and information from the model’s shape to put wear on edges and dirt in crevices.",
+      ),
+    ],
+    [
+      msg("Textures for games"),
+      msg("Transfer small details from a complex model to a simpler one through baking."),
+      msg("Reuse materials across objects and export texture maps for a game engine."),
+    ],
+  ],
+  materialcraft: [
+    [
+      msg("Visual material design"),
+      msg(
+        "Connect shapes, noise patterns and filters in a graph that shows how each part contributes.",
+      ),
+      msg("Use masks to mix surfaces and control where details appear."),
+    ],
+    [
+      msg("Interactive previews"),
+      msg("Compare a flat texture with the way it looks wrapped around a 3D object."),
+      msg(
+        "Check how light reflects from the surface and where a repeating pattern might show seams.",
+      ),
+    ],
+    [
+      msg("Reusable textures"),
+      msg("Adjust a few controls to create different versions of the same material."),
+      msg("Export color, roughness and surface detail maps for use in a 3D scene or game."),
+    ],
+  ],
+  solidcraft: [
+    [
+      msg("Measured sketches"),
+      msg("Draw profiles with lines, arcs and circles and specify their dimensions."),
+      msg("Keep edges parallel, holes centered and other relationships intact as you edit."),
+    ],
+    [
+      msg("Solid modeling"),
+      msg("Pull a flat outline into a solid or spin it around an axis to make a round part."),
+      msg(
+        "Cut openings, hollow out a body, round corners and repeat features such as mounting holes.",
+      ),
+    ],
+    [
+      msg("Design revisions"),
+      msg("Return to an earlier step in the feature history to revise the design."),
+      msg("Check how a change to the original sketch affects the finished part."),
+    ],
+  ],
+  notecraft: [
+    [
+      msg("Freeform notes"),
+      msg("Type wherever you want on a page and add handwriting or drawings around the text."),
+      msg("Bring in images to capture what you saw alongside what you wrote."),
+    ],
+    [
+      msg("Project notebooks"),
+      msg("Organize pages into sections for subjects, clients or ongoing projects."),
+      msg("Keep attachments and PDFs with the notes that explain why they matter."),
+    ],
+    [
+      msg("Local files"),
+      msg("Move or reorganize sections as the project grows."),
+      msg("Back up the notebook folder or use your preferred file sync service across devices."),
+    ],
+  ],
+  mailcraft: [
+    [
+      msg("Email and search"),
+      msg(
+        "Read related messages together and browse folders without opening a separate window for every email.",
+      ),
+      msg("Search across mailboxes by sender, date or attachment to find an earlier exchange."),
+    ],
+    [
+      msg("Inbox organization"),
+      msg("Use categories and flags to group conversations and mark work that needs a response."),
+      msg("Create rules to organize incoming messages by sender or subject."),
+    ],
+    [
+      msg("Calendar and tasks"),
+      msg("Switch to the calendar to check appointments while planning a reply."),
+      msg(
+        "Keep the people you contact and the tasks you need to follow up on alongside your mail.",
+      ),
+    ],
+  ],
+  artcraft: [
+    [
+      msg("Scene planning"),
+      msg("Combine visual references and cutouts on a two-dimensional canvas."),
+      msg("Arrange characters, props and cameras in a 3D scene to plan perspective and staging."),
+    ],
+    [
+      msg("Image and video generation"),
+      msg("Choose a generation model suited to the kind of shot you want to make."),
+      msg("Use the scene as a visual starting point and describe the style or action in words."),
+    ],
+    [
+      msg("Art direction"),
+      msg("Change the lighting or remove a background to reuse a subject in another scene."),
+      msg(
+        "Mask an area to revise one part of an image while preserving the rest of the composition.",
+      ),
+    ],
+  ],
+  "craft-launcher": [
+    [
+      msg("App discovery"),
+      msg("Browse the collection as a grid of app cards or compare releases in a sortable list."),
+      msg("See which tools are installed and which builds are available for your computer."),
+    ],
+    [
+      msg("Installation and updates"),
+      msg(
+        "Download a build for your operating system and processor and launch installed editors from the library.",
+      ),
+      msg("Check version numbers and update the apps you use from one window."),
+    ],
+    [
+      msg("Font library"),
+      msg("Browse typefaces from Google Fonts and Noto alongside the app collection."),
+      msg("Preview the appearance of a family before choosing fonts for your next project."),
+    ],
+  ],
+  anicraft: [
+    [
+      msg("Drawing and characters"),
+      msg("Create editable shapes and refine their outlines with points and curves."),
+      msg("Turn artwork into reusable symbols for characters, backgrounds and props."),
+    ],
+    [
+      msg("Frame-by-frame animation"),
+      msg("Place key drawings on a layered timeline to plan a scene."),
+      msg("See neighboring drawings through the current frame to judge spacing and movement."),
+    ],
+    [
+      msg("Motion and timing"),
+      msg("Animate changes in position and shape between keyframes."),
+      msg("Use curves to control the pace of a movement and guides to define the path it follows."),
+    ],
+  ],
+  fontcraft: [
+    [
+      msg("Font browsing"),
+      msg("Explore typefaces by family and see the weights and styles available for each one."),
+      msg("Preview your own text to judge how a headline or paragraph will look."),
+    ],
+    [
+      msg("Type comparison"),
+      msg("Place several families side by side at the same size."),
+      msg("Inspect individual characters and check whether a font covers the languages you need."),
+    ],
+    [
+      msg("Collections and search"),
+      msg("Group favorites into collections and tag fonts by project or purpose."),
+      msg(
+        "Filter the library by designer, format or writing system and review family and license details.",
+      ),
+    ],
+  ],
+  loopcraft: [
+    [
+      msg("Beat making"),
+      msg("Build drum patterns in the channel rack and hear them repeat as you edit."),
+      msg("Layer percussion, bass and synthesizers to find the sound of a section."),
+    ],
+    [
+      msg("Melody and harmony"),
+      msg("Draw notes and chords in the piano roll and adjust their timing and length."),
+      msg("Vary how strongly notes play to give a pattern accents and movement."),
+    ],
+    [
+      msg("Arrangement and mixing"),
+      msg("Place patterns on a playlist to build an intro, verses and a chorus."),
+      msg("Balance instrument levels and automate changes in the sound as the song develops."),
+    ],
+  ],
+  stencilcraft: [
+    [
+      msg("Vector design"),
+      msg("Draw shapes, combine paths and arrange lettering into a single design."),
+      msg("Mirror artwork or repeat a motif to make borders and patterns."),
+    ],
+    [
+      msg("Cut planning"),
+      msg("Add narrow bridges to hold enclosed areas in place, like the center of a letter O."),
+      msg("Inspect the design at cutting size to catch fragile connections."),
+    ],
+    [
+      msg("Production"),
+      msg("Account for the width of material removed by a cut."),
+      msg("Divide large designs into sections and prepare the finished paths for cutting."),
+    ],
+  ],
+  markmap: [
+    [
+      msg("From notes to map"),
+      msg("Write headings and nested lists to describe the structure of a subject."),
+      msg("Keep supporting text, links and code near the idea they explain."),
+    ],
+    [
+      msg("Exploration"),
+      msg(
+        "Collapse branches to see the overall structure and expand one topic to explore it in depth.",
+      ),
+      msg("Pan and zoom around larger maps during a study session or presentation."),
+    ],
+    [
+      msg("Presentation and sharing"),
+      msg("Choose how much of the map is expanded when a reader first opens it."),
+      msg("Share an interactive page and keep the Markdown as an editable source."),
+    ],
+  ],
+  opencut: [
+    [
+      msg("Video editing"),
+      msg("Arrange clips in the order you want viewers to see them."),
+      msg(
+        "Trim the beginning and end of each shot and adjust playback speed to change the pacing.",
+      ),
+    ],
+    [
+      msg("Layers and sound"),
+      msg("Place titles and graphics above footage so they appear at the right moment."),
+      msg("Add an audio track and line up music or narration with the picture."),
+    ],
+    [
+      msg("Playback and export"),
+      msg("Preview the whole sequence to check transitions between shots and the timing of text."),
+      msg("Export the finished edit as a video to share outside the editor."),
+    ],
+  ],
+  mermaid: [
+    [
+      msg("Diagram types"),
+      msg(
+        "Map a decision with a flowchart or show messages between services in a sequence diagram.",
+      ),
+      msg("Plan milestones and dependencies on a Gantt chart."),
+    ],
+    [
+      msg("Live editing"),
+      msg("Start from an example and edit the labels and connections alongside the preview."),
+      msg("Use syntax feedback to find a mistake and see the drawing update as you correct it."),
+    ],
+    [
+      msg("Sharing and documentation"),
+      msg("Export an SVG for a document or keep the diagram text alongside your code."),
+      msg(
+        "Share a view-only link for readers or an editable copy for someone building on your work.",
+      ),
+    ],
+  ],
+  squoosh: [
+    [
+      msg("Image optimization"),
+      msg("Resize the image to the dimensions you need and try different output formats."),
+      msg("Adjust quality and see the resulting file size change before you download."),
+    ],
+    [
+      msg("Visual comparison"),
+      msg("Drag a divider across the image to compare the same area before and after compression."),
+      msg("Zoom in to check fine details, sharp edges and text for visible artifacts."),
+    ],
+    [
+      msg("Local processing"),
+      msg("The browser processes the image on your device."),
+      msg("Download the version that gives you the right balance of quality and file size."),
+    ],
+  ],
+  plannotator: [
+    [
+      msg("Edit the plan"),
+      msg("Choose Edit to replace the sample text with your own Markdown."),
+      msg("Save your changes to review the updated plan."),
+    ],
+    [
+      msg("Comment in context"),
+      msg("Select a passage to attach a comment directly to it."),
+      msg("Flag an unclear requirement or suggest a change beside the step it affects."),
+    ],
+    [
+      msg("Collect feedback"),
+      msg("Choose Send to bring the review notes back to this tab."),
+      msg("Copy the feedback into a message or document to share it yourself."),
+    ],
+  ],
+  worldmonitor: [
+    [
+      msg("Interactive world map"),
+      msg("Zoom from a global view into a country or region you want to follow."),
+      msg("Choose layers to see events alongside weather, trade routes and infrastructure."),
+    ],
+    [
+      msg("News and context"),
+      msg("Read headlines from multiple sources and locate the places behind a story."),
+      msg("Compare developments in nearby regions without switching between separate maps."),
+    ],
+    [
+      msg("Public dashboard"),
+      msg("Open the live website in its own tab and choose the panels you want to see."),
+      msg("The tab starts fresh each time. Closing it clears your dashboard settings."),
+    ],
+  ],
+  jsoncrack: [
+    [
+      msg("Interactive diagrams"),
+      msg("Paste JSON, YAML, CSV or XML and explore a graph beside the original text."),
+      msg(
+        "Expand a branch to follow a value from its parent record through several levels of nesting.",
+      ),
+    ],
+    [
+      msg("Search and validation"),
+      msg("Use JSONPath to isolate the fields you need from a larger file."),
+      msg(
+        "Check the structure for formatting problems and convert data between supported formats.",
+      ),
+    ],
+    [
+      msg("Code and documentation"),
+      msg("Generate TypeScript types or a JSON Schema from a sample."),
+      msg("Export the graph as an image to include in a technical guide or design discussion."),
+    ],
+  ],
+  stackedit: [
+    [
+      msg("Writing and preview"),
+      msg("Use formatting controls or type Markdown directly to structure your document."),
+      msg("Scroll the draft and preview together to check how each section will look."),
+    ],
+    [
+      msg("Document organization"),
+      msg("Keep related documents together in a workspace and switch between drafts."),
+      msg("Connect Google Drive, Dropbox or GitHub to sync files with an existing collection."),
+    ],
+    [
+      msg("Publishing"),
+      msg("Check the finished layout and apply custom styles before publishing."),
+      msg("Share a document as Markdown or HTML, or publish to a connected blogging service."),
+    ],
+  ],
+  svgedit: [
+    [
+      msg("Vector drawing"),
+      msg("Build illustrations from lines, shapes and freehand paths."),
+      msg("Reshape a curve by moving individual points and their handles."),
+    ],
+    [
+      msg("Layout and styling"),
+      msg("Arrange shapes and text on the canvas and align related objects."),
+      msg("Change colors, outlines and fills without redrawing the artwork."),
+    ],
+    [
+      msg("Editable files"),
+      msg("Import existing artwork as a starting point for a new design."),
+      msg(
+        "Save an SVG you can use on a website, reopen for revisions or edit in another vector tool.",
+      ),
+    ],
+  ],
+  jspaint: [
+    [
+      msg("Drawing and color"),
+      msg(
+        "Sketch with a pencil or brush, spray color with the airbrush and fill large areas in one click.",
+      ),
+      msg("Add text, lines and geometric shapes to a drawing."),
+    ],
+    [
+      msg("Image editing"),
+      msg("Select part of an image to move or copy it, or resize and rotate the whole canvas."),
+      msg("Zoom in for individual pixels and erase areas to create transparency."),
+    ],
+    [
+      msg("Experimenting with edits"),
+      msg("Return to an earlier point in the undo history to try a different direction."),
+      msg("Keep alternate branches of the drawing available while you compare the results."),
+    ],
+  ],
+  graphviz: [
+    [
+      msg("Automatic layout"),
+      msg("Define the items in your diagram and the relationships between them."),
+      msg("Let the layout engine rearrange the graph as connections change."),
+    ],
+    [
+      msg("Live editing"),
+      msg("See the text and rendered diagram alongside each other."),
+      msg("Adjust labels and connections to make a complex system easier to follow."),
+    ],
+    [
+      msg("Sharing"),
+      msg("Open an existing definition from a shared link or a GitHub gist."),
+      msg(
+        "Hide the editing controls to present the diagram and return to the source for revisions.",
+      ),
+    ],
+  ],
+  excalidraw: [
+    [
+      msg("Sketch freely"),
+      msg("Mix freehand drawings, text, shapes and images on a canvas that grows with your ideas."),
+      msg("Move boxes around a flowchart and the arrows stay connected."),
+    ],
+    [
+      msg("Think together"),
+      msg("Invite others to draw on the same board in real time."),
+      msg(
+        "Group related sketches in frames so you can walk through a proposal one part at a time.",
+      ),
+    ],
+    [
+      msg("Reuse and share"),
+      msg("Save frequently used shapes and diagrams in a personal library."),
+      msg(
+        "Keep an editable drawing for later or export a PNG or SVG for a document or presentation.",
+      ),
+    ],
+  ],
+  t3: [
+    [
+      msg("Work with coding agents"),
+      msg("Ask an agent to explore a codebase, implement a feature or investigate a failing test."),
+      msg(
+        "Follow commands and file changes as they happen, and respond when the agent needs a decision.",
+      ),
+    ],
+    [
+      msg("Run tasks in parallel"),
+      msg("Keep each task in a separate thread, organized by project."),
+      msg(
+        "Give a thread its own Git worktree so you can try another approach without disturbing work in progress.",
+      ),
+    ],
+    [
+      msg("Review and ship"),
+      msg(
+        "Read the diff alongside the conversation to see how the implementation matches your request.",
+      ),
+      msg("Commit changes, push a branch and open a pull request from the workspace."),
+    ],
+  ],
+  blender: [
+    [
+      msg("3D modeling and materials"),
+      msg(
+        "Build objects from simple shapes or sculpt fine details as if you were working with clay.",
+      ),
+      msg("Paint surfaces and give them the qualities of materials like glass, metal or fabric."),
+    ],
+    [
+      msg("Animation and effects"),
+      msg("Give a character a skeleton so you can pose it and animate a performance."),
+      msg("Simulate motion such as a flag blowing in the wind or objects falling and colliding."),
+    ],
+    [
+      msg("Lighting and rendering"),
+      msg("Place cameras and lights to frame a shot and set the mood."),
+      msg(
+        "Render stills or animation, combine the results with live footage and edit the final sequence.",
+      ),
+    ],
+  ],
+  hyperframes: [
+    [
+      msg("Video and motion graphics"),
+      msg("Layer titles, images and animation over recorded footage."),
+      msg("Use web layouts and styling to make a video match an existing product or brand."),
+    ],
+    [
+      msg("Timeline editing"),
+      msg(
+        "Arrange scenes and audio on the same timeline and check the timing of captions and transitions.",
+      ),
+      msg("Scrub through a sequence or play it back to judge the pacing."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Open one local Studio project, edit it and preview the result."),
+      msg(
+        "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
+      ),
+    ],
+  ],
+  orca: [
+    [
+      msg("Parallel development"),
+      msg("Start independent workspaces backed by Git worktrees so edits stay separate."),
+      msg("Ask a coordinator agent to divide a larger change among workers."),
+    ],
+    [
+      msg("Local and remote work"),
+      msg("Work on your computer or connect to a remote machine where agents can keep running."),
+      msg("Switch between chat and terminal output to follow a task or investigate a failure."),
+    ],
+    [
+      msg("Code review"),
+      msg("Inspect the files and diff for each branch before combining the work."),
+      msg(
+        "Keep a pull request open for review while another workspace continues with the next task.",
+      ),
+    ],
+  ],
+  "mail-2": [
+    [
+      msg("Inbox triage"),
+      msg("Scan messages by priority and flag threads that need a closer look."),
+      msg("Move between conversations with keyboard shortcuts while you work through unread mail."),
+    ],
+    [
+      msg("Search and replies"),
+      msg("Find an earlier exchange by sender or subject."),
+      msg("Read the conversation in order and draft a reply with the previous messages in view."),
+    ],
+    [
+      msg("Follow-ups"),
+      msg("Set a reminder to revisit a conversation if you haven’t heard back."),
+      msg("Review outstanding threads together so a request doesn’t disappear under new mail."),
+    ],
+  ],
+  "calendar-2": [
+    [
+      msg("Schedule views"),
+      msg("Move between day, week and month views to plan at different scales."),
+      msg("Search for a meeting and check its time, details and guest list."),
+    ],
+    [
+      msg("Meeting planning"),
+      msg("Compare calendars to find a time that works for the people you’re inviting."),
+      msg("Change a single meeting or update the whole series when a regular commitment moves."),
+    ],
+    [
+      msg("Booking links"),
+      msg("Set the hours you want to make available for appointments."),
+      msg("Share a link so guests can choose a time without a long email exchange."),
+    ],
+  ],
+  "content-2": [
+    [
+      msg("Writing and collaboration"),
+      msg("Combine blocks of formatted text into a brief, guide or meeting note."),
+      msg("Share a page with teammates and keep comments alongside the content under review."),
+    ],
+    [
+      msg("Knowledge base"),
+      msg("Nest related pages under a common topic to build a browsable handbook."),
+      msg("Use favorites, recent pages and search to find information across the workspace."),
+    ],
+    [
+      msg("Project tracking"),
+      msg("Organize work in collections with a row for each item."),
+      msg("Track status and due dates, then check upcoming work from the home view."),
+    ],
+  ],
+  "slack-2": [
+    [
+      msg("Priority inbox"),
+      msg("See unread activity from channels, direct messages and threads together."),
+      msg(
+        "Review important conversations first and return to the other updates when you have time.",
+      ),
+    ],
+    [
+      msg("Channels and messages"),
+      msg("Follow shared discussions in channels or open a direct conversation with a teammate."),
+      msg("React to a message for a quick acknowledgment without adding another reply."),
+    ],
+    [
+      msg("Threaded discussions"),
+      msg("Open a thread beside the channel to see what prompted the exchange."),
+      msg("Read and respond to replies without losing your place in the main conversation."),
+    ],
+  ],
+  "merge-2": [
+    [
+      msg("Review queue"),
+      msg("Group pull requests by repository to focus on a single project."),
+      msg("Switch to priority grouping to see which reviews need attention first."),
+    ],
+    [
+      msg("Changes and discussion"),
+      msg("Browse changed files and compare the old and new code in a diff."),
+      msg("Jump from a comment to the lines it refers to and read the surrounding discussion."),
+    ],
+    [
+      msg("Merge readiness"),
+      msg("Check build and test results alongside the proposed change."),
+      msg(
+        "Review the latest conversation and outstanding feedback before deciding whether the change is ready.",
+      ),
+    ],
+  ],
+  clips: [
+    [
+      msg("Screen recording"),
+      msg("Capture your screen with a camera overlay so viewers can see you as you present."),
+      msg("Pause during interruptions and trim the beginning or end before sharing."),
+    ],
+    [
+      msg("Search and playback"),
+      msg("Use the generated summary and chapters to scan a longer recording."),
+      msg("Search the transcript for a phrase and jump straight to that point in the video."),
+    ],
+    [
+      msg("Sharing"),
+      msg("Choose who can open each recording and send a link to the people who need it."),
+      msg("Share a clip in Slack so teammates can see a preview in the conversation."),
+    ],
+  ],
+  design: [
+    [
+      msg("Prototype creation"),
+      msg("Describe a screen and the interactions you want to try."),
+      msg("Start from an existing page or image to guide the structure and visual style."),
+    ],
+    [
+      msg("Visual editing"),
+      msg("Adjust text, colors, layout and spacing while looking at the prototype."),
+      msg(
+        "Attach feedback directly to an element and save design preferences for consistent revisions.",
+      ),
+    ],
+    [
+      msg("Review and export"),
+      msg("Share a fixed view of the design as a PDF for review."),
+      msg("Export the working HTML or a ZIP of project files for development."),
+    ],
+  ],
+};
+const modFeatures: Readonly<Record<string, readonly string[]>> = {
+  inbox: [
+    msg("The badge counts questions and approvals across all your projects."),
+    msg("Dismiss hides a request. The chat keeps waiting for your answer."),
+  ],
+  sidebar: [
+    msg("Approval and Question labels tell you what each thread needs."),
+    msg("Dismiss a row to hide it, or choose Show to bring it back."),
+  ],
+  "mail-priority-inbox": [
+    msg("Threads in the same priority group stay together as you scan the list."),
+    msg("Changing the sort order leaves the messages in your inbox."),
+  ],
+  "mail-split-pane": [
+    msg("Keep your place in the list while you read a longer thread."),
+    msg("The reading pane adjusts to the space available in the window."),
+  ],
+  "mail-compose-dock": [
+    msg("Check the list behind your draft without closing the composer."),
+    msg("You choose when to send the message."),
+  ],
+  "slack-priority-feed": [
+    msg("Check the unread count beside each priority group."),
+    msg("Switch between conversations from the feed as you catch up."),
+  ],
+  "local-assistant-mentions": [
+    msg("The posted mention gives the assistant the surrounding discussion for context."),
+    msg("Review the suggested response before sharing it with the thread."),
+  ],
+  "calendar-focus-blocks": [
+    msg("Suggestions use your availability to find an uninterrupted stretch of time."),
+    msg("Adjust the time or close the editor to skip the suggestion."),
+  ],
+  "calendar-meeting-briefs": [
+    msg("Start with a specific meeting so the brief stays relevant."),
+    msg("The brief is private to you, even when other people are invited."),
+  ],
+  "meetings-to-tasks": [
+    msg("Start from a saved note so the proposals reflect what you recorded."),
+    msg("Review each follow-up before adding it to Tasks."),
+  ],
+  "tasks-meeting-follow-ups": [
+    msg("Check the wording of a suggested task before accepting it."),
+    msg("Reject an edit to leave the existing task unchanged."),
+  ],
+  rows: [
+    msg("Scan more threads at once while keeping your folder order."),
+    msg("Use the comparison below to check which details fit."),
+  ],
+  stay: [
+    msg("Follow progress through the status on each thread."),
+    msg("Pinned threads and project folders keep their usual order."),
+  ],
+  titles: [
+    msg("Project names appear when identical titles would otherwise look the same."),
+    msg("Existing thread titles are preserved."),
+  ],
+  corners: [
+    msg("Compare the shape of buttons and inputs in the preview."),
+    msg("The change applies wherever T3 uses its shared control radius."),
+  ],
+  scrollbar: [
+    msg("Try dragging the handle in a long conversation."),
+    msg("The width applies across views that use T3’s shared scrollbar style."),
+  ],
+};
+
+export function StoreHighlights({ id }: { id: string }) {
+  const m = useMessages();
+  const points = modFeatures[id];
+  if (points && Object.hasOwn(modFeatures, id)) {
+    return (
+      <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-foreground/85 marker:text-muted-foreground">
+        {points.map((point) => (
+          <li key={point}>{m(point)}</li>
+        ))}
+      </ul>
+    );
+  }
+  const features = appFeatures[id];
+  if (!features || !Object.hasOwn(appFeatures, id)) return null;
+  return (
+    <div className="@container mt-5">
+      <div className="grid gap-x-8 gap-y-5 @3xl:grid-cols-3">
+        {features.map(([heading, ...items]) => (
+          <div key={heading} className="row-span-2 grid grid-rows-subgrid gap-y-2 text-sm">
+            <h3 className="text-balance font-semibold leading-snug">{m(heading)}</h3>
+            <ul className="list-disc space-y-1.5 pl-4 leading-relaxed text-foreground/80 marker:text-muted-foreground">
+              {items.map((item) => (
+                <li key={item}>{m(item)}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

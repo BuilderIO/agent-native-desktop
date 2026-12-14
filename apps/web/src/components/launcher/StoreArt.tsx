@@ -2,18 +2,35 @@ import { hasOpenAppIcon, OpenAppIcon } from "./openAppIcons";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { BoxesIcon } from "lucide-react";
+import { BoxesIcon, PanelsTopLeftIcon } from "lucide-react";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
-import markmapPreview from "./previews/markmap.png";
-import opencutPreview from "./previews/opencut.png";
-import photoArt from "./featured-photocraft.webp";
-import featuredArt from "./featured.svg";
+import { galleryImages, StoreGallery } from "./StoreGallery";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import gridArt from "./grid.svg";
 import guidesArt from "./guides.svg";
 import frameArt from "./frame.svg";
 import styles from "./launcher-art.module.css";
 
+// Publisher links are for discovery only. A catalog entry always takes precedence.
+export const publisherApps = [
+  {
+    id: "orca",
+    name: "Orca",
+    source: "https://github.com/stablyai/orca",
+    url: "",
+    website: "https://orca.dev/download",
+    get category() {
+      return m(msg("Developer tools"));
+    },
+    get summary() {
+      return m(msg("Work with agents in parallel worktrees."));
+    },
+  },
+];
+export const publisherLink = (app: ArtcraftApp) =>
+  publisherApps.find((entry) => entry === app)?.website;
 export function AppTile({
   app,
   small = false,
@@ -24,6 +41,7 @@ export function AppTile({
   if ("appId" in app) return <WorkspaceIcon entry={app} small={small} />;
   const image = artcraftIcons[app.id];
   if (!image && hasOpenAppIcon(app.id)) return <OpenAppIcon id={app.id} small={small} />;
+  const Icon = app.id === "orca" ? PanelsTopLeftIcon : BoxesIcon;
   return image ? (
     <img
       alt=""
@@ -34,33 +52,21 @@ export function AppTile({
     <span
       className={cn(
         "grid shrink-0 place-items-center text-white shadow-xs",
-        styles.editorIcon,
+        publisherLink(app) ? styles.orcaIcon : styles.editorIcon,
         small ? "size-[22px] rounded-md" : "size-11 rounded-xl",
       )}
     >
-      <BoxesIcon className={small ? "size-3" : "size-6"} />
+      <Icon className={small ? "size-3" : "size-[55%]"} />
     </span>
   );
 }
 
-const previews = new Map([
-  ["markmap", markmapPreview],
-  ["opencut", opencutPreview],
-]);
-
 export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
-  const src = previews.get(app.id);
-  return src ? <img alt="" src={src} className="w-full max-w-2xl rounded-xl border" /> : null;
+  return <StoreGallery id={app.id} name={app.name} />;
 }
 
-export function FeatureArt({ photo }: { readonly photo: boolean }) {
-  return (
-    <img
-      alt=""
-      src={photo ? photoArt : featuredArt}
-      className="absolute inset-0 size-full object-cover object-left"
-    />
-  );
+export function FeatureArt({ app }: { readonly app: ArtcraftApp }) {
+  return <img className={styles.screen} src={galleryImages(app.id)?.[0]} alt="" />;
 }
 
 export function ModArt({ id }: { readonly id: string }) {
