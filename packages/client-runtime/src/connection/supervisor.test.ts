@@ -745,6 +745,58 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("reconnects after repeated descriptor timeouts without focus or manual retry", () =>
+    Effect.gen(function* () {
+      const target = new PrimaryConnectionTarget({
+        ...TARGET,
+        httpBaseUrl: "http://127.0.0.1:3773",
+        wsBaseUrl: "ws://127.0.0.1:3773",
+      });
+      const available = yield* Ref.make(true);
+      const harness = yield* makeHarness({
+        prepare: () =>
+          Ref.get(available).pipe(
+            Effect.flatMap((ready) =>
+              ready
+                ? Effect.succeed(preparedFor(target))
+                : Effect.sleep("3 seconds").pipe(
+                    Effect.andThen(Effect.fail(transient("Descriptor timed out."))),
+                  ),
+            ),
+          ),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(
+        { ...TARGET_ENTRY, target },
+        { initiallyDesired: true },
+      ).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* TestClock.adjust("1 minute");
+      yield* Ref.set(available, false);
+      yield* harness.closeLatestSession();
+      yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      // A busy local server timed out on descriptor probes for over two minutes.
+      yield* TestClock.adjust("137542 millis");
+      expect(yield* Ref.get(harness.prepareCount)).toBeGreaterThan(15);
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+      yield* Ref.set(available, true);
+      // Allow an in-flight timeout and one retry delay without waking the app.
+      yield* TestClock.adjust("9 seconds");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        generation: 2,
+      });
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      // A server that stays down must eventually return to ordinary backoff.
+      yield* Ref.set(available, false);
+      yield* harness.closeLatestSession();
+      yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      yield* TestClock.adjust("4 minutes");
+      const waiting = yield* SubscriptionRef.get(supervisor.state);
+      expect(waiting.phase).toBe("backoff");
+      expect((waiting.retryAt ?? 0) - (yield* Clock.currentTimeMillis)).toBeGreaterThan(5000);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect(
     "does not reuse a live session's generation when its attempt defects after going live",
     () =>
