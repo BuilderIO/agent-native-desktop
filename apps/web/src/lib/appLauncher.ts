@@ -11,21 +11,44 @@ export const LauncherSideChatContext = createContext(false);
 const key = "agent-native:launcher-preview";
 const mode = Schema.Literals([0, 1]);
 
-export function readLauncherPreview() {
+function desktopStore() {
+  return (
+    globalThis as typeof globalThis & {
+      launcherPackages?: { ensure?: unknown; enabledByDefault?: boolean };
+    }
+  ).launcherPackages;
+}
+
+function launcherChoice() {
   try {
     const saved = globalThis.localStorage?.getItem(key);
-    if (saved === "1" || saved === "0") return saved === "1";
+    if (saved == null) return undefined;
+    return saved === "1";
   } catch {
-    // A blocked storage area still allows the build's default navigation.
+    // Match the preload when the desktop preference cannot be read.
+    return false;
   }
-  return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1";
+}
+
+export function readLauncherPreview() {
+  return (
+    launcherChoice() ??
+    (desktopStore()?.enabledByDefault === true ||
+      import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1")
+  );
+}
+
+// A default layout is not evidence that a fresh profile has completed setup.
+export function skipLauncherSetup() {
+  return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" || launcherChoice() === true;
+}
+
+export function useSkipLauncherSetup() {
+  return useSyncExternalStore(subscribe, skipLauncherSetup, skipLauncherSetup);
 }
 
 export function hasDesktopStore() {
-  return (
-    typeof (globalThis as typeof globalThis & { launcherPackages?: { ensure?: unknown } })
-      .launcherPackages?.ensure === "function"
-  );
+  return typeof desktopStore()?.ensure === "function";
 }
 
 export function finishStoreOnboarding() {
