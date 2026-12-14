@@ -21,6 +21,8 @@ vi.mock("~/confirmDialog", () => ({
 }));
 vi.mock("~/hooks/useTheme", () => ({
   useRenderedAppearance: () => "light",
+  getRenderedAppearance: () => "light",
+  subscribeRenderedAppearance: () => () => {},
 }));
 vi.mock("~/lib/appLauncher", async (original) => ({
   ...(await original<typeof import("~/lib/appLauncher")>()),
