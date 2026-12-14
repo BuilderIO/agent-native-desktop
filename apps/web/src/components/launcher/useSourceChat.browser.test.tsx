@@ -5,6 +5,8 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { EditorSourceMod } from "./EditorSourceMod";
+import { setEditor } from "./library";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
@@ -54,13 +56,24 @@ vi.mock(import("../../state/environments"), async (original) => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => fixtures.create }));
 
+vi.mock(import("./sourceClient"), async (original) => ({
+  ...(await original()),
+  source: async ({ action }) =>
+    action === "editorPrepare" ? { workspace: "/work/managed/figcraft" } : { patch: "" },
+}));
+
 function OpenSource() {
   const open = useSourceChat();
   return (
     <>
-      <button onClick={() => void open("/work/managed/figcraft", "Make the tabs compact")}>
-        Open source
-      </button>
+      <aside data-style-controls="figcraft" />
+      <EditorSourceMod
+        appId="figcraft"
+        name="FigCraft"
+        version="0.20.0"
+        visible
+        onEditionChange={vi.fn()}
+      />
       <button onClick={() => void open("/work/managed/figcraft", "")}>Blank chat</button>
       <button onClick={() => void open("/work/slow", "").catch(stale)}>Slow workspace</button>
       <button onClick={() => void open("/work/second", "").then(chosen)}>Second workspace</button>
@@ -78,9 +91,10 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
       <OpenSource />
     </GTProvider>,
   );
-  const open = screen.getByRole("button", { name: "Open source" });
+  const open = screen.getByRole("button", { name: "Classic tools" });
   const store = useComposerDraftStore.getState();
   using cleanup = new DisposableStack();
+  cleanup.defer(() => setEditor(null));
   await open.click();
   await vi.waitFor(() =>
     expect(fixtures.create).toHaveBeenCalledExactlyOnceWith({
@@ -109,7 +123,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   const first = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(first));
   expect(store.getComposerDraft(first)).toMatchObject({
-    prompt: "Make the tabs compact",
+    prompt: expect.stringContaining("labeled toolbar"),
     runtimeMode: "approval-required",
   });
   expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
@@ -120,13 +134,13 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(next));
   expect(fixtures.create).toHaveBeenCalledTimes(1);
   expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
-  expect(store.getComposerDraft(next)?.prompt).toBe("Make the tabs compact");
+  expect(store.getComposerDraft(next)?.prompt).toContain("labeled toolbar");
   await screen.getByRole("button", { name: "Blank chat" }).click();
   await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
   const blank = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
-  expect(store.getComposerDraft(next)?.prompt).toBe("Make the tabs compact");
+  expect(store.getComposerDraft(next)?.prompt).toContain("labeled toolbar");
 });
 
 it("keeps the newest project when workspace creation finishes out of order", async () => {

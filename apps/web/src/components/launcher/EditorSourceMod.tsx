@@ -16,6 +16,7 @@ import { ModCode } from "./T3ModCard";
 import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
 import { source, type SourceStatus } from "./sourceClient";
+import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
 
 type Props = {
@@ -225,7 +226,7 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
     updateSession(appId, { busy: "", busyKind: null, busyStartedAt: null });
   }
 
-  function edit() {
+  function edit(prompt = "") {
     void run(
       gt("Preparing {name} source…", { name }),
       "prepare",
@@ -238,7 +239,18 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
           });
           return;
         }
-        await chat(reply.workspace, "");
+        if (prompt) {
+          const current = await source({ action: "editorReview", id: appId });
+          if (setupInterrupted(current)) return;
+          if (current.patch) {
+            updateSession(appId, {
+              reviewPatch: current.patch,
+              status: { ...readSession(appId).status, prepared: true },
+            });
+            return;
+          }
+        }
+        await chat(reply.workspace, prompt);
         updateSession(appId, {
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
@@ -443,6 +455,13 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
       ) : null}
 
       <fieldset disabled={isRunningBuild} className="min-w-0 space-y-2.5 disabled:opacity-60">
+        {status &&
+        !status.updatePending &&
+        !status.previewing &&
+        !reviewPatch &&
+        !isRunningBuild ? (
+          <SourceModIdeas appId={appId} onChoose={({ instructions }) => edit(instructions)} />
+        ) : null}
         {status?.updatePending && !status.previewing ? (
           <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">
@@ -475,7 +494,7 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
               </Button>
             </div>
             {error ? (
-              <Button size="compact" variant="outline" className="w-full" onClick={edit}>
+              <Button size="compact" variant="outline" className="w-full" onClick={() => edit()}>
                 <MessageSquareIcon />
                 {gt("Edit with agent")}
               </Button>
@@ -505,13 +524,13 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
             </div>
           </div>
         ) : !working ? (
-          <Button className="w-full" variant="outline" onClick={edit}>
+          <Button className="w-full" variant="outline" onClick={() => edit()}>
             <PlusIcon />
             {gt("Make your own mod")}
           </Button>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="compact" variant="outline" onClick={edit}>
+            <Button size="compact" variant="outline" onClick={() => edit()}>
               <MessageSquareIcon />
               {gt("Edit with agent")}
             </Button>
