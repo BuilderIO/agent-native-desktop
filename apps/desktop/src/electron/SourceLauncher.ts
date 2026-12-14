@@ -1,9 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { readModProposal } from "./ModProposals.ts";
+import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
@@ -145,6 +149,9 @@ function resolveBundledEditorDir(
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
+  repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
+  slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   ids: Schema.optional(
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
@@ -169,6 +176,17 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "modProposal",
+    "modSubmit",
+    "modDirectory",
+    "modDownload",
+    "githubImport",
+    "githubStatus",
+    "githubUpdate",
+    "communityList",
+    "communityPreview",
+    "communityPublish",
+    "communityGenerate",
     "localImport",
     "styleStatus",
     "styleDraftDigest",
@@ -291,8 +309,17 @@ export function createSourceLauncher(
     await shell.openExternal(url);
   },
   ensurePackage?: (id: string) => Promise<{ version: string }>,
+  transport?: CommunityTransport,
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const github = createGitHubApps(NodePath.join(root, "projects"), apps);
+  const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
+  const community = createCommunityApps(apps, github, transport ? { transport } : {});
+  const check = () => void github.checkUpdates().catch(() => {});
+  // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
+  const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
+  appUpdates.unref();
+  check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -549,6 +576,9 @@ export function createSourceLauncher(
   async function handle(
     {
       action,
+      repo,
+      revision,
+      slug,
       ids,
       rect,
       theme,
@@ -717,6 +747,61 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "modDirectory")
+      return {
+        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+      };
+    if (action === "modDownload") {
+      const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
+      if (!entry || !owner || owner.isDestroyed())
+        throw new Error("Refresh the Mod Store before downloading.");
+      return { downloaded: await editorFiles.exportFile(entry.mod.app, entry.mod) };
+    }
+    if (action === "modProposal" || action === "modSubmit") {
+      if (!id || !expectedWorkspace || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
+        throw new Error("Open the app's source chat.");
+      if (id === "t3") await editions.diff(expectedWorkspace);
+      else await editorEditions.diff(id, expectedWorkspace);
+      const pin = id === "t3" ? base : editorSourceById(id)?.revision;
+      if (!pin) throw new Error("Open a supported version.");
+      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
+      if (action === "modProposal")
+        return {
+          modDraft: proposal,
+          proposalDigest: proposalHash(proposal),
+          receipt: await modReview.status(proposal),
+        };
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Review the mod before submitting.");
+      return { receipt: await modReview.submit(proposal, reviewedDigest) };
+    }
+    if (action === "communityList") return { listings: await community.list() };
+    if (action === "githubImport") {
+      if (!repo) throw new Error("Choose a GitHub repository.");
+      return github.importRepo(repo, revision);
+    }
+    if (action === "githubUpdate" || action === "githubStatus" || action.startsWith("community")) {
+      if (!id) throw new Error("Choose a saved app.");
+      if (action === "githubStatus") return { github: await github.metadata(id) };
+      if (action === "githubUpdate") return github.prepareUpdate(id);
+      await apps.open(id);
+      if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      if (action === "communityPreview") {
+        await checkListing(await apps.workspace(id));
+        return { listing: await community.preview(id) };
+      }
+      if (action === "communityPublish") {
+        if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
+        return { submission: await community.publish(id, slug) };
+      }
+      if (action === "communityGenerate")
+        return {
+          workspace: await apps.workspace(id),
+          prompt:
+            "Prepare Store assets for this app locally. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
+        };
+    }
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
     if (action === "localImport") {
@@ -739,9 +824,11 @@ export function createSourceLauncher(
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
           await apps.save(id, reviewedUrl);
+          await github.keepUpdate(id);
           break;
         case "localDiscard":
           await apps.discard(id);
+          await github.cancelUpdate(id);
           break;
         case "localRollback":
           await apps.rollback(id);
@@ -793,7 +880,16 @@ export function createSourceLauncher(
         id === "t3"
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
-      return { draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "" };
+      const hasProposal = await NodeFS.promises
+        .lstat(NodePath.join(expectedWorkspace, ".git", "agent-native", "proposal", "mod.json"))
+        .then(
+          (info) => info.isFile(),
+          () => false,
+        );
+      return {
+        draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
+        ...(hasProposal ? { hasProposal: true } : {}),
+      };
     }
     if (action.startsWith("editor")) {
       if (!id || !editorEditions.supported(id))
@@ -1187,6 +1283,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      clearInterval(appUpdates);
       installer.close();
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>

@@ -1,3 +1,4 @@
+import type { CommunityTransport } from "../../electron/CommunityApps.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as Effect from "effect/Effect";
@@ -50,6 +51,7 @@ export interface InstalledLauncherPackages {
 export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")(function* (
   directory: string,
   origin: string,
+  transport?: CommunityTransport,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition:
@@ -204,6 +206,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       t3Supported,
       undefined,
       (id) => packages.ensure(id, "manual"),
+      transport,
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;

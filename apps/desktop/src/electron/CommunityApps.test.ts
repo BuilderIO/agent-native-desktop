@@ -1,0 +1,254 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise publishing against real, disposable user workspaces with fake gh and Dispatch.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it } from "vite-plus/test";
+import {
+  communityCaps,
+  createCommunityApps,
+  type CommandRunner,
+  type CommunityRequest,
+} from "./CommunityApps.ts";
+import { createLocalApps } from "./LocalApps.ts";
+
+const join = NodePath.join;
+const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "community apps "));
+const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const image = (size = 32) => Buffer.concat([signature, Buffer.alloc(size, 7)]);
+const revision = "a".repeat(40);
+
+async function setup(root: string, files: Record<string, string | Buffer> = {}) {
+  const apps = createLocalApps(join(root, "projects"), "t3code-dev://app");
+  const { id, workspace } = await apps.create();
+  await NodeFSP.writeFile(join(workspace, "app.json"), '{"name":"Planner"}');
+  await NodeFSP.writeFile(join(workspace, "public/index.html"), "<h1>planner</h1>");
+  const root$ = {
+    "listing.json": JSON.stringify({ name: "Planner", description: "Plan the week." }),
+    "app.yaml": "recipe: plan\n",
+    "icon.png": image(),
+    "tile-1.png": image(),
+    "tile-2.png": image(),
+    ...files,
+  };
+  for (const [name, value] of Object.entries(root$))
+    await NodeFSP.writeFile(join(workspace, name), value);
+  await apps.save(id, await apps.preview(id));
+  return { apps, id, workspace };
+}
+
+async function tree(folder: string, prefix = ""): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await NodeFSP.readdir(join(folder, prefix), { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const path = join(prefix, entry.name);
+    if (entry.isDirectory()) found.push(...(await tree(folder, path)));
+    else found.push(path);
+  }
+  return found.sort();
+}
+
+function fakes(options: { failPush?: number; failPost?: number } = {}) {
+  const calls: string[] = [];
+  const pushed: string[][] = [];
+  const requests: CommunityRequest[] = [];
+  let pushFailures = options.failPush ?? 0;
+  let postFailures = options.failPost ?? 0;
+  const run: CommandRunner = async (file, args, cwd) => {
+    const line = `${file} ${args.join(" ")}`;
+    calls.push(line);
+    if (file === "git" && args[0] === "add") pushed.push(await tree(cwd));
+    if (args.includes("push") && pushFailures-- > 0) throw new Error("network");
+    if (args.includes("create")) return "https://github.com/steve/planner\n";
+    if (args.includes("view")) return "false\n";
+    if (args[0] === "rev-parse") return `${revision}\n`;
+    return "";
+  };
+  const transport = async (request: CommunityRequest) => {
+    requests.push(request);
+    if (request.method === "POST" && postFailures-- > 0) return { status: 503, json: {} };
+    return request.method === "POST"
+      ? { status: 200, json: { status: "pending" } }
+      : { status: 200, json: { apps: [] } };
+  };
+  return { calls, pushed, requests, run, transport };
+}
+
+const noGitHub = { metadata: async () => undefined };
+
+it("previews the agent's listing and refuses private repos, oversize, non-PNG and secret content", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const community = createCommunityApps(apps, noGitHub, fakes());
+  expect(await community.preview(id)).toMatchObject({
+    name: "Planner",
+    description: "Plan the week.",
+    recipe: "recipe: plan\n",
+    icon: expect.stringMatching(/^data:image\/png;base64,/),
+  });
+
+  const edit = (name: string, value: string | Buffer) =>
+    NodeFSP.writeFile(join(workspace, name), value);
+  await edit("tile-2.png", image(communityCaps.imageBytes));
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "too-large" });
+  await edit("tile-2.png", image());
+  await edit("icon.png", "not a png");
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "invalid" });
+  await edit("icon.png", image());
+  await edit("app.yaml", "x".repeat(communityCaps.recipeBytes + 1));
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "too-large" });
+  await edit("app.yaml", "token: ghp_" + "a".repeat(36));
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "private-content" });
+  await edit("app.yaml", "ok");
+  await edit("listing.json", JSON.stringify({ name: "n".repeat(81), description: "d" }));
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "too-large" });
+  await edit("listing.json", JSON.stringify({ name: "n", description: "d".repeat(501) }));
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "too-large" });
+
+  const priv = createCommunityApps(
+    apps,
+    { metadata: async () => ({ repo: "a/b", revision, isPrivate: true }) },
+    fakes(),
+  );
+  await expect(priv.preview(id)).rejects.toMatchObject({ code: "private" });
+});
+
+it("pushes only the saved snapshot and listing files, never the working tree", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  await NodeFSP.writeFile(join(workspace, "public/index.html"), "<h1>unsaved edit</h1>");
+  await NodeFSP.writeFile(join(workspace, "secret.txt"), "never");
+  const fake = fakes();
+  const community = createCommunityApps(apps, noGitHub, fake);
+  await community.preview(id);
+  expect(await community.publish(id, "planner")).toEqual({
+    repo: "steve/planner",
+    status: "pending",
+  });
+  expect(fake.pushed).toEqual([
+    [
+      "app.json",
+      "app.yaml",
+      "icon.png",
+      "listing.json",
+      "public/index.html",
+      "tile-1.png",
+      "tile-2.png",
+    ],
+  ]);
+  expect(fake.calls).toContain("gh repo create planner --public");
+  const post = fake.requests.find((request) => request.method === "POST");
+  expect(post).toMatchObject({
+    path: "/_agent-native/community-apps",
+    headers: { "X-Agent-Native-CSRF": "1" },
+    body: { repo: "steve/planner", revision, name: "Planner" },
+  });
+});
+
+it("links an imported public repo directly with no upstream push", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const fake = fakes();
+  const community = createCommunityApps(
+    apps,
+    { metadata: async () => ({ repo: "owner/imported", revision, isPrivate: false }) },
+    fake,
+  );
+  await community.preview(id);
+  expect(await community.publish(id)).toEqual({ repo: "owner/imported", status: "pending" });
+  expect(fake.calls).toEqual([]);
+  expect(fake.requests[0]).toMatchObject({ body: { repo: "owner/imported", revision } });
+});
+
+it("retries a failed push and a failed submission without recreating or rebuilding", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const fake = fakes({ failPush: 1, failPost: 1 });
+  const community = createCommunityApps(apps, noGitHub, fake);
+  await community.preview(id);
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({ code: "github" });
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({ code: "unavailable" });
+  await NodeFSP.writeFile(join(workspace, "tile-1.png"), image(64));
+  await expect(community.publish(id, "planner")).resolves.toEqual({
+    repo: "steve/planner",
+    status: "pending",
+  });
+  expect(fake.calls.filter((call) => call === "gh repo create planner --public")).toHaveLength(1);
+  expect(fake.calls.filter((call) => call.includes(" push "))).toHaveLength(2);
+  expect(fake.requests.filter((request) => request.method === "POST")).toHaveLength(2);
+});
+
+it("never substitutes a previous upload after a different listing was previewed", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const fake = fakes({ failPost: 1 });
+  const community = createCommunityApps(apps, noGitHub, fake);
+  await community.preview(id);
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({ code: "unavailable" });
+  await NodeFSP.writeFile(join(workspace, "tile-1.png"), image(64));
+  await community.preview(id);
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({ code: "changed" });
+  expect(fake.requests.filter((request) => request.method === "POST")).toHaveLength(1);
+});
+
+it("requires the approved preview and refuses a changed workspace or unsaved app", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const fake = fakes();
+  const community = createCommunityApps(apps, noGitHub, fake);
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({
+    code: "preview-required",
+  });
+  await community.preview(id);
+  await NodeFSP.writeFile(
+    join(workspace, "listing.json"),
+    JSON.stringify({ name: "Other", description: "Changed." }),
+  );
+  await expect(community.publish(id, "planner")).rejects.toMatchObject({ code: "changed" });
+  expect(fake.calls).toEqual([]);
+
+  const draft = createLocalApps(join(root.path, "other"), "t3code-dev://app");
+  const created = await draft.create();
+  for (const [name, value] of Object.entries({
+    "app.json": '{"name":"D"}',
+    "listing.json": JSON.stringify({ name: "D", description: "D" }),
+    "app.yaml": "a",
+    "icon.png": image(),
+    "tile-1.png": image(),
+    "tile-2.png": image(),
+  }))
+    await NodeFSP.writeFile(join(created.workspace, name), value);
+  const unsaved = createCommunityApps(draft, noGitHub, fake);
+  await unsaved.preview(created.id);
+  await expect(unsaved.publish(created.id, "d")).rejects.toThrow("Save this app");
+  expect(fake.calls).toEqual([]);
+});
+
+it("lists public apps and drops malformed or oversize entries", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const url = `data:image/png;base64,${image().toString("base64")}`;
+  const good = {
+    id: "1",
+    repo: "o/r",
+    revision,
+    stars: 3,
+    name: "N",
+    description: "D",
+    icon: url,
+    tiles: [url, url],
+    recipe: "r",
+  };
+  const transport = async () => ({
+    status: 200,
+    json: {
+      apps: [
+        good,
+        { ...good, repo: "../x" },
+        { ...good, icon: "data:image/png;base64,!" },
+        { ...good, recipe: "x".repeat(16385) },
+      ],
+    },
+  });
+  const community = createCommunityApps(apps, noGitHub, { transport });
+  expect(await community.list()).toEqual([good]);
+});

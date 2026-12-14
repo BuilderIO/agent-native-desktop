@@ -211,6 +211,7 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
       source.mock.calls.every(
         ([request]) =>
           request.action === "localList" ||
+          request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
           (request.action === "editorStatus" && request.id === "excalidraw"),

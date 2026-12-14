@@ -96,6 +96,17 @@ type Request = {
     | "localRollback"
     | "localRemove"
     | "localExport"
+    | "modProposal"
+    | "modSubmit"
+    | "modDirectory"
+    | "modDownload"
+    | "githubImport"
+    | "githubStatus"
+    | "githubUpdate"
+    | "communityList"
+    | "communityPreview"
+    | "communityPublish"
+    | "communityGenerate"
     | "localImport"
     | "styleStatus"
     | "styleDraftDigest"
@@ -156,6 +167,8 @@ type Request = {
   reviewedUrl?: string;
   id?: string;
   version?: string;
+  repo?: string;
+  slug?: string;
   revision?: string;
   editionId?: string;
   enabled?: boolean;
@@ -167,7 +180,53 @@ type Request = {
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
+export type AppListing = {
+  name: string;
+  description: string;
+  icon: string;
+  tiles: [string, string];
+  recipe: string;
+  repo?: string;
+  revision?: string;
+};
+export type CommunityListing = AppListing & {
+  id: string;
+  repo: string;
+  revision: string;
+  stars: number;
+};
+export type ProposedMod = {
+  mod: SourceMod;
+  listing: {
+    title: string;
+    summary: string;
+    tags: string[];
+    screenshots: string[];
+    extras: Record<string, string>;
+  };
+};
+export type ReviewReceipt = {
+  id: string;
+  status: "pending" | "approved" | "rejected" | "blocked";
+  reason?: string;
+};
 type Reply = Partial<SourceStatus> & {
+  hasProposal?: boolean;
+  modDraft?: ProposedMod;
+  proposalDigest?: string;
+  receipt?: ReviewReceipt;
+  publicMods?: (ProposedMod & { digest: string })[];
+  downloaded?: boolean;
+  github?: {
+    repo: string;
+    revision: string;
+    isPrivate: boolean;
+    update?: string;
+    pending?: string;
+  };
+  listings?: CommunityListing[];
+  listing?: AppListing;
+  submission?: { repo: string; status: "pending" };
   prompt?: string;
   staged?: boolean;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;

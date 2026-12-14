@@ -1,8 +1,10 @@
+import { ReviewMod } from "./CommunityMods";
+import { source } from "./sourceClient";
 import { useGT } from "gt-react";
 import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLibrary } from "./library";
-import { readSourceDigest, sourceBaseline } from "./sourceTurn";
+import { sourceBaseline } from "./sourceTurn";
 
 type Props = {
   workspace: string;
@@ -34,13 +36,22 @@ export function SourceTurnStatus(props: Props) {
 
 function SourceResult({ id, workspace, messageId, failed }: Props & { id: string }) {
   const gt = useGT();
+  const [proposal, showProposal] = useState(false);
   const [after, setAfter] = useState<string | null>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
-    void readSourceDigest(id, workspace).then((digest) => {
-      if (current) setAfter(digest);
-    });
+    void source({ action: "sourceDraft", id, workspace }).then(
+      (result) => {
+        if (current) {
+          setAfter(result.draftDigest ?? null);
+          showProposal(!!result.hasProposal);
+        }
+      },
+      () => {
+        if (current) setAfter(null);
+      },
+    );
     return () => {
       current = false;
     };
@@ -68,6 +79,7 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
       <span>
         {failed && <strong>{gt("Turn failed.")} </strong>}
         {label}
+        {proposal && <ReviewMod id={id} workspace={workspace} />}
       </span>
     </div>
   );

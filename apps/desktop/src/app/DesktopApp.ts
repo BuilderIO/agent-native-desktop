@@ -1,3 +1,4 @@
+import { communityTransport } from "../electron/CommunityTransport.ts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -200,6 +201,7 @@ const startLocalBackend = Effect.gen(function* () {
     ? yield* installLauncherPackages(
         environment.path.join(environment.stateDir, "launcher-packages"),
         ElectronProtocol.getDesktopOrigin(environment.isDevelopment),
+        yield* communityTransport(environment.path.join(environment.stateDir, "environment-id")),
       )
     : undefined;
   const servePackage = launcherInstall?.serve;

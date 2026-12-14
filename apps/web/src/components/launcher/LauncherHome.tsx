@@ -1,3 +1,5 @@
+import { CommunityMods } from "./CommunityMods";
+import { GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -854,6 +856,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {gt("Import app")}
                   </Button>
                 ) : null}
+                {hasSource && page === "store" ? <GitHubImport /> : null}
                 {page !== "updates" ? (
                   <div className="w-52 max-w-full">
                     <Input
@@ -931,6 +934,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               )}
             </div>
           ) : null}
+          {hasSource && !detail && page === "store" && query ? (
+            <CommunityApps query={query} sort={sort} />
+          ) : null}
           {detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
@@ -943,7 +949,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : page === "updates" ? (
             <Updates />
           ) : page === "mods" ? (
-            <StoreMods onManage={onOpenMods} query={query} />
+            <>
+              <StoreMods onManage={onOpenMods} query={query} />
+              {hasSource && <CommunityMods query={query} />}
+            </>
           ) : query ? (
             <>
               {list([...localApps, ...builtin, ...available, ...external, ...sourceOnly])}
@@ -1017,6 +1026,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   {list(otherApps)}
                 </section>
               ) : null}
+              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
               {builtin.length ? (
                 <section>
                   <Title>

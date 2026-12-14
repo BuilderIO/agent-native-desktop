@@ -1,3 +1,4 @@
+import { AppPublishing } from "./CommunityApps";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
@@ -228,6 +229,9 @@ export function LocalAppEditor({
           <Button size="sm" disabled={busy || writing} onClick={() => void change("localSave")}>
             {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
           </Button>
+        ) : null}
+        {app.saved && !preview ? (
+          <AppPublishing key={revision} id={id} disabled={busy || writing} />
         ) : null}
         <Menu>
           <MenuTrigger

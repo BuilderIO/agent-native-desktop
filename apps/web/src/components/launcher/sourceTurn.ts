@@ -4,7 +4,7 @@ import { source } from "./sourceClient";
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
 const baselines = new Map<string, { id: string; workspace: string; digest: string | null }>();
 
-export async function readSourceDigest(id: string, workspace: string) {
+async function readSourceDigest(id: string, workspace: string) {
   try {
     const result = await source({ action: "sourceDraft", id, workspace });
     return result.draftDigest ?? null;
