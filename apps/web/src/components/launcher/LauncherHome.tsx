@@ -14,7 +14,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, useEffect, useId, useRef, type ReactNode } from "react";
-import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { StoreCapability } from "./StoreCapability";
@@ -698,7 +698,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const scopeId = useId();
   function row(app: App) {
     const workspaceDetails = "appId" in app && page === "store" && hasWorkspaceDetail(app);
-    const showScope = "appId" in app ? workspaceDetails : page === "store" && !isLocalApp(app);
+    const showScope = page === "store" && ("appId" in app ? isWorkspaceApp(app) : !isLocalApp(app));
     const description = showScope ? scopeId + key(app) : undefined;
     return (
       <div

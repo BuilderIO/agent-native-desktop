@@ -15,7 +15,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
-function isWorkspaceApp(app: ShellAppEntry) {
+export function isWorkspaceApp(app: ShellAppEntry) {
   return (
     app.workspaceId === LABS_WORKSPACE_ID &&
     app.catalogId &&
