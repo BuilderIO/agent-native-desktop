@@ -107,9 +107,24 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   installer.mockReturnValue({ ...current, available: ["merge-review-draft-tray"] });
   await screen.rerender(store());
-  await expect
-    .element(screen.getByRole("button", { name: "Preview Review draft tray" }))
-    .toBeVisible();
+  await screen.getByRole("button", { name: "Preview Review draft tray" }).click();
+  const sheet = page.getByRole("dialog");
+  const enlarge = sheet.getByRole("button", { name: "Show full window" });
+  await enlarge.click();
+  const after = page.getByRole("dialog", { name: "Review draft tray · After" });
+  await expect.element(after).toBeVisible();
+  const edited = after.getByRole("img").element().getAttribute("src");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(enlarge).toHaveFocus();
+  await sheet.getByRole("button", { name: "Before", exact: true }).click();
+  await enlarge.click();
+  const before = page.getByRole("dialog", { name: "Review draft tray · Before" });
+  await expect.element(before).toBeVisible();
+  expect(before.getByRole("img").element().getAttribute("src")).not.toBe(edited);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(enlarge).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(sheet).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Open Merge" }).click();
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
   await back.click();

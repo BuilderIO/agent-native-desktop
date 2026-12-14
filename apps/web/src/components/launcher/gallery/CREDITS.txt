@@ -4,7 +4,7 @@ These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
 Original examples
-Agent Native workspaces and Mail comparisons use synthetic documents and QA data.
+Agent Native workspaces and mod comparisons use synthetic documents and QA data.
 T3 guest and mod captures use a disposable workspace at base 38bf07b48706.
 Excalidraw shows an original diagram rendered with @excalidraw/excalidraw 0.17.6.
 HyperFrames Studio 0.10.42 shows local video projects.
