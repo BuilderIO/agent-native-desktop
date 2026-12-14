@@ -333,14 +333,16 @@ export function TeamShare({ workspace, digest }: { workspace: string; digest: st
         reviewedDigest: digest,
         ...env,
       });
-      if (!team?.available || !team.submitted) throw new Error("unavailable");
-      setSent(true);
-      window.dispatchEvent(new Event("team-mod-shared"));
+      if (team?.available && team.submitted) {
+        setSent(true);
+        window.dispatchEvent(new Event("team-mod-shared"));
+      } else {
+        setError(gt("The team service is not reachable right now."));
+      }
     } catch (failure) {
       setError(teamErrorMessage(failure, gt("Could not share this mod. Try again."), gt));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
   if (!confirm)
     return (

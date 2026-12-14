@@ -118,3 +118,27 @@ it("confirms immediate team sharing separately from public review and sends only
   expect(request).not.toHaveProperty("mod");
   expect(mocks.source).toHaveBeenCalledTimes(2);
 });
+
+it("allows retry when the team service becomes unavailable after preview", async () => {
+  mocks.source
+    .mockReset()
+    .mockResolvedValueOnce({ team: { available: true, preview: false, items: [] } })
+    .mockResolvedValueOnce({ team: { available: false } })
+    .mockResolvedValueOnce({
+      team: { available: true, preview: false, submitted: { revision: 1 } },
+    });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare workspace="/local/app" digest={"b".repeat(64)} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Share with team" }).click();
+  const confirm = screen.getByRole("button", { name: "Confirm team sharing" });
+  await confirm.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The team service is not reachable right now.");
+  await expect.element(confirm).toBeEnabled();
+  await confirm.click();
+  await expect.element(screen.getByText("Shared with the team")).toBeVisible();
+});
