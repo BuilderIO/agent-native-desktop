@@ -162,8 +162,19 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
       "orca",
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
+    expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
+      "Reviewed mods",
+      "Reviewed mods",
+      "Mods in Preview",
+      "Preview",
+      "Mods in Preview",
+      "Website only",
+    ]);
     await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
     await page.getByRole("button", { name: /Orca View app/ }).click();
+    await expect
+      .element(screen.getByText(/Installation and mods aren’t available here/))
+      .toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Open website" }))
       .toHaveAttribute("href", "https://orca.dev/download");
@@ -189,6 +200,8 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
     }
     expect(features[1]?.textContent).toContain("same board in real time");
     expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
+    await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
+    await expect.element(screen.getByText("Website or local app")).toBeVisible();
     const hosted = screen.getByText("Hosted app", { exact: true });
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
@@ -314,6 +327,8 @@ it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
       .element(screen.getByRole("link", { name: "GitHub repository" }))
       .toHaveAttribute("href", app.source);
     await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/You can’t edit its source here/)).toBeVisible();
+    await expect.element(screen.getByText(/prompt edits/)).not.toBeInTheDocument();
     await expect
       .element(screen.getByText("Editable source", { exact: true }))
       .not.toBeInTheDocument();
@@ -376,6 +391,29 @@ it("keeps My Apps outside the Store tabs", async () => {
   await using screen = await renderStore("home");
   await expect.element(screen.getByRole("heading", { name: "My Apps", level: 1 })).toBeVisible();
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
+});
+
+it("keeps the limits for each Store listing visible on both tabs", async () => {
+  await using screen = await renderStore("store");
+  for (const [tab, name, scope, note] of [
+    ["Discover", /^T3 View app/, /^Reviewed mods/, /prompt edits and sharing are in Preview/],
+    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods apply to a local copy/],
+    ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
+    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods apply to a local copy/],
+    ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
+    ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
+    ["Apps", /^World Monitor /, /^Website only$/, /You can’t edit its source here/],
+    ["Apps", /^FontCraft /, /^Source only$/, /This app can’t run here/],
+  ] as const) {
+    await screen.getByRole("tab", { name: tab }).click();
+    const listing = screen.getByRole("button", { name }).first();
+    await expect.element(listing).toHaveAccessibleDescription(scope);
+    await listing.click();
+    await expect.element(screen.getByText(note)).toBeVisible();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    await expect.element(screen.getByText(note)).toBeVisible();
+    await screen.getByRole("button", { name: "Back", exact: true }).click();
+  }
 });
 
 it("opens Mods from uninstalled store entries, keeps other Adds usable, and restores progress on return", async () => {

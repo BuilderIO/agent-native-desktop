@@ -26,6 +26,7 @@ import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, reviewedT3Item, T3ModCard } from "./T3ModCard";
+import { ModPreviewNote } from "./StoreCapability";
 import { AppTile } from "./StoreArt";
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
@@ -100,6 +101,7 @@ export function FeaturedMods() {
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
+      {picks.some(({ mod }) => reviewedT3Item(mod, reviewed)) && <ModPreviewNote />}
       <fieldset
         disabled={!!busy}
         className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
@@ -127,15 +129,17 @@ export function FeaturedMods() {
 }
 export function SourceMods({ query }: { readonly query: string }) {
   const state = useSourceCatalog(true);
-  return <SourceList query={query} state={state} active="t3" />;
+  return <SourceList query={query} state={state} active="t3" embedded />;
 }
 function SourceList({
   state,
   query,
   active,
   workspace,
+  embedded = false,
 }: {
   workspace?: ReactNode;
+  embedded?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
   query: string;
   active: string;
@@ -153,6 +157,10 @@ function SourceList({
       : [];
   const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
   const ordered = orderedT3Mods(results);
+  const showT3Preview =
+    !embedded &&
+    (active === "all" || active === "t3") &&
+    ordered.some(({ mod }) => reviewedT3Item(mod, reviewed));
   const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
   const editorIds =
     active !== "t3" && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
@@ -213,6 +221,7 @@ function SourceList({
             {gt("No results found.")}
           </p>
         ) : null}
+        {showT3Preview && <ModPreviewNote />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
             {gt("Could not refresh team mods. Check your connection and try again.")}
@@ -247,11 +256,15 @@ function SourceList({
             })}
           </fieldset>
         )}
-        <ReviewedGroupUndo
-          controller={reviewed}
-          appId={t3App.id}
-          hasVisibleMember={() => ordered.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)}
-        />
+        {!embedded && (
+          <ReviewedGroupUndo
+            controller={reviewed}
+            appId={t3App.id}
+            hasVisibleMember={() =>
+              ordered.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)
+            }
+          />
+        )}
         {catalog && catalog !== "error" && paged ? (
           <div className="flex justify-end gap-2">
             <Button
@@ -278,6 +291,7 @@ function SourceList({
     if (!items.length) return null;
     return (
       <>
+        {!showT3Preview && items.some(({ item }) => item) && <ModPreviewNote />}
         <div className="grid gap-x-9 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item }) => (
             <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">

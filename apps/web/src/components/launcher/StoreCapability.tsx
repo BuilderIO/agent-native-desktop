@@ -1,0 +1,127 @@
+import type { ShellAppEntry } from "@agent-native/shell";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { useGT } from "gt-react";
+import { Badge } from "../ui/badge";
+import { canLaunch, canOpenSourceEdition, isNativeApp, localPackage, t3App } from "./library";
+import { hasSource } from "./sourceClient";
+import { publisherLink } from "./StoreArt";
+
+type Listing = ArtcraftApp | ShellAppEntry;
+
+// A launchable app or an editable checkout alone doesn't establish a working mod flow.
+// Only count reviewed mods after a signed install, cold reopen and rollback.
+function scope(app: Listing) {
+  if ("appId" in app) return "workspace";
+  if (publisherLink(app)) return "publisher";
+  if (!canLaunch(app)) return "source";
+  if (app.id === "plannotator") return "plan";
+  if (isNativeApp(app)) return "native";
+  if (app.id === t3App.id) return "reviewed";
+  if (app.id === "hyperframes") return "studio";
+  if (app.url && !localPackage(app)) {
+    if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
+      return "switch";
+    return app.id === "worldmonitor" ? "website" : "hosted";
+  }
+  if (hasSource && isSourceEditableEditor(app.id))
+    return app.id === "pdfcraft" ? "reviewed" : "editor";
+  return "stock";
+}
+
+export function ModPreviewNote() {
+  const gt = useGT();
+  return (
+    <p className="text-sm text-muted-foreground">
+      {gt(
+        "One-click installs, adapting mods, prompt edits and sharing are in Preview where available.",
+      )}
+    </p>
+  );
+}
+
+export function StoreCapability({
+  app,
+  id,
+  placement,
+}: {
+  app: Listing;
+  id?: string | undefined;
+  placement: "feature" | "row" | "detail";
+}) {
+  const gt = useGT();
+  const kind = scope(app);
+  const reviewed = kind === "reviewed" || kind === "switch";
+  function label() {
+    switch (kind) {
+      case "reviewed":
+      case "switch":
+        return gt("Reviewed mods");
+      case "source":
+        return gt("Source only");
+      case "plan":
+        return gt("Local review");
+      case "website":
+      case "publisher":
+        return gt("Website only");
+      case "editor":
+        return gt("Mods in Preview");
+      default:
+        return gt("Preview");
+    }
+  }
+
+  if (placement === "feature")
+    return (
+      <span id={id} className="mb-1.5 text-xs font-semibold">
+        {label()}
+      </span>
+    );
+
+  const badge = (
+    <Badge id={id} size="sm" variant={reviewed ? "info" : "secondary"}>
+      {label()}
+    </Badge>
+  );
+  if (placement === "row") return badge;
+
+  function explanation() {
+    switch (kind) {
+      case "workspace":
+        return gt(
+          "Options change your view and use existing workspace services. Source editing isn’t available here.",
+        );
+      case "publisher":
+        return gt("Opens the publisher’s site. Installation and mods aren’t available here.");
+      case "source":
+        return gt("View the project online. This app can’t run here.");
+      case "hosted":
+      case "website":
+        return gt("Opens the website. You can’t edit its source here.");
+      case "switch":
+        return gt(
+          "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
+        );
+      case "native":
+        return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "studio":
+        return gt("Edit one local project. Rendering and export aren’t available here.");
+      case "stock":
+        return gt("Use the original app. Source editing isn’t available here.");
+      case "reviewed":
+      case "editor":
+        return gt("Mods apply to a local copy of the app.");
+      case "plan":
+        return null;
+    }
+  }
+  return (
+    <div className="space-y-1 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {badge}
+        {explanation()}
+      </div>
+      {(reviewed || kind === "editor" || kind === "studio") && <ModPreviewNote />}
+    </div>
+  );
+}

@@ -36,6 +36,19 @@ function store() {
   );
 }
 
+it("marks workspace apps as Preview even when they open directly from the Store", async () => {
+  await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  for (const entry of entries) {
+    await expect.element(listing(entry.displayName)).toHaveAccessibleDescription("Preview");
+  }
+  await listing("Forms").click();
+  expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "forms-2"));
+  await expect
+    .element(screen.getByRole("tab", { name: "Apps" }))
+    .toHaveAttribute("aria-selected", "true");
+});
+
 it("previews without changing the workspace and reads back the confirmed selection on reopen", async () => {
   let state: ModState = { enabledStarterMods: ["slack-priority-feed"], pausedStarterMods: [] };
   const change = vi.fn((id: string, status: "installed" | "paused") => {
@@ -53,6 +66,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Mail").click();
+  await expect.element(screen.getByText(/use existing workspace services/)).toBeVisible();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
