@@ -1,7 +1,34 @@
+import browser from "../../../assets/launcher/browser.png";
+import artworldmonitor from "../../../assets/launcher/worldmonitor.png";
+import artteamchat from "../../../assets/launcher/team-chat.png";
+import arttasks from "../../../assets/launcher/tasks.png";
+import artt3 from "../../../assets/launcher/t3.png";
+import artsvgedit from "../../../assets/launcher/svgedit.png";
+import artstackedit from "../../../assets/launcher/stackedit.png";
+import artsquoosh from "../../../assets/launcher/squoosh.png";
+import artplannotator from "../../../assets/launcher/plannotator.png";
+import artopencut from "../../../assets/launcher/opencut.png";
+import artmermaid from "../../../assets/launcher/mermaid.png";
+import artmerge from "../../../assets/launcher/merge.png";
+import artmeetings from "../../../assets/launcher/meetings.png";
+import artmarkmap from "../../../assets/launcher/markmap.png";
+import artmail from "../../../assets/launcher/mail.png";
+import artjsoncrack from "../../../assets/launcher/jsoncrack.png";
+import arthyperframes from "../../../assets/launcher/hyperframes.png";
+import artgraphviz from "../../../assets/launcher/graphviz.png";
+import artforms from "../../../assets/launcher/forms.png";
+import artdocs from "../../../assets/launcher/docs.png";
+import artdictation from "../../../assets/launcher/dictation.png";
+import artdesign from "../../../assets/launcher/design.png";
+import artdecks from "../../../assets/launcher/decks.png";
+import artclips from "../../../assets/launcher/clips.png";
+import artcalendar from "../../../assets/launcher/calendar.png";
+import artbrain from "../../../assets/launcher/brain.png";
+import artblender from "../../../assets/launcher/blender.png";
+import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
 import artcraft from "../../../assets/launcher/artcraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
-import craftLauncher from "../../../assets/launcher/craft-launcher.png";
 import deckcraft from "../../../assets/launcher/deckcraft.png";
 import designcraft from "../../../assets/launcher/designcraft.png";
 import effectcraft from "../../../assets/launcher/effectcraft.png";
@@ -25,12 +52,55 @@ import texturecraft from "../../../assets/launcher/texturecraft.png";
 import vectorcraft from "../../../assets/launcher/vectorcraft.png";
 import wordcraft from "../../../assets/launcher/wordcraft.png";
 
-// Publisher icons, MIT licensed. See assets/launcher/LICENSE.txt.
+// Workspace artwork and publisher icons. See assets/launcher/LICENSE.txt.
 export const launcherArtwork: Readonly<Record<string, string | number>> = {
+  "mail-2": artmail,
+  browser,
+  mail: artmail,
+  "calendar-2": artcalendar,
+  calendar: artcalendar,
+  "content-2": artdocs,
+  content: artdocs,
+  "slack-2": artteamchat,
+  "team-chat": artteamchat,
+  clips: artclips,
+  design: artdesign,
+  "tasks-2": arttasks,
+  tasks: arttasks,
+  "merge-2": artmerge,
+  merge: artmerge,
+  "analytics-2": artanalytics,
+  analytics: artanalytics,
+  "meeting-notes-2": artmeetings,
+  "meeting-notes": artmeetings,
+  "voice-2": artdictation,
+  voice: artdictation,
+  "decks-2": artdecks,
+  slides: artdecks,
+  "brain-2": artbrain,
+  brain: artbrain,
+  "forms-2": artforms,
+  forms: artforms,
+  blender: artblender,
+  decks: artdecks,
+  dictation: artdictation,
+  docs: artdocs,
+  graphviz: artgraphviz,
+  hyperframes: arthyperframes,
+  jsoncrack: artjsoncrack,
+  markmap: artmarkmap,
+  meetings: artmeetings,
+  mermaid: artmermaid,
+  opencut: artopencut,
+  plannotator: artplannotator,
+  squoosh: artsquoosh,
+  stackedit: artstackedit,
+  svgedit: artsvgedit,
+  t3: artt3,
+  worldmonitor: artworldmonitor,
   anicraft: anicraft,
   artcraft: artcraft,
   cadcraft: cadcraft,
-  "craft-launcher": craftLauncher,
   deckcraft: deckcraft,
   designcraft: designcraft,
   effectcraft: effectcraft,
@@ -53,4 +123,22 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   texturecraft: texturecraft,
   vectorcraft: vectorcraft,
   wordcraft: wordcraft,
+};
+
+export const workspaceGlyphArtwork: Readonly<Record<string, string | number>> = {
+  compass: browser,
+  mail: artmail,
+  calendar: artcalendar,
+  file: artdocs,
+  hash: artteamchat,
+  video: artclips,
+  palette: artdesign,
+  checklist: arttasks,
+  "git-pull-request": artmerge,
+  "chart-bar": artanalytics,
+  notes: artmeetings,
+  microphone: artdictation,
+  presentation: artdecks,
+  brain: artbrain,
+  forms: artforms,
 };

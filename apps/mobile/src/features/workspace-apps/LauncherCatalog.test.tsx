@@ -58,7 +58,19 @@ vi.mock("react-native", () => ({
   View: ({ children, pointerEvents }: { children?: ReactNode; pointerEvents?: string }) => (
     <div data-pointer-events={pointerEvents}>{children}</div>
   ),
-  Pressable: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: ReactNode;
+    onPress: () => void;
+    accessibilityLabel: string;
+  }) => (
+    <button aria-label={accessibilityLabel} onClick={onPress}>
+      {children}
+    </button>
+  ),
 }));
 vi.mock("../mac-handoff/macHandoffState", () => ({
   usePairedMacs: () => ({
@@ -151,6 +163,7 @@ vi.mock("../../components/ui/ListToggleRow", () => ({
   ),
 }));
 vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: "section" }));
+vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("./AppArtwork", () => ({ AppArtwork: () => null }));
 vi.mock("./AppsHomeSection", () => ({
   AppTile: ({ app, onOpen }: { app: { name: string }; onOpen: () => void }) => (
@@ -182,6 +195,11 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("On desktop");
     expect(container.textContent).toContain("FigCraft");
     expect(container.textContent).toContain("SolidCraft");
+    expect(container.textContent).toContain("HyperFrames");
+    expect(container.textContent).not.toContain("ArtCraft Launcher");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="About FigCraft"]')?.click(),
+    );
     const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
     expect(labels).toContain("View FigCraft source");
     expect(labels.some((label) => /^(Get|Open) (FigCraft|SolidCraft)/.test(label ?? ""))).toBe(
@@ -191,7 +209,11 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("No matching apps");
     await section("mods");
     expect(container.textContent).not.toContain("SolidCraft");
-    await select("Ask Advisor to help make a mod");
+    await select("Draft Classic toolbar");
+    expect(navigate).toHaveBeenCalledWith("NewTaskProject", {
+      prompt: expect.stringContaining("FigCraft"),
+    });
+    await select("Create a mod");
     expect(navigate).toHaveBeenCalledWith("NewTaskProject", {
       prompt: expect.stringContaining("make a mod"),
     });
@@ -212,10 +234,11 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await select("Open Excalidraw");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw" });
     await section("mods");
-    await select("Excalidraw");
+    await select("Open reference photos in Excalidraw");
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw", reference: true });
     await section("library");
     await select("Excalidraw");
-    expect(navigate).toHaveBeenCalledTimes(3);
+    expect(navigate).toHaveBeenCalledTimes(4);
     await editor();
     const web = webView.mock.lastCall?.[0];
     expect(web.source).toEqual({ uri: "https://excalidraw.com/" });
@@ -223,6 +246,10 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(web.onShouldStartLoadWithRequest({ url: "https://labs.agent-native.com/mail" })).toBe(
       false,
     );
+    await select("Show reference photo");
+    expect(container.textContent).toContain("Choose photo");
+    await select("Hide reference photo");
+    await select("Show composition guides");
     expect(container.querySelector('[data-pointer-events="none"]')).toBeTruthy();
     await select("Hide composition guides");
     expect(container.querySelector('[data-pointer-events="none"]')).toBeNull();
@@ -259,6 +286,11 @@ it("wires paired Mac handoff into desktop Store rows without offering install fo
       ),
     );
     expect(container.textContent).toContain("Studio Mac");
+    expect(container.textContent).toContain("HyperFrames");
+    expect(container.textContent).not.toContain("ArtCraft Launcher");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="About FigCraft"]')?.click(),
+    );
     const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
     expect(labels).toContain("Install FigCraft on Studio Mac");
     // Unpackaged discovery-only desktop apps stay default off.

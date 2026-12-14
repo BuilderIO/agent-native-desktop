@@ -205,32 +205,30 @@ export function AppsTabScreen() {
             />
           ) : null}
           {!launcherEnabled ? recipeCard : null}
-          {tab !== "mods" ? (
-            <View className="flex-row items-center gap-2">
-              <SearchField
-                autoFocus={false}
-                inputRef={searchRef}
-                accessibilityLabel={gt("Search apps")}
-                clearAccessibilityLabel={gt("Clear search")}
-                placeholder={gt("Search apps")}
-                value={query}
-                onChangeText={setQuery}
+          <View className="flex-row items-center gap-2">
+            <SearchField
+              autoFocus={false}
+              inputRef={searchRef}
+              accessibilityLabel={tab === "mods" ? gt("Search mods") : gt("Search apps")}
+              clearAccessibilityLabel={gt("Clear search")}
+              placeholder={tab === "mods" ? gt("Search mods") : gt("Search apps")}
+              value={query}
+              onChangeText={setQuery}
+            />
+            {tab === "library" ? (
+              <Button
+                label={gt("Connect")}
+                icon="plus"
+                size="compact"
+                tone="secondary"
+                accessibilityLabel={gt("Connect workspace")}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  setConnectOpen(true);
+                }}
               />
-              {tab === "library" ? (
-                <Button
-                  label={gt("Connect")}
-                  icon="plus"
-                  size="compact"
-                  tone="secondary"
-                  accessibilityLabel={gt("Connect workspace")}
-                  onPress={() => {
-                    void Haptics.selectionAsync().catch(() => {});
-                    setConnectOpen(true);
-                  }}
-                />
-              ) : null}
-            </View>
-          ) : null}
+            ) : null}
+          </View>
           {launcherEnabled ? (
             <LauncherCatalog
               tab={tab}
@@ -239,7 +237,6 @@ export function AppsTabScreen() {
               hasWorkspaceResults={hasWorkspaceResults}
             />
           ) : null}
-          {tab === "mods" ? recipeCard : null}
 
           {tab === "library" && runningApps.length > 0 && trimmed.length === 0 ? (
             <View className="gap-2.5">
@@ -380,6 +377,7 @@ export function AppsTabScreen() {
               ))}
             </>
           )}
+          {launcherEnabled && tab === "library" && !trimmed ? recipeCard : null}
         </View>
       </ScrollView>
       {connectOpen ? (
