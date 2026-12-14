@@ -10,6 +10,9 @@ import { setEditor } from "./library";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
+  connected: true,
+  prepare: undefined as Promise<void> | undefined,
+  preparing: vi.fn(),
   pending: undefined as Promise<void> | undefined,
   projects: [] as EnvironmentProject[],
   create: vi.fn(
@@ -50,7 +53,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   useEnvironment: () =>
     ({
       environmentId: EnvironmentId.make("local"),
-      connection: { phase: "connected" },
+      connection: { phase: fixtures.connected ? "connected" : "backoff" },
       serverConfig: { environment: { platform: { os: "darwin" } } },
     }) as never,
 }));
@@ -58,8 +61,12 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => fixtures.
 
 vi.mock(import("./sourceClient"), async (original) => ({
   ...(await original()),
-  source: async ({ action }) =>
-    action === "editorPrepare" ? { workspace: "/work/managed/figcraft" } : { patch: "" },
+  source: async ({ action, id }) => {
+    if (action !== "editorPrepare") return { patch: "", prepared: true };
+    fixtures.preparing();
+    await fixtures.prepare;
+    return { workspace: "/work/managed/" + id };
+  },
 }));
 
 function OpenSource() {
@@ -172,5 +179,56 @@ it("keeps the newest project when workspace creation finishes out of order", asy
   } finally {
     slow.resolve();
     fixtures.pending = undefined;
+  }
+});
+
+it("opens one source draft when the connection recovers during preparation without window focus", async () => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const gate = Promise.withResolvers<void>();
+  fixtures.connected = false;
+  fixtures.prepare = gate.promise;
+  fixtures.preparing.mockClear();
+  const view = () => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <aside data-style-controls="excalidraw" />
+      <EditorSourceMod
+        appId="excalidraw"
+        name="Excalidraw"
+        version="1"
+        visible
+        onEditionChange={vi.fn()}
+      />
+    </GTProvider>
+  );
+  try {
+    await using screen = await render(view());
+    await screen.getByRole("button", { name: "Edit with agent" }).click();
+    await vi.waitFor(() => expect(fixtures.preparing).toHaveBeenCalledOnce());
+    fixtures.connected = true;
+    await screen.rerender(view());
+    gate.resolve();
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toMatch(/^\/draft\//));
+    const project = fixtures.projects.filter((p) => p.workspaceRoot === "/work/managed/excalidraw");
+    expect(project).toHaveLength(1);
+    const store = useComposerDraftStore.getState();
+    const draft = store.getDraftSessionByProjectRef({
+      environmentId: EnvironmentId.make("local"),
+      projectId: project[0]!.id,
+    })!;
+    expect(screen.router?.state.location.pathname).toBe("/draft/" + draft.draftId);
+    store.setPrompt(draft.draftId, "Unsent notes");
+    fixtures.connected = false;
+    await screen.rerender(view());
+    fixtures.connected = true;
+    await screen.rerender(view());
+    expect(store.getComposerDraft(draft.draftId)?.prompt).toBe("Unsent notes");
+    expect(fixtures.preparing).toHaveBeenCalledOnce();
+    store.clearDraftThread(draft.draftId);
+  } finally {
+    gate.resolve();
+    fixtures.connected = true;
+    fixtures.prepare = undefined;
+    setEditor(null);
   }
 });
