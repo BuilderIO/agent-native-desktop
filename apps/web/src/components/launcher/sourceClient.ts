@@ -49,6 +49,37 @@ export type SourceMod = {
   sharedAt?: string;
   screenshots?: readonly string[];
 };
+export type TeamListing = {
+  title: string;
+  summary: string;
+  tags?: readonly string[];
+  /** Author-approved data URLs (png, jpeg or webp). */
+  screenshots?: readonly string[];
+  /** Optional fields such as icon, whatsChanged and howToTry. */
+  extras?: Readonly<Record<string, string>>;
+};
+export type TeamEntry = {
+  key: string;
+  id: string;
+  app: string;
+  base: string;
+  revision: number;
+  visibleAt: string;
+  updatedAt: string;
+  author: { email: string; name: string };
+  isAuthor: boolean;
+  listing: TeamListing;
+  packageSummary: { name: string; intent?: string; files: readonly string[] };
+};
+export type TeamReply =
+  | { available: false }
+  | {
+      available: true;
+      /** True when a local directory stands in for the team service. */
+      preview: boolean;
+      items?: TeamEntry[];
+      submitted?: { key: string; revision: number; visibleAt: string; warnings: readonly string[] };
+    };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
   prepared: boolean;
@@ -117,6 +148,11 @@ type Request = {
     | "editorShare"
     | "editorExport"
     | "editorImport"
+    | "editorStageTeam"
+    | "teamList"
+    | "teamSubmit"
+    | "teamInstall"
+    | "teamWithdraw"
     | "upgrade"
     | "create"
     | "open"
@@ -164,6 +200,10 @@ type Request = {
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   mod?: SourceMod;
+  teamKey?: string;
+  teamBase?: string;
+  teamEnv?: string;
+  listing?: TeamListing;
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
@@ -208,6 +248,8 @@ type Reply = Partial<SourceStatus> & {
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
+  team?: TeamReply;
+  source?: "team";
 };
 const bridge = (
   globalThis as typeof globalThis & {
