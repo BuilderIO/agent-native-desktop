@@ -10,6 +10,7 @@ import { AppRoot } from "~/AppRoot";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { readThemePreference, setTheme } from "~/hooks/useTheme";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -38,7 +39,15 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 }));
 
 // Its own file: the app's shell subscription outlives a test, and it must list this thread.
-it("a model picked for an existing thread reaches the server before any message is sent", async () => {
+it("a model picked for an existing thread reaches the server before any message is sent", async ({
+  onTestFinished,
+}) => {
+  // Browser suites can share a saved theme. Only the default theme follows model changes.
+  const previousTheme = readThemePreference();
+  setTheme("agent-native");
+  onTestFinished(() => {
+    setTheme(previousTheme);
+  });
   const stored = {
     instanceId: ProviderInstanceId.make("codex"),
     model: "gpt-6.2-sol",
