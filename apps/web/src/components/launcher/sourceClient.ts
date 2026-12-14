@@ -78,6 +78,7 @@ type Request = {
     | "catalog"
     | "bounds"
     | "studioRemove"
+    | "reviewRemove"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"
@@ -142,7 +143,7 @@ const bridge = (
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
       source?: (request: Request) => Promise<Reply>;
-      onAppTabStopped?: (listener: (id: string) => void) => () => void;
+      onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
@@ -150,7 +151,7 @@ const bridge = (
 export const hasSource = !!bridge?.source;
 export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
-export function subscribeToTabStop(listener: (id: string) => void) {
+export function subscribeToTabStop(listener: (id: string, feedback?: string) => void) {
   return bridge?.onAppTabStopped?.(listener);
 }
 export function subscribeToT3Window(listener: (separate: boolean) => void) {

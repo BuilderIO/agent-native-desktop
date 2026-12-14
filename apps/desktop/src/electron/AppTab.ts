@@ -1,12 +1,19 @@
 import * as Electron from "electron";
 import { LAUNCHER_TAB_STOPPED_CHANNEL } from "../ipc/channels.ts";
 import { createLocalTab, createWorldMonitorTab, worldMonitorUrl } from "./LocalTab.ts";
-import type { startStudio } from "./HyperFramesRuntime.ts";
+
+interface LocalServer {
+  origin: string;
+  url: string;
+  version: string;
+  exited: Promise<void | string>;
+  stop(): Promise<void>;
+}
 
 type TabApp =
   | {
-      id: "hyperframes";
-      start: (signal: AbortSignal) => ReturnType<typeof startStudio>;
+      id: "hyperframes" | "plannotator";
+      start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
   | { id: "worldmonitor" };
@@ -16,7 +23,7 @@ interface TabSession {
   controller: AbortController;
   ready: Promise<{ version: string }>;
   tab?: ReturnType<typeof createLocalTab>;
-  server?: Awaited<ReturnType<typeof startStudio>>;
+  server?: LocalServer;
 }
 
 export function createAppTab(app: TabApp) {
@@ -44,20 +51,39 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = app.id === "hyperframes" ? await app.start(signal) : undefined;
+    const server = app.id === "worldmonitor" ? undefined : await app.start(signal);
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab = server ? createLocalTab(server.origin) : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
-    function stopped() {
+    function stopped(feedback?: string) {
       if (current !== session) return;
       void close();
-      if (!session.owner.isDestroyed()) session.owner.send(LAUNCHER_TAB_STOPPED_CHANNEL, app.id);
+      if (session.owner.isDestroyed()) return;
+      if (app.id === "plannotator" && feedback !== undefined)
+        session.owner.send(LAUNCHER_TAB_STOPPED_CHANNEL, app.id, feedback);
+      else session.owner.send(LAUNCHER_TAB_STOPPED_CHANNEL, app.id);
     }
-    void server?.exited.then(stopped);
-    contents.once("render-process-gone", stopped);
-    contents.once("destroyed", stopped);
+    if (app.id === "plannotator" && server) {
+      // The stock success page assumes a connected agent. After the local CLI accepts
+      // a decision, show its actual result in the shell instead. Leave failed sends visible.
+      contents.session.webRequest.onHeadersReceived((response, resume) => {
+        const url = new URL(response.url);
+        if (
+          current === session &&
+          response.method === "POST" &&
+          response.statusCode === 200 &&
+          url.origin === server.origin &&
+          (url.pathname === "/api/feedback" || url.pathname === "/api/exit")
+        )
+          tab.view.setVisible(false);
+        resume({});
+      });
+    }
+    void server?.exited.then((result) => stopped(typeof result === "string" ? result : undefined));
+    contents.once("render-process-gone", () => stopped());
+    contents.once("destroyed", () => stopped());
     await contents.loadURL(server?.url ?? worldMonitorUrl);
     signal.throwIfAborted();
     return { version: server?.version ?? "web" };
@@ -86,7 +112,9 @@ export function createAppTab(app: TabApp) {
         throw new Error(
           app.id === "hyperframes"
             ? "Could not start HyperFrames. Check your connection and try again."
-            : "Could not open World Monitor. Check your connection and try again.",
+            : app.id === "plannotator"
+              ? "Could not start Plannotator. Check your connection and try again."
+              : "Could not open World Monitor. Check your connection and try again.",
         );
       }
     },
@@ -101,8 +129,8 @@ export function createAppTab(app: TabApp) {
     },
     close,
     remove() {
-      if (app.id !== "hyperframes") throw new Error("This website has no runtime to remove.");
-      if (current) throw new Error("Close HyperFrames before removing it.");
+      if (app.id === "worldmonitor") throw new Error("This website has no runtime to remove.");
+      if (current) throw new Error("Close the app before removing it.");
       const removal = closing.then(app.remove);
       closing = removal.catch(() => {});
       return removal;

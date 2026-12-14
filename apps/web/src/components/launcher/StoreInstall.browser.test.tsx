@@ -104,6 +104,7 @@ it("leads with T3 and opens Excalidraw as a website without claiming a download 
 
 it.each([
   { id: "hyperframes", button: "Get HyperFrames", version: "0.10.42" },
+  { id: "plannotator", button: "Get Plannotator", version: "0.29.29" },
   { id: "worldmonitor", button: "Open World Monitor website", version: "web" },
 ])("retries a failed $id launch from the Store", async ({ id, button, version }) => {
   const app = editors.find((editor) => editor.id === id)!;

@@ -11,6 +11,7 @@ import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
 import notecraft from "./icons/hosted/notecraft.svg";
 import opencut from "./icons/hosted/opencut.png";
+import plannotator from "./icons/hosted/plannotator.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
@@ -31,6 +32,7 @@ const artwork = new Map([
   ["mermaid", mermaid],
   ["notecraft", notecraft],
   ["opencut", opencut],
+  ["plannotator", plannotator],
   ["solidcraft", solidcraft],
   ["squoosh", squoosh],
   ["stackedit", stackedit],
