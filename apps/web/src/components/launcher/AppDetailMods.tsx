@@ -12,7 +12,7 @@ import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
-import { useReviewedAction } from "./ReviewedAction";
+import { ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
 import { SourceMods } from "./StoreMods";
 import {
   canLaunch,
@@ -101,19 +101,7 @@ function ReviewedCards({
         ))}
         {children}
       </div>
-      {undoable.length > 1 && (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span>{undoable.map((item) => item.name).join(", ")}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={mods.busy || undoable.some((item) => !!item.disabledReason)}
-            onClick={() => void mods.undo(app.id)}
-          >
-            {gt("Undo last change")}
-          </Button>
-        </div>
-      )}
+      <ReviewedGroupUndo controller={mods} appId={app.id} />
       {open && undoable.length > 0 && (
         <p role="status" className="text-sm text-muted-foreground">
           {gt("If {app} was already open, save your work and reopen it to apply the change.", {
