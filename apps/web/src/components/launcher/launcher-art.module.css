@@ -58,8 +58,15 @@
   letter-spacing: -0.04em;
   font-size: clamp(18px, 5.6cqw, 34px);
   line-height: 1.12;
-  margin-top: 5px;
   overflow-wrap: anywhere;
+}
+.coverPitch {
+  margin-top: 0.55em;
+  font-size: clamp(13px, 2.55cqw, 16px);
+  font-weight: 450;
+  line-height: 1.35;
+  text-wrap: pretty;
+  opacity: 0.89;
 }
 .action {
   position: absolute;

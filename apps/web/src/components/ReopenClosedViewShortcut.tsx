@@ -1,3 +1,4 @@
+import { useLauncherPreview } from "../lib/appLauncher";
 import { useWorkspaceApp } from "@agent-native/shell";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -83,6 +84,7 @@ const isGlobalIssues = (ref: ScopedThreadRef) =>
 
 export function ReopenClosedViewShortcut() {
   const workspaceApp = useWorkspaceApp();
+  const launcher = useLauncherPreview();
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
@@ -273,7 +275,9 @@ export function ReopenClosedViewShortcut() {
       },
     };
     // An app page is not a preview tab, so its chords resolve without previewFocus (mod+r reloads the app, not a preview).
-    const appOptions = { context: { ...options.context, previewFocus: false } };
+    const appOptions = {
+      context: { ...options.context, previewFocus: false, rightPanelOpen: false },
+    };
     // Guest browser processes miss app keydown listeners; desktop forwards the chords as menu actions.
     const forward = (commands: ReadonlyArray<KeybindingCommand>, matchOptions: typeof options) =>
       commands.flatMap((command) =>
@@ -288,13 +292,20 @@ export function ReopenClosedViewShortcut() {
           [...(hasHistory ? (["view.reopenClosed"] as const) : []), ...PREVIEW_FORWARDED_COMMANDS],
           options,
         ),
-        ...(workspaceApp === null ? [] : forward(WORKSPACE_APP_SHELL_COMMANDS, appOptions)),
+        ...(workspaceApp === null
+          ? []
+          : forward(
+              WORKSPACE_APP_SHELL_COMMANDS.filter(
+                (command) => launcher || command !== "workspaceApp.newTab",
+              ),
+              appOptions,
+            )),
       ])
       .catch(() => undefined);
     return () => {
       void preview.setForwardedShortcuts([]).catch(() => undefined);
     };
-  }, [hasHistory, keybindings, terminalOpen, workspaceApp]);
+  }, [hasHistory, keybindings, launcher, terminalOpen, workspaceApp]);
 
   return null;
 }

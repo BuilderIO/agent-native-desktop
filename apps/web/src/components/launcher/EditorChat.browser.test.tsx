@@ -10,7 +10,7 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { registerMenuAction } from "~/shortcuts/dispatcher";
+import { dispatchMenuAction, registerMenuAction } from "~/shortcuts/dispatcher";
 import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { TooltipProvider } from "../ui/tooltip";
@@ -173,6 +173,16 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await click(photo.name);
     await click("Chat");
     await at("/draft/chat-10");
+
+    // Focused guest webviews forward the new-tab shortcut as a menu action.
+    await act(() => dispatchMenuAction("workspaceApp.newTab"));
+    await at("/");
+    await click("Toggle main sidebar");
+    await click(photo.name);
+    await click("Chat");
+    await at("/draft/chat-10");
+    await click("New tab");
+    await at("/");
   } finally {
     unregister();
     await act(() => {

@@ -1,6 +1,7 @@
 import { Menu } from "@base-ui/react/menu";
 import {
   ShellIcon,
+  openWorkspaceAppSettings,
   reloadWorkspaceApp,
   toggleWorkspaceAppChat,
   type ShellAppEntry,
@@ -19,21 +20,35 @@ export function AppPaneMoreMenu({
   entry,
   mode,
   triggerClassName,
+  tab,
 }: {
   entry: ShellAppEntry;
   mode: WorkspaceAppMode;
-  triggerClassName: string;
+  triggerClassName?: string;
+  tab?: React.ReactElement;
 }) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={gt("More")} className={triggerClassName}>
-        <ShellIcon icon={IconDots} />
-      </Menu.Trigger>
+      {tab ? (
+        <Menu.Trigger render={tab} />
+      ) : (
+        <Menu.Trigger aria-label={gt("More")} className={triggerClassName}>
+          <ShellIcon icon={IconDots} />
+        </Menu.Trigger>
+      )}
       <Menu.Portal>
         <Menu.Positioner className="menu-positioner" side="bottom" align="end" sideOffset={4}>
           <Menu.Popup className="menu-popup" data-variant="soft" data-color="gray">
+            {tab && ["voice", "clips", "meeting-notes", "calendar"].includes(entry.appId) ? (
+              <Menu.Item
+                className="menu-item"
+                onClick={() => void openWorkspaceAppSettings(entry, mode)}
+              >
+                {gt("App settings")}
+              </Menu.Item>
+            ) : null}
             <Menu.Item className="menu-item" onClick={() => reloadWorkspaceApp()}>
               <span className="menu-item-leading">
                 <ShellIcon icon={IconRefresh} />

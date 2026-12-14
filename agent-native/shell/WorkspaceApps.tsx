@@ -2533,6 +2533,14 @@ export function hideWorkspaceApp() {
   setSelected(null);
 }
 
+/** Close a cached tab without switching away from the foreground app. */
+export async function closeWorkspaceAppTab(entry: ShellAppEntry) {
+  const key = shellAppKey(entry);
+  if (selected && shellAppKey(selected) === key) return closeWorkspaceApp();
+  const cached = cachedApps.find((item) => shellAppKey(item.entry) === key);
+  if (cached && !(await retireApp(cached))) setCacheError(workspaceAppCloseBlockedMessage);
+}
+
 export async function closeWorkspaceApp() {
   pendingRestoredSelectionKey = null;
   if (hasPerGuestClose()) {
@@ -3392,6 +3400,21 @@ export function WorkspaceAppSurface({
   useEffect(() => {
     onLoadStateChange?.(appKey, loadState);
   }, [onLoadStateChange, appKey, loadState]);
+  const toggleSettings = () => {
+    consumeWorkspaceAppSettingsRequest(settingsRequest?.token ?? -1);
+    try {
+      layoutStorage.setItem(
+        `agent-native.app-settings:${shellAppKey(entry)}`,
+        String(!settingsOpen),
+      );
+    } catch {
+      // Settings remain usable when storage is unavailable.
+    }
+    setSettingsState({
+      open: !settingsOpen,
+      generation: null,
+    });
+  };
   const openThisAppChat = () => {
     if (mode === "fullPage") {
       openAppChatHandler?.(shellAppKey(entry));
@@ -3456,21 +3479,7 @@ export function WorkspaceAppSurface({
                     type="button"
                     aria-label="App settings"
                     aria-pressed={settingsOpen}
-                    onClick={() => {
-                      consumeWorkspaceAppSettingsRequest(settingsRequest?.token ?? -1);
-                      try {
-                        layoutStorage.setItem(
-                          `agent-native.app-settings:${shellAppKey(entry)}`,
-                          String(!settingsOpen),
-                        );
-                      } catch {
-                        // Settings remain usable when storage is unavailable.
-                      }
-                      setSettingsState({
-                        open: !settingsOpen,
-                        generation: null,
-                      });
-                    }}
+                    onClick={toggleSettings}
                     className={`${paneButton}${settingsOpen ? " bg-hover text-foreground" : ""}`}
                   >
                     <ShellIcon icon={IconSettings} />
@@ -3507,6 +3516,16 @@ export function WorkspaceAppSurface({
             className="min-h-0 w-full flex-1"
           />
         ) : null}
+        {!showHeader && foreignSignInKey === key ? (
+          <button
+            type="button"
+            className={`absolute top-2 left-2 z-20 bg-background ${paneButton}`}
+            aria-label={`Back to ${entry.displayName}`}
+            onClick={backToApp}
+          >
+            <ShellIcon icon={IconArrowLeft} />
+          </button>
+        ) : null}
         {warning?.key === key ? (
           <div
             role="alert"
@@ -3529,6 +3548,16 @@ export function WorkspaceAppSurface({
             aria-label={`${entry.displayName} settings`}
             className="absolute inset-0 z-30 overflow-y-auto bg-background p-4"
           >
+            {!showHeader ? (
+              <button
+                type="button"
+                className={paneButton}
+                aria-label={`Back to ${entry.displayName}`}
+                onClick={toggleSettings}
+              >
+                <ShellIcon icon={IconArrowLeft} />
+              </button>
+            ) : null}
             {appSettingsContent}
           </section>
         ) : null}
@@ -3580,6 +3609,7 @@ export function WorkspaceAppHost({
   mode = "fullPage",
   visible = true,
   appSettings,
+  showHeader = true,
   appHeaderMenu,
   starterMods,
 }: {
@@ -3588,6 +3618,7 @@ export function WorkspaceAppHost({
   mode?: WorkspaceAppMode;
   visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
+  showHeader?: boolean;
   appHeaderMenu?: WorkspaceAppHeaderMenu | undefined;
   starterMods?: Readonly<Record<string, readonly string[]>> | undefined;
 }) {
@@ -3651,6 +3682,7 @@ export function WorkspaceAppHost({
         mode={mode}
         visible={visible}
         appSettings={appSettings}
+        showHeader={showHeader}
         appHeaderMenu={appHeaderMenu}
         starterMods={starterMods}
       />
@@ -3727,6 +3759,7 @@ export function WorkspaceAppHost({
               prewarmed={app.prewarmed === true && inEnvironment}
               visible={visible}
               appSettings={appSettings}
+              showHeader={showHeader}
               appHeaderMenu={appHeaderMenu}
               starterMods={inEnvironment ? starterMods : undefined}
               onLoadStateChange={reportLoadState}

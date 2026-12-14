@@ -9,6 +9,7 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
+import { registerMenuAction } from "~/shortcuts/dispatcher";
 import { useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -152,8 +153,14 @@ export function LocalAppEditor({
     );
   }
 
+  function bindChat(node: HTMLDivElement | null) {
+    if (!node) return;
+    return registerMenuAction(`launcher.localChat.${app.id}`, () => {
+      if (!busy) void run(toggleChat, gt("Could not open the app workspace."));
+    });
+  }
   return (
-    <div className="flex size-full min-w-0 flex-col">
+    <div ref={bindChat} className="flex size-full min-w-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <Button
           size="sm"

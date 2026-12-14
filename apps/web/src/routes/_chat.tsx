@@ -503,6 +503,7 @@ function ChatRouteLayout() {
               inert={!visibleWorkspaceApp || modalOpen}
             >
               <WorkspaceAppHost
+                showHeader={!launcher}
                 environmentId={primaryEnvironmentId}
                 getConfig={getWorkspaceAppConfig}
                 mode={appMode}

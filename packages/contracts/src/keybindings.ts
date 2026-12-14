@@ -73,6 +73,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.close",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
+  "workspaceApp.newTab",
   "browser.open",
   "view.reopenClosed",
   "pullRequest.copyNumber",
@@ -184,6 +185,7 @@ export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 export const WORKSPACE_APP_SHELL_COMMANDS = [
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
+  "workspaceApp.newTab",
   "sidebar.toggle",
   "browser.open",
   "workspace.focusNext",

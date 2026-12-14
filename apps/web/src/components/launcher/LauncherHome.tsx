@@ -155,7 +155,7 @@ function AppAction({ app }: { readonly app: ArtcraftApp }) {
   if (!canLaunch(app))
     return (
       <a
-        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:underline"
+        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:opacity-75"
         target="_blank"
         rel="noreferrer"
         href={app.source}
@@ -641,9 +641,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           <AppTile app={app} />
           <span className="min-w-0">
-            <span className="block truncate font-semibold tracking-tight group-hover:underline">
-              {label(app)}
-            </span>
+            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="truncate">{"appId" in app ? app.workspaceName : app.category}</span>
               {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
@@ -684,17 +682,33 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const otherApps = available.filter(
     (app) => !editableSource(app) && (isHosted(app) || !picks.includes(app)),
   );
+  const pitches: Record<string, string> = {
+    excalidraw: gt("Sketch a diagram and share it with your team."),
+    t3: gt("Run coding agents side by side in one workspace."),
+    photocraft: gt("Retouch photos and edit layered PSD files."),
+    hyperframes: gt("Preview motion graphics built with HTML."),
+    figcraft: gt("Design screens with reusable components."),
+    orca: gt("Give each coding agent its own branch and terminal."),
+  };
   const featured = picks.length ? (
     <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
       {picks.map((app) => (
         <article key={app.id} className="@container min-w-0">
           <div className={styles.cover} data-art={app.id}>
-            <button type="button" className={styles.feature} onClick={() => setDetail(app)}>
-              <span className="text-xs font-semibold tracking-wide uppercase opacity-75">
-                {app.category}
+            <button
+              type="button"
+              className={styles.feature}
+              aria-labelledby={`feature-name-${app.id} feature-action-${app.id}`}
+              aria-describedby={`feature-pitch-${app.id}`}
+              onClick={() => setDetail(app)}
+            >
+              <span id={`feature-name-${app.id}`} className={styles.coverName}>
+                {app.name}
               </span>
-              <span className={styles.coverName}>{app.name}</span>
-              <span className="sr-only">
+              <span id={`feature-pitch-${app.id}`} className={styles.coverPitch}>
+                {pitches[app.id]}
+              </span>
+              <span id={`feature-action-${app.id}`} className="sr-only">
                 <T>View app</T>
               </span>
               <FeatureArt app={app} />
@@ -705,7 +719,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ) : (
                 <button
                   type="button"
-                  className="inline-flex items-center text-xs font-medium hover:underline"
+                  className="inline-flex items-center text-xs font-medium hover:opacity-75"
                   aria-label={gt("View {name}", { name: app.name })}
                   onClick={() => setDetail(app)}
                 >
