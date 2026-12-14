@@ -3,12 +3,8 @@
  * It reports where something sensitive sits, never what it is, so a finding is safe to show,
  * log and send back over RPC.
  */
-export const MOD_PRIVACY_BLOCKING_KINDS = [
-  "private-key",
-  "secret-token",
-  "password-value",
-] as const;
-export const MOD_PRIVACY_WARNING_KINDS = [
+const MOD_PRIVACY_BLOCKING_KINDS = ["private-key", "secret-token", "password-value"] as const;
+const MOD_PRIVACY_WARNING_KINDS = [
   "email-address",
   "personal-path",
   "private-network-address",
