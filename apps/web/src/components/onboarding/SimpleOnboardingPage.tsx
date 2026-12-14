@@ -572,9 +572,11 @@ function BuilderConnectStep({
   const [authUrl, setAuthUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const attemptRef = useRef(0);
+  const expiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const runConnect = async (resetState: boolean) => {
     const attempt = ++attemptRef.current;
+    clearTimeout(expiryRef.current);
     if (resetState) {
       setPhase("preparing");
       setError(null);
@@ -596,6 +598,11 @@ function BuilderConnectStep({
     const url = result.value.authUrl;
     setAuthUrl(url);
     setPhase("waiting");
+    expiryRef.current = setTimeout(() => {
+      if (attemptRef.current !== attempt) return;
+      setError(gt("Builder sign-in timed out. Try again."));
+      setPhase("error");
+    }, result.value.expiresInMs);
     try {
       await ensureLocalApi().shell.openExternal(url);
     } catch {
@@ -615,6 +622,7 @@ function BuilderConnectStep({
     }
     return () => {
       attemptRef.current += 1;
+      clearTimeout(expiryRef.current);
     };
   }, [summary.status]);
 
