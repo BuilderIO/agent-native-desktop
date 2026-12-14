@@ -153,6 +153,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     }),
   );
   if (process.versions.electron) {
+    const Electron = yield* Effect.promise(() => import("electron"));
+    const { attachEditorDownloadBridge } = yield* Effect.promise(
+      () => import("../../electron/EditorDownloadBridge.ts"),
+    );
+    if (Electron.session?.defaultSession) {
+      const detachDownloadBridge = attachEditorDownloadBridge(Electron.session.defaultSession);
+      yield* Effect.addFinalizer(() => Effect.sync(() => detachDownloadBridge()));
+    }
     const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
