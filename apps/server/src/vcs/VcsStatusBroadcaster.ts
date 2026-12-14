@@ -30,6 +30,7 @@ import type {
 } from "@t3tools/contracts";
 import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@t3tools/contracts";
 import { mergeGitStatusParts } from "@t3tools/shared/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
@@ -258,6 +259,7 @@ const normalizeCwd = (cwd: string) =>
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
   const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
   const autoPullPolicy = yield* VcsAutoPullPolicy;
   const workflow = yield* GitWorkflowService.GitWorkflowService;
@@ -1136,33 +1138,59 @@ export const make = Effect.gen(function* () {
     const headPath = yield* workflow.headPath(cwd);
     if (headPath === null) return;
     const headDirectory = path.dirname(headPath);
-    // Git replaces HEAD by renaming HEAD.lock, which a watch on the file itself would lose.
-    yield* fs
-      .watch(headDirectory, {
-        onReady: () => Deferred.doneUnsafe(ready, Exit.void),
-      })
-      .pipe(
-        // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
-        Stream.takeUntilEffect((event) =>
-          event._tag === "Remove"
-            ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
-            : Effect.succeed(false),
+    // Closing an FSEvents watch can synchronously block the server for minutes.
+    // Git renames HEAD.lock over HEAD, so check file identity even for equal-size refs.
+    const pollHead = () =>
+      Stream.tick("1 second").pipe(
+        Stream.mapEffect(() =>
+          fs.stat(headPath).pipe(
+            Effect.map(
+              (info) =>
+                `${info.dev}:${info.ino.valueOrUndefined}:${info.mtime.valueOrUndefined?.getTime()}:${info.size}`,
+            ),
+            Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
+          ),
         ),
-        Stream.filter((event) => path.basename(event.path) === "HEAD"),
-        // On arrival: the cache keeps the old branch until reads below land, and they can retry.
-        Stream.tap(() =>
-          Effect.sync(() => {
-            branchConfirmedUnder.delete(cwd);
-            headGenerations.set(cwd, (headGenerations.get(cwd) ?? 0) + 1);
-          }),
+        Stream.takeWhileEffect((stamp) =>
+          stamp === null ? fs.exists(headDirectory) : Effect.succeed(true),
         ),
-        // A rebase moves HEAD many times; refresh once for whatever arrived during a refresh.
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
-        Stream.mapEffect(() => retryCheckedOutRef(cwd, publishCheckedOutRef(cwd))),
-        // Detailed status waits behind its own reads; the branch keeps up on the stage above.
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
-        Stream.runForEach(() => retryCheckedOutRef(cwd, reconcileCheckedOutRef(cwd))),
+        Stream.changes,
+        // Establish the baseline before the first branch read so a checkout cannot be missed.
+        Stream.tap(() => Deferred.succeed(ready, undefined)),
+        Stream.drop(1),
+        Stream.as(undefined),
       );
+    const watchDirectory = () =>
+      fs
+        .watch(headDirectory, {
+          onReady: () => Deferred.doneUnsafe(ready, Exit.void),
+        })
+        .pipe(
+          // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
+          Stream.takeUntilEffect((event) =>
+            event._tag === "Remove"
+              ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
+              : Effect.succeed(false),
+          ),
+          Stream.filter((event) => path.basename(event.path) === "HEAD"),
+          Stream.as(undefined),
+        );
+    const changes = platform === "darwin" ? pollHead() : watchDirectory();
+    yield* changes.pipe(
+      // On arrival: the cache keeps the old branch until reads below land, and they can retry.
+      Stream.tap(() =>
+        Effect.sync(() => {
+          branchConfirmedUnder.delete(cwd);
+          headGenerations.set(cwd, (headGenerations.get(cwd) ?? 0) + 1);
+        }),
+      ),
+      // A rebase moves HEAD many times; refresh once for whatever arrived during a refresh.
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.mapEffect(() => retryCheckedOutRef(cwd, publishCheckedOutRef(cwd))),
+      // Detailed status waits behind its own reads; the branch keeps up on the stage above.
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.runForEach(() => retryCheckedOutRef(cwd, reconcileCheckedOutRef(cwd))),
+    );
   });
 
   const retainHeadWatcher = Effect.fn("VcsStatusBroadcaster.retainHeadWatcher")(function* (
