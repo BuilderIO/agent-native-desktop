@@ -17,6 +17,8 @@ const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json
 const nodeViteBlockedBasenames = new Set([
   "package.json",
   "yarn.lock",
+  "bun.lock",
+  "bunfig.toml",
   "pnpm-lock.yaml",
   "package-lock.json",
   "vite.config.ts",
@@ -25,6 +27,7 @@ const nodeViteBlockedBasenames = new Set([
   "tsconfig.json",
   "tsconfig.base.json",
   "tsconfig.build.json",
+  "tsconfig.check.json",
   ".npmrc",
   ".yarnrc",
   ".yarnrc.yml",
@@ -128,7 +131,7 @@ function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean
     return false;
   }
   const base = parts.at(-1)!;
-  if (spec.kind === "node-vite") {
+  if (spec.kind === "node-vite" || spec.kind === "bun-vite") {
     if (
       parts.includes("build") ||
       parts.includes("dist") ||
@@ -256,7 +259,8 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
-  if (spec.kind === "node-vite") {
+  if (spec.kind === "node-vite" || spec.kind === "bun-vite") {
+    const lockfile = spec.kind === "bun-vite" ? "`bun.lock`" : "`yarn.lock`";
     return [
       `# ${spec.name} source mod workspace`,
       "",
@@ -264,7 +268,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       "",
       "You are editing real upstream TypeScript/React + Vite source for this app.",
       `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")} (regular text files only).`,
-      "- Do NOT edit `package.json`, `yarn.lock`, Vite/TypeScript configs, or files outside those paths.",
+      `- Do NOT edit \`package.json\`, ${lockfile}, Vite/TypeScript configs, or files outside those paths.`,
       "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
       "",
     ].join("\n");
@@ -305,6 +309,8 @@ export function createEditorSourceEditions(
   const baseEnv: NodeJS.ProcessEnv = {
     PATH: [
       NodePath.join(NodeOS.homedir(), ".cargo/bin"),
+      NodePath.join(NodeOS.homedir(), ".bun/bin"),
+      NodePath.join(NodeOS.homedir(), ".local/bin"),
       "/opt/homebrew/bin",
       "/usr/local/bin",
       "/usr/bin",
@@ -351,7 +357,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "node" | "yarn",
+    program: "git" | "trunk" | "node" | "yarn" | "bun",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -549,6 +555,44 @@ export function createEditorSourceEditions(
       );
     }
 
+    async function ensureBunDepsAndPrereqs(workspace: string) {
+      if (spec.kind !== "bun-vite") return;
+      const readyMarker = NodePath.join(workspace, ".agent-native-bun-prereqs-ready");
+      if ((await exists(readyMarker))?.isFile()) return;
+      const bunCache = NodePath.join(root, "bun-cache");
+      await NodeFSP.mkdir(bunCache, { recursive: true, mode: 0o700 });
+      const bunEnv: NodeJS.ProcessEnv = {
+        BUN_INSTALL_CACHE_DIR: bunCache,
+        HYPERFRAMES_SKIP_SKILLS: "1",
+        HYPERFRAMES_NO_TELEMETRY: "1",
+        DO_NOT_TRACK: "1",
+      };
+      const viteCandidates = [
+        NodePath.join(workspace, spec.webDir, "node_modules/vite/bin/vite.js"),
+        NodePath.join(workspace, "node_modules/vite/bin/vite.js"),
+      ];
+      let hasVite = false;
+      for (const candidate of viteCandidates) {
+        if ((await exists(candidate))?.isFile()) {
+          hasVite = true;
+          break;
+        }
+      }
+      if (!hasVite) {
+        await run(spec, workspace, "bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+          env: bunEnv,
+          timeout: 300_000,
+        });
+      }
+      for (const filter of spec.workspacePrereqFilters) {
+        await run(spec, workspace, "bun", ["run", "--filter", filter, "build"], {
+          env: bunEnv,
+          timeout: 300_000,
+        });
+      }
+      await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
+    }
+
     async function writeExcludeAndGuide(workspace: string) {
       const excludePath = NodePath.join(workspace, ".git/info/exclude");
       await NodeFSP.mkdir(NodePath.dirname(excludePath), { recursive: true });
@@ -557,9 +601,12 @@ export function createEditorSourceEditions(
         "target/",
         "dist/",
         "node_modules/",
+        "packages/*/node_modules/",
+        "packages/*/dist/",
         `${spec.webDir}/build/`,
         ".agent-native-mod-guide.md",
         ".agent-native-base-patches/",
+        ".agent-native-bun-prereqs-ready",
       ];
       await NodeFSP.writeFile(excludePath, lines.join("\n") + "\n");
       await NodeFSP.writeFile(
@@ -628,9 +675,9 @@ export function createEditorSourceEditions(
         for (const file of [...changed, ...untracked]) {
           if (!isEditableEditorPath(spec, file)) {
             const allowedLabel =
-              spec.kind === "node-vite"
-                ? spec.editableRoots.join(" and ")
-                : `${spec.webDir}/ and crates/*/src/`;
+              spec.kind === "rust-trunk"
+                ? `${spec.webDir}/ and crates/*/src/`
+                : spec.editableRoots.join(" and ");
             throw new Error(
               `Only regular source files in ${allowedLabel} can be edited (${file} is not allowed).`,
             );
@@ -671,9 +718,9 @@ export function createEditorSourceEditions(
         ]);
         if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
           const allowedLabel =
-            spec.kind === "node-vite"
-              ? spec.editableRoots.join(" and ")
-              : `${spec.webDir}/ and crates/*/src/`;
+            spec.kind === "rust-trunk"
+              ? `${spec.webDir}/ and crates/*/src/`
+              : spec.editableRoots.join(" and ");
           throw new Error(
             `Only plain-text source edits in ${allowedLabel} up to 2 MB are supported.`,
           );
@@ -807,24 +854,31 @@ export function createEditorSourceEditions(
                 NODE_ENV: "production",
                 VITE_APP_DISABLE_SENTRY: "true",
               }
-            : {
-                CRAFT_FONTS_DIR: fontsDir,
-                CARGO_TARGET_DIR: paths.targetDir,
-                CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                  "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                CARGO_PROFILE_DEV_DEBUG: "0",
-                CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-              };
+            : spec.kind === "bun-vite"
+              ? {
+                  NODE_ENV: "production",
+                  HYPERFRAMES_SKIP_SKILLS: "1",
+                  HYPERFRAMES_NO_TELEMETRY: "1",
+                  DO_NOT_TRACK: "1",
+                }
+              : {
+                  CRAFT_FONTS_DIR: fontsDir,
+                  CARGO_TARGET_DIR: paths.targetDir,
+                  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                    "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                  // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                  CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                  CARGO_PROFILE_DEV_DEBUG: "0",
+                  CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                  CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                  CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                  CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                  CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                  CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                  CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                  CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                  CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -847,6 +901,32 @@ export function createEditorSourceEditions(
               "node",
               [viteBin, "build", "--base", "./", "--outDir", outDir, "--emptyOutDir"],
               { env: buildEnv, timeout: 300_000 },
+            );
+          } else if (spec.kind === "bun-vite") {
+            await ensureBunDepsAndPrereqs(workspace);
+            const viteCandidates = [
+              NodePath.join(webDir, "node_modules/vite/bin/vite.js"),
+              NodePath.join(workspace, "node_modules/vite/bin/vite.js"),
+            ];
+            let viteBin: string | undefined;
+            for (const candidate of viteCandidates) {
+              if ((await exists(candidate))?.isFile()) {
+                viteBin = candidate;
+                break;
+              }
+            }
+            if (!viteBin) {
+              throw new Error(`${spec.name} build dependencies are incomplete (missing Vite).`);
+            }
+            await run(
+              spec,
+              webDir,
+              "node",
+              [viteBin, "build", "--outDir", outDir, "--emptyOutDir"],
+              {
+                env: buildEnv,
+                timeout: 300_000,
+              },
             );
           } else {
             await run(
@@ -931,6 +1011,15 @@ export function createEditorSourceEditions(
           : NodePath.join(paths.appDir, "workspace");
         return !(
           await exists(NodePath.join(activeWorkspace, "node_modules/.yarn-integrity"))
+        )?.isFile();
+      }
+      if (spec.kind === "bun-vite") {
+        const state = await read();
+        const activeWorkspace = state
+          ? checkout(state.active).workspace
+          : NodePath.join(paths.appDir, "workspace");
+        return !(
+          await exists(NodePath.join(activeWorkspace, ".agent-native-bun-prereqs-ready"))
         )?.isFile();
       }
       return !(

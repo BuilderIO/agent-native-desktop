@@ -283,7 +283,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           note: patch ? "" : gt("No source changes found."),
         });
       },
-      editorSourceById(appId)?.kind === "node-vite"
+      editorSourceById(appId)?.kind !== "rust-trunk"
         ? gt("Could not read changes. Keep edits inside the allowed {name} source folders.", {
             name,
           })

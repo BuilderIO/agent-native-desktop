@@ -214,11 +214,13 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const worldMonitor = createAppTab({ id: "worldmonitor" });
   const review = createPlannotator(NodePath.join(root, "plannotator"));
-  const studio = createHyperFrames(NodePath.join(root, "hyperframes"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
+  });
+  const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
+    activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
   });
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
@@ -444,6 +446,7 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
+        if (id === "hyperframes") return reply;
         const active = await editorEditions.activeDist(id!);
         return {
           ...reply,

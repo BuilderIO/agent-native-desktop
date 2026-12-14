@@ -31,7 +31,25 @@ export interface NodeViteEditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
-export type EditorSourceSpec = RustTrunkEditorSourceSpec | NodeViteEditorSourceSpec;
+export interface BunViteEditorSourceSpec {
+  readonly kind: "bun-vite";
+  readonly id: "hyperframes";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 22;
+  readonly bunVersion: "1.4.5";
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+  readonly workspacePrereqFilters: readonly string[];
+}
+
+export type EditorSourceSpec =
+  | RustTrunkEditorSourceSpec
+  | NodeViteEditorSourceSpec
+  | BunViteEditorSourceSpec;
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
@@ -81,6 +99,24 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     yarnVersion: "1.22.22",
     entryMarker: "excalidraw",
     editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
+  },
+  {
+    kind: "bun-vite",
+    id: "hyperframes",
+    name: "HyperFrames",
+    source: "https://github.com/heygen-com/hyperframes",
+    version: "0.10.42",
+    revision: "929059f380980ee733dcf44edc1784ac25eabab1",
+    webDir: "packages/studio",
+    nodeMajor: 22,
+    bunVersion: "1.4.5",
+    entryMarker: "hyperframes",
+    editableRoots: ["packages/studio/src/"],
+    workspacePrereqFilters: [
+      "@hyperframes/{parsers,lint,studio-server,share}",
+      "@hyperframes/core",
+      "@hyperframes/{player,shader-transitions,sdk}",
+    ],
   },
 ];
 
