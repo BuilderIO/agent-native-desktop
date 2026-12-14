@@ -61,7 +61,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
-import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
+import {
+  providerInstanceEntriesFor,
+  sourceModModel,
+  resolveProjectDefaultProviderModelSelection,
+} from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
@@ -166,6 +170,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       fresh?: boolean;
       /** Keep a fresh draft on the local project and require approval before any edits. */
       localSource?: boolean;
+      sourceMod?: boolean;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
@@ -239,6 +244,25 @@ function createRawNewThreadHandler(router: AnyRouter) {
       projectSettings.settings.defaultModelSelection ?? null,
       targetServerSettings.defaultModelSelection ?? null,
     );
+    const modSelection =
+      options?.sourceMod && options.localSource && options.fresh
+        ? sourceModModel(
+            providerInstanceEntriesFor(
+              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+              targetServerSettings,
+              projectRef.projectId,
+            ),
+            carryModelSelection?.instanceId ??
+              useComposerDraftStore.getState().stickyActiveProvider ??
+              configuredDefaultModelSelection?.instanceId ??
+              resolveProjectDefaultProviderModelSelection(
+                environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+                targetServerSettings,
+                projectRef.projectId,
+              )?.instanceId ??
+              null,
+          )
+        : null;
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??
@@ -500,9 +524,12 @@ function createRawNewThreadHandler(router: AnyRouter) {
       applyStickyState(draftId);
       if (options?.localSource)
         useComposerDraftStore.getState().setRuntimeMode(draftId, "approval-required");
-      const modelSelectionOverride = resolveModelSelectionOverride(draftId);
+      const modelSelectionOverride = modSelection ?? resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
-        setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
+        setModelSelection(draftId, modelSelectionOverride, {
+          replaceOptions: true,
+          explicit: !!modSelection,
+        });
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);

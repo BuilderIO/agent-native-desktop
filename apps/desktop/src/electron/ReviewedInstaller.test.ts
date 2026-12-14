@@ -1,0 +1,90 @@
+import { expect, it, vi } from "vite-plus/test";
+import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
+import type { ReviewedChange } from "./ReviewedTransaction.ts";
+
+function fixture() {
+  const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
+    id,
+    name: id,
+    appId: id.split(":")[0]!,
+    description: id,
+    patch: id,
+    installed: false,
+    canUndo: false,
+    setupGB: 5,
+  }));
+  const prepare = vi.fn(async (_app: string) => {});
+  const apply = vi.fn(async (app: string, change: ReviewedChange) => {
+    change.signal.throwIfAborted();
+    for (const row of items.filter((row) => row.appId === app)) {
+      row.canUndo = change.operation !== "undo" && change.patches.some((p) => p.id === row.id);
+      if (change.patches.some((p) => p.id === row.id))
+        row.installed = change.operation === "install";
+    }
+  });
+  const freeBytes = vi.fn(async () => 20e9);
+  const installer = createReviewedInstaller({
+    catalog: async () => structuredClone(items),
+    prepare,
+    apply,
+    freeBytes,
+  });
+  return { ...installer, prepare, apply, freeBytes };
+}
+
+it("starts two targets during setup and composes rapid adds in stable order in one build per app", async () => {
+  const job = fixture();
+  const hold = Promise.withResolvers<void>();
+  job.prepare.mockImplementation(() => hold.promise);
+  const list = (await job.handle("reviewedList")).reviewedStatus;
+  expect(list.items[0]).not.toHaveProperty("patch");
+  await Promise.all(
+    ["t3:b", "editor:c", "t3:a", "t3:b"].map((id) => job.handle("reviewedInstall", [id])),
+  );
+  expect(job.prepare).toHaveBeenCalledTimes(2);
+  expect(job.apply).not.toHaveBeenCalled();
+  expect((await job.handle("reviewedList")).reviewedStatus.busy).toBe(true);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.apply).toHaveBeenCalledTimes(2);
+  expect(job.apply.mock.calls.find(([app]) => app === "t3")?.[1].patches.map((p) => p.id)).toEqual([
+    "t3:a",
+    "t3:b",
+  ]);
+  expect((await job.handle("reviewedList")).reviewedStatus.items.every((i) => i.installed)).toBe(
+    true,
+  );
+});
+
+it("rejects unknown content, and low disk before setup, then retries one item", async () => {
+  const job = fixture();
+  await expect(job.handle("reviewedInstall", ["t3:a", "t3:unknown"])).rejects.toThrow("review");
+  job.freeBytes.mockResolvedValueOnce(1);
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.prepare).not.toHaveBeenCalled();
+  expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.error).toMatch(/free space/);
+  await job.handle("reviewedRetry", ["t3:a"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.apply).toHaveBeenCalledTimes(1);
+});
+
+it("cancels one card during a combined build without silently dropping its sibling", async () => {
+  const job = fixture();
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  job.apply.mockImplementationOnce(async (_, change) => {
+    started.resolve();
+    await hold.promise;
+    change.signal.throwIfAborted();
+  });
+  await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
+  await started.promise;
+  await job.handle("reviewedCancel", ["t3:a"]);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.apply.mock.calls[1]?.[1].patches.map((p) => p.id)).toEqual(["t3:b"]);
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items[0]?.phase).toBe("cancelled");
+  expect(items[1]?.installed).toBe(true);
+});

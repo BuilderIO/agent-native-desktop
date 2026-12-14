@@ -16,6 +16,8 @@ import { descriptionFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { Button } from "../ui/button";
 import { ModIcon, ModListing } from "./ModListing";
+import type { ReviewedMods } from "./useReviewedMods";
+import { ReviewedAction, useReviewedAction } from "./ReviewedAction";
 import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
@@ -169,12 +171,14 @@ export function T3ModCard({
   mod,
   kind = modArtwork(mod),
   featured = false,
+  reviewed,
   installed,
   onSelect,
 }: {
   readonly mod: SourceMod;
   readonly kind?: Artwork;
   readonly featured?: boolean;
+  readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
   readonly onSelect: () => void;
 }) {
@@ -189,43 +193,61 @@ export function T3ModCard({
           : kind === "titles"
             ? gt("Tell matching threads apart by project.")
             : (descriptionFor(kind) ?? mod.instructions);
+  const item = reviewed?.items.find(
+    (row) => row.id === "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))),
+  );
+  const action = useReviewedAction(item, reviewed);
+  const select =
+    action && !item?.installed
+      ? () => {
+          if (!item?.disabledReason) action.run?.();
+        }
+      : onSelect;
   const images = featured ? galleryImages(kind) : undefined;
   const image = images?.[1];
   const crop = guestCrops.get(kind);
   if (image && crop) {
     return (
-      <button
-        type="button"
-        aria-label={
-          installed ? gt("View {name}", { name: mod.name }) : gt("Get {name}", { name: mod.name })
-        }
-        onClick={onSelect}
-        className={styles.guestFeature}
-        data-mod={kind}
-      >
-        <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
-          <T3ModArtwork kind={kind} />
-          {gt("Featured")}
-        </span>
-        <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
-          {mod.name}
-        </span>
-        <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
-        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
-          {installed ? <CheckIcon className="size-4" /> : null}
-          {installed ? gt("Installed") : gt("Get")}
-        </span>
-        <span aria-hidden className={styles.guestScreen}>
-          {kind === "browser-element-picker" && images?.[0] ? (
-            <svg viewBox={crop.before}>
-              <image href={images[0]} width={crop.width} height={crop.height} />
+      <>
+        <button
+          type="button"
+          disabled={!!item?.disabledReason}
+          aria-label={
+            action
+              ? action.label + " " + mod.name
+              : installed
+                ? gt("View {name}", { name: mod.name })
+                : gt("Get {name}", { name: mod.name })
+          }
+          onClick={select}
+          className={styles.guestFeature}
+          data-mod={kind}
+        >
+          <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
+            <T3ModArtwork kind={kind} />
+            {gt("Featured")}
+          </span>
+          <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
+            {mod.name}
+          </span>
+          <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
+          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
+            {installed ? <CheckIcon className="size-4" /> : null}
+            {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
+          </span>
+          <span aria-hidden className={styles.guestScreen}>
+            {kind === "browser-element-picker" && images?.[0] ? (
+              <svg viewBox={crop.before}>
+                <image href={images[0]} width={crop.width} height={crop.height} />
+              </svg>
+            ) : null}
+            <svg viewBox={crop.tile}>
+              <image href={image} width={crop.width} height={crop.height} />
             </svg>
-          ) : null}
-          <svg viewBox={crop.tile}>
-            <image href={image} width={crop.width} height={crop.height} />
-          </svg>
-        </span>
-      </button>
+          </span>
+        </button>
+        {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
+      </>
     );
   }
   return (
@@ -233,9 +255,11 @@ export function T3ModCard({
       name={mod.name}
       summary={summary}
       icon={<T3ModArtwork kind={kind} />}
-      onSelect={onSelect}
+      onSelect={select}
       action={
-        installed ? (
+        item && reviewed ? (
+          <ReviewedAction item={item} controller={reviewed} />
+        ) : installed ? (
           <InstalledMod />
         ) : (
           <Button

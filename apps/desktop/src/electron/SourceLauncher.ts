@@ -5,7 +5,8 @@ import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
+import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
@@ -114,7 +115,16 @@ function resolveBundledEditorDir(
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
+  ids: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
+  ),
   action: Schema.Literals([
+    "reviewedList",
+    "reviewedInstall",
+    "reviewedRemove",
+    "reviewedUndo",
+    "reviewedCancel",
+    "reviewedRetry",
     "updates",
     "localList",
     "localWorkspace",
@@ -215,6 +225,7 @@ export function createSourceLauncher(
     const { shell } = await import("electron");
     await shell.openExternal(url);
   },
+  ensurePackage?: (id: string) => Promise<{ version: string }>,
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const review = createPlannotator(NodePath.join(root, "plannotator"));
@@ -318,12 +329,131 @@ export function createSourceLauncher(
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
   }
+  // Public cache names and instructions are editable. Only these reviewed payloads and the
+  // bundled starters can cross the one-click boundary. Imports continue through manual review.
+  const approved = new Map([
+    ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "Simple Sidebar"],
+    ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
+  ]);
+  async function trustedMods() {
+    const result: ReviewedItem[] = [];
+    if (t3Supported) {
+      const { mods, installedPatches } = await catalog();
+      const stock = store.list();
+      const undo = await editions.reviewedUndo();
+      const status = await editions.status();
+      for (const mod of mods) {
+        const hash = NodeCrypto.hash("sha256", base + mod.patch);
+        const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved.get(hash);
+        if (
+          !name ||
+          mod.base !== base ||
+          (name === "Browser Element Picker" &&
+            !hostCapabilities.includes("guest-preview-picker-v1"))
+        )
+          continue;
+        const id = "t3:" + hash;
+        const blocked = status.updatePending
+          ? "Update T3 before installing."
+          : status.preview
+            ? "Keep or discard your T3 preview first."
+            : undefined;
+        result.push({
+          appId: "t3",
+          id,
+          name,
+          description: mod.instructions,
+          patch: requireMod(mod).patch,
+          installed: installedPatches.includes(mod.patch),
+          canUndo: !!undo?.includes(id),
+          ...(!status.prepared ? { setupGB: 6 } : {}),
+          ...(blocked ? { disabledReason: blocked } : {}),
+        });
+      }
+    }
+    await Promise.all(
+      editorSourceSpecs.map(async (spec) => {
+        if (!t3Supported && spec.id === "hyperframes") return;
+        const pinned = spec.reviewedPatchSha256
+          ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
+          : [];
+        for (const patch of [...pinned, ...(spec.additionalReviewedPatches ?? [])]) {
+          const entry = await editorEditions
+            .batchPatch(spec.id, patch.sha256)
+            .catch(() => undefined);
+          if (!entry) continue;
+          const id = spec.id + ":" + patch.sha256;
+          result.push({
+            appId: spec.id,
+            id,
+            name: patch.name,
+            description: patch.description,
+            patch: entry.text,
+            installed: entry.installed,
+            canUndo: !!entry.undo?.includes(id),
+            ...(!entry.prepared ? { setupGB: 5 } : {}),
+            ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
+          });
+        }
+      }),
+    );
+    return result.sort((a, b) => a.id.localeCompare(b.id));
+  }
+  let editorSetup = Promise.resolve();
+  const installer = createReviewedInstaller({
+    catalog: trustedMods,
+    async freeBytes() {
+      await NodeFS.promises.mkdir(root, { recursive: true, mode: 0o700 });
+      const info = await NodeFS.promises.statfs(root);
+      return info.bavail * info.bsize;
+    },
+    async prepare(appId, signal) {
+      // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
+      const localOnly = async () => !disposed && !signal.aborted;
+      if (appId === "t3") {
+        if (busy || updating || previewing) throw new Error("Finish the current T3 change first.");
+        await editions.ensureTools(localOnly);
+        signal.throwIfAborted();
+        await editions.prepare();
+        return;
+      }
+      const spec = editorSourceById(appId);
+      if (!spec) throw new Error("Unknown editor.");
+      // Editor toolchains share a cache. Source downloads are independent.
+      const setup = editorSetup.then(async () => {
+        signal.throwIfAborted();
+        await editorEditions.ensureReviewed(appId, localOnly);
+      });
+      editorSetup = setup.catch(() => undefined);
+      const packageCheck = async () => {
+        if (spec.kind !== "rust-trunk" || !ensurePackage) return;
+        const installed = await ensurePackage(appId);
+        if (installed.version !== spec.version)
+          throw new Error("Update this editor before installing mods.");
+      };
+      const results = await Promise.allSettled([
+        packageCheck(),
+        setup.then(() => {
+          signal.throwIfAborted();
+          return editorEditions.prepare(appId);
+        }),
+      ]);
+      for (const result of results) if (result.status === "rejected") throw result.reason;
+    },
+    async apply(appId, change) {
+      if (appId === "t3") {
+        await editions.applyReviewed(change);
+        installing = undefined;
+      } else await editorEditions.applyReviewed(appId, change);
+    },
+  });
   function requireMod(mod: SourceMod | undefined) {
     if (!mod || mod.base !== base) throw new Error("This mod targets another version of T3.");
     return validate(mod);
   }
   async function upgrade(automatic: boolean) {
-    if (disposed || previewing || updating || (automatic && busy)) return false;
+    if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
+      return false;
     updating = true;
     updateError = undefined;
     try {
@@ -344,6 +474,7 @@ export function createSourceLauncher(
   async function handle(
     {
       action,
+      ids,
       rect,
       theme,
       mod,
@@ -363,6 +494,32 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    if (
+      action === "reviewedList" ||
+      action === "reviewedInstall" ||
+      action === "reviewedRemove" ||
+      action === "reviewedUndo" ||
+      action === "reviewedCancel" ||
+      action === "reviewedRetry"
+    ) {
+      if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      return installer.handle(action, ids);
+    }
+    if (
+      installer.active(id ?? "t3") &&
+      ((action.startsWith("editor") && action !== "editorStatus") ||
+        [
+          "apply",
+          "upgrade",
+          "prepare",
+          "preview",
+          "save",
+          "discard",
+          "rollback",
+          "studioRemove",
+        ].includes(action))
+    )
+      throw new Error("A mod is being installed for this app.");
     if (action === "shortcutPreference") {
       if (owner && t3Supported) setT3ShortcutPreference(owner, enabled === true);
       return {};
@@ -746,6 +903,7 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }) {
+      if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;
       const current = await editorEditions.status(context.id);
       if (!current.prepared && !current.saved) return;
@@ -764,6 +922,7 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }) {
+      if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return undefined;
       return editorEditions.preparePackageRollback(context.id, {
         fromVersion: context.from.version,
@@ -814,6 +973,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      installer.close();
       unsubscribe();
       closeRequested = true;
       await Promise.all([close(), ...Array.from(tabs.values(), (tab) => tab.close())]);

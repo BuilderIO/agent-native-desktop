@@ -20,6 +20,8 @@ import {
   t3App,
   useLibrary,
 } from "./library";
+import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
+import { ReviewedAction } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, T3ModCard } from "./T3ModCard";
@@ -27,6 +29,7 @@ import { AppTile } from "./StoreArt";
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
+  const reviewed = useReviewedMods(!!(enabled && catalog && catalog !== "error" && catalog.base));
   const loading = catalog === null;
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -41,6 +44,7 @@ function useSourceCatalog(enabled: boolean) {
     void source({ action: "sync", ...(page && { page }) }).then(
       (result) => {
         setCatalog(result);
+        if (result.base) void reviewed.refresh();
         setSyncing(false);
       },
       () => {
@@ -77,12 +81,12 @@ function useSourceCatalog(enabled: boolean) {
       current = false;
     };
   }, [loading, enabled]);
-  return { catalog, busy, library, refresh, offline, syncing, loading };
+  return { catalog, busy, library, refresh, offline, syncing, loading, reviewed };
 }
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function FeaturedMods() {
-  const { catalog, busy } = useSourceCatalog(true);
+  const { catalog, busy, reviewed } = useSourceCatalog(true);
   const gt = useGT();
   if (!catalog || catalog === "error") return null;
   const picks = orderedT3Mods(catalog.mods ?? [])
@@ -102,6 +106,7 @@ export function FeaturedMods() {
         {picks.map(({ mod, kind }) => (
           <div key={mod.name + mod.patch} className="@container">
             <T3ModCard
+              reviewed={reviewed}
               kind={kind}
               mod={mod}
               featured
@@ -127,7 +132,7 @@ function SourceList({
   query: string;
   active: string;
 }) {
-  const { catalog, busy, library, refresh, offline, syncing, loading } = state;
+  const { catalog, busy, library, refresh, offline, syncing, loading, reviewed } = state;
   const gt = useGT();
   const m = useMessages();
 
@@ -143,15 +148,27 @@ function SourceList({
   const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
   const editorIds =
     active !== "t3" && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
-  const patches = editors.flatMap((app) => {
+  const patches = editors.flatMap<{
+    app: (typeof editors)[number];
+    name: string;
+    summary: string;
+    item: ReviewedMod | undefined;
+  }>((app) => {
+    if (app.id === t3App.id) return [];
     if (active !== "all" && active !== app.id) return [];
-    if (!editorIds?.includes(app.id) || !canLaunch(app)) return [];
+    if (!canLaunch(app) || active === "t3") return [];
+    const items = reviewed.items.filter((i) => i.appId === app.id);
+    if (items.length)
+      return items
+        .filter((i) => [app.name, i.name, i.description].join(" ").toLowerCase().includes(query))
+        .map((item) => ({ app, name: item.name, summary: item.description, item }));
+    if (!editorIds?.includes(app.id)) return [];
     const idea = editorPatchIdea(app.id);
     if (!idea) return [];
     const name = m(idea.name);
     const summary = m(idea.patchSummary);
     if (![app.name, name, summary].join(" ").toLowerCase().includes(query)) return [];
-    return [{ app, name, summary }];
+    return [{ app, name, summary: summary ?? "", item: undefined }];
   });
   const noMatches = !!query && !results.length && catalog !== "error" && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
@@ -206,11 +223,11 @@ function SourceList({
                 if (guestCrops.has(kind)) {
                   return (
                     <div key={key} className={paired ? "@container" : "@container col-span-full"}>
-                      <T3ModCard kind={kind} mod={mod} featured {...props} />
+                      <T3ModCard reviewed={reviewed} kind={kind} mod={mod} featured {...props} />
                     </div>
                   );
                 }
-                return <T3ModCard kind={kind} key={key} mod={mod} {...props} />;
+                return <T3ModCard reviewed={reviewed} kind={kind} key={key} mod={mod} {...props} />;
               })}
             </fieldset>
           )}
@@ -244,23 +261,27 @@ function SourceList({
         <section className="space-y-3">
           <h2 className="text-lg font-semibold tracking-tight">{gt("Editor source patches")}</h2>
           <div className="grid gap-x-9 @2xl:grid-cols-2">
-            {patches.map(({ app, name, summary }) => (
-              <article key={app.id} className="flex min-w-0 items-center gap-3 py-3">
+            {patches.map(({ app, name, summary, item }) => (
+              <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">
                 <AppTile app={app} small />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted-foreground">{app.name}</p>
                   <h3 className="text-sm font-semibold">{name}</h3>
                   <p className="mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
                 </div>
-                <Button
-                  size="sm-pill"
-                  variant="secondary"
-                  disabled={!!busy}
-                  aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                  onClick={() => void openEditorMods(app)}
-                >
-                  {app.url || library.installed[app.id] ? gt("Open") : gt("Get app")}
-                </Button>
+                {item ? (
+                  <ReviewedAction item={item} controller={reviewed} />
+                ) : (
+                  <Button
+                    size="sm-pill"
+                    variant="secondary"
+                    disabled={!!busy}
+                    aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
+                    onClick={() => void openEditorMods(app)}
+                  >
+                    {app.url || library.installed[app.id] ? gt("Open") : gt("Get app")}
+                  </Button>
+                )}
               </article>
             ))}
           </div>
@@ -299,7 +320,13 @@ export function BuiltInMods({
     const catalog = sourceState.catalog;
     if (catalog && catalog !== "error")
       for (const app of editors) {
-        if (catalog.editorPatches?.includes(app.id) && canLaunch(app) && editorPatchIdea(app.id)) {
+        if (app.id === t3App.id) continue;
+        if (
+          (catalog.editorPatches?.includes(app.id) ||
+            sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
+          canLaunch(app) &&
+          editorPatchIdea(app.id)
+        ) {
           apps.set(app.id, app.name);
           sourceApps.set(app.id, app);
         }

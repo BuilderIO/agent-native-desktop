@@ -195,7 +195,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     );
     const t3Supported =
       (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64";
-    const launcher = createSourceLauncher(directory, origin, packages.version, t3Supported);
+    const launcher = createSourceLauncher(
+      directory,
+      origin,
+      packages.version,
+      t3Supported,
+      undefined,
+      (id) => packages.ensure(id, "manual"),
+    );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
     beforeEditorRollback = launcher.beforeEditorRollback;

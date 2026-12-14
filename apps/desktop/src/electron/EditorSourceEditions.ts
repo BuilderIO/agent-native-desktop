@@ -1,5 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import {
+  commitReviewed,
+  type ReviewedChange,
+  type ReviewedState,
+  matchesReviewed,
+} from "./ReviewedTransaction.ts";
+import {
   editorSourceById,
   editorSourceSpecs,
   type EditorSourceSpec,
@@ -55,7 +61,7 @@ interface Checkout {
   version?: string | undefined;
 }
 
-interface State {
+interface State extends ReviewedState {
   active: Checkout;
   skipAutomatic?: string | undefined;
   prior?: Checkout | undefined;
@@ -242,18 +248,27 @@ function defaultBasePatchesDir(id: string): string | undefined {
   return undefined;
 }
 
-async function loadReviewedPatch(spec: EditorSourceSpec, dir?: string) {
-  if (!spec.reviewedPatchSha256 || !dir) return;
+async function loadReviewedPatch(
+  spec: EditorSourceSpec,
+  dir?: string,
+  digest = spec.reviewedPatchSha256,
+) {
+  if (!digest || !dir || !/^[a-f0-9]{64}$/.test(digest)) return;
+  if (
+    digest !== spec.reviewedPatchSha256 &&
+    !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
+  )
+    return;
   const reviewed = NodePath.join(dir, "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
-  const file = NodePath.join(reviewed, spec.revision + ".patch");
+  const file = NodePath.join(
+    reviewed,
+    (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
+  );
   const info = await exists(file);
   if (!info?.isFile() || info.nlink !== 1 || info.size > maxPatch) return;
   const text = await NodeFSP.readFile(file, "utf8");
-  if (
-    NodeCrypto.hash("sha256", text) === spec.reviewedPatchSha256 &&
-    validEditorPatch(spec, text)
-  ) {
+  if (NodeCrypto.hash("sha256", text) === digest && validEditorPatch(spec, text)) {
     return text;
   }
 }
@@ -1057,6 +1072,8 @@ export function createEditorSourceEditions(
         prepared: async () =>
           !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
           !!(await exists(entryFile))?.isFile(),
+        indexed,
+        tree,
         saveBasePatchesCopy,
         readBasePatchesCopy,
         checkWorkspace,
@@ -1072,11 +1089,16 @@ export function createEditorSourceEditions(
       };
     }
 
-    async function ensureTools(confirm: (plan: EditorSetupPlan) => Promise<boolean>) {
+    async function ensureTools(
+      confirm: (plan: EditorSetupPlan) => Promise<boolean>,
+      reviewed = false,
+    ) {
       setupAllowed.delete(id);
       await initialize(paths.appDir);
       const state = await read();
       const needsCheckout = !state || !(await checkout(state.active).prepared());
+      if (reviewed && state && needsCheckout)
+        throw new Error("Repair your local checkout before changing mods.");
       await tools.ensure(spec, needsCheckout, confirm);
       setupAllowed.add(id);
     }
@@ -1185,6 +1207,57 @@ export function createEditorSourceEditions(
       )
         return;
       return loadReviewedPatch(spec, dir);
+    }
+
+    async function batchPatch(digest?: string) {
+      const text = await loadReviewedPatch(spec, basePatchesDir(id), digest);
+      if (!text) return;
+      const state = await read();
+      const mismatch =
+        state &&
+        (state.active.revision !== spec.revision ||
+          state.active.basePatchDigest !==
+            (await loadBasePatches(spec, basePatchesDir(id))).digest);
+      let installed = false;
+      if (state?.saved && !mismatch) {
+        await verify(state.saved);
+        installed = (await matchesReviewed(checkout(state.active), state.saved, [text])).has(text);
+      }
+      return {
+        text,
+        installed,
+        prepared: !!state,
+        undo: state?.reviewedUndo,
+        blocked: mismatch
+          ? "This change needs adaptation to the current source."
+          : state?.preview
+            ? "Keep or discard your preview first."
+            : undefined,
+      };
+    }
+
+    async function applyReviewed(change: ReviewedChange) {
+      const state = await read();
+      const trusted = await Promise.all(
+        change.patches.map((item) =>
+          loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
+        ),
+      );
+      if (
+        !state ||
+        state.active.revision !== spec.revision ||
+        state.active.basePatchDigest !== (await loadBasePatches(spec, basePatchesDir(id))).digest ||
+        change.patches.some((item, index) => item.patch !== trusted[index])
+      )
+        throw new Error("The reviewed patch or editor version changed.");
+      const repo = checkout(state.active);
+      await commitReviewed<Edition, State>(state, repo, change, {
+        verify,
+        publish,
+        build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
+        retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+      });
+      previewing.delete(id);
     }
 
     async function stageReviewed() {
@@ -1601,7 +1674,10 @@ export function createEditorSourceEditions(
       }
       const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
         [state.saved, activeVersion],
-        [state.previous, state.prior ? checkoutVersion(state.prior) : activeVersion],
+        [
+          state.saved ? state.previous : undefined,
+          state.prior ? checkoutVersion(state.prior) : activeVersion,
+        ],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
@@ -1622,6 +1698,8 @@ export function createEditorSourceEditions(
     }
 
     return {
+      batchPatch,
+      applyReviewed,
       ensureTools,
       reviewNeedsTools: async () => {
         const state = await read();
@@ -1664,6 +1742,12 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).ensureTools(confirm)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
     prepare: (id: string) => serial(id, () => appManager(id).prepare()),
+    ensureReviewed: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
+      serial(id, () => appManager(id).ensureTools(confirm, true)),
+    batchPatch: (id: string, digest?: string) =>
+      serial(id, () => appManager(id).batchPatch(digest)),
+    applyReviewed: (id: string, change: ReviewedChange) =>
+      serial(id, () => appManager(id).applyReviewed(change)),
     async reviewedIds() {
       const ids = await Promise.all(
         editorSourceSpecs
