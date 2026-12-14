@@ -1,5 +1,5 @@
 diff --git a/apps/figcraft-web/src/kept.rs b/apps/figcraft-web/src/kept.rs
-index 4cc8dd27..323db1a4 100644
+index 4cc8dd27..87978cb0 100644
 --- a/apps/figcraft-web/src/kept.rs
 +++ b/apps/figcraft-web/src/kept.rs
 @@ -1,5 +1,6 @@
@@ -10,13 +10,14 @@ index 4cc8dd27..323db1a4 100644
 
  use figcraft_engine::Session;
  use serde_json::json;
-@@ -14,12 +15,21 @@ pub fn restore_name(session: &mut Session, kept: Option<String>) {
+@@ -14,12 +15,22 @@ pub fn restore_name(session: &mut Session, kept: Option<String>) {
      }
  }
 
-+/// Put back whether the labeled top toolbar was on; anything but `1` leaves the default.
++/// Put back whether the labeled top toolbar was on. This edition starts with it on (the page
++/// keeps nothing on a first visit); only a page that was left with it off (`0`) starts without.
 +pub fn restore_classic(session: &mut Session, kept: Option<String>) {
-+    if kept.as_deref() == Some("1")
++    if kept.as_deref() != Some("0")
 +        && let Err(e) = session.execute("view.classicTools", &json!({"on": true}))
 +    {
 +        log::warn!("the kept toolbar wasn't used: {e}");
@@ -33,20 +34,23 @@ index 4cc8dd27..323db1a4 100644
 
      /// What one page kept, the next one restores; junk in the storage is cleaned like typing.
      #[test]
-@@ -36,4 +46,15 @@ mod tests {
+@@ -36,4 +47,18 @@ mod tests {
          restore_name(&mut fresh, Some(format!("Bob\u{7}{}", "x".repeat(500))));
          assert!(fresh.prefs.user_name.starts_with("Bobx") && fresh.prefs.user_name.chars().count() == 64);
      }
 +
-+    /// The labeled toolbar comes back with the next page only when the last one had it on.
++    /// The labeled toolbar starts on, and comes back off with the next page only when the last one had it off.
 +    #[test]
 +    fn the_classic_toolbar_survives_a_reload() {
 +        let mut session = Session::new();
 +        restore_classic(&mut session, None);
-+        restore_classic(&mut session, Some("0".into()));
-+        assert!(!session.prefs.classic_tools);
-+        restore_classic(&mut session, Some("1".into()));
 +        assert!(session.prefs.classic_tools);
++        let mut off = Session::new();
++        restore_classic(&mut off, Some("0".into()));
++        assert!(!off.prefs.classic_tools);
++        let mut on = Session::new();
++        restore_classic(&mut on, Some("1".into()));
++        assert!(on.prefs.classic_tools);
 +    }
  }
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
