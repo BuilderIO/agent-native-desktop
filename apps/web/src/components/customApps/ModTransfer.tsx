@@ -18,7 +18,7 @@ import {
 import { Atom } from "effect/reactivity";
 import { msg, T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, CopyIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -557,10 +557,13 @@ export function ModTransferDescribe({
   draft,
   onChange,
   disabled,
+  capture,
 }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   disabled: boolean;
+  /** Optional extra way to add a screenshot, shown under the file picker. */
+  capture?: ReactNode;
 }) {
   const gt = useGT();
   const [imageError, setImageError] = useState(false);
@@ -677,6 +680,7 @@ export function ModTransferDescribe({
             <T>Up to 3 images. Anything on screen is shared, so hide personal details first.</T>
           )}
         </p>
+        {capture}
       </div>
       <Collapsible>
         <CollapsibleTrigger className="flex items-center gap-1.5 font-medium text-sm">
@@ -983,7 +987,7 @@ function agentBrief(review: ImportReview, appName: string) {
 }
 
 /** Shrinks a picture to a size the package allows and re-encodes it so metadata is dropped. */
-async function shrinkImage(file: File): Promise<string | null> {
+export async function shrinkImage(file: File): Promise<string | null> {
   if (!/^image\/(?:png|jpeg|webp)$/.test(file.type)) return null;
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (bitmap === null) return null;
