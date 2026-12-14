@@ -13774,5 +13774,10 @@
   "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
   "a296a63cc2db8a8a": "The command line tool is not installed. Install it yourself in a terminal, then press Retry. Nothing is installed for you.",
   "c858b671db7f72d6": "Sign in with this provider in a terminal, or pick another provider, then press Retry. Nothing is signed in for you.",
-  "0a7cda8bfdcfe896": "Check the binary path under Setup, then press Retry."
+  "0a7cda8bfdcfe896": "Check the binary path under Setup, then press Retry.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }

@@ -13773,5 +13773,10 @@
   "b0e7d467d34548c6": "Enradslayouten döljer projekt- och datornamn.",
   "a296a63cc2db8a8a": "Kommandoradsverktyget är inte installerat. Installera det själv i en terminal och tryck sedan på Försök igen. Inget installeras åt dig.",
   "c858b671db7f72d6": "Logga in hos den här leverantören i en terminal, eller välj en annan leverantör, och tryck sedan på Försök igen. Ingen inloggning sker åt dig.",
-  "0a7cda8bfdcfe896": "Kontrollera sökvägen till programfilen under Konfiguration och tryck sedan på Försök igen."
+  "0a7cda8bfdcfe896": "Kontrollera sökvägen till programfilen under Konfiguration och tryck sedan på Försök igen.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }
