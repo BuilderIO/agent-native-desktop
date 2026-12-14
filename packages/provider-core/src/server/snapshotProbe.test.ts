@@ -12,7 +12,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
+  describeSpawnFailure,
   isCommandMissingCause,
+  isCommandSpawnFailure,
   resolveProviderProbeTimeoutMs,
   parseGenericCliVersion,
   providerModelsFromSettings,
@@ -182,6 +184,20 @@ describe("isCommandMissingCause", () => {
     ).toBe(false);
     expect(isCommandMissingCause(new Error("boom"))).toBe(false);
     expect(isCommandMissingCause(null)).toBe(false);
+  });
+});
+
+describe("isCommandSpawnFailure", () => {
+  it("matches only platform errors raised while spawning", () => {
+    const spawn = { _tag: "PlatformError", reason: { _tag: "PermissionDenied", method: "spawn" } };
+    expect(isCommandSpawnFailure(spawn)).toBe(true);
+    expect(
+      isCommandSpawnFailure({ _tag: "PlatformError", reason: { _tag: "Busy", method: "kill" } }),
+    ).toBe(false);
+    expect(isCommandSpawnFailure(new Error("boom"))).toBe(false);
+    expect(
+      describeSpawnFailure({ ...spawn, reason: { ...spawn.reason, cause: { code: "EACCES" } } }),
+    ).toEqual({ reasonTag: "PermissionDenied", code: "EACCES" });
   });
 });
 

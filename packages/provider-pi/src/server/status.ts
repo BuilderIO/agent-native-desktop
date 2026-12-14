@@ -42,7 +42,9 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
+  describeSpawnFailure,
   isCommandMissingCause,
+  isCommandSpawnFailure,
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
@@ -469,18 +471,24 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   if (Result.isFailure(versionResult)) {
     const error = versionResult.failure;
-    yield* Effect.logWarning("Pi CLI health check failed.", { errorTag: error._tag });
+    yield* Effect.logWarning("Pi CLI health check failed.", {
+      errorTag: error._tag,
+      ...describeSpawnFailure(error),
+    });
+    const command = piSettings.binaryPath || "pi";
+    const missing =
+      isCommandMissingCause(error) || (!/[\\/]/.test(command) && isCommandSpawnFailure(error));
     return buildServerProvider({
       presentation: PI_PRESENTATION,
       enabled: piSettings.enabled,
       checkedAt,
       models: fallbackModels,
       probe: {
-        installed: !isCommandMissingCause(error),
+        installed: !missing,
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
+        message: missing
           ? "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`."
           : "Pi CLI (`pi`) is installed but its health check failed to run. Check the binary path in Pi settings and retry.",
       },

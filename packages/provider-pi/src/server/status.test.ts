@@ -269,24 +269,31 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reports a non-ENOENT spawn failure as installed with a retry hint", () =>
+  it.effect.each([
+    { reason: "PermissionDenied", binaryPath: "pi", installed: false },
+    { reason: "BadResource", binaryPath: "pi", installed: false },
+    { reason: "PermissionDenied", binaryPath: "/opt/tools/pi", installed: true },
+  ] as const)("classifies a $reason spawn failure for binaryPath $binaryPath", (row) =>
     Effect.gen(function* () {
       const spawner = ChildProcessSpawner.make(() =>
         Effect.fail(
           PlatformError.systemError({
-            _tag: "PermissionDenied",
+            _tag: row.reason,
             module: "ChildProcess",
             method: "spawn",
           }),
         ),
       );
-      const snapshot = yield* checkPiProviderStatus(settings).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      );
-      assert.equal(snapshot.installed, true);
+      const snapshot = yield* checkPiProviderStatus({
+        ...settings,
+        binaryPath: row.binaryPath,
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      assert.equal(snapshot.installed, row.installed);
       assert.equal(snapshot.status, "error");
-      assert.include(snapshot.message ?? "", "health check failed to run");
-      assert.include(snapshot.message ?? "", "retry");
+      assert.include(
+        snapshot.message ?? "",
+        row.installed ? "health check failed to run" : "not installed",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
