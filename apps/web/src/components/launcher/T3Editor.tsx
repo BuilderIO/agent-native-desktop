@@ -2,7 +2,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -163,10 +163,7 @@ export function T3Editor({
     catalog !== "error" &&
     catalog.installedPatches?.includes(requestedMod.patch);
   const details = toDescription(draft);
-  const patchPrivacy = useMemo(
-    () => (review?.saved ? scanPatchPrivacy(review.patch) : null),
-    [review],
-  );
+  const patchPrivacy = review?.saved ? scanPatchPrivacy(review.patch) : null;
   const privacy = patchPrivacy
     ? mergeModPrivacy(
         patchPrivacy,

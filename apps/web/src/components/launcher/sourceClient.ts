@@ -2,7 +2,8 @@ import type { BlenderStatus } from "./blenderClient";
 
 export type SourceMod = {
   version: 1;
-  app: "t3";
+  /** "t3" or the id of a managed editor. */
+  app: string;
   base: string;
   name: string;
   instructions: string;
@@ -74,6 +75,9 @@ type Request = {
     | "editorDiscard"
     | "editorRollback"
     | "editorUpgrade"
+    | "editorShare"
+    | "editorExport"
+    | "editorImport"
     | "upgrade"
     | "create"
     | "open"
@@ -155,6 +159,7 @@ type Reply = Partial<SourceStatus> & {
   proposal?: boolean;
   path?: string;
   item?: SourceMod;
+  share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
 };

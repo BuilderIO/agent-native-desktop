@@ -3,6 +3,7 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import {
   CheckIcon,
+  FileUpIcon,
   LoaderCircleIcon,
   MessageSquareIcon,
   PlusIcon,
@@ -18,6 +19,7 @@ import { ModCode } from "./T3ModCard";
 import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
 import { source, type SourceStatus } from "./sourceClient";
+import { EditorModShare } from "./EditorModShare";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
 
@@ -214,7 +216,10 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
           /^(?:Could not merge saved |Keep or discard |Discard or keep |Source editing is pinned |The saved |The .* changed)/i.test(
             detail,
           )) ||
-        (kind === "other" && /^(?:The previous saved edition |Discard or keep )/i.test(detail))
+        (kind === "other" &&
+          /^(?:The previous saved edition |Discard or keep |This mod |Roll back your |Update .* before adding |A file with that name )/i.test(
+            detail,
+          ))
           ? detail
           : "";
       const message =
@@ -305,6 +310,24 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
             name,
           })
         : gt("Could not read changes. Keep edits inside the editor web and crate source folders."),
+    );
+  }
+
+  function importMod() {
+    void run(
+      gt("Reading mod file…"),
+      "other",
+      async () => {
+        const reply = await source({ action: "editorImport", id: appId });
+        if (setupInterrupted(reply)) return;
+        if (!reply.item) return;
+        updateSession(appId, {
+          status: { ...readSession(appId).status, prepared: true },
+          reviewPatch: reply.patch ?? null,
+          note: gt("Imported from a file. The team has not reviewed it."),
+        });
+      },
+      gt("Could not read that mod file. Choose a file made for {name}.", { name }),
     );
   }
 
@@ -620,10 +643,16 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
             </div>
           </div>
         ) : !working ? (
-          <Button className="w-full" variant="outline" onClick={() => edit()}>
-            <PlusIcon />
-            {gt("Make your own mod")}
-          </Button>
+          <div className="space-y-2">
+            <Button className="w-full" variant="outline" onClick={() => edit()}>
+              <PlusIcon />
+              {gt("Make your own mod")}
+            </Button>
+            <Button className="w-full" variant="ghost-muted" onClick={importMod}>
+              <FileUpIcon />
+              {gt("Import mod file")}
+            </Button>
+          </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="compact" variant="outline" onClick={() => edit()}>
@@ -639,10 +668,21 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
                 {gt("Roll back")}
               </Button>
             ) : null}
+            {!status?.saved ? (
+              <Button size="compact" variant="ghost-muted" onClick={importMod}>
+                <FileUpIcon />
+                {gt("Import mod file")}
+              </Button>
+            ) : null}
             {status?.saved && !status.canRollback && status.rollbackUnavailableReason ? (
               <p role="status" className="w-full text-xs text-muted-foreground">
                 {status.rollbackUnavailableReason}
               </p>
+            ) : null}
+            {status?.saved && !status.updatePending ? (
+              <div className="w-full">
+                <EditorModShare appId={appId} appName={name} disabled={!!busy} />
+              </div>
             ) : null}
           </div>
         )}

@@ -562,6 +562,40 @@ it("exposes editor source status for supported editors and rejects unknown edito
   await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
 });
 
+it("carries the author's intent in exported files and never exports an unsaved editor draft", async () => {
+  await using app = await fixture();
+  const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const mod = {
+    ...starter,
+    patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx"),
+    goal: "Make the sidebar calmer for first-time users",
+    preservedBehaviors: ["Keyboard navigation keeps working"],
+    acceptanceChecks: ["The sidebar opens at the same width"],
+  };
+  const file = NodePath.join(app.root, "intent.t3mod.json");
+  desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+  desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+  await app.handle({ action: "export", mod });
+  expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toMatchObject({
+    goal: mod.goal,
+    preservedBehaviors: mod.preservedBehaviors,
+    acceptanceChecks: mod.acceptanceChecks,
+  });
+
+  // A managed editor with no kept edition has nothing to share or export.
+  const editorMod = { ...mod, app: "figcraft", base: "a".repeat(40) };
+  await expect(app.handle({ action: "editorShare", id: "figcraft" })).resolves.toEqual({
+    share: null,
+  });
+  await expect(
+    app.handle({ action: "editorExport", id: "figcraft", mod: editorMod }),
+  ).rejects.toThrow("Open Share mod again");
+  expect(desktop.showSaveDialog).toHaveBeenCalledTimes(1);
+  await expect(app.handle({ action: "editorShare", id: "unknown-app" })).rejects.toThrow(
+    "Source editing is not available",
+  );
+});
+
 it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
