@@ -6,7 +6,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  ExternalLinkIcon,
   FolderInputIcon,
   PinIcon,
   PlusIcon,
@@ -24,14 +23,15 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProjectLinks } from "./ProjectLinks";
-import { AppPreview, AppTile, FeatureArt, publisherApps, publisherLink } from "./StoreArt";
+import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
+  canGet,
   canLaunch,
   canOpenSourceEdition,
   clearError,
@@ -139,6 +139,12 @@ function editableSource(app: ArtcraftApp) {
     ? canLaunch(app)
     : hasSource && localPackage(app) && isSourceEditableEditor(app.id);
 }
+function hasInstalledMod(app: ArtcraftApp, reviewed: ReviewedMods) {
+  return reviewed.items.some((item) => item.appId === app.id && item.installed);
+}
+function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods) {
+  return installed || hasInstalledMod(app, reviewed) ? canLaunch(app) : canGet(app);
+}
 function AppAction({
   app,
   reviewed,
@@ -146,48 +152,17 @@ function AppAction({
   readonly app: ArtcraftApp;
   readonly reviewed: ReviewedMods;
 }) {
-  const { library, busy, tabs } = useLibrary();
-  const installed = library.installed[app.id];
+  const { library, busy } = useLibrary();
   const gt = useGT();
-  const publisherURL = publisherLink(app);
-  if (publisherURL)
-    return (
-      <Button
-        variant="outline"
-        size="sm-pill"
-        render={<a href={publisherURL} target="_blank" rel="noreferrer" />}
-      >
-        <T>Open website</T>
-        <ExternalLinkIcon />
-      </Button>
-    );
-  if (!canLaunch(app))
-    return (
-      <a
-        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:opacity-75"
-        target="_blank"
-        rel="noreferrer"
-        href={app.source}
-      >
-        <T>Source</T>
-        <ExternalLinkIcon className="size-3" />
-      </a>
-    );
-  const hosted = isHosted(app);
-  const website = hosted && hostedEdition(app, tabs) === "website";
-  const open =
-    !!installed || hosted || reviewed.items.some((item) => item.appId === app.id && item.installed);
-  const action = website ? gt("Open website") : open ? gt("Open") : gt("Get");
+  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  if (!hasAction(app, open, reviewed)) return null;
+  const action = open ? gt("Open") : gt("Get");
   return (
     <Button
       size="sm-pill"
       variant={open ? "outline" : "default"}
       disabled={!!busy}
-      aria-label={
-        website
-          ? gt("Open {name} website", { name: app.name })
-          : gt("{action} {name}", { action, name: app.name })
-      }
+      aria-label={gt("{action} {name}", { action, name: app.name })}
       onClick={() => void acquire(app, open ? "open" : "get")}
     >
       {busy === app.id ? gt("Preparing…") : action}
@@ -466,7 +441,7 @@ function Detail({
         <div className="min-w-44 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
           <p className="text-sm text-muted-foreground">{app.summary}</p>
-          {canLaunch(app) || publisherLink(app) ? (
+          {hasAction(app, !!installed, reviewed) ? (
             <div className="mt-3">
               <AppAction app={app} reviewed={reviewed} />
             </div>
@@ -515,13 +490,11 @@ function Detail({
                       ? gt("Desktop download · {version}", {
                           version: installed?.version ?? app.web!.version,
                         })
-                      : publisherLink(app)
-                        ? gt("External desktop app")
-                        : app.url
-                          ? editionLabel
-                          : app.web
-                            ? gt("Requires Agent Native desktop")
-                            : gt("Source only")}
+                      : app.url
+                        ? editionLabel
+                        : app.web
+                          ? gt("Requires Agent Native desktop")
+                          : gt("Source only")}
           </span>
         </div>
         <AppPreview app={app} />
@@ -664,13 +637,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   );
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
-  const available = editors.filter(canLaunch).sort((a, b) => {
+  // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
+  const listed = editors.filter(canGet);
+  const savedSites = editors.filter(
+    (app) => !canGet(app) && library.installed[app.id] && canLaunch(app),
+  );
+  const available = listed.filter(canLaunch).sort((a, b) => {
     const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
     return diff || a.name.localeCompare(b.name);
   });
 
-  const external = publisherApps.filter((app) => !editors.some((e) => e.id === app.id));
-  const sourceOnly = editors.filter((app) => !canLaunch(app));
   const query = search.trim().toLowerCase();
   const builtin = entries
     .filter((a) => a.appId !== "browser")
@@ -763,13 +739,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </div>
     );
   }
-  const picks = ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft", "orca"].flatMap(
-    (id) => {
-      const app =
-        editors.find((entry) => entry.id === id) ?? external.find((entry) => entry.id === id);
-      return app && (page === "store" || editableSource(app)) ? [app] : [];
-    },
-  );
+  const picks = ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"].flatMap((id) => {
+    const app = listed.find((entry) => entry.id === id);
+    return app && (page === "store" || editableSource(app)) ? [app] : [];
+  });
   const otherApps = available.filter((app) => isHosted(app) || !picks.includes(app));
   const pitches: Record<string, string> = {
     excalidraw: gt("Sketch a diagram and share it with your team."),
@@ -777,7 +750,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     photocraft: gt("Retouch photos and edit layered PSD files."),
     hyperframes: gt("Preview motion graphics built with HTML."),
     figcraft: gt("Design screens with reusable components."),
-    orca: gt("Give each coding agent its own branch and terminal."),
   };
   const cards = (
     <>
@@ -805,19 +777,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <FeatureArt app={app} />
             </button>
             <div className={styles.action}>
-              {canLaunch(app) && !isHosted(app) ? (
-                <AppAction app={app} reviewed={reviewed} />
-              ) : (
-                <button
-                  type="button"
-                  className="inline-flex items-center text-xs font-medium hover:opacity-75"
-                  aria-label={gt("View {name}", { name: app.name })}
-                  onClick={() => setDetail(app)}
-                >
-                  <T>View app</T>
-                  <ChevronRightIcon className="size-3.5" />
-                </button>
-              )}
+              <AppAction app={app} reviewed={reviewed} />
             </div>
           </div>
         </article>
@@ -959,8 +919,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <StoreMods onManage={onOpenMods} query={query} />
           ) : query ? (
             <>
-              {list([...localApps, ...builtin, ...available, ...external, ...sourceOnly])}
-              {![...localApps, ...builtin, ...editors].some((a) => match(a, query)) ? (
+              {list([...localApps, ...builtin, ...available, ...savedSites])}
+              {![...localApps, ...builtin, ...available, ...savedSites].some((a) =>
+                match(a, query),
+              ) ? (
                 <p className="text-muted-foreground">
                   <T>No apps found.</T>
                 </p>
@@ -998,57 +960,47 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
-              {hasT3 ? <FeaturedMods /> : null}
-              {otherApps.length ? (
-                <section>
-                  <Title
-                    action={
-                      <Select
-                        value={sort}
-                        onValueChange={(value) => {
-                          if (value === "stars" || value === "name") setSort(value);
-                        }}
-                      >
-                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                          <SelectValue>
-                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          <SelectItem value="stars">
-                            <T>GitHub stars</T>
-                          </SelectItem>
-                          <SelectItem value="name">
-                            <T>Name</T>
-                          </SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    }
-                  >
-                    <T>Open-source apps</T>
-                  </Title>
-                  {list(otherApps)}
-                </section>
-              ) : null}
-              {builtin.length ? (
-                <section>
-                  <Title>
-                    <T>In your workspace</T>
-                  </Title>
-                  {list(builtin)}
-                </section>
-              ) : null}
-              {sourceOnly.length ? (
-                <section>
-                  <Title>
-                    <T>More open-source projects</T>
-                  </Title>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <T>Source links only. These projects cannot launch here yet.</T>
-                  </p>
-                  {list(sourceOnly)}
-                </section>
-              ) : null}
+              <StoreListings>
+                {otherApps.length ? (
+                  <section>
+                    <Title
+                      action={
+                        <Select
+                          value={sort}
+                          onValueChange={(value) => {
+                            if (value === "stars" || value === "name") setSort(value);
+                          }}
+                        >
+                          <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                            <SelectValue>
+                              {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup>
+                            <SelectItem value="stars">
+                              <T>GitHub stars</T>
+                            </SelectItem>
+                            <SelectItem value="name">
+                              <T>Name</T>
+                            </SelectItem>
+                          </SelectPopup>
+                        </Select>
+                      }
+                    >
+                      <T>Open-source apps</T>
+                    </Title>
+                    {list(otherApps)}
+                  </section>
+                ) : null}
+                {builtin.length ? (
+                  <section>
+                    <Title>
+                      <T>In your workspace</T>
+                    </Title>
+                    {list(builtin)}
+                  </section>
+                ) : null}
+              </StoreListings>
             </>
           )}
         </div>
