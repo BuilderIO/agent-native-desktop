@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
+// @effect-diagnostics globalTimers:off -- Darwin socket reclaim polling uses an unref'd timer outside Effect to avoid libuv FSEvents stalls.
 import { pipe } from "effect/Function";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -33,6 +34,7 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+const DARWIN_SOCKET_POLL_INTERVAL_MS = 1_000;
 const isDesktopAppActivationRequest = Schema.is(DesktopAppActivationRequest);
 
 export class DesktopAppActivationStartError extends Schema.TaggedError<DesktopAppActivationStartError>()(
@@ -109,6 +111,8 @@ export async function startDesktopAppControlServer(input: {
   readonly address: string;
   readonly directory: string | null;
   readonly userId: number | undefined;
+  readonly platform: NodeJS.Platform;
+  readonly pollIntervalMs?: number | undefined;
   readonly handle: (request: DesktopAppActivationRequest) => Promise<DesktopAppActivationResponse>;
   readonly cancel: (requestId: string) => void;
   readonly onReclaimError: (error: unknown) => void;
@@ -247,8 +251,37 @@ export async function startDesktopAppControlServer(input: {
     pendingReclaim = run.catch(() => undefined);
     return run;
   };
+  const watchPlatform = input.platform;
+  const pollIntervalMs = input.pollIntervalMs ?? DARWIN_SOCKET_POLL_INTERVAL_MS;
   let watcher: NodeFS.FSWatcher | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleDarwinPoll = () => {
+    if (closed || input.directory === null || pollTimer !== null) return;
+    const timer = setTimeout(() => {
+      pollTimer = null;
+      if (closed || input.directory === null) return;
+      void inodeAt(input.address)
+        .then((currentInode) => {
+          if (closed) return;
+          if (currentInode === null) {
+            return reclaim().catch(input.onReclaimError);
+          }
+          return undefined;
+        })
+        .catch(input.onReclaimError)
+        .finally(() => {
+          scheduleDarwinPoll();
+        });
+    }, pollIntervalMs);
+    timer.unref();
+    pollTimer = timer;
+  };
   const watchDirectory = (directory: string) => {
+    if (watchPlatform === "darwin") {
+      // Avoid libuv FSEvents uv__fsevents_close stalls on macOS by polling the socket path.
+      scheduleDarwinPoll();
+      return;
+    }
     watcher?.close();
     watcher = null;
     try {
@@ -271,6 +304,10 @@ export async function startDesktopAppControlServer(input: {
     close: async () => {
       if (closed) return;
       closed = true;
+      if (pollTimer !== null) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
       // Reclaim can replace the watcher; close it afterward.
       await pendingReclaim;
       watcher?.close();
@@ -340,6 +377,7 @@ export const make = Effect.gen(function* () {
           startDesktopAppControlServer({
             ...address,
             userId,
+            platform: desktopEnvironment.platform,
             handle: (request) => broker.request(request),
             cancel: (requestId) => broker.cancel(requestId),
             onReclaimError: (cause) =>

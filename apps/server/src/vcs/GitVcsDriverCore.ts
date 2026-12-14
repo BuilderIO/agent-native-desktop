@@ -12,6 +12,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { watchPath } from "../darwinWatchBackend.ts";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -880,7 +881,7 @@ const createTrace2Monitor = Effect.fnUntraced(function* (
     ),
   );
   const traceFileName = path.basename(traceFilePath);
-  yield* Stream.runForEach(fs.watch(traceFilePath), (event) => {
+  yield* Stream.runForEach(watchPath(fs, traceFilePath), (event) => {
     const eventPath = event.path;
     const isTargetTraceEvent =
       eventPath === traceFilePath ||

@@ -44,9 +44,14 @@ function request(requestId: string, platform: NodeJS.Platform): DesktopAppActiva
   };
 }
 
-function startOkServer(target: ReturnType<typeof makeTarget>, userId: number | undefined) {
+function startOkServer(
+  target: ReturnType<typeof makeTarget>,
+  platform: NodeJS.Platform,
+  userId: number | undefined,
+) {
   return startDesktopAppControlServer({
     ...target,
+    platform,
     userId,
     handle: async (input) => ({
       version: 1,
@@ -94,6 +99,7 @@ describe("desktop app control server", () => {
         });
         const server = await startDesktopAppControlServer({
           ...target,
+          platform,
           userId,
           handle: () => new Promise(() => undefined),
           cancel: resolveCanceled,
@@ -127,8 +133,8 @@ describe("desktop app control server", () => {
       yield* Effect.promise(async () => {
         const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-app-takeover-test-"));
         const target = makeTarget(NodePath.join(root, "userdata"), platform, userId);
-        const older = await startOkServer(target, userId);
-        await startOkServer(target, userId);
+        const older = await startOkServer(target, platform, userId);
+        await startOkServer(target, platform, userId);
 
         await older.close();
 
@@ -148,7 +154,7 @@ describe("desktop app control server", () => {
       yield* Effect.promise(async () => {
         const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-app-reclaim-test-"));
         const target = makeTarget(NodePath.join(root, "userdata"), platform, userId);
-        const server = await startOkServer(target, userId);
+        const server = await startOkServer(target, platform, userId);
 
         await NodeFSP.unlink(target.address);
         await server.reclaim();
@@ -162,5 +168,56 @@ describe("desktop app control server", () => {
         await NodeFSP.rm(root, { recursive: true, force: true });
       });
     }),
+  );
+
+  it.effect(
+    "reclaims an unlinked socket automatically on darwin via polling without fs.watch",
+    () =>
+      Effect.gen(function* () {
+        const platform = yield* HostProcess.Platform;
+        const userId = yield* HostProcess.UserId;
+        if (platform === "win32") return;
+        yield* Effect.promise(async () => {
+          const root = await NodeFSP.mkdtemp(
+            NodePath.join(NodeOS.tmpdir(), "t3-app-darwin-poll-test-"),
+          );
+          const target = makeTarget(NodePath.join(root, "userdata"), "darwin", userId);
+          const server = await startDesktopAppControlServer({
+            ...target,
+            userId,
+            platform: "darwin",
+            pollIntervalMs: 40,
+            handle: async (input) => ({
+              version: 1,
+              requestId: input.requestId,
+              ok: true,
+              projectId: ProjectId.make("project-1"),
+              threadId: ThreadId.make("thread-1"),
+            }),
+            cancel: () => undefined,
+            onReclaimError: () => undefined,
+          });
+          openServers.push(server);
+
+          await NodeFSP.unlink(target.address);
+          // Wait for the darwin poll loop to detect the missing socket and reclaim it automatically.
+          await expect
+            .poll(
+              () =>
+                exchange(target.address, request("darwin-polled-reclaim", "darwin")).catch(
+                  () => null,
+                ),
+              { timeout: 2_000, interval: 25 },
+            )
+            .toMatchObject({
+              ok: true,
+              requestId: "darwin-polled-reclaim",
+            });
+
+          await server.close();
+          openServers.splice(openServers.indexOf(server), 1);
+          await NodeFSP.rm(root, { recursive: true, force: true });
+        });
+      }),
   );
 });
