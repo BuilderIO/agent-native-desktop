@@ -105,6 +105,10 @@ function png(seed: number, extra: Buffer[] = []) {
   ]);
 }
 
+function webText(title = "Stock", subtitle = "Sub") {
+  return `pub const TITLE: &str = "${title}";\npub const SUBTITLE: &str = "${subtitle}";\n`;
+}
+
 async function editorHarness(basePath: string) {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
@@ -130,7 +134,7 @@ async function editorHarness(basePath: string) {
   const revision = await makeFixtureRepo(upstreamDir, {
     "Cargo.toml": "[workspace]\n",
     "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
-    "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
+    "apps/figcraft-web/src/web.rs": webText(),
     "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
   });
   const fontsRevision = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
@@ -235,7 +239,7 @@ async function propose(
     tiles?: [Buffer, Buffer];
   } = {},
 ) {
-  const folder = NodePath.join(workspace, ".git/agent-native/proposal");
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
   await NodeFSP.rm(folder, { recursive: true, force: true });
   await NodeFSP.mkdir(folder, { recursive: true });
   await NodeFSP.writeFile(
@@ -288,7 +292,7 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   const { harness, first, workspace, propose: write, read } = await session(tmp.path);
 
   expect(await read()).toBeUndefined();
-  await keep(first, web(workspace), `pub const TITLE: &str = "Session A change";\n`);
+  await keep(first, web(workspace), webText("Session A change"));
 
   // A week later, a new app run and a new chat: only the saved history remains.
   const later = harness.makeManager();
@@ -338,14 +342,14 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   expect((await read())?.mod.patch).toContain("Session A change");
 
   // Publishing from a workspace that did not write anything yields no proposal.
-  await NodeFSP.rm(NodePath.join(workspace, ".git/agent-native/proposal"), { recursive: true });
+  await NodeFSP.rm(NodePath.join(workspace, ".agent-native-proposal"), { recursive: true });
   expect(await read()).toBeUndefined();
 });
 
 it("applies the accepted proposal to a clean install without the other change", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
   const { harness, first, workspace, propose: write, read } = await session(tmp.path);
-  await keep(first, web(workspace), `pub const TITLE: &str = "Session A change";\n`);
+  await keep(first, web(workspace), webText("Session A change"));
   await keep(first, menus(workspace), footer("Dark footer"));
   const entries = await history(workspace);
   const b = entries.at(-1)!;
@@ -372,6 +376,62 @@ it("applies the accepted proposal to a clean install without the other change", 
   );
 });
 
+it("cuts a neighbouring change in the same file against stock source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Title A"));
+  const later = harness.makeManager();
+  await later.prepare("figcraft");
+  await keep(later, web(workspace), webText("Title A", "Sub B"));
+  const [a, b] = await history(workspace);
+  expect(b?.patch).toContain("Title A");
+
+  // The saved delta carries the neighbour's line as context, so it alone is not a stock patch.
+  await write(b!.patch, [b!]);
+  await expect(read()).rejects.toThrow("depends on another change");
+
+  // The guide's recipe turns it into a stock-context patch without the neighbour.
+  const run = (args: string[], index: string, input?: string) =>
+    NodeChildProcess.execFileSync("git", args, {
+      cwd: workspace,
+      encoding: "utf8",
+      input,
+      env: { PATH: process.env.PATH, GIT_INDEX_FILE: index, GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+  const index = NodePath.join(tmp.path, "recipe.index");
+  run(["read-tree", harness.revision], index);
+  for (const name of await NodeFSP.readdir(NodePath.join(workspace, ".agent-native-base-patches")))
+    run(["apply", "--cached", NodePath.join(workspace, ".agent-native-base-patches", name)], index);
+  const stock = run(["write-tree"], index).trim();
+  run(["apply", "--cached", "-C0", "-"], index, b!.patch);
+  const next = run(["write-tree"], index).trim();
+  const cut = run(["diff", "--no-renames", "--no-ext-diff", "--full-index", stock, next], index);
+  expect(cut).toContain("Sub B");
+  expect(cut).not.toContain("Title A");
+
+  await write(cut, [b!]);
+  const proposal = await read();
+  expect(proposal?.mod.patch).toBe(cut);
+
+  const recipient = harness.makeManager(NodePath.join(tmp.path, "profile-b"));
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  const staged = await recipient.stageImported("figcraft", cut, harness.revision);
+  expect(staged).toContain("Sub B");
+  expect(await NodeFSP.readFile(web(clean), "utf8")).toBe(webText("Stock", "Sub B"));
+
+  // Taking A's change together with B's needs both declared.
+  await write(cut, [a!, b!]);
+  await expect(read()).rejects.toThrow("contributes nothing");
+  const guide = await NodeFSP.readFile(
+    NodePath.join(workspace, ".agent-native-mod-guide.md"),
+    "utf8",
+  );
+  expect(guide).toContain("apply --cached -C0");
+  const exclude = await NodeFSP.readFile(NodePath.join(workspace, ".git/info/exclude"), "utf8");
+  expect(exclude).toContain(".agent-native-proposal/");
+});
+
 it("rejects a change that depends on another saved change instead of guessing", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
   const { first, workspace, propose: write, read } = await session(tmp.path);
@@ -390,7 +450,7 @@ it("rejects a change that depends on another saved change instead of guessing", 
 it("rejects stale proposals", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
   const { harness, first, workspace, propose: write, read } = await session(tmp.path);
-  await keep(first, web(workspace), `pub const TITLE: &str = "Session A change";\n`);
+  await keep(first, web(workspace), webText("Session A change"));
   await keep(first, menus(workspace), footer("Dark footer"));
   const [a, b] = await history(workspace);
   await write(b!.patch, [b!]);
@@ -467,7 +527,7 @@ it("rejects private details, bad tiles and bad listings", async () => {
     "not a managed",
   );
   await ok();
-  const folder = NodePath.join(workspace, ".git/agent-native/proposal");
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
   await NodeFSP.rm(NodePath.join(folder, "tile-1.png"));
   await NodeFSP.symlink(NodePath.join(folder, "tile-2.png"), NodePath.join(folder, "tile-1.png"));
   await expect(read()).rejects.toThrow();

@@ -1,8 +1,9 @@
+import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { GitForkIcon, StarIcon, ArrowUpRightIcon, CircleCheckIcon } from "lucide-react";
+import { GitForkIcon, StarIcon, ArrowUpRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
@@ -58,8 +59,9 @@ function Listing({ app }: { app: AppListing }) {
   );
 }
 
+type CatalogRepo = { repo: string; name: string };
 type Task =
-  | { action: "githubImport"; app?: CommunityListing }
+  | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
   | { action: "communityGenerate" | "githubUpdate"; id: string };
 function AgentSetup({ task, close }: { task: Task; close: () => void }) {
   const gt = useGT();
@@ -73,8 +75,10 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const app = task.action === "githubImport" ? task.app : undefined;
+  const catalog = task.action === "githubImport" ? task.catalog : undefined;
   const repo =
     app?.repo ??
+    catalog?.repo ??
     url
       .trim()
       .replace(/^https:\/\/github\.com\//i, "")
@@ -90,7 +94,9 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
       ? gt("Update from GitHub")
       : task.action === "communityGenerate"
         ? gt("Generate Store listing")
-        : gt("Import from GitHub");
+        : catalog
+          ? gt("Get {name}", { name: catalog.name })
+          : gt("Import from GitHub");
   async function run() {
     if (!selected || busy || !valid) return;
     setBusy(true);
@@ -154,6 +160,8 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
         <DialogPanel>
           {app ? (
             <Listing app={app} />
+          ) : catalog ? (
+            <p className="text-sm text-muted-foreground wrap-anywhere">{catalog.repo}</p>
           ) : task.action === "githubImport" ? (
             <div className="space-y-2">
               <Input
@@ -227,13 +235,34 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
   );
 }
 
-export function GitHubImport({ app }: { app?: CommunityListing }) {
+export function GitHubGet({
+  repo,
+  name,
+  app,
+}: {
+  repo: string;
+  name: string;
+  app?: CommunityListing;
+}) {
+  return <GitHubImport app={app} catalog={{ repo, name }} />;
+}
+export function GitHubImport({
+  app,
+  catalog,
+}: {
+  app?: CommunityListing | undefined;
+  catalog?: CatalogRepo;
+}) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" size={app ? "sm" : "default"} onClick={() => setOpen(true)}>
-        {app ? (
+      <Button
+        variant="outline"
+        size={app || catalog ? "sm" : "default"}
+        onClick={() => setOpen(true)}
+      >
+        {app || catalog ? (
           gt("Get")
         ) : (
           <>
@@ -244,7 +273,11 @@ export function GitHubImport({ app }: { app?: CommunityListing }) {
       </Button>
       {open && (
         <AgentSetup
-          task={app ? { action: "githubImport", app } : { action: "githubImport" }}
+          task={{
+            action: "githubImport",
+            ...(app ? { app } : {}),
+            ...(catalog ? { catalog } : {}),
+          }}
           close={() => setOpen(false)}
         />
       )}
@@ -309,7 +342,7 @@ export function CommunityApps({ query, sort }: { query: string; sort: "stars" | 
                   <StarIcon className="size-3" />
                   {app.stars.toLocaleString()}
                 </span>
-                <GitHubImport app={app} />
+                <GitHubGet repo={app.repo} name={app.name} app={app} />
               </div>
             </article>
           ))}
@@ -319,158 +352,37 @@ export function CommunityApps({ query, sort }: { query: string; sort: "stars" | 
   );
 }
 
-function PublishDialog({ id, close }: { id: string; close: () => void }) {
+export function AppListingPane({ id, close }: { id: string; close: () => void }) {
   const gt = useGT();
-  const [draft, setDraft] = useState<AppListing>();
-  const [slug, setSlug] = useState("");
   const [generate, setGenerate] = useState(false);
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState("");
-  const [busy, setBusy] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the exact listing files from the saved app's workspace for review.
-  useEffect(() => {
-    let live = true;
-    void source({ action: "communityPreview", id }).then(
-      ({ listing }) => {
-        if (!live) return;
-        if (!listing) {
-          setError(gt("Prepare the listing with your agent first."));
-          return;
-        }
-        setDraft(listing);
-        setSlug(
-          listing.name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, ""),
-        );
-      },
-      (e) => {
-        if (live) setError(e instanceof Error ? e.message : gt("Could not load Store assets."));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [id, gt]);
-  async function submit() {
-    if (!draft || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { submission } = await source({
-        action: "communityPublish",
-        id,
-        ...(draft.repo ? {} : { slug }),
-      });
-      if (!submission) {
-        setError(gt("Submission failed. Try again."));
-        setBusy(false);
-        return;
-      }
-      setPending(submission.repo);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : gt("Submission failed. Try again."));
-    }
-    setBusy(false);
-  }
-  if (generate) return <AgentSetup task={{ action: "communityGenerate", id }} close={close} />;
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) close();
-      }}
-    >
-      <DialogPopup showCloseButton={!busy}>
-        <DialogHeader>
-          <DialogTitle>
-            {pending ? gt("Submitted for review") : gt("Publish to App Store")}
-          </DialogTitle>
-          <DialogDescription>
-            {pending
-              ? gt("Your app will appear in Community apps after approval.")
-              : gt("Review what people will see in Community apps.")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          {pending ? (
-            <p className="flex items-center gap-2 text-sm">
-              <CircleCheckIcon className="size-4" />
-              {pending}
-            </p>
-          ) : draft ? (
-            <>
-              <Listing app={draft} />
-              <details className="text-xs text-muted-foreground">
-                <summary>{gt("Setup recipe")}</summary>
-                <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap">
-                  {draft.recipe}
-                </pre>
-              </details>
-              {draft.repo ? (
-                <p className="text-sm text-muted-foreground">
-                  {gt(
-                    "Only this listing and the linked public revision will be submitted. Local edits stay on this device.",
-                  )}
-                </p>
-              ) : (
-                <>
-                  <label className="grid gap-2 text-sm">
-                    {gt("New public GitHub repository")}
-                    <Input
-                      value={slug}
-                      disabled={busy}
-                      onChange={(e) => setSlug(e.currentTarget.value)}
-                    />
-                  </label>
-                  <p className="text-sm text-muted-foreground">
-                    {gt(
-                      "This immediately publishes your saved app.json, public folder and listing assets to GitHub. Only the Store listing waits for approval.",
-                    )}
-                  </p>
-                </>
-              )}
-            </>
-          ) : !error ? (
-            gt("Loading…")
-          ) : null}
-          {error && (
-            <p role="alert" className="text-sm text-destructive wrap-anywhere">
-              {error}
-            </p>
-          )}
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={close}>
-            {pending ? gt("Done") : gt("Cancel")}
+    <>
+      <StoreListingPane
+        id={id}
+        close={close}
+        generate={
+          <Button variant="outline" onClick={() => setGenerate(true)}>
+            {gt("Generate with agent")}
           </Button>
-          {!pending && (error || draft) ? (
-            <Button variant="outline" disabled={busy} onClick={() => setGenerate(true)}>
-              {draft ? gt("Regenerate") : gt("Generate listing")}
-            </Button>
-          ) : null}
-          {!pending && draft ? (
-            <Button
-              disabled={busy || (!draft.repo && !/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(slug))}
-              onClick={() => void submit()}
-            >
-              {busy
-                ? gt("Submitting…")
-                : draft.repo
-                  ? gt("Submit for review")
-                  : gt("Publish and submit")}
-            </Button>
-          ) : null}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+        }
+      />
+      {generate && (
+        <AgentSetup task={{ action: "communityGenerate", id }} close={() => setGenerate(false)} />
+      )}
+    </>
   );
 }
-
-export function AppPublishing({ id, disabled }: { id: string; disabled: boolean }) {
+export function AppPublishing({
+  id,
+  disabled,
+  onPublish,
+}: {
+  id: string;
+  disabled: boolean;
+  onPublish: () => void;
+}) {
   const gt = useGT();
-  const [open, setOpen] = useState<"publish" | "update">();
+  const [open, setOpen] = useState<"update">();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof source>>["github"]>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh upstream metadata when the editor regains focus.
   useEffect(() => {
@@ -497,11 +409,11 @@ export function AppPublishing({ id, disabled }: { id: string; disabled: boolean 
         </Button>
       )}
       {!status?.isPrivate && (
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setOpen("publish")}>
+        <Button size="sm" variant="ghost" disabled={disabled} onClick={onPublish}>
           {gt("Publish to App Store")}
         </Button>
       )}
-      {open === "publish" && <PublishDialog id={id} close={() => setOpen(undefined)} />}
+
       {open === "update" && (
         <AgentSetup task={{ action: "githubUpdate", id }} close={() => setOpen(undefined)} />
       )}

@@ -1,10 +1,10 @@
-import { ReviewMod } from "./CommunityMods";
+import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
 import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLibrary } from "./library";
-import { sourceBaseline } from "./sourceTurn";
+import { showModListing, useLibrary } from "./library";
+import { proposalChanged, sourceBaseline } from "./sourceTurn";
 
 type Props = {
   workspace: string;
@@ -46,6 +46,8 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
         if (current) {
           setAfter(result.draftDigest ?? null);
           showProposal(!!result.hasProposal);
+          if (result.hasProposal && proposalChanged(messageId, workspace, result.proposalStamp))
+            showModListing(workspace, messageId);
         }
       },
       () => {
@@ -55,7 +57,7 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
     return () => {
       current = false;
     };
-  }, [id, workspace]);
+  }, [id, workspace, messageId]);
 
   const before = sourceBaseline(messageId, id, workspace);
   const Icon = after ? FileDiffIcon : InfoIcon;
@@ -78,8 +80,12 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span>
         {failed && <strong>{gt("Turn failed.")} </strong>}
-        {label}
-        {proposal && <ReviewMod id={id} workspace={workspace} />}
+        {proposal ? gt("Your mod listing is ready.") : label}
+        {proposal && (
+          <Button size="sm" variant="outline" onClick={() => showModListing(workspace, messageId)}>
+            {gt("Review mod listing")}
+          </Button>
+        )}
       </span>
     </div>
   );

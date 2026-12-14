@@ -22,6 +22,8 @@ const entryName = /^h-\d{17}-[a-f0-9]{12}$/;
 const agentFolder = NodePath.join(".git", "agent-native");
 
 export const modGuideFile = ".agent-native-mod-guide.md";
+// Outside .git: sandboxed agents can write a workspace folder but not Git's own.
+export const modProposalFolder = ".agent-native-proposal";
 
 export interface ModHistoryEntry {
   readonly version: 1;
@@ -262,7 +264,7 @@ export function createModHistory(dir: string, identity: { app: string; version: 
     async mirror(workspace: string) {
       const target = NodePath.join(workspace, agentFolder, "history");
       await NodeFSP.rm(target, { recursive: true, force: true });
-      await NodeFSP.mkdir(NodePath.join(workspace, agentFolder, "proposal"), {
+      await NodeFSP.mkdir(NodePath.join(workspace, modProposalFolder), {
         recursive: true,
         mode: 0o700,
       });
@@ -297,6 +299,18 @@ export async function syncModAgentFiles(
   guide: string,
 ) {
   await NodeFSP.writeFile(NodePath.join(workspace, modGuideFile), guide);
+  // Workspaces made before proposals existed need these names kept out of the draft check.
+  const exclude = NodePath.join(workspace, ".git", "info", "exclude");
+  const current = (await missing(NodeFSP.readFile(exclude, "utf8"))) ?? "";
+  const lines = current.split("\n");
+  const wanted = [modGuideFile, `${modProposalFolder}/`].filter((line) => !lines.includes(line));
+  if (wanted.length) {
+    await NodeFSP.mkdir(NodePath.dirname(exclude), { recursive: true });
+    await NodeFSP.writeFile(
+      exclude,
+      `${current}${current && !current.endsWith("\n") ? "\n" : ""}${wanted.join("\n")}\n`,
+    );
+  }
   await history.mirror(workspace);
 }
 
@@ -307,28 +321,31 @@ export function modProposalGuide(info: {
   revision: string;
   hasBasePatches: boolean;
 }) {
-  const folder = agentFolder.replaceAll("\\", "/");
-  const stock = info.hasBasePatches
-    ? [
-        "   - Check on a stock copy, never this workspace: with a throwaway index `GIT_INDEX_FILE=$(mktemp -u)`, run",
-        `     \`git read-tree ${info.revision}\`, then \`git apply --cached\` each file in \`.agent-native-base-patches/\` in name order, then \`git apply --cached --check <patch>\`.`,
-      ]
-    : [
-        "   - Check on a stock copy, never this workspace: with a throwaway index `GIT_INDEX_FILE=$(mktemp -u)`, run",
-        `     \`git read-tree ${info.revision}\` then \`git apply --cached --check <patch>\`.`,
-      ];
+  const history = agentFolder.replaceAll("\\", "/");
+  const basePatches = info.hasBasePatches
+    ? ['   for p in .agent-native-base-patches/*.patch; do git apply --cached "$p"; done']
+    : [];
   return [
     "## Sharing one of the user's changes as a mod (proposal only)",
     "",
-    `Use this only when the user asks to publish, share or export a change they made to ${info.name}. A new chat, even a week later, can do it: the saved history below spans every session.`,
+    `The proposal folder is the sole exception to the source path restrictions. Keep the listing summary to one short sentence. Use this only when the user asks to publish, share or export a change they made to ${info.name}. A new chat, even a week later, can do it: the saved history spans every session.`,
     "",
-    `1. Read \`${folder}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed third-party mods. Never offer them as the user's work.`,
+    `1. Read \`${history}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed or imported third-party mods. Never offer them as the user's work.`,
     "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file.",
     "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; the request is only part of a larger entry and the split is unclear; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
-    "4. Cut the patch against stock source, not this workspace. It must contain only the chosen blocks and apply cleanly to the stock tree.",
-    ...stock,
-    `5. Replace the files in \`${folder}/proposal/\` (delete old ones first) with exactly:`,
-    `   - \`mod.json\`: a SourceModPackage v1 object with \`"version":1\`, \`"app":"${info.app}"\`, \`"base":"${info.revision}"\`, \`"appVersion":"${info.version}"\`, \`name\`, \`instructions\` (what the mod does and how to review it), \`patch\`. Optional: \`intent\`, \`changes\`, \`behaviors\`, \`files\`. No \`screenshots\`.`,
+    "4. Cut the patch against stock source, not this workspace, so it carries no other change. To keep only some blocks of an entry, delete the other hunks from a copy of its patch and add `--recount` to the apply below.",
+    "   ```",
+    "   export GIT_INDEX_FILE=$(mktemp -u)",
+    `   git read-tree ${info.revision}`,
+    ...basePatches,
+    "   STOCK=$(git write-tree)",
+    "   git apply --cached -C0 <chosen patch>   # fails: it depends on another entry, so ask the user",
+    "   NEW=$(git write-tree)",
+    "   git diff --no-renames --no-ext-diff --full-index $STOCK $NEW > cut.patch   # keep cut.patch outside this folder",
+    '   rm -f "$GIT_INDEX_FILE"',
+    "   ```",
+    `5. Replace the files in \`${modProposalFolder}/\` (delete old ones first) with exactly:`,
+    `   - \`mod.json\`: a SourceModPackage v1 object with \`"version":1\`, \`"app":"${info.app}"\`, \`"base":"${info.revision}"\`, \`"appVersion":"${info.version}"\`, \`name\`, \`instructions\` (what the mod does and how to review it) and \`patch\` (the text of cut.patch). Optional: \`intent\`, \`changes\`, \`behaviors\`, \`files\`. No \`screenshots\`.`,
     '   - `listing.json`: `{"title":"<80 chars max>","summary":"<500 chars max>","tags":["optional","lowercase"],"icon":"<one emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List every entry the patch draws from and no other.',
     "   - `tile-1.png` and `tile-2.png`: two PNG promo tiles, each under 200 KB, with no text metadata. Use original artwork or an accurate picture of the change. Never show private data.",
     "6. Never publish. No git commit or push, no GitHub, no Store, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
@@ -508,7 +525,7 @@ export async function readModProposal(
     throw stale("this workspace is no longer the active one.");
   if (active.revision !== host.revision) throw stale(`update ${app} before sharing from it.`);
 
-  const folder = NodePath.join(real, agentFolder, "proposal");
+  const folder = NodePath.join(real, modProposalFolder);
   const modFile = NodePath.join(folder, "mod.json");
   if (!(await missing(directory(folder))) || !(await missing(NodeFSP.lstat(modFile))))
     return undefined;
@@ -611,7 +628,8 @@ export async function readModProposal(
     if (!active.saved) throw stale("none of your changes are saved, so there is nothing to share.");
     await stockTree();
     await git(["apply", "--cached", "--whitespace=nowarn", "-"], active.saved);
-    await git(["apply", "--cached", "--reverse", "--check", "-"], patch).catch(() => {
+    // Neighbouring saved changes may sit in the context lines, so match on the change itself.
+    await git(["apply", "--cached", "--reverse", "--check", "-C0", "-"], patch).catch(() => {
       throw stale("the change is no longer in your saved version (rolled back or replaced).");
     });
   } finally {

@@ -618,6 +618,14 @@ it("checks source drafts without setup, approval, or preview and never returns f
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;
   await expect(app.handle(request)).resolves.toEqual({ draftDigest: "" });
   expect(desktop.diff).toHaveBeenCalledWith("managed");
+  const folder = NodePath.join(app.root, ".agent-native-proposal");
+  await NodeFSP.mkdir(folder);
+  await NodeFSP.writeFile(NodePath.join(folder, "mod.json"), "private contents");
+  await expect(app.handle({ ...request, workspace: app.root })).resolves.toEqual({
+    draftDigest: "",
+    hasProposal: true,
+    proposalStamp: expect.any(String),
+  });
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")

@@ -32,6 +32,7 @@ interface EditorContext {
   readonly id: string;
   readonly name: string;
   readonly source: boolean;
+  readonly modWorkspace?: boolean;
 }
 
 export interface ScreenCaptureContext {
@@ -65,6 +66,11 @@ function appViewNote(
   editor?: EditorContext | null,
   screenCapture?: ScreenCaptureContext | null,
 ) {
+  if (editor?.modWorkspace)
+    return (
+      SOURCE_WORKSPACE_NOTE +
+      " If asked to publish or share a mod, read .agent-native-mod-guide.md first. Use its saved history to isolate the requested change. Ask if ambiguous. Prepare only a local listing in .agent-native-proposal/ and refine it there on follow-up requests. Never upload or submit it yourself."
+    );
   if (editor?.source) {
     return screenCapture?.attached
       ? `${SOURCE_WORKSPACE_NOTE} A screenshot of the active app view is also attached for visual reference.`

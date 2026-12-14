@@ -243,7 +243,7 @@ it("separates source work from canvas edits and never borrows another tab's sele
     kind: "rectangle",
     metadata: { editTool: "agent_native_edit_selection", editTarget: "fixture" },
   };
-  const payload = (value: typeof editor) =>
+  const payload = (value: typeof editor & { modWorkspace?: boolean }) =>
     appViewContextForSend("make it purple", null, "test", new Set(), {
       editor: value,
       selectedItem,
@@ -251,6 +251,9 @@ it("separates source work from canvas edits and never borrows another tab's sele
   expect(payload(editor)).toMatchObject({
     selection: expect.stringContaining("fixture"),
     note: expect.stringContaining("applied=true"),
+  });
+  expect(payload({ ...editor, source: true, modWorkspace: true })).toMatchObject({
+    note: expect.stringContaining(".agent-native-mod-guide.md"),
   });
   expect(payload({ ...editor, source: true })).toMatchObject({
     selection: "",

@@ -349,73 +349,39 @@ it("shows any existing edits before opening another idea", async () => {
   await expect.element(button("History wipe")).not.toBeInTheDocument();
 });
 
-it("shares only the saved edition after consent and stages an imported file for review", async () => {
+it("opens the managed source chat with a publish request instead of a form", async () => {
   vi.clearAllMocks();
-  const shared = { patch: samplePatch, base: "rev-0.20.0" };
-  mocks.source.mockImplementation(async (request) => {
-    switch (request.action) {
-      case "editorShare":
-        return { share: shared };
-      case "editorExport":
-        return {};
-      case "editorImport":
-        return { item: { name: "Bigger menu", app: "figcraft" }, patch: samplePatch };
-      default:
-        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
-    }
-  });
-
-  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
-
-  await button("Share mod").click();
-  await expect.element(page.getByText("Share your FigCraft mod")).toBeVisible();
-  const save = button("Save mod file");
-  await expect.element(save).toBeDisabled();
-
-  await page.getByPlaceholder("Bigger toolbar").fill("Bigger menu");
-  await page.getByLabelText("What does this mod do?").fill("Make the menu label clearer.");
-  await expect.element(save).toBeDisabled();
-  await page.getByRole("checkbox").click();
-  await expect.element(save).toBeEnabled();
-
-  await save.click();
-  await vi.waitFor(() =>
-    expect(mocks.source).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "editorExport",
-        id: "figcraft",
-        mod: expect.objectContaining({
-          app: "figcraft",
-          base: "rev-0.20.0",
-          patch: samplePatch,
-          name: "Bigger menu",
-        }),
-      }),
-    ),
-  );
-  await expect
-    .element(page.getByText("Mod file saved. Send it to someone you trust."))
-    .toBeVisible();
-  void screen;
-});
-
-it("refuses to share a patch with a secret in it", async () => {
-  vi.clearAllMocks();
-  const leaky = samplePatch.replace(
-    '+const LABEL: &str = "New";',
-    '+const KEY: &str = "-----BEGIN PRIVATE KEY-----";',
-  );
   mocks.source.mockImplementation(async (request) =>
-    request.action === "editorShare"
-      ? { share: { patch: leaky, base: "rev" } }
-      : { prepared: true, saved: true, canRollback: true, coldBuild: false },
+    request.action === "editorPrepare"
+      ? { workspace: "/local/editor-source/figcraft/workspace" }
+      : request.action === "editorReview"
+        ? { patch: samplePatch }
+        : { prepared: true, saved: true, canRollback: true, coldBuild: false },
   );
   await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+
   await button("Share mod").click();
-  await page.getByPlaceholder("Bigger toolbar").fill("Menu");
-  await page.getByLabelText("What does this mod do?").fill("Clearer label.");
-  await expect.element(page.getByRole("checkbox")).toHaveAttribute("data-disabled");
-  await expect.element(button("Save mod file")).toBeDisabled();
+  await vi.waitFor(() =>
+    expect(mocks.editor).toHaveBeenCalledWith("figcraft", true, {
+      source: "/local/editor-source/figcraft/workspace",
+    }),
+  );
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(
+    "/local/editor-source/figcraft/workspace",
+    expect.any(String),
+  );
+  const prompt = mocks.chat.mock.calls[0]?.[1] ?? "";
+  expect(prompt.split("\n", 1)[0]).toBe("Publish my change · FigCraft");
+  expect(prompt).toContain(".agent-native-mod-guide.md");
+  expect(prompt).toContain(".agent-native-proposal/");
+  expect(prompt).toMatch(/ask me/i);
+  expect(prompt).toMatch(/not any unsaved edits/);
+  expect(mocks.source).toHaveBeenCalledWith({ action: "editorPrepare", id: "figcraft" });
+  for (const action of ["editorShare", "editorExport", "editorReview"]) {
+    expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
+  }
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  await expect.element(button("Save mod file")).not.toBeInTheDocument();
   void screen;
 });
 

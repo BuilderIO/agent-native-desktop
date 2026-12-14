@@ -697,6 +697,7 @@ export function createEditorSourceEditions(
         "packages/*/dist/",
         `${spec.webDir}/build/`,
         ".agent-native-mod-guide.md",
+        ".agent-native-proposal/",
         ".agent-native-base-patches/",
         ".agent-native-bun-prereqs-ready",
       ];
@@ -1825,7 +1826,9 @@ export function createEditorSourceEditions(
           throw new Error("Finish the current source change first.");
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
-        return adaptSource(state, repo, state.active.revision, original, request);
+        const result = await adaptSource(state, repo, state.active.revision, original, request);
+        if (result.staged) await history.stage().catch(() => undefined);
+        return result;
       },
       batchPatch,
       applyReviewed,

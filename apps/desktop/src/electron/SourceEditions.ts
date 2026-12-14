@@ -12,6 +12,7 @@ import { validPatch } from "./SourceModStore.ts";
 import {
   createModHistory,
   modGuideFile,
+  modProposalFolder,
   modProposalGuide,
   registerModProposalHost,
   syncModAgentFiles,
@@ -124,14 +125,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     "",
     `Pinned upstream: ${t3Guest.source} (${t3Guest.version} @ ${pin.slice(0, 12)})`,
     "",
-    "You are editing the real upstream T3 Code web client.",
+    "You are editing the real upstream T3 web client.",
     `- Allowed paths: \`${source}/**\` (regular text files only).`,
     "- Do NOT edit anything outside that folder, including package files, lockfiles and configs.",
     "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
     "",
     modProposalGuide({
       app: "t3",
-      name: "T3 Code",
+      name: "T3",
       version: t3Guest.version,
       revision: pin,
       hasBasePatches: false,
@@ -293,6 +294,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             "--exclude=node_modules",
             "--exclude=.DS_Store",
             `--exclude=${modGuideFile}`,
+            `--exclude=${modProposalFolder}`,
             ...outside,
           ])
         ).trim()
@@ -726,7 +728,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         throw new Error("Finish the current source change first.");
       const repo = checkout(state.active);
       const original = await repo.assertClean(state.saved);
-      return adaptSource(state, repo, state.active.revision, original, request);
+      const result = await adaptSource(state, repo, state.active.revision, original, request);
+      if (result.staged) await history.stage().catch(() => undefined);
+      return result;
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
     applyReviewed: serial(async (change: ReviewedChange) => {

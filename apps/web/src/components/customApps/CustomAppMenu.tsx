@@ -513,6 +513,7 @@ function CustomAppVersionSubmenu({
                         appId={appId}
                         appName={appName}
                         commitSha={mod.commitSha}
+                        modName={label}
                         disabled={unavailable}
                       />
                       <MenuItem disabled={unavailable || !canRevertMod} onClick={remove}>

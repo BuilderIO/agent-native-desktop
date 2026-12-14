@@ -50,13 +50,17 @@ async function tree(folder: string, prefix = ""): Promise<string[]> {
 function fakes(options: { failPush?: number; failPost?: number } = {}) {
   const calls: string[] = [];
   const pushed: string[][] = [];
+  const manifests: string[] = [];
   const requests: CommunityRequest[] = [];
   let pushFailures = options.failPush ?? 0;
   let postFailures = options.failPost ?? 0;
   const run: CommandRunner = async (file, args, cwd) => {
     const line = `${file} ${args.join(" ")}`;
     calls.push(line);
-    if (file === "git" && args[0] === "add") pushed.push(await tree(cwd));
+    if (file === "git" && args[0] === "add") {
+      pushed.push(await tree(cwd));
+      manifests.push(await NodeFSP.readFile(join(cwd, "agent-native.json"), "utf8"));
+    }
     if (args.includes("push") && pushFailures-- > 0) throw new Error("network");
     if (args.includes("create")) return "https://github.com/steve/planner\n";
     if (args.includes("view")) return "false\n";
@@ -70,7 +74,7 @@ function fakes(options: { failPush?: number; failPost?: number } = {}) {
       ? { status: 200, json: { status: "pending" } }
       : { status: 200, json: { apps: [] } };
   };
-  return { calls, pushed, requests, run, transport };
+  return { calls, pushed, manifests, requests, run, transport };
 }
 
 const noGitHub = { metadata: async () => undefined };
@@ -126,6 +130,7 @@ it("pushes only the saved snapshot and listing files, never the working tree", a
   });
   expect(fake.pushed).toEqual([
     [
+      "agent-native.json",
       "app.json",
       "app.yaml",
       "icon.png",
@@ -134,6 +139,16 @@ it("pushes only the saved snapshot and listing files, never the working tree", a
       "tile-1.png",
       "tile-2.png",
     ],
+  ]);
+  expect(fake.manifests.map((text) => JSON.parse(text))).toEqual([
+    {
+      version: 1,
+      name: "Planner",
+      description: "Plan the week.",
+      icon: "icon.png",
+      tiles: ["tile-1.png", "tile-2.png"],
+      recipe: "app.yaml",
+    },
   ]);
   expect(fake.calls).toContain("gh repo create planner --public");
   const post = fake.requests.find((request) => request.method === "POST");

@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { scanModText } from "@t3tools/shared/modPrivacy";
+import { exportManifest, manifestFile } from "./CommunityManifest.ts";
 import type { createGitHubApps } from "./GitHubApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
@@ -106,7 +107,7 @@ const defaultTransport: CommunityTransport = async () => {
   throw new Error("Dispatch is not connected");
 };
 
-const defaultRun: CommandRunner = (file, args, cwd) =>
+export const defaultRun: CommandRunner = (file, args, cwd) =>
   new Promise((resolve, reject) => {
     NodeChildProcess.execFile(
       file,
@@ -362,6 +363,16 @@ export function createCommunityApps(
         throw new CommunityAppsError("changed");
       for (const [file, bytes] of files)
         await NodeFSP.writeFile(NodePath.join(folder, file), bytes);
+      await NodeFSP.writeFile(
+        NodePath.join(folder, manifestFile),
+        exportManifest({
+          name: state.draft.name,
+          description: state.draft.description,
+        }),
+        {
+          flag: "wx",
+        },
+      );
       await run("gh", ["auth", "status"], folder).catch(() => {
         throw new CommunityAppsError("github", ["sign-in"]);
       });

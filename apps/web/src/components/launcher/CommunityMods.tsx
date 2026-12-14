@@ -1,16 +1,9 @@
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogPopup,
-  DialogTitle,
-  DialogDescription,
-  DialogPanel,
-  DialogHeader,
-  DialogFooter,
-} from "../ui/dialog";
-import { source, type ProposedMod, type ReviewReceipt } from "./sourceClient";
+import { showModListing } from "./library";
+import { StoreListingPane } from "./StoreListingPane";
+import { source, type ProposedMod } from "./sourceClient";
 
 function ModCard({ entry }: { entry: ProposedMod }) {
   const { listing, mod } = entry;
@@ -38,130 +31,8 @@ function ModCard({ entry }: { entry: ProposedMod }) {
 }
 
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<{ proposal: ProposedMod; digest: string }>();
-  const [receipt, setReceipt] = useState<ReviewReceipt>();
-  async function request(submit: boolean) {
-    if (busy) return;
-    setOpen(true);
-    setBusy(true);
-    setError("");
-    try {
-      if (submit && view) {
-        const result = await source({
-          action: "modSubmit",
-          id,
-          workspace,
-          reviewedDigest: view.digest,
-        });
-        if (!result.receipt) {
-          setError(gt("Could not confirm submission."));
-          setBusy(false);
-          return;
-        }
-        setReceipt(result.receipt);
-      } else {
-        setView(undefined);
-        setReceipt(undefined);
-        const result = await source({ action: "modProposal", id, workspace });
-        if (!result.modDraft || !result.proposalDigest) {
-          setError(gt("Ask your agent to prepare a mod first."));
-          setBusy(false);
-          return;
-        }
-        setView({ proposal: result.modDraft, digest: result.proposalDigest });
-        setReceipt(result.receipt);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : gt("Could not load mod review."));
-    }
-    setBusy(false);
-  }
-  const state = receipt?.status;
-  return (
-    <>
-      <Button size="sm" variant="outline" onClick={() => void request(false)}>
-        {gt("Review mod listing")}
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(v) => {
-          if (!busy) setOpen(v);
-        }}
-      >
-        <DialogPopup showCloseButton={!busy}>
-          <DialogHeader>
-            <DialogTitle>{gt("Publish to Mod Store")}</DialogTitle>
-            <DialogDescription>
-              {gt(
-                "The listing and exact changes below go to a private queue for scanning and approval.",
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            {view && (
-              <>
-                <ModCard entry={view.proposal} />
-                <details>
-                  <summary className="text-sm">{gt("Package details")}</summary>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">
-                    {JSON.stringify(
-                      {
-                        ...view.proposal.mod,
-                        patch: undefined,
-                        listing: { ...view.proposal.listing, screenshots: undefined },
-                      },
-                      null,
-                      2,
-                    )}
-                  </pre>
-                </details>
-                <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs">
-                  {view.proposal.mod.patch}
-                </pre>
-              </>
-            )}
-            {state && (
-              <p role="status" className="text-sm">
-                {state === "approved"
-                  ? gt("Approved")
-                  : state === "pending"
-                    ? gt("Pending review")
-                    : state === "blocked"
-                      ? gt("Blocked by scan")
-                      : gt("Rejected")}{" "}
-                {receipt?.reason}
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-          </DialogPanel>
-          <DialogFooter>
-            <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
-              {gt("Close")}
-            </Button>
-            {view && !receipt && !error ? (
-              <Button disabled={busy} onClick={() => void request(true)}>
-                {gt("Submit for review")}
-              </Button>
-            ) : (
-              <Button variant="outline" disabled={busy} onClick={() => void request(false)}>
-                {gt("Refresh")}
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogPopup>
-      </Dialog>
-    </>
-  );
+  return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
 }
-
 export function CommunityMods({ query }: { query: string }) {
   const gt = useGT();
   const [mods, setMods] = useState<(ProposedMod & { digest: string })[]>([]);

@@ -365,67 +365,42 @@ it("can browse to later team pages when search has no matches on this page", asy
   expect(mocks.call).toHaveBeenCalledWith({ action: "sync", page: "previous" });
 });
 
-it("shares saved changes only after the details are reviewed and consent is given", async () => {
+it("opens the managed source chat with a publish request instead of a form", async () => {
   const state = edition();
   state.savedPatch = "saved diff";
   state.patch = "private unsaved edits";
+  state.prepared = true;
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
   await button("Share mod").click();
-  await expect.element(button("Submit for review")).toBeDisabled();
-  await expect.element(button("Save mod file")).toBeDisabled();
-  await page.getByRole("textbox", { name: "Name" }).fill("Tidy threads");
-  await page.getByRole("textbox", { name: "What does this mod do?" }).fill("Fit more threads.");
-  await page.getByRole("textbox", { name: /Your name/ }).fill("Sam");
-  await screen.getByText("View code").click();
-  await expect.element(screen.getByText("saved diff")).toBeVisible();
-  expect(screen.container.textContent).not.toContain(state.patch);
-  await expect.element(screen.getByText(/No secrets or personal details/)).toBeVisible();
-  // Details alone are not consent.
-  await expect.element(button("Save mod file")).toBeDisabled();
-  await screen.getByText(/I reviewed the changes/).click();
-  await button("Save mod file").click();
-  const mod = expect.objectContaining({
-    name: "Tidy threads",
-    instructions: "Fit more threads.",
-    intent: "Fit more threads.",
-    author: "Sam",
-    patch: "saved diff",
-    base: starter.base,
-    sharedAt: expect.any(String),
-  });
-  expect(mocks.call).toHaveBeenCalledWith({ action: "export", mod });
-  await button("Submit for review").click();
-  await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent("Could not submit this mod. Try again.");
-  state.location = "https://review.example/1";
-  await button("Submit for review").click();
-  await expect.element(screen.getByText("Submitted for review")).toBeVisible();
-  expect(mocks.call).toHaveBeenCalledWith({ action: "submit", mod });
-  expect(screen.container.textContent).not.toContain(state.location);
+  await expect.element(button("Reopen mods")).toBeVisible();
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", expect.any(String));
+  const prompt = mocks.chat.mock.calls[0]?.[1] ?? "";
+  expect(prompt.split("\n", 1)[0]).toBe("Publish my change · T3");
+  expect(prompt).toContain(".agent-native-mod-guide.md");
+  expect(prompt).toContain(".agent-native-proposal/");
+  expect(prompt).toMatch(/ask me/i);
+  expect(prompt).toMatch(/not any unsaved edits/);
+  expect(prompt).not.toContain(state.patch);
+  expect(mocks.call).toHaveBeenCalledWith({ action: "prepare" });
+  for (const action of ["review", "export", "submit"]) {
+    expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
+  }
   expect(state.patch).toBe("private unsaved edits");
+  void screen;
 });
 
-it("blocks sharing a mod that contains a secret", async () => {
+it("offers no manual share form or required mod file", async () => {
   const state = edition();
-  state.savedPatch = [
-    "diff --git a/src/a.ts b/src/a.ts",
-    "@@ -1,1 +1,1 @@",
-    "+const key = '-----BEGIN PRIVATE KEY-----'",
-  ].join("\n");
+  state.savedPatch = "saved diff";
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await button("Share mod").click();
-  await page.getByRole("textbox", { name: "Name" }).fill("Tidy threads");
-  await page.getByRole("textbox", { name: "What does this mod do?" }).fill("Fit more threads.");
-  await expect
-    .element(screen.getByText(/contains private data and cannot be shared/))
-    .toBeVisible();
-  await expect.element(page.getByRole("checkbox")).toBeDisabled();
-  await expect.element(button("Save mod file")).toBeDisabled();
-  await expect.element(button("Submit for review")).toBeDisabled();
-  expect(mocks.call.mock.calls.filter(([req]) => req.action === "export")).toHaveLength(0);
+  await expect.element(button("Share mod")).toBeVisible();
+  await expect.element(button("Make your own mod")).toBeVisible();
+  for (const name of ["Save mod file", "Submit for review"]) {
+    await expect.element(button(name)).not.toBeInTheDocument();
+  }
+  await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
 });
 
 it("shows what an imported mod's author wrote and that the team has not reviewed it", async () => {

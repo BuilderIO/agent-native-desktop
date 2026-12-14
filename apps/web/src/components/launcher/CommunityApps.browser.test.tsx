@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { AppPublishing } from "./CommunityApps";
+import { GitHubGet, AppListingPane } from "./CommunityApps";
 import { LauncherHome } from "./LauncherHome";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { closeEditor } from "./library";
@@ -35,7 +35,7 @@ const listing = {
 function setup() {
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
-    if (action === "communityPreview") return { listing };
+    if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
     if (action === "communityPublish")
       return { submission: { repo: listing.repo, status: "pending" } };
     if (action === "githubImport")
@@ -138,11 +138,12 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <AppPublishing id="studio" disabled={false} />
+      <AppListingPane id="studio" close={vi.fn()} />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Publish to App Store" }).click();
-  const submit = page.getByRole("button", { name: "Submit for review" });
+  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  expect(screen.getByRole("textbox").query()).toBeNull();
+  const submit = page.getByRole("button", { name: "Publish draft" });
   await expect.element(submit).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await submit.click();
@@ -174,8 +175,9 @@ it("requires review of the selected change and shows a blocked submission", asyn
       <ReviewMod id="figcraft" workspace="/local/studio" />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Review mod listing" }).click();
-  const submit = page.getByRole("button", { name: "Submit for review" });
+  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  expect(screen.getByRole("textbox").query()).toBeNull();
+  const submit = page.getByRole("button", { name: "Publish draft" });
   await expect.element(submit).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
   await submit.click();
@@ -187,4 +189,51 @@ it("requires review of the selected change and shows a blocked submission", asyn
   });
   await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   await expect.element(submit).not.toBeInTheDocument();
+});
+
+it("keeps local drafts private until approval and a separate explicit GitHub action", async () => {
+  source
+    .mockReset()
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+    })
+    .mockResolvedValueOnce({ receipt: { id: "one", status: "pending" } })
+    .mockResolvedValueOnce({ receipt: { id: "one", status: "approved" } })
+    .mockResolvedValueOnce({ submission: { repo: "example/studio", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Publish draft" }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    id: "studio",
+    action: "communityDraft",
+    reviewedDigest: "c".repeat(64),
+  });
+  await screen.getByRole("button", { name: "Check review status" }).click();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  await screen.getByRole("button", { name: "Create public GitHub repo" }).click();
+  expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
+});
+
+it("gets a catalog repository with the connected agent without asking for a URL", async () => {
+  const start = setup();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <GitHubGet repo="example/studio" name="Studio" />
+    </GTProvider>,
+  );
+  try {
+    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await expect.element(page.getByText("example/studio", { exact: true })).toBeVisible();
+    expect(page.getByRole("textbox").query()).toBeNull();
+    await expect.element(page.getByText("Claude", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" });
+  } finally {
+    closeEditor("local:studio");
+  }
 });

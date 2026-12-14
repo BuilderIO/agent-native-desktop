@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import { readModProposal } from "./ModProposals.ts";
+import { saveModRepository } from "./ModRepository.ts";
+import { privateAppDrafts } from "./PrivateAppDraft.ts";
+import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
@@ -178,6 +180,7 @@ export const sourceRequest = Schema.Struct({
     "localExport",
     "modProposal",
     "modSubmit",
+    "modRepository",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -185,6 +188,8 @@ export const sourceRequest = Schema.Struct({
     "githubUpdate",
     "communityList",
     "communityPreview",
+    "communityDraft",
+    "communityStamp",
     "communityPublish",
     "communityGenerate",
     "localImport",
@@ -314,6 +319,7 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
+  const drafts = privateAppDrafts(apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
   const check = () => void github.checkUpdates().catch(() => {});
   // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
@@ -757,7 +763,7 @@ export function createSourceLauncher(
         throw new Error("Refresh the Mod Store before downloading.");
       return { downloaded: await editorFiles.exportFile(entry.mod.app, entry.mod) };
     }
-    if (action === "modProposal" || action === "modSubmit") {
+    if (action === "modProposal" || action === "modSubmit" || action === "modRepository") {
       if (!id || !expectedWorkspace || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
         throw new Error("Open the app's source chat.");
       if (id === "t3") await editions.diff(expectedWorkspace);
@@ -774,6 +780,11 @@ export function createSourceLauncher(
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review the mod before submitting.");
+      if (action === "modRepository") {
+        if ((await modReview.status(proposal))?.status !== "approved")
+          throw new Error("Only approved mods can be saved to GitHub.");
+        return { repository: await saveModRepository(proposal, reviewedDigest) };
+      }
       return { receipt: await modReview.submit(proposal, reviewedDigest) };
     }
     if (action === "communityList") return { listings: await community.list() };
@@ -787,19 +798,33 @@ export function createSourceLauncher(
       if (action === "githubUpdate") return github.prepareUpdate(id);
       await apps.open(id);
       if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      if (action === "communityStamp") {
+        const dir = await apps.workspace(id);
+        const stamp = await NodeFS.promises.lstat(NodePath.join(dir, "listing.json")).then(
+          (stat) => (stat.isFile() ? String(stat.mtimeMs) : ""),
+          () => "",
+        );
+        return { proposalStamp: stamp };
+      }
       if (action === "communityPreview") {
         await checkListing(await apps.workspace(id));
-        return { listing: await community.preview(id) };
+        const listing = await community.preview(id);
+        return { listing, proposalDigest: (await drafts.snapshot(id, listing)).digest };
       }
-      if (action === "communityPublish") {
+      if (action === "communityPublish" || action === "communityDraft") {
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
+        if (!reviewedDigest) throw new Error("Review the listing before submitting.");
+        const listing = await community.preview(id);
+        if (action === "communityDraft")
+          return { receipt: await drafts.submit(id, listing, reviewedDigest) };
+        await drafts.verify(id, listing, reviewedDigest);
         return { submission: await community.publish(id, slug) };
       }
       if (action === "communityGenerate")
         return {
           workspace: await apps.workspace(id),
           prompt:
-            "Prepare Store assets for this app locally. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
+            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
         };
     }
     if (action === "create") return apps.create();
@@ -880,15 +905,20 @@ export function createSourceLauncher(
         id === "t3"
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
-      const hasProposal = await NodeFS.promises
-        .lstat(NodePath.join(expectedWorkspace, ".git", "agent-native", "proposal", "mod.json"))
-        .then(
-          (info) => info.isFile(),
-          () => false,
-        );
+      const folder = NodePath.join(expectedWorkspace, modProposalFolder);
+      const files = await Promise.all(
+        ["mod.json", "listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+          NodeFS.promises.lstat(NodePath.join(folder, name)).then(
+            (info) => (info.isFile() ? [info.size, info.mtimeMs, info.ino] : null),
+            () => null,
+          ),
+        ),
+      );
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
-        ...(hasProposal ? { hasProposal: true } : {}),
+        ...(files[0]
+          ? { hasProposal: true, proposalStamp: NodeCrypto.hash("sha256", JSON.stringify(files)) }
+          : {}),
       };
     }
     if (action.startsWith("editor")) {

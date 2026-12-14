@@ -98,6 +98,7 @@ type Request = {
     | "localExport"
     | "modProposal"
     | "modSubmit"
+    | "modRepository"
     | "modDirectory"
     | "modDownload"
     | "githubImport"
@@ -105,6 +106,8 @@ type Request = {
     | "githubUpdate"
     | "communityList"
     | "communityPreview"
+    | "communityDraft"
+    | "communityStamp"
     | "communityPublish"
     | "communityGenerate"
     | "localImport"
@@ -212,11 +215,13 @@ export type ReviewReceipt = {
 };
 type Reply = Partial<SourceStatus> & {
   hasProposal?: boolean;
+  proposalStamp?: string;
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
   publicMods?: (ProposedMod & { digest: string })[];
   downloaded?: boolean;
+  repository?: string;
   github?: {
     repo: string;
     revision: string;

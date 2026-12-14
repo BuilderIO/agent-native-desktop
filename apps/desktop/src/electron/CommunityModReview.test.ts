@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Receipts live in a disposable profile.
+import { saveModRepository } from "./ModRepository.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -40,4 +41,32 @@ it("reviews the exact package and assets and retrieves its decision after restar
   expect(await next.status(changed)).toBeUndefined();
   expect(await next.status(proposal)).toMatchObject({ status: "rejected", reason: "Private data" });
   expect(await next.list()).toMatchObject([{ listing: proposal.listing }]);
+});
+
+it("exports just the reviewed mod, README and assets to an optional private GitHub repository", async () => {
+  const run = vi.fn(async (file: string, args: readonly string[], cwd: string) => {
+    if (file === "gh" && args[0] === "repo") {
+      expect(args).toContain("--private");
+      expect((await NodeFSP.readdir(cwd)).sort()).toEqual([
+        "README.md",
+        "agent-native.json",
+        "change.patch",
+        "mod.t3mod.json",
+        "tile-1.png",
+        "tile-2.png",
+      ]);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, "change.patch"), "utf8")).toBe(
+        proposal.mod.patch,
+      );
+    }
+    return "";
+  });
+  await expect(saveModRepository(proposal, "other", run)).rejects.toThrow(/changed/);
+  expect(run).not.toHaveBeenCalled();
+  await saveModRepository(proposal, proposalHash(proposal), run);
+  expect(run).toHaveBeenLastCalledWith(
+    "gh",
+    expect.arrayContaining(["repo", "create", "--private", "--push"]),
+    expect.any(String),
+  );
 });
