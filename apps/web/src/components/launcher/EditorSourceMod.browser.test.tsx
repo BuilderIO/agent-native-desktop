@@ -304,6 +304,7 @@ it.each([
   ["figcraft", "FigCraft", "Classic tools", "labeled toolbar"],
   ["photocraft", "PhotoCraft", "History wipe", "drag a divider"],
   ["excalidraw", "Excalidraw", "Code window", "syntax colors"],
+  ["squoosh", "Squoosh", "Batch compression", "distinct filenames"],
   ["pdfcraft", "PdfCraft", "Compare OCR", "embedded text"],
   ["hyperframes", "HyperFrames", "Linked narration", "next cue"],
 ])("drafts a scoped %s change without applying a patch", async (appId, name, label, content) => {

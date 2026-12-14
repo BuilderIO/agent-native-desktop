@@ -31,6 +31,14 @@ export interface NodeViteEditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
+export interface NodeRollupEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "yarnVersion"
+> {
+  readonly kind: "node-rollup";
+  readonly id: "squoosh";
+}
+
 export interface BunViteEditorSourceSpec {
   readonly kind: "bun-vite";
   readonly id: "hyperframes";
@@ -49,6 +57,7 @@ export interface BunViteEditorSourceSpec {
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
+  | NodeRollupEditorSourceSpec
   | BunViteEditorSourceSpec
 ) & { readonly reviewedPatchSha256?: string };
 
@@ -97,6 +106,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/pdfcraft",
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
+    reviewedPatchSha256: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",
@@ -120,6 +130,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     yarnVersion: "1.22.22",
     entryMarker: "excalidraw",
     editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
+  },
+  {
+    kind: "node-rollup",
+    id: "squoosh",
+    name: "Squoosh",
+    source: "https://github.com/GoogleChromeLabs/squoosh",
+    version: "2.0.0-e8d35e0",
+    revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
+    reviewedPatchSha256: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+    webDir: ".",
+    nodeMajor: 22,
+    entryMarker: "squoosh",
+    editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
   },
   {
     kind: "bun-vite",

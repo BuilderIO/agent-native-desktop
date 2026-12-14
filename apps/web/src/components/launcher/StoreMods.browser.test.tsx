@@ -6,12 +6,17 @@ import { StoreMods } from "./StoreMods";
 import { editors } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
-const source = vi.hoisted(() => vi.fn());
+const source = vi.hoisted(() => {
+  // PdfCraft requires the Desktop package runtime when the library is imported.
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
+  return vi.fn();
+});
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.unstubAllGlobals();
 
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
   source
-    .mockResolvedValueOnce({ mods: [], editorPatches: ["excalidraw"] })
+    .mockResolvedValueOnce({ mods: [], editorPatches: ["excalidraw", "squoosh", "pdfcraft"] })
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce({
       mods: [
@@ -27,6 +32,14 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(screen.getByText("Canvas tools")).not.toBeInTheDocument();
   const empty = screen.getByText("No results found.");
   await expect.element(empty).toBeVisible();
+  await screen.rerender(store("compare ocr"));
+  await expect
+    .element(screen.getByRole("button", { name: "Open PdfCraft for Compare OCR" }))
+    .toBeVisible();
+  await screen.rerender(store("batch compression"));
+  await expect
+    .element(screen.getByRole("button", { name: "Open Squoosh for Batch compression" }))
+    .toBeVisible();
   await screen.rerender(store("code window"));
   await expect
     .element(screen.getByRole("button", { name: "Open Excalidraw for Code window" }))

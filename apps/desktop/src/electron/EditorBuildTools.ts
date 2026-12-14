@@ -219,21 +219,36 @@ function compatibleBun(version: string) {
   return !!match && Number(match[1]) >= 3;
 }
 
-async function installNode22(root: string, destination: string) {
+async function installNode22(root: string, destination: string, includeNpm = false) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-node-"));
   try {
     const archive = NodePath.join(stage, "archive.tar.gz");
     await downloadVerified(node22Release.url, node22Release.bytes, node22Release.hash, archive);
-    await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...node22Release.entries], {
-      env: { PATH: "/usr/bin:/bin" },
-      timeout: 60_000,
-    });
+    const npmDir = NodePath.join(
+      NodePath.dirname(node22Release.entries[1]),
+      "lib/node_modules/npm",
+    );
+    await execFile(
+      "/usr/bin/tar",
+      ["-xzf", archive, "-C", stage, ...node22Release.entries, ...(includeNpm ? [npmDir] : [])],
+      {
+        env: { PATH: "/usr/bin:/bin" },
+        timeout: 60_000,
+      },
+    );
     const extracted = NodePath.join(stage, node22Release.entries[0]);
     await verifyHash(extracted, node22Release.executable);
     await NodeFSP.chmod(extracted, 0o755);
     const out = NodePath.join(stage, "out");
     await NodeFSP.mkdir(NodePath.join(out, "bin"), { mode: 0o700, recursive: true });
     await NodeFSP.rename(extracted, NodePath.join(out, "bin/node"));
+    if (includeNpm) {
+      await NodeFSP.mkdir(NodePath.join(out, "lib/node_modules"), { recursive: true });
+      await NodeFSP.rename(
+        NodePath.join(stage, npmDir),
+        NodePath.join(out, "lib/node_modules/npm"),
+      );
+    }
     const license = NodePath.join(stage, node22Release.entries[1]);
     if ((await exists(license))?.isFile()) {
       await NodeFSP.rename(license, NodePath.join(out, "LICENSE"));
@@ -517,12 +532,19 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function findNode(major: number) {
-    const managed = NodePath.join(node22Dir(), "bin/node");
+  const nodeNpmDir = () => node22Dir() + "-npm";
+  const npmCli = (node: string) =>
+    NodePath.resolve(NodePath.dirname(node), "../lib/node_modules/npm/bin/npm-cli.js");
+  async function findNode(major: number, withNpm = false) {
+    const managed = NodePath.join(withNpm ? nodeNpmDir() : node22Dir(), "bin/node");
     if ((await exists(managed))?.isFile()) {
       try {
         await verifyHash(managed, node22Release.executable);
-        if (compatibleNode(await probeExec(managed, ["-v"]), major)) return managed;
+        if (
+          compatibleNode(await probeExec(managed, ["-v"]), major) &&
+          (!withNpm || (await exists(npmCli(managed)))?.isFile())
+        )
+          return managed;
       } catch {
         // Damaged managed node will be replaced after consent.
       }
@@ -539,7 +561,11 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "node");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatibleNode(await probeExec(file, ["-v"]), major)) return file;
+        if (
+          compatibleNode(await probeExec(file, ["-v"]), major) &&
+          (!withNpm || (await exists(npmCli(file)))?.isFile())
+        )
+          return file;
       } catch {
         continue;
       }
@@ -607,25 +633,26 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-    if (spec.kind === "node-vite") {
+    if (spec.kind === "node-vite" || spec.kind === "node-rollup") {
+      const withNpm = spec.kind === "node-rollup";
       const [git, node, yarn] = await Promise.all([
         findGit(),
-        findNode(spec.nodeMajor),
-        findYarn(spec.yarnVersion),
+        findNode(spec.nodeMajor, withNpm),
+        withNpm ? undefined : findYarn(spec.yarnVersion),
       ]);
       const missing: Array<"git" | "node" | "yarn"> = [];
       if (!git) missing.push("git");
       if (!node) missing.push("node");
-      if (!yarn) missing.push("yarn");
+      if (!withNpm && !yarn) missing.push("yarn");
       if (!missing.length && !checkout) return;
       if (missing.length && !canAutoInstall()) {
         throw new Error(
-          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and Yarn ${spec.yarnVersion}) to edit ${spec.name} source on this platform.`,
+          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and ${withNpm ? "npm" : "Yarn " + spec.yarnVersion}) to edit ${spec.name} source on this platform.`,
         );
       }
       const titles: Record<(typeof missing)[number], string> = {
         git: gitRelease.title,
-        node: node22Release.title,
+        node: withNpm ? node22Release.title + " with npm" : node22Release.title,
         yarn: yarnRelease.title,
       };
       const sizes: Record<(typeof missing)[number], number> = {
@@ -646,7 +673,9 @@ export function createEditorBuildTools(
           case "git":
             return installGit(root, gitDir());
           case "node":
-            return installNode22(root, node22Dir());
+            return withNpm
+              ? installNode22(root, nodeNpmDir(), true)
+              : installNode22(root, node22Dir());
           case "yarn":
             return installYarn(root, yarnDir());
         }
@@ -763,7 +792,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun",
+    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -783,6 +812,22 @@ export function createEditorBuildTools(
         },
       };
     }
+    if (spec.kind === "node-rollup" && (program === "npm" || program === "node")) {
+      const node = await findNode(spec.nodeMajor, true);
+      if (!node)
+        throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      return {
+        program: node,
+        ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
+        env: {
+          ...env,
+          PATH: [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
+        },
+      };
+    }
+    if (program === "npm") throw new Error(`${program} is not used for ${spec.name}.`);
     if (program === "node" || program === "yarn" || program === "bun") {
       if (spec.kind === "bun-vite") {
         if (program === "yarn") {

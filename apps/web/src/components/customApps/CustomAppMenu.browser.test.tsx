@@ -242,7 +242,7 @@ it("reviews every file, then saves only after a name is confirmed", async () => 
   await Promise.all(
     document.getAnimations().map((animation) => animation.finished.catch(() => {})),
   );
-  expect(page.getByText("Custom versions").query()).toBeNull();
+  await expect.element(page.getByText("Custom versions")).not.toBeInTheDocument();
   await page.screenshot({ path: "test-results/save-as-mod-review.png" });
   await save.click();
   await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
