@@ -1,3 +1,4 @@
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +10,7 @@ import {
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
+  T3_PI_SOURCE_WORKSPACE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
 
@@ -255,7 +257,17 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
   return dest;
 });
 
+// Desktop keeps the original checkout at workspace and creates workspace-XXXXXX on upgrades.
+function sourceCheckout(cwd: string, stateDir: string) {
+  const path = workspaceRelativeFilePath(cwd, stateDir);
+  const match = path?.match(
+    /^launcher-packages\/(t3-source|editor-source\/[a-z0-9-]+)\/workspace(?:-[a-zA-Z0-9]{6})?\/?$/,
+  );
+  return match ? (match[1] === "t3-source" ? "t3" : "editor") : undefined;
+}
+
 export function buildPiRpcLaunch(input: {
+  readonly workspace?: { readonly cwd: string; readonly stateDir: string };
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
@@ -309,6 +321,11 @@ export function buildPiRpcLaunch(input: {
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
+  delete environment[T3_PI_SOURCE_WORKSPACE_ENV];
+  if (hasT3Extension && !input.noProject && input.workspace) {
+    const source = sourceCheckout(input.workspace.cwd, input.workspace.stateDir);
+    if (source) environment[T3_PI_SOURCE_WORKSPACE_ENV] = source;
+  }
 
   return {
     args,
