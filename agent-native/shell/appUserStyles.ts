@@ -81,18 +81,24 @@ export function validateAppUserCss(css: string): "ok" | "too-large" | "blocked" 
   return "ok";
 }
 
+const AUTH_PATH =
+  /(^|[/_.-])(login|log-in|signin|sign-in|signup|sign-up|auth|oauth|consent|authorize|connect|sso|callback|invite)([/_.-]|$)/i;
+
 /**
- * Appearance never applies to sign-in, consent or off-origin pages (SSO providers), so a style
- * cannot hide or reshape a permission prompt.
+ * A style stays inside the app's own mount path (sibling apps share an origin) and never applies
+ * to sign-in, consent or off-origin pages (SSO providers), so it cannot hide or reshape a
+ * permission prompt.
  */
 export function appUserStyleAppliesTo(pageUrl: string, appUrl: string): boolean {
   try {
     const page = new URL(pageUrl);
+    const app = new URL(appUrl);
+    const mount = app.pathname.replace(/\/$/, "");
+    const path = decodeURIComponent(page.pathname);
     return (
-      page.origin === new URL(appUrl).origin &&
-      !/(^|[/_.-])(login|log-in|signin|sign-in|signup|sign-up|auth|oauth|consent|authorize|connect|sso|callback|invite)([/_.-]|$)/i.test(
-        decodeURIComponent(page.pathname),
-      )
+      page.origin === app.origin &&
+      (path === mount || path.startsWith(`${mount}/`)) &&
+      !AUTH_PATH.test(path)
     );
   } catch {
     return false;

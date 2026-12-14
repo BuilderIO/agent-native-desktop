@@ -37,6 +37,15 @@ describe("app user styles", () => {
     expect(appUserStyleAppliesTo("", app)).toBe(false);
   });
 
+  it("stays inside the app mount, not sibling apps on the same origin", () => {
+    const app = "https://labs.example.com/mail-2";
+    expect(appUserStyleAppliesTo("https://labs.example.com/mail-2", app)).toBe(true);
+    expect(appUserStyleAppliesTo("https://labs.example.com/mail-2/inbox", app)).toBe(true);
+    for (const sibling of ["/calendar-2", "/mail-22", "/mail-2x/inbox", "/dispatch", "/"]) {
+      expect(appUserStyleAppliesTo(`https://labs.example.com${sibling}`, app)).toBe(false);
+    }
+  });
+
   describe("store", () => {
     beforeEach(() => {
       const data = new Map<string, string>();

@@ -22,6 +22,16 @@ import {
 } from "~/components/ui/dialog";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
+import { Toggle } from "~/components/ui/toggle";
+import { ToggleGroup } from "~/components/ui/toggle-group";
+
+const PRESET_CSS = {
+  larger: "html { zoom: 1.15; }",
+  largest: "html { zoom: 1.3; }",
+  smaller: "html { zoom: 0.9; }",
+  contrast: "html { filter: contrast(1.2); }",
+  calm: "*, *::before, *::after { animation: none !important; transition: none !important; }",
+} as const;
 
 export function AppStyleDialog({
   entry,
@@ -50,6 +60,14 @@ function StyleForm({ appKey, entry }: { appKey: string; entry: ShellAppEntry }) 
   const [value, setValue] = useState(saved.css);
   const check = validateAppUserCss(value);
   const changed = value.trim() !== saved.css;
+  const activePreset = Object.entries(PRESET_CSS).find(([, css]) => css === saved.css)?.[0];
+  const presetLabels = {
+    larger: gt("Larger"),
+    largest: gt("Largest"),
+    smaller: gt("Smaller"),
+    contrast: gt("More contrast"),
+    calm: gt("No motion"),
+  };
   return (
     <>
       <DialogHeader>
@@ -58,14 +76,30 @@ function StyleForm({ appKey, entry }: { appKey: string; entry: ShellAppEntry }) 
         </DialogTitle>
         <DialogDescription>
           {gt(
-            "Add CSS that restyles {appName} on this device. Your account, data and permissions are not changed, and Reset brings back the original.",
+            "Change how {appName} looks on this device, with a quick change or your own CSS. Your account, data and permissions are not changed, and Reset brings back the original.",
             { appName: entry.displayName },
           )}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
+        <Label>
+          <T>Quick changes</T>
+        </Label>
+        <ToggleGroup
+          className="mb-4 mt-1 flex-wrap"
+          value={activePreset ? [activePreset] : []}
+          onValueChange={(next) =>
+            applyAppUserStyle(appKey, PRESET_CSS[next[0] as keyof typeof PRESET_CSS] ?? "")
+          }
+        >
+          {Object.entries(presetLabels).map(([id, label]) => (
+            <Toggle key={id} value={id}>
+              {label}
+            </Toggle>
+          ))}
+        </ToggleGroup>
         <Label htmlFor={inputId}>
-          <T>Custom CSS</T>
+          <T>Custom CSS (optional)</T>
         </Label>
         <Textarea
           id={inputId}
