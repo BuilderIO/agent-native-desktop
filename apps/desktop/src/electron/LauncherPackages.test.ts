@@ -945,3 +945,40 @@ it("propagates inspectStatus failures instead of falling back to stock Restore",
     fetchSpy.mockRestore();
   }
 });
+
+it("serves an active source-built edition even when no stock release ZIP is mounted", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "pkg-src-only-"),
+  );
+  const editionDir = NodePath.join(tmp.path, "edition-dist");
+  await NodeFSP.mkdir(editionDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "index.html"),
+    "<!doctype html><body><div id='root'>Excalidraw Local</div></body>",
+  );
+  let active = true;
+  const packages = createLauncherPackages(
+    NodePath.join(tmp.path, "packages"),
+    origin,
+    [],
+    () => 1000,
+    {
+      resolveEdition: async (id) =>
+        active && id === "excalidraw" ? { dir: editionDir, id: "edition-1" } : undefined,
+    },
+  );
+  try {
+    const scheme = new URL(origin).protocol;
+    const res = await packages.serve(new Request(`${scheme}//excalidraw.artcraft.invalid/`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(await res.text()).toContain("Excalidraw Local");
+    active = false;
+    const afterRollback = await packages.serve(
+      new Request(`${scheme}//excalidraw.artcraft.invalid/`),
+    );
+    expect(afterRollback.status).toBe(404);
+  } finally {
+    packages.close();
+  }
+});
