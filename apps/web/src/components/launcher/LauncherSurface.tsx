@@ -140,10 +140,14 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
         const prompt = toLocal
-          ? `${gt("Switch {name} to your local edition?", { name: currentTab.app.name })}\n${gt(
-              "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
-              { host },
-            )}`
+          ? `${gt("Switch {name} to your local edition?", { name: currentTab.app.name })}\n${
+              id === "squoosh"
+                ? gt("Download any images you want to keep before leaving {host}.", { host })
+                : gt(
+                    "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
+                    { host },
+                  )
+            }`
           : `${gt("Switch {name} back to the website?", { name: currentTab.app.name })}\n${gt(
               "Export any unsaved local work first before leaving your local edition for {host}.",
               { host },

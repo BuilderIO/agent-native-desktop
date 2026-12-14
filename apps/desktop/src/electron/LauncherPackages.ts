@@ -855,7 +855,11 @@ export function createLauncherPackages(
       const edition = await hooks?.resolveEdition?.(id, app?.version ?? "");
       if (!app && !edition) return new Response(null, { status: 404 });
       const name = Option.getOrNull(
-        Option.liftThrowable(decodeURIComponent)(url.pathname.slice(1) || "index.html"),
+        Option.liftThrowable(decodeURIComponent)(
+          edition && id === "squoosh" && url.pathname === "/editor"
+            ? "index.html"
+            : url.pathname.slice(1) || "index.html",
+        ),
       );
       if (!name) return new Response(null, { status: 400 });
       const headers = {

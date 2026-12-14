@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
-import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -1377,4 +1377,124 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
   expect(rolled.saved).toBe(false);
   expect(await editions.activeDist("hyperframes")).toBeUndefined();
   expect(await editions.diff("hyperframes")).toBe("");
+});
+
+it("builds Squoosh from the reviewed tree, serves only /editor, and falls back to hosted on rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh test "),
+  );
+  const source = NodePath.join(tmp.path, "remote");
+  const file = "src/client/initial-app/App/index.tsx";
+  const stock = editorSourceById("squoosh")!;
+  const revision = await makeFixtureRepo(source, {
+    "rollup.config.js": "export default {};\n",
+    ".gitignore": ".tmp/\nnode_modules/\n",
+    [file]: "stock\n",
+    "src/shared/prerendered-app/Intro/index.tsx": "intro\n",
+  });
+  const patch = [
+    `diff --git a/${file} b/${file}`,
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    "@@ -1 +1 @@",
+    "-stock",
+    "+batch",
+    "",
+  ].join("\n");
+  for (const path of [
+    "package.json",
+    "rollup.config.js",
+    "src/client/package-lock.json",
+    "src/static-build/index.ts",
+    "src/client/.npmrc",
+    "src/client/build/index.js",
+    "src/client/node_modules/index.js",
+  ]) {
+    expect(validEditorPatch(stock, patch.replaceAll(file, path))).toBe(false);
+  }
+  const spec = {
+    ...stock,
+    source,
+    revision,
+    reviewedPatchSha256: NodeCrypto.hash("sha256", patch),
+  };
+  const patches = NodePath.join(tmp.path, "mods");
+  await NodeFSP.mkdir(NodePath.join(patches, "reviewed"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(patches, "reviewed", revision + ".patch"), patch);
+  const bin = NodePath.join(tmp.path, "bin");
+  const npmDir = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+  await NodeFSP.mkdir(bin);
+  await NodeFSP.mkdir(npmDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
+  await NodeFSP.writeFile(
+    NodePath.join(bin, "git"),
+    `#!/bin/sh\nexec "${(await execFile("which", ["git"])).stdout.trim()}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(bin, "node"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+-v) echo v22.24.0 ;;
+*/npm-cli.js)
+  test "$2" = ci && test "$4" = --ignore-scripts || exit 1
+  test ! -e .tmp/unreviewed
+  test ! -e .git
+  echo installed > installed ;;
+node_modules/rollup/dist/bin/rollup)
+  test -e installed
+  test "$(cat ${file})" = batch
+  mkdir -p .tmp/build/static/c
+  echo '<title>Squoosh</title>batch' > .tmp/build/static/index.html ;;
+*) exit 1 ;;
+esac\n`,
+    { mode: 0o755 },
+  );
+  const make = () =>
+    createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+      resolveSpec: (id) => (id === "squoosh" ? spec : undefined),
+      basePatchesDir: () => patches,
+      env: { PATH: bin + NodePath.delimiter + "/usr/bin:/bin" },
+    });
+  let editions = make();
+  const packages = createLauncherPackages(
+    NodePath.join(tmp.path, "pkg"),
+    "t3code://app",
+    [],
+    Date.now,
+    {
+      resolveEdition: async (id) => (id === "squoosh" ? editions.activeDist(id) : undefined),
+    },
+  );
+  const serve = (path: string, method = "GET") =>
+    packages.serve(new Request("t3code://squoosh.artcraft.invalid" + path, { method }));
+  try {
+    expect((await serve("/editor")).status).toBe(404);
+    await expect(editions.ensureTools("squoosh", async () => false)).rejects.toThrow("cancelled");
+    await editions.ensureTools("squoosh", async () => true);
+    const ws = await editions.prepare("squoosh");
+    await NodeFSP.mkdir(NodePath.join(ws, ".tmp"));
+    await NodeFSP.writeFile(NodePath.join(ws, ".tmp/unreviewed"), "local");
+    const review = await editions.stageReviewed("squoosh");
+    expect(review).toBe(await editions.diff("squoosh"));
+    await editions.preview("squoosh", review);
+    expect(await (await serve("/editor?test=1")).text()).toContain("batch");
+    expect((await serve("/editor", "HEAD")).status).toBe(200);
+    expect((await serve("/editor/x")).status).toBe(404);
+    expect((await serve("/editor", "POST")).status).toBe(405);
+    expect((await serve("/")).headers.get("Content-Security-Policy")).not.toContain(
+      "'unsafe-eval'",
+    );
+    await editions.save("squoosh");
+    editions = make();
+    expect((await editions.status("squoosh")).saved).toBe(true);
+    expect((await serve("/editor")).status).toBe(200);
+    await editions.rollback("squoosh");
+    expect((await serve("/editor")).status).toBe(404);
+    expect(await NodeFSP.readFile(NodePath.join(ws, file), "utf8")).toBe("stock\n");
+    expect(await NodeFSP.readFile(NodePath.join(ws, ".tmp/unreviewed"), "utf8")).toBe("local");
+  } finally {
+    packages.close();
+  }
 });

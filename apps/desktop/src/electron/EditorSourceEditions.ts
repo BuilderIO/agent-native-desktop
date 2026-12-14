@@ -12,6 +12,8 @@ import * as NodePath from "node:path";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 
+import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
+
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
 const commit = /^[a-f0-9]{40}$/;
@@ -26,6 +28,8 @@ const nodeViteBlockedBasenames = new Set([
   "bunfig.toml",
   "pnpm-lock.yaml",
   "package-lock.json",
+  "rollup.config.js",
+  "rollup.config.ts",
   "vite.config.ts",
   "vite.config.mts",
   "vite.config.js",
@@ -137,7 +141,7 @@ function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean
     return false;
   }
   const base = parts.at(-1)!;
-  if (spec.kind === "node-vite" || spec.kind === "bun-vite") {
+  if (spec.kind !== "rust-trunk") {
     if (
       parts.includes("build") ||
       parts.includes("dist") ||
@@ -281,16 +285,23 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
-  if (spec.kind === "node-vite" || spec.kind === "bun-vite") {
-    const lockfile = spec.kind === "bun-vite" ? "`bun.lock`" : "`yarn.lock`";
+  if (spec.kind !== "rust-trunk") {
+    const lockfile =
+      spec.kind === "node-rollup"
+        ? "`package-lock.json`"
+        : spec.kind === "bun-vite"
+          ? "`bun.lock`"
+          : "`yarn.lock`";
     return [
       `# ${spec.name} source mod workspace`,
       "",
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
-      "You are editing real upstream TypeScript/React + Vite source for this app.",
+      spec.kind === "node-rollup"
+        ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
+        : "You are editing real upstream TypeScript/React + Vite source for this app.",
       `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")} (regular text files only).`,
-      `- Do NOT edit \`package.json\`, ${lockfile}, Vite/TypeScript configs, or files outside those paths.`,
+      `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
       "",
     ].join("\n");
@@ -379,7 +390,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "node" | "yarn" | "bun",
+    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -389,11 +400,16 @@ export function createEditorSourceEditions(
     } = {},
   ) {
     const command = await tools.command(spec, program);
-    const mergedEnv = {
+    const mergedEnv: NodeJS.ProcessEnv = {
       ...command.env,
       ...opts.env,
       ...(opts.gitIndex ? { GIT_INDEX_FILE: opts.gitIndex } : {}),
     };
+    // Squoosh resolves tsc with which() and passes its path through a shell. A
+    // relative bin directory keeps spaces in the app data path out of the command.
+    if (spec.kind === "node-rollup" && program === "node") {
+      mergedEnv.PATH = ["./node_modules/.bin", mergedEnv.PATH].join(NodePath.delimiter);
+    }
     const finalArgs = [...(command.prefixArgs ?? []), ...args];
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
@@ -642,6 +658,10 @@ export function createEditorSourceEditions(
     function checkout(ref: Checkout) {
       const workspace = NodePath.join(paths.appDir, ref.id);
       const webDir = NodePath.join(workspace, spec.webDir);
+      const entryFile = NodePath.join(
+        webDir,
+        spec.kind === "node-rollup" ? "rollup.config.js" : "index.html",
+      );
       const index = NodePath.join(workspace, ".git", "draft.index");
       const basePatchCache = NodePath.join(workspace, ".agent-native-base-patches");
 
@@ -675,12 +695,7 @@ export function createEditorSourceEditions(
       }
 
       async function checkWorkspace() {
-        for (const path of [
-          workspace,
-          NodePath.join(workspace, ".git"),
-          webDir,
-          NodePath.join(webDir, "index.html"),
-        ]) {
+        for (const path of [workspace, NodePath.join(workspace, ".git"), webDir, entryFile]) {
           if (!(await exists(path))) {
             throw new Error(`The managed ${spec.name} workspace is incomplete.`);
           }
@@ -923,6 +938,29 @@ export function createEditorSourceEditions(
               fontsDir,
               env: { ...baseEnv, ...buildEnv },
             });
+          } else if (spec.kind === "node-rollup") {
+            // Rollup generates sources and moves its output. Build only the reviewed Git
+            // tree so ignored files cannot influence npm or overwrite the working draft.
+            const scratch = NodePath.join(stage, "source");
+            await NodeFSP.mkdir(scratch, { mode: 0o700 });
+            await indexed(["read-tree", before]);
+            await indexed(["checkout-index", "--all", "--prefix=" + scratch + NodePath.sep]);
+            await run(spec, scratch, "npm", [
+              "ci",
+              "--include=dev",
+              "--ignore-scripts",
+              "--no-audit",
+              "--no-fund",
+            ]);
+            await run(spec, scratch, "node", ["node_modules/rollup/dist/bin/rollup", "-c"], {
+              timeout: 300_000,
+            });
+            const output = NodePath.join(scratch, ".tmp/build/static");
+            await checkDirectory(NodePath.join(scratch, ".tmp"));
+            await checkDirectory(NodePath.join(scratch, ".tmp/build"));
+            await checkDirectory(output);
+            await NodeFSP.rename(output, outDir);
+            await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
             await ensureNodeDeps(workspace);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
@@ -986,6 +1024,8 @@ export function createEditorSourceEditions(
           }
           if (spec.id === "excalidraw") {
             await finalizeExcalidrawDist(workspace, outDir);
+          } else if (spec.kind === "node-rollup") {
+            await finalizeSquooshDist(outDir);
           }
           const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
           if (spec.kind === "rust-trunk") {
@@ -1016,7 +1056,7 @@ export function createEditorSourceEditions(
         workspace,
         prepared: async () =>
           !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
-          !!(await exists(NodePath.join(webDir, "index.html")))?.isFile(),
+          !!(await exists(entryFile))?.isFile(),
         saveBasePatchesCopy,
         readBasePatchesCopy,
         checkWorkspace,
@@ -1042,6 +1082,7 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
+      if (spec.kind === "node-rollup") return true;
       if (spec.kind === "node-vite") {
         const state = await read();
         const activeWorkspace = state
