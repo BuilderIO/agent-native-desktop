@@ -411,6 +411,7 @@ const modReview = {
   ].join("\n"),
   files: ["app/Header.tsx", "app/styles.css"],
   version: modVersion,
+  privacy: { blocking: [], warnings: [] },
 };
 const modReviewResponse = { _tag: "Success", value: { _tag: "Review", ...modReview, revision } };
 const personalModApp = {
@@ -450,21 +451,58 @@ async function captureTransfer(name: string) {
   await page.screenshot({ path: `test-results/${name}.png` });
 }
 
-it("reviews the selected personal commit as plain text before downloading the package", async () => {
+it("describes, previews and asks for consent before creating the package", async () => {
   setup(personalModApp);
-  mocks.transfer.mockResolvedValue({
-    _tag: "Success",
-    value: { _tag: "Exported", ...modReview, contents: modContents },
-  });
+  const details = { intent: "Make the header dark", sharedAt: "2026-12-14T10:00:00.000Z" };
+  const privacy = {
+    blocking: [],
+    warnings: [{ kind: "email-address", file: "app/Header.tsx", line: 1 }],
+  };
+  mocks.transfer
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { _tag: "Preview", ...modReview, details, privacy, revision },
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { _tag: "Exported", ...modReview, details, privacy, contents: modContents },
+    });
   await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
   await page.viewport(760, 740);
   await expect
     .element(page.getByRole("menuitem", { name: /curated-mod/ }))
     .not.toHaveAttribute("aria-haspopup");
   await page.getByRole("menuitem", { name: "Dark header" }).click();
-  await page.getByRole("menuitem", { name: "Export mod…" }).click();
+  await page.getByRole("menuitem", { name: "Share mod…" }).click();
+  const preview = page.getByRole("button", { name: "Preview" });
+  await expect.element(preview).toBeDisabled();
+  await captureTransfer("share-mod-describe");
+  await page.getByLabelText("What does this mod do?").fill("Make the header dark");
+  await expect.element(preview).toBeEnabled();
+  await preview.click();
   const download = page.getByRole("button", { name: "Download mod" });
-  await expect.element(download).toBeEnabled();
+  await expect.element(download).toBeDisabled();
+  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: {
+      _tag: "Export",
+      appId: "tasks",
+      commitSha,
+      details: { intent: "Make the header dark" },
+    },
+  });
+  await expect.element(page.getByText("Share from Tasks")).toBeVisible();
+  await expect.element(page.getByText("Make the header dark").first()).toBeVisible();
+  await expect.element(page.getByText(/Email address · app\/Header.tsx:1/)).toBeVisible();
+  await expect
+    .element(page.getByRole("note"))
+    .toHaveTextContent(
+      "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
+    );
+  const patch = page.getByLabelText("Full patch").element();
+  expect(patch.textContent).toBe(modReview.patch);
+  expect(patch.querySelector("h1")).toBeNull();
+  await captureTransfer("share-mod-preview");
   using createUrl = vi.spyOn(URL, "createObjectURL");
   const downloaded: HTMLAnchorElement[] = [];
   using _download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
@@ -472,28 +510,51 @@ it("reviews the selected personal commit as plain text before downloading the pa
   ) {
     downloaded.push(this);
   });
-  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith({
-    environmentId,
-    input: { _tag: "Export", appId: "tasks", commitSha },
-  });
-  await expect.element(page.getByText("Export from Tasks")).toBeVisible();
-  await expect
-    .element(page.getByRole("note"))
-    .toHaveTextContent(
-      "This file includes source code. Share it only with people who have access to this app’s source.",
-    );
-  const patch = page.getByLabelText("Full patch").element();
-  expect(patch.textContent).toBe(modReview.patch);
-  expect(patch.querySelector("h1")).toBeNull();
-  expect(downloaded).toHaveLength(0);
-  await captureTransfer("export-mod-review");
+  await page.getByRole("checkbox").click();
+  await expect.element(download).toBeEnabled();
   await download.click();
+  expect(mocks.transfer).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      _tag: "Export",
+      appId: "tasks",
+      commitSha,
+      details: { intent: "Make the header dark" },
+      confirm: { revision },
+    },
+  });
+  await vi.waitFor(() => expect(downloaded).toHaveLength(1));
   expect(downloaded[0]?.download).toBe("dark-header-c8cb03688cdf.anmod.json");
-  expect(downloaded).toHaveLength(1);
   const blob = createUrl.mock.calls[0]?.[0];
   expect(blob).toBeInstanceOf(Blob);
   expect(await (blob as Blob).text()).toBe(modContents);
   URL.revokeObjectURL(downloaded[0]!.href);
+});
+
+it("blocks sharing while private data is found and never shows the value", async () => {
+  setup(personalModApp);
+  mocks.transfer.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      _tag: "Preview",
+      ...modReview,
+      privacy: {
+        blocking: [{ kind: "secret-token", file: "app/Header.tsx", line: 1 }],
+        warnings: [],
+      },
+      revision,
+    },
+  });
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
+  await page.viewport(760, 740);
+  await page.getByRole("menuitem", { name: "Dark header" }).click();
+  await page.getByRole("menuitem", { name: "Share mod…" }).click();
+  await page.getByLabelText("What does this mod do?").fill("Make the header dark");
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect.element(page.getByText(/Secret or access token · app\/Header.tsx:1/)).toBeVisible();
+  await expect.element(page.getByRole("checkbox")).toBeDisabled();
+  await expect.element(page.getByRole("button", { name: "Download mod" })).toBeDisabled();
+  await captureTransfer("share-mod-blocked");
 });
 
 it("installs only the exact file and revision that were explicitly approved, once", async () => {
@@ -568,8 +629,8 @@ it("rejects other files and discards a pending review after cancellation", async
   await attachMod("mod.json");
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Choose an .anmod.json file up to 512 KiB.");
-  await attachMod("mod.anmod.json", "a".repeat(512 * 1024 + 1));
+    .toHaveTextContent("Choose an .anmod.json file up to 1 MiB.");
+  await attachMod("mod.anmod.json", "a".repeat(1024 * 1024 + 1));
   await expect.element(page.getByRole("alert")).toBeVisible();
   expect(mocks.transfer).not.toHaveBeenCalled();
   await attachMod();
@@ -645,6 +706,6 @@ it("disables both transfer actions when the connection lacks permission", async 
   await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
   await expect.element(page.getByRole("menuitem", { name: "Import mod…" })).toBeDisabled();
   await page.getByRole("menuitem", { name: "Dark header" }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Export mod…" })).toBeDisabled();
+  await expect.element(page.getByRole("menuitem", { name: "Share mod…" })).toBeDisabled();
   expect(mocks.transfer).not.toHaveBeenCalled();
 });
