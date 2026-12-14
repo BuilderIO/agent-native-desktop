@@ -1,3 +1,4 @@
+import { rememberSourceDraft } from "../launcher/sourceTurn";
 import { activeCraftChat } from "../launcher/library";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
@@ -1656,6 +1657,16 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      if (
+        input.launcherChat &&
+        sendEnvMode === "local" &&
+        !activeThread.worktreePath &&
+        !baseBranchForWorktree &&
+        !detachedOverride &&
+        phase !== "running"
+      ) {
+        await rememberSourceDraft(activeProject.workspaceRoot, messageIdForSend);
+      }
       const startPromise = startThreadTurn({
         environmentId,
         input: {

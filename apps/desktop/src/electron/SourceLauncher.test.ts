@@ -550,3 +550,25 @@ it("uses the advertised picker capability for catalog discovery", async () => {
     hostCapabilities: expect.arrayContaining(["guest-preview-picker-v1"]),
   });
 });
+
+it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {
+  await using app = await fixture();
+  const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;
+  await expect(app.handle(request)).resolves.toEqual({ draftDigest: "" });
+  expect(desktop.diff).toHaveBeenCalledWith("managed");
+  desktop.diff
+    .mockResolvedValueOnce("earlier edit")
+    .mockResolvedValueOnce("earlier edit")
+    .mockResolvedValueOnce("later edit");
+  const first = await app.handle(request);
+  expect(first).toEqual({ draftDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(await app.handle(request)).toEqual(first);
+  expect(await app.handle(request)).not.toEqual(first);
+  desktop.diff.mockRejectedValueOnce(new Error("Invalid edit"));
+  await expect(app.handle(request)).rejects.toThrow("Invalid edit");
+  await expect(app.handle({ ...request, id: "unknown" })).rejects.toThrow("workspace unavailable");
+  await expect(app.handle({ ...request, id: "figcraft" })).rejects.toThrow("workspace unavailable");
+  expect(desktop.prepare).not.toHaveBeenCalled();
+  expect(desktop.ensureTools).not.toHaveBeenCalled();
+  expect(desktop.preview).not.toHaveBeenCalled();
+});
