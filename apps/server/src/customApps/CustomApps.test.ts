@@ -1056,7 +1056,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
         const commitSha = saved.record.build.sha;
         const result = yield* apps
-          .transferMod({ _tag: "Export", appId, commitSha })
+          .transferMod({ _tag: "Export", appId, commitSha, details: { intent: "Local only" } })
           .pipe(Effect.flip);
         expect(result.reason).toBe("mod_scope");
         expect(yield* labs.git(fixture.path, "rev-parse", "HEAD")).toBe(commitSha);
@@ -1105,9 +1105,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         });
         if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
         const sourceSha = saved.record.build.sha;
-        const bundle = yield* apps.transferMod({ _tag: "Export", appId, commitSha: sourceSha });
+        const details = {
+          intent: "Tighter inbox rows so more mail fits on screen",
+          context: "Rows were too tall on my laptop.",
+          author: "Dana",
+          goal: "Show more messages without scrolling",
+          preservedBehaviors: ["Unread rows stay bold"],
+          surfaces: ["InboxList"],
+          acceptanceChecks: ["Inbox rows are denser"],
+        };
+        const exportInput = { _tag: "Export" as const, appId, commitSha: sourceSha, details };
+        const preview = yield* apps.transferMod(exportInput);
+        if (preview._tag !== "Preview") return yield* Effect.die("Missing export preview");
+        expect(preview).toMatchObject({ name, files: [inbox], details });
+        expect(preview.details?.sharedAt).toEqual(expect.any(String));
+        expect(preview.privacy).toEqual({ blocking: [], warnings: [] });
+        expect(
+          (yield* apps
+            .transferMod({ ...exportInput, confirm: { revision: "0".repeat(64) } })
+            .pipe(Effect.flip)).reason,
+        ).toBe("mod_changed");
+        // Different words are a different consent: the earlier preview cannot be reused.
+        expect(
+          (yield* apps
+            .transferMod({
+              ...exportInput,
+              details: { ...details, intent: "Something else" },
+              confirm: { revision: preview.revision },
+            })
+            .pipe(Effect.flip)).reason,
+        ).toBe("mod_changed");
+        const bundle = yield* apps.transferMod({
+          ...exportInput,
+          confirm: { revision: preview.revision },
+        });
         if (bundle._tag !== "Exported") return yield* Effect.die("Missing export");
-        expect(bundle).toMatchObject({ name, files: [inbox] });
+        expect(bundle).toMatchObject({ name, files: [inbox], details: { intent: details.intent } });
+        expect(JSON.parse(bundle.contents).details).toMatchObject(details);
         expect(bundle.patch).toContain(`-${stock.trim()}`);
         expect(bundle.patch).toContain(`+${compact.trim()}`);
         expect(bundle.version).not.toBe("");
@@ -1127,7 +1161,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           patch: bundle.patch,
           files: [inbox],
           version: bundle.version,
+          details: { intent: "Tighter inbox rows so more mail fits on screen", author: "Dana" },
+          privacy: { blocking: [], warnings: [] },
         });
+        expect(review.conflict).toBeUndefined();
         const confirm = { revision: review.revision };
         expect(
           (yield* apps
@@ -1199,9 +1236,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           }),
         ]);
         expect(yield* targetGit("rev-parse", "HEAD^")).toBe(nextHead);
-        const copy = yield* apps.transferMod({ _tag: "Export", appId, commitSha: installedSha });
+        expect(yield* targetGit("log", "-1", "--format=%(trailers:key=Mod-Intent,valueonly)")).toBe(
+          "Tighter inbox rows so more mail fits on screen",
+        );
+        const copyInput = {
+          _tag: "Export" as const,
+          appId,
+          commitSha: installedSha,
+          details: { intent: "Passing it on" },
+        };
+        const copyPreview = yield* apps.transferMod(copyInput);
+        if (copyPreview._tag !== "Preview") return yield* Effect.die("Missing recipient preview");
+        const copy = yield* apps.transferMod({
+          ...copyInput,
+          confirm: { revision: copyPreview.revision },
+        });
         if (copy._tag !== "Exported") return yield* Effect.die("Missing recipient export");
-        expect(copy.contents).toBe(bundle.contents);
+        expect(copy.patch).toBe(bundle.patch);
+        expect(copy.version).toBe(bundle.version);
         expect(yield* fs.readFileString(recipientFile)).toBe(compact);
         expect(yield* fs.readFileString(recipientUnrelated)).toBe(recipientApp);
         expect(yield* targetGit("status", "--porcelain")).toBe("");
@@ -1214,7 +1266,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           installedSha,
         );
         yield* apps.prepare(appId);
-        expect((yield* apps.transferMod(input).pipe(Effect.flip)).reason).toBe("invalid_input");
+        expect((yield* apps.transferMod(input).pipe(Effect.flip)).reason).toBe("already_installed");
         expect(yield* targetGit("rev-parse", "HEAD")).toBe(installedSha);
         yield* apps.revertMod(appId, installedSha);
         expect((yield* apps.status()).apps[appId]?.installedMods ?? []).toEqual([]);
@@ -1223,7 +1275,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect(yield* targetGit("status", "--porcelain")).toBe("");
         expect(
           (yield* apps
-            .transferMod({ _tag: "Export", appId, commitSha: installedSha })
+            .transferMod({
+              _tag: "Export",
+              appId,
+              commitSha: installedSha,
+              details: { intent: "x" },
+            })
             .pipe(Effect.flip)).reason,
         ).toBe("invalid_input");
       }).pipe(Effect.provide(recipient.layer));
@@ -1232,6 +1289,132 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       expect(yield* fs.readFileString(senderFile)).toBe(compact);
       expect(yield* sourceGit("status", "--porcelain")).toBe("");
     }),
+  );
+
+  const shareFixture = Effect.fn("shareFixture")(function* (
+    content: string,
+    details: { intent: string },
+  ) {
+    const sender = yield* setup({ realGit: true });
+    const appId = "mail-2";
+    const inbox = "app/components/mail/InboxList.tsx";
+    const file = `templates/${appId}/${inbox}`;
+    const stock = "export const compactInbox = false;\n";
+    yield* cloneLabs(sender.base, sender.root, { [file]: stock });
+    return yield* Effect.gen(function* () {
+      const apps = yield* CustomApps.CustomApps;
+      yield* apps.prepare(appId);
+      yield* sender.fs.writeFileString(sender.join(sender.path, file), content);
+      const review = yield* apps.saveMod({ appId });
+      if (review._tag !== "Review") return yield* Effect.die("Missing save review");
+      const saved = yield* apps.saveMod({
+        appId,
+        confirm: { revision: review.revision, summary: "Compact inbox" },
+      });
+      if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
+      const input = {
+        _tag: "Export" as const,
+        appId,
+        commitSha: saved.record.build.sha,
+        details,
+      };
+      const preview = yield* apps.transferMod(input);
+      if (preview._tag !== "Preview") return yield* Effect.die("Missing preview");
+      return { apps, input, preview, appId, file, inbox, stock };
+    }).pipe(Effect.provide(sender.layer));
+  });
+
+  it.effect("never exports a secret, and shows warnings before the author consents", () =>
+    Effect.gen(function* () {
+      const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+      const shared = yield* shareFixture(
+        `export const compactInbox = true;\n// ask dana@acme.test\nexport const t = "${secret}";\n`,
+        { intent: "Compact inbox" },
+      );
+      const { preview, input, file: inbox, apps } = shared;
+      expect(preview.privacy.blocking).toEqual([{ kind: "secret-token", file: inbox, line: 3 }]);
+      expect(preview.privacy.warnings).toEqual([{ kind: "email-address", file: inbox, line: 2 }]);
+      expect(JSON.stringify(preview.privacy)).not.toContain(secret);
+      const refused = yield* apps
+        .transferMod({ ...input, confirm: { revision: preview.revision } })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("privacy_blocked");
+      expect(JSON.stringify(refused)).not.toContain(secret);
+    }),
+  );
+
+  it.effect("lets a warning-only mod export once the author has seen it", () =>
+    Effect.gen(function* () {
+      const shared = yield* shareFixture(
+        "export const compactInbox = true;\n// ask dana@acme.test\n",
+        { intent: "Compact inbox" },
+      );
+      expect(shared.preview.privacy.blocking).toEqual([]);
+      expect(shared.preview.privacy.warnings).toHaveLength(1);
+      const bundle = yield* shared.apps.transferMod({
+        ...shared.input,
+        confirm: { revision: shared.preview.revision },
+      });
+      expect(bundle._tag).toBe("Exported");
+    }),
+  );
+
+  it.effect(
+    "installs for a second clean person, removes and re-adds, and refuses a conflicting copy untouched",
+    () =>
+      Effect.gen(function* () {
+        const compact = "export const compactInbox = true;\n";
+        const shared = yield* shareFixture(compact, { intent: "Compact inbox" });
+        const { appId, file, stock } = shared;
+        const bundle = yield* shared.apps.transferMod({
+          ...shared.input,
+          confirm: { revision: shared.preview.revision },
+        });
+        if (bundle._tag !== "Exported") return yield* Effect.die("Missing export");
+        const input = { _tag: "Import" as const, appId, contents: bundle.contents };
+
+        const clean = yield* setup({ realGit: true });
+        const cleanLabs = yield* cloneLabs(clean.base, clean.root, { [file]: stock });
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.prepare(appId);
+          for (const round of [1, 2]) {
+            const review = yield* apps.transferMod(input);
+            if (review._tag !== "Review") return yield* Effect.die("Missing review " + round);
+            expect(review.conflict).toBeUndefined();
+            const installed = yield* apps.transferMod({
+              ...input,
+              confirm: { revision: review.revision },
+            });
+            if (installed._tag !== "Installed") return yield* Effect.die("Missing install");
+            expect(yield* clean.fs.readFileString(clean.join(clean.path, file))).toBe(compact);
+            yield* apps.revertMod(appId, installed.record.build.sha);
+            expect(yield* clean.fs.readFileString(clean.join(clean.path, file))).toBe(stock);
+          }
+          expect(yield* cleanLabs.git(clean.path, "status", "--porcelain")).toBe("");
+        }).pipe(Effect.provide(clean.layer));
+
+        // A recipient who already rewrote the same line: shown, explained, never applied.
+        const busy = yield* setup({ realGit: true });
+        const busyLabs = yield* cloneLabs(busy.base, busy.root, { [file]: stock });
+        yield* busyLabs.write(file, 'export const compactInbox = "mine";\n');
+        yield* busyLabs.commit("Recipient rewrote the same line");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.prepare(appId);
+          const before = yield* busyLabs.git(busy.path, "rev-parse", "HEAD");
+          const review = yield* apps.transferMod(input);
+          if (review._tag !== "Review") return yield* Effect.die("Missing conflict review");
+          expect(review.conflict).toEqual([file]);
+          expect(review.details?.intent).toBe("Compact inbox");
+          const refused = yield* apps
+            .transferMod({ ...input, confirm: { revision: review.revision } })
+            .pipe(Effect.flip);
+          expect(refused.reason).toBe("mod_conflict");
+          expect(yield* busyLabs.git(busy.path, "rev-parse", "HEAD")).toBe(before);
+          expect(yield* busyLabs.git(busy.path, "status", "--porcelain")).toBe("");
+        }).pipe(Effect.provide(busy.layer));
+      }),
   );
 
   it.effect("keeps a reviewed deletion unstaged on failed commit and refuses a changed base", () =>

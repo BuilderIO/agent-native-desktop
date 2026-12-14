@@ -15,6 +15,10 @@
       "types": "./src/png.ts",
       "import": "./src/png.ts"
     },
+    "./modPrivacy": {
+      "types": "./src/modPrivacy.ts",
+      "import": "./src/modPrivacy.ts"
+    },
     "./pullRequestAnchor": {
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"
