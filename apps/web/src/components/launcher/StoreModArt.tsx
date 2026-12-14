@@ -3,7 +3,17 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { Button } from "../ui/button";
+import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { galleryImages } from "./StoreGallery";
+
+const fullWindow = "0 0 1440 900";
+const closeUps = new Map([
+  ["mail-compose-dock", { tile: "475 318 680 582" }],
+  ["mail-priority-inbox", { tile: "64 0 800 420" }],
+  ["calendar-conflict-preview", { tile: "1167 258 262 89", detail: "1157 256 283 354" }],
+  ["mail-unanswered-questions", { tile: "356 540 432 114", detail: "339 393 693 265" }],
+  ["merge-review-draft-tray", { tile: "1035 134 271 98", detail: "1025 0 415 350" }],
+]);
 
 export function StoreModArt({
   modId,
@@ -16,16 +26,17 @@ export function StoreModArt({
 }) {
   const gt = useGT();
   const [before, setBefore] = useState(false);
-  const [full, setFull] = useState(false);
   const images = galleryImages(modId);
-  const compose = modId === "mail-compose-dock";
-  if (!images)
+  const crop = closeUps.get(modId);
+  const zoom = detail ? (crop?.detail ?? crop?.tile) : crop?.tile;
+  if (!images || images.length < 2)
     return (
       <ModPreviewArt
         modId={modId}
         className={detail ? "h-40 rounded-xl border" : "h-32 rounded-xl"}
       />
     );
+  const src = images[before ? 0 : 1];
   return (
     <div className="space-y-2">
       {detail ? (
@@ -46,25 +57,39 @@ export function StoreModArt({
           >
             {gt("After")}
           </Button>
-          <Button
-            size="sm"
-            className="ml-auto"
-            variant="ghost"
-            aria-pressed={full}
-            onClick={() => setFull(!full)}
-          >
-            {full ? gt("Zoom in") : gt("Show full window")}
-          </Button>
+          <Dialog>
+            <DialogTrigger render={<Button size="sm" className="ml-auto" variant="ghost" />}>
+              {gt("Show full window")}
+            </DialogTrigger>
+            <DialogPopup className="w-fit max-w-[95vw]">
+              <div className="space-y-3 p-4">
+                <div className="pr-8">
+                  <DialogTitle>
+                    {name} · {before ? gt("Before") : gt("After")}
+                  </DialogTitle>
+                </div>
+                <img
+                  src={src}
+                  alt={name}
+                  className="mx-auto max-h-[78vh] max-w-[90vw] rounded-md object-contain"
+                />
+              </div>
+            </DialogPopup>
+          </Dialog>
         </div>
       ) : null}
-      <div className={styles.mailShot} data-mod={modId}>
+      <div
+        className={styles.modShot}
+        data-inset={(!detail && !!crop?.detail) || undefined}
+        data-mod={modId}
+      >
         <svg
-          viewBox={full || before ? "0 0 1440 900" : compose ? "475 318 680 582" : "64 0 800 420"}
+          viewBox={before ? fullWindow : (zoom ?? fullWindow)}
           role="img"
           aria-label={name}
-          className={`block max-w-full rounded-t-md shadow-lg ${detail ? "max-h-72" : "h-32"}`}
+          className={`block max-w-full rounded-t-md shadow-lg ${detail ? "max-h-72" : "h-28"}`}
         >
-          <image href={images[before ? 0 : 1]} width="1440" height="900" />
+          <image href={src} width="1440" height="900" />
         </svg>
       </div>
     </div>
