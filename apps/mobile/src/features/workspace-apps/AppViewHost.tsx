@@ -36,7 +36,6 @@ import { logLaunch, logPageTimings } from "./launchTimings";
 import { LocalBrowserScreen } from "../browser/local/LocalBrowserScreen";
 import { connectedWorkspacesStore, DISPATCH_CATALOG_PATH } from "./connectedWorkspacesStore";
 import { findCatalogApp, isLocalBrowserAppUrl, LOCAL_BROWSER_APP_URL } from "./mobileApps";
-import { AppScopeChip } from "./AppScopeChip";
 import type { PaneGuest } from "./paneRequest";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { useNativeBridge } from "../native-bridge/useNativeBridge";
@@ -654,83 +653,73 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
 
   return (
     <>
-      <View pointerEvents="box-none" className="absolute inset-x-3 bottom-3 z-20 gap-2">
-        {showReply ? (
-          <Animated.View
-            entering={FadeInDown.duration(180).reduceMotion(ReduceMotion.System)}
-            exiting={FadeOutDown.duration(140).reduceMotion(ReduceMotion.System)}
-            className="w-full"
+      {showReply ? (
+        <Animated.View
+          entering={FadeInDown.duration(180).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOutDown.duration(140).reduceMotion(ReduceMotion.System)}
+          className="absolute inset-x-3 bottom-3 z-20"
+        >
+          <GlassSurface
+            chrome="none"
+            className="border border-composer-border"
+            glassEffectStyle="regular"
+            tintColor="transparent"
+            fallbackClassName="border border-composer-border bg-composer-surface"
+            style={{
+              borderRadius: 20,
+              borderCurve: "continuous",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              paddingLeft: 12,
+              paddingRight: 8,
+              paddingVertical: 9,
+            }}
           >
-            <GlassSurface
-              chrome="none"
-              className="border border-composer-border"
-              glassEffectStyle="regular"
-              tintColor="transparent"
-              fallbackClassName="border border-composer-border bg-composer-surface"
-              style={{
-                borderRadius: 20,
-                borderCurve: "continuous",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                paddingLeft: 12,
-                paddingRight: 8,
-                paddingVertical: 9,
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Open latest reply in chat")}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                surface.onChat();
               }}
+              className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-75"
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Open latest reply in chat")}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => {});
-                  surface.onChat();
-                }}
-                className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-75"
-              >
-                <View className="size-7 items-center justify-center rounded-full bg-primary/15">
-                  <SymbolView
-                    name="bubble.left"
-                    size={13}
-                    tintColorClassName="accent-primary"
-                    type="monochrome"
-                  />
-                </View>
-                <Text
-                  className="min-w-0 flex-1 text-xs font-t3-medium text-foreground"
-                  numberOfLines={2}
-                >
-                  {surface.latestReply}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Dismiss reply preview")}
-                hitSlop={6}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => {});
-                  setDismissedReply(surface.latestReply);
-                }}
-                className="size-7 items-center justify-center rounded-full bg-subtle/80 active:opacity-70"
-              >
+              <View className="size-7 items-center justify-center rounded-full bg-primary/15">
                 <SymbolView
-                  name="xmark"
-                  size={11}
-                  tintColorClassName="accent-icon-muted"
+                  name="bubble.left"
+                  size={13}
+                  tintColorClassName="accent-primary"
                   type="monochrome"
                 />
-              </Pressable>
-            </GlassSurface>
-          </Animated.View>
-        ) : null}
-        {surface.interactive && !props.hasNotice ? (
-          <AppScopeChip
-            companionKey={surface.key}
-            baseUrl={surface.baseUrl}
-            name={surface.name}
-            showSelection={false}
-          />
-        ) : null}
-      </View>
+              </View>
+              <Text
+                className="min-w-0 flex-1 text-xs font-t3-medium text-foreground"
+                numberOfLines={2}
+              >
+                {surface.latestReply}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Dismiss reply preview")}
+              hitSlop={6}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                setDismissedReply(surface.latestReply);
+              }}
+              className="size-7 items-center justify-center rounded-full bg-subtle/80 active:opacity-70"
+            >
+              <SymbolView
+                name="xmark"
+                size={11}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
+          </GlassSurface>
+        </Animated.View>
+      ) : null}
       {!surface.drawerMode ? (
         <PagerEdgeStrips companionKey={surface.key} baseUrl={surface.baseUrl} top={0} />
       ) : null}

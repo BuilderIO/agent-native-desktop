@@ -24,8 +24,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { t3Web } from "./launcherEditors";
 import { LauncherCatalog, matchesT3, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
@@ -104,12 +103,7 @@ function RunningAppCard(props: {
  * control, and clean workspace-grouped semantic app grids across Labs and connected workspaces.
  */
 export function AppsTabScreen() {
-  const workspace = useWorkspaceTabs();
-  const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
-  const openT3 = () => {
-    workspace?.dispatch({ type: "select", tab: "threads" });
-    openWorkspaceTab("threads", { columns: false });
-  };
+  const navigation = useNavigation();
   const gt = useGT();
   const open = useOpenWorkspaceApp();
   const pinnedIds = usePinnedAppIds();
@@ -232,7 +226,6 @@ export function AppsTabScreen() {
           </View>
           {launcherEnabled ? (
             <LauncherCatalog
-              openT3={openT3}
               tab={tab}
               query={trimmed}
               tileWidth={tileWidth}
@@ -293,11 +286,11 @@ export function AppsTabScreen() {
                           app={{
                             app: "t3",
                             name: "T3 Code",
-                            baseUrl: "",
+                            baseUrl: t3Web.url,
                             icon: "code",
                             ready: true,
                           }}
-                          onOpen={openT3}
+                          onOpen={() => navigation.navigate("LauncherEditor", { id: "t3" })}
                         />
                       </View>
                     ) : null}

@@ -30,7 +30,6 @@ import { COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
 import { setLandscapeChatCollapsed, showCompanion, type Companion } from "./companionStore";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { getReadyApps, type CatalogApp } from "./mobileApps";
-import { AppScopeChip } from "./AppScopeChip";
 import { NewChatButton } from "./NewChatButton";
 import { appViewPool } from "./warmRuntime";
 
@@ -131,26 +130,6 @@ export function LandscapeSplitLayout(props: {
       >
         <Animated.View style={[{ flex: 1, width: expandedChatWidth }, sidebarInnerStyle]}>
           {props.children}
-          {!split.collapsed ? (
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: "absolute",
-                top: insets.top + 8 + COLLAPSED_PILL_HEIGHT + 8,
-                left: 12,
-                right: 12,
-                zIndex: 30,
-                flexDirection: "row",
-              }}
-            >
-              <AppScopeChip
-                companionKey={key}
-                baseUrl={companion.baseUrl}
-                name={companion.name}
-                showSelection
-              />
-            </View>
-          ) : null}
           {showOverlayControls && !split.collapsed ? (
             <View
               pointerEvents="box-none"
