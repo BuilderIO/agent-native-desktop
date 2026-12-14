@@ -1,4 +1,7 @@
 import "../../index.css";
+import { page, userEvent } from "vite-plus/test/browser";
+import { WelcomeSettingsDialog } from "../settings/WelcomeSettingsDialog";
+import { EditorFrame } from "../launcher/FigcraftTabs";
 import { DISPATCH_ENTRY } from "./OnboardingAccountStep";
 
 import {
@@ -368,25 +371,57 @@ it("asks for the Agent-Native account after AI setup, and only gates the apps st
     .not.toBeInTheDocument();
 });
 
-it("returns a skipped account to Settings without starting first-run setup again", async () => {
-  const { onDone, bridge, signOutAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
+it("keeps the live editor document and its unsaved canvas through Welcome, Skip, Settings and Escape", async () => {
+  const { bridge, signOutAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
-  const onExit = vi.fn();
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} onExit={onExit} />
+      <div hidden>
+        <EditorFrame
+          visible={false}
+          editorId="figcraft"
+          name="FigCraft"
+          url="about:blank"
+          unified
+          appearance={undefined}
+        />
+      </div>
+      <WelcomeSettingsDialog environmentId={environmentId} />
     </AppAtomRegistryProvider>,
   );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Sign in or create account" }))
-    .toBeVisible();
-  await screen.getByRole("button", { name: "Skip for now" }).click();
+  const frame = screen.container.querySelector("iframe")!;
+  const doc = frame.contentDocument!;
+  // A transient drawing exists only in this browsing context. A restored tab cannot recreate it.
+  const canvas = doc.createElement("canvas");
+  doc.body.append(canvas);
+  const ctx = canvas.getContext("2d")!;
+  canvas.height = 200;
+  ctx.fillRect(0, 0, 250, 175);
+  const checkDrawing = () => {
+    expect(screen.container.querySelector("iframe")?.contentDocument).toBe(doc);
+    expect(doc.querySelector("canvas")).toBe(canvas);
+    expect(ctx.getImageData(249, 174, 1, 1).data[3]).toBe(255);
+  };
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Welcome page" });
+  for (const exit of ["skip", "settings", "escape"]) {
+    await click("Open");
+    await expect.element(dialog).toBeVisible();
+    checkDrawing();
+    await click("Skip for now");
+    if (exit === "skip") {
+      await click("Sign in or create account");
+      await click("Cancel sign-in");
+      await click("Skip for now");
+    } else if (exit === "settings") {
+      await click("Settings");
+    } else {
+      await userEvent.keyboard("{Escape}");
+    }
+    await expect.element(dialog).not.toBeInTheDocument();
+    checkDrawing();
+  }
   expect(signOutAgentNativeAccount).not.toHaveBeenCalled();
-  expect(onExit).toHaveBeenCalledOnce();
-  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("opens account pickers without replacing the saved workspace view", async ({
