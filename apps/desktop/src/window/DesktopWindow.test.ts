@@ -571,6 +571,14 @@ describe("DesktopWindow", () => {
     );
   });
 
+  it("restores either half of a 1280px screen at the native minimum", () => {
+    const display = { x: 0, y: 0, width: 1280, height: 800 };
+    for (const x of [0, 640]) {
+      const saved = { x, y: 40, ...DesktopAppSettings.MIN_MAIN_WINDOW_SIZE };
+      assert.deepEqual(DesktopWindow.resolveInitialMainWindowBounds(saved, [display]), saved);
+    }
+  });
+
   it("restores a window saved 1px past a display edge, and nothing further out", () => {
     const displays = [
       { x: 0, y: 0, width: 1920, height: 1280 },
