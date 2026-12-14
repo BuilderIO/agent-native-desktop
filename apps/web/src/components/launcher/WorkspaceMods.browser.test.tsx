@@ -45,7 +45,9 @@ it("previews without changing the workspace and reads back the confirmed selecti
   }));
   await page.viewport(1120, 800);
   await using screen = await render(store());
+  await expect.element(listing("Mail")).toHaveAccessibleDescription("Preview");
   await listing("Mail").click();
+  await expect.element(screen.getByText(/use existing workspace services/)).toBeVisible();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();

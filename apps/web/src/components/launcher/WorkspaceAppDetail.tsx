@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { StoreGallery, galleryImages } from "./StoreGallery";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
+import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { BuiltInMods } from "./StoreMods";
 
@@ -59,6 +60,7 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
+      <StoreCapability app={detail} placement="detail" />
       <AppDetailTabs
         name={detail.displayName}
         mods={
