@@ -410,6 +410,28 @@ describe("Pi MCP tool exposure", () => {
     },
   );
 
+  it("keeps the T3 catalog deferred on completion models whose context cannot hold it", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      toolSearchAvailable: true,
+      activatesOnRegistration: true,
+    });
+    const event = { systemPrompt: "" };
+    const small = {
+      model: { api: "openai-completions", contextWindow: 64 },
+      ui: { notify: assert.fail },
+    };
+    await bridge.handlers.get("session_start")!(event, small);
+    assert.notInclude(bridge.getActiveTools(), "mcp__t3-code__preview_snapshot");
+    assert.include(bridge.getActiveTools(), "tool_search");
+    const large = {
+      model: { api: "openai-completions", contextWindow: 1_000_000 },
+      ui: { notify: assert.fail },
+    };
+    await bridge.handlers.get("model_select")!(event, large);
+    assert.include(bridge.getActiveTools(), "mcp__t3-code__preview_snapshot");
+  });
+
   it("restores gateway declarations after model switches and older tree loadouts without excluded tools", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
