@@ -166,21 +166,6 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     },
   },
   {
-    id: "mail-unanswered-questions",
-    requiresCatalog: true,
-    appCatalogId: "mail-2",
-    appName: msg("Mail"),
-    appIcon: "mail",
-    kind: "ui",
-    title: msg("Unanswered questions"),
-    tagline: msg("Check every question in a message before you reply."),
-    permissions: {
-      data: msg("The message you are replying to and its questions"),
-      actions: msg("Show each question and whether your reply covers it"),
-      triggers: msg("When you write a reply in Mail"),
-    },
-  },
-  {
     id: "merge-review-draft-tray",
     requiresCatalog: true,
     appCatalogId: "merge-2",
