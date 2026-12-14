@@ -7,6 +7,18 @@ export type SourceMod = {
   name: string;
   instructions: string;
   patch: string;
+  /** Author intent travels with the package. Every field is optional and self-declared. */
+  intent?: string;
+  goal?: string;
+  context?: string;
+  examples?: readonly string[];
+  preservedBehaviors?: readonly string[];
+  surfaces?: readonly string[];
+  changes?: readonly string[];
+  acceptanceChecks?: readonly string[];
+  author?: string;
+  sharedAt?: string;
+  screenshots?: readonly string[];
 };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";

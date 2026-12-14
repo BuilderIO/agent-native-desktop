@@ -5675,6 +5675,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "Versión",
     " ",
@@ -5688,31 +5721,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "Este paquete contiene código ejecutable. Instala solo mods de personas de confianza.",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -7357,15 +7365,16 @@
   "7cf8d467ed781249": "Mods de T3",
   "1642cd44339db842": "No se pudieron cargar los mods de T3. Actualiza la lista para volver a intentarlo.",
   "64473494f17be5b6": "Cargando mods…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
   "fbbf3e2068ff4770": "Este mod se creó para otra versión de T3.",
   "ed38c1c5b6d93e3c": "Adaptar con el agente",
   "6188b7c3509dbad8": "Filas compactas",
-  "3e345ddbd76391f5": "¿Qué hace tu mod?",
   "6d5c8a65ab9c14ca": "Solo se enviará al equipo el último cambio que guardaste para que lo revise. Los mods aprobados aparecerán en el Mod Store.",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "3d039b1120dda18f": "Enviar a revisión",
-  "2757a250104b4b7e": "Avanzado",
-  "f26e61b7f6b4d121": "Exportar archivo",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "Avanzado",
   "debfcb6951632122": "Abriendo el mod…",
   "d266af83cdce0e1d": "Importar archivo",
   "eb826fa440e30d78": "Abriendo la ventana…",

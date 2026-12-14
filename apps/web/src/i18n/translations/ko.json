@@ -5659,6 +5659,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "버전",
     " ",
@@ -5672,31 +5705,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "이 패키지에는 실행 가능한 코드가 포함되어 있습니다. 신뢰할 수 있는 사람이 제공한 모드만 설치하세요.",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -7340,15 +7348,16 @@
   "7cf8d467ed781249": "T3 모드",
   "1642cd44339db842": "T3 모드를 불러올 수 없습니다. 새로 고침하여 다시 시도하세요.",
   "64473494f17be5b6": "모드 불러오는 중…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
   "fbbf3e2068ff4770": "이 모드는 다른 버전의 T3용으로 제작되었습니다.",
   "ed38c1c5b6d93e3c": "에이전트와 함께 조정",
   "6188b7c3509dbad8": "간결한 행",
-  "3e345ddbd76391f5": "어떤 기능의 모드인가요?",
   "6d5c8a65ab9c14ca": "마지막으로 저장한 변경 사항만 팀에 검토용으로 전송됩니다. 승인된 모드는 Mod Store에 표시됩니다.",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "3d039b1120dda18f": "검토 요청",
-  "2757a250104b4b7e": "고급",
-  "f26e61b7f6b4d121": "파일 내보내기",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "고급",
   "debfcb6951632122": "모드를 여는 중…",
   "d266af83cdce0e1d": "파일 가져오기",
   "eb826fa440e30d78": "창을 여는 중…",
