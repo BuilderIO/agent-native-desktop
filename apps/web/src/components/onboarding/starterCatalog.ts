@@ -217,6 +217,27 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     },
   },
   {
+    id: "slack-new-replies",
+    requiresCatalog: true,
+    appCatalogId: "slack-2",
+    appName: msg("Team Chat"),
+    appIcon: "hash",
+    kind: "ui",
+    title: msg("Reply Catch-up"),
+    tagline: msg(
+      "Compare new replies with your unsent draft, follow a source, and add a sentence you can undo.",
+    ),
+    permissions: {
+      data: msg(
+        "Replies already loaded in the thread you have open, and your saved unsent draft. Reopening keeps the draft and counts replies from its first save",
+      ),
+      actions: msg(
+        "Compare replies with your draft, follow a source, and add an editable sentence to the draft. Undo works while the composer stays open. Nothing is sent and no model is used",
+      ),
+      triggers: msg("When you open a thread in Team Chat that has an unsent draft"),
+    },
+  },
+  {
     id: "content-promise-checklist",
     requiresCatalog: true,
     appCatalogId: "content-2",
