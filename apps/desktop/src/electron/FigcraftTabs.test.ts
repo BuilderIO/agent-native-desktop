@@ -31,6 +31,10 @@ function editor() {
   const ui = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
   const execute = vi.fn(async (cmd: string, params: { index?: number; name?: string }) => {
     if (cmd === "doc.list") return docs.map((doc, index) => ({ ...doc, index, path: "/private" }));
+    if (cmd === "file.duplicate") {
+      const original = docs.find((doc) => doc.active)!;
+      docs.push({ ...original, id: 72, name: original.name + " (Copy)" });
+    }
     if (cmd === "file.new") docs.push({ id: 71, name: params.name!, active: true, dirty: false });
     if (cmd === "file.close") {
       if (docs[params.index!]!.dirty) throw new Error("Unsaved changes");
@@ -199,4 +203,27 @@ it("restores native tabs on home, presentation or failed inspection", async () =
   uiInspect.mockRejectedValueOnce(new Error("unavailable"));
   await check("sync", undefined, false, true);
   await check("sync");
+});
+
+it("duplicates the right-clicked document even when it was in the background", async () => {
+  const { check, docs, execute } = editor();
+  await check("sync");
+  await check("duplicate", 42);
+  expect(execute).toHaveBeenCalledWith("file.duplicate", {});
+  expect(docs[2]).toMatchObject({ active: true, name: "Untitled (Copy)" });
+  expect(docs[0]?.dirty).toBe(true);
+});
+
+it("only retires the app after the last file actually closes", async () => {
+  const { check, send, nextReply, docs } = editor();
+  await check("sync");
+  await check("close", 65);
+  await check("close", 42, true);
+  docs[0]!.dirty = false;
+  const reply = nextReply();
+  send("close", 42);
+  expect(await reply).toEqual({
+    target: origin,
+    message: { channel: "figcraft:tabs", closedLastDocument: true },
+  });
 });
