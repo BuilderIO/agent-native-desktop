@@ -55,6 +55,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  stageEditorResources,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
@@ -637,6 +638,49 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), original);
       }
     }),
+  );
+
+  it.effect("stages both editor trees where electron-builder resolves extraResources", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const stage = `${root}/stage/app`;
+        const defaults = "apps/desktop/prod-resources/editor-defaults";
+        for (const id of ["figcraft", "photocraft"]) {
+          for (const [folder, name] of [
+            ["agent-native/mods", "001-native.patch"],
+            [defaults, "editor.wasm"],
+          ] as const) {
+            yield* fs.makeDirectory(`${root}/${folder}/${id}`, { recursive: true });
+            yield* fs.writeFileString(`${root}/${folder}/${id}/${name}`, id);
+          }
+        }
+        const resources = yield* stageEditorResources(root, stage);
+        const config = yield* createBuildConfig(
+          "mac",
+          "dmg",
+          "0.1.0",
+          true,
+          false,
+          undefined,
+          undefined,
+          false,
+          "arm64",
+          false,
+          resources,
+        );
+        assert.deepInclude(config.extraResources, { from: "agent-native/mods", to: "editor-mods" });
+        assert.deepInclude(config.extraResources, { from: defaults, to: "editor-defaults" });
+        for (const id of ["figcraft", "photocraft"]) {
+          assert.equal(
+            yield* fs.readFileString(`${stage}/agent-native/mods/${id}/001-native.patch`),
+            id,
+          );
+          assert.equal(yield* fs.readFileString(`${stage}/${defaults}/${id}/editor.wasm`), id);
+        }
+      }),
+    ),
   );
 
   it.effect("isolates background proof identity without changing normal packages", () =>
@@ -1880,6 +1924,22 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const error = yield* validateMacPackagedPayload({ stageDistDir }).pipe(Effect.flip);
 
         assert.instanceOf(error, MacPackagedAppMissingError);
+      }),
+    ),
+  );
+
+  it.effect("rejects a packaged Mac app missing staged editor defaults", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { stageDistDir } = yield* makePackagedAppFixture({});
+        const error = yield* validateMacPackagedPayload({
+          stageDistDir,
+          stagedEditors: [
+            { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
+          ],
+        }).pipe(Effect.flip);
+        assert.instanceOf(error, BuildCommandFailedError);
+        assert.include(error.message, "editor-defaults");
       }),
     ),
   );

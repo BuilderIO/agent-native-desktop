@@ -4,6 +4,7 @@ import blender from "./icons/hosted/blender.svg";
 import craftLauncher from "./icons/hosted/craft-launcher.svg";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import graphviz from "./icons/hosted/graphviz.svg";
+import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
 import markmap from "./icons/hosted/markmap.png";
@@ -21,6 +22,7 @@ const artwork = new Map([
   ["craft-launcher", craftLauncher],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
+  ["hyperframes", hyperframes],
   ["jsoncrack", jsoncrack],
   ["jspaint", jspaint],
   ["markmap", markmap],

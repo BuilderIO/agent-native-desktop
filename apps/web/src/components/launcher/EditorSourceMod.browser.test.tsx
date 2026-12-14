@@ -296,3 +296,42 @@ it("suppresses Roll back and shows backup guidance when the previous saved editi
   await expect.element(screen.getByText(reason)).toBeVisible();
   expect(screen.getByRole("button", { name: "Roll back" }).query()).toBeNull();
 });
+
+it.each([
+  ["figcraft", "Classic tools", "labeled toolbar"],
+  ["photocraft", "History wipe", "drag a divider"],
+  ["excalidraw", "Code window", "syntax colors"],
+])("drafts a scoped %s change without applying a patch", async (appId, label, content) => {
+  vi.clearAllMocks();
+  const workspace = "/managed/" + appId;
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "editorPrepare" ? { workspace } : { prepared: false, patch: "" },
+  );
+  await using screen = await render(<Surface visible appId={appId} onEditionChange={vi.fn()} />);
+  await expect.element(button(label)).toBeVisible();
+  await button(label).click();
+  await vi.waitFor(() =>
+    expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(workspace, expect.stringContaining(content)),
+  );
+  expect(mocks.editor).toHaveBeenCalledWith(appId, true, workspace);
+  expect(mocks.source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "editorPreview" }),
+  );
+  await expect.element(screen.getByText("Review changes")).toBeVisible();
+});
+
+it("shows any existing edits before opening another idea", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorPrepare") return { workspace: "/managed/photocraft" };
+    if (action === "editorReview") return { patch: samplePatch };
+    return { prepared: true };
+  });
+  await using screen = await render(
+    <Surface appId="photocraft" visible onEditionChange={vi.fn()} />,
+  );
+  await button("History wipe").click();
+  await expect.element(screen.getByText(/menus\.rs/)).toBeVisible();
+  expect(mocks.chat).not.toHaveBeenCalled();
+  await expect.element(button("History wipe")).not.toBeInTheDocument();
+});

@@ -50,6 +50,18 @@ export const t3App: ArtcraftApp = {
   url: "",
   source: t3Guest.source,
 };
+const studioApp: ArtcraftApp = {
+  id: "hyperframes",
+  name: "HyperFrames",
+  get summary() {
+    return m(msg("Edit a video on a timeline and preview it locally."));
+  },
+  get category() {
+    return m(msg("Video · No export"));
+  },
+  url: "",
+  source: "https://github.com/heygen-com/hyperframes",
+};
 const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
@@ -71,6 +83,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  studioApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -97,7 +110,7 @@ export const designMods = [
   },
 ] as const;
 export function canLaunch(app: ArtcraftApp) {
-  if (app.id === t3App.id || app.id === blenderApp.id) return hasT3;
+  if (app.id === t3App.id || app.id === blenderApp.id || app.id === studioApp.id) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -269,6 +282,7 @@ export function clearError() {
   patch({ error: "" });
 }
 export function closeEditor(id: string, error = "") {
+  if (id === studioApp.id) void source({ action: "close", id }).catch(() => {});
   if (id === t3App.id) void source({ action: "close" }).catch(() => {});
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
@@ -374,12 +388,17 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     if (app.id === t3App.id) toggleDrawer();
     return;
   }
-  if (action === "check" && packageTab(session.tabs, app.id)) return;
+  if (action === "check" && (app.id === studioApp.id || packageTab(session.tabs, app.id))) return;
   const requestedFrom = selection;
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
-    const t3 = app.id === t3App.id ? await source({ action: "open" }) : null;
+    const studio = app.id === studioApp.id;
+    const guest = studio
+      ? await source({ action: "open", id: app.id })
+      : app.id === t3App.id
+        ? await source({ action: "open" })
+        : null;
     const nativeBlender =
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
@@ -388,8 +407,8 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       !app.web && hasSource && isSourceEditableEditor(app.id) && action === "open"
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
-    const result = t3
-      ? { url: "", version: t3.version ?? "", checkedAt: old?.checkedAt ?? 0 }
+    const result = guest
+      ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
       : nativeBlender
         ? {
             url: "",
@@ -419,7 +438,11 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       busy: null,
     });
     if (modId) toggleMod(app.id, modId, true);
-    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app));
+    if (studio && requestedFrom !== selection) {
+      await source({ action: "close", id: app.id });
+      return;
+    }
+    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app) || studio);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
       recordLaunch(app.id);
       patch({
@@ -567,7 +590,8 @@ export async function removeEditor(app: ArtcraftApp) {
   if (session.busy || packageTab(session.tabs, app.id)) return;
   patch({ busy: app.id, error: "" });
   try {
-    if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    if (app.id === studioApp.id) await source({ action: "studioRemove" });
+    else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

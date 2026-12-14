@@ -364,3 +364,39 @@ it("keeps Excalidraw on its hosted fallback until a local managed edition is act
   expect(library.activeEditor()).toBe("excalidraw");
   expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("0.18.1");
 });
+
+it("opens one Studio tab, keeps it on tab switches and closes only its own runtime", async () => {
+  const { saved, ensure } = setup();
+  const source = vi.fn(async () => ({ version: "0.10.42" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const studio = library.editors.find((app) => app.id === "hyperframes")!;
+  expect(studio).toBeDefined();
+  await library.acquire(studio, "get");
+  expect(library.activeEditor()).toBe(studio.id);
+  expect(saved().installed.hyperframes.version).toBe("0.10.42");
+  library.setEditor(null);
+  await library.acquire(studio, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: studio.id }]]);
+  library.closeEditor(studio.id);
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  await library.removeEditor(studio);
+  expect(source).toHaveBeenLastCalledWith({ action: "studioRemove" });
+  expect(ensure).not.toHaveBeenCalled();
+});
+
+it("does not leave Studio running if the user leaves during setup", async () => {
+  setup();
+  const pending = Promise.withResolvers<{ version: string }>();
+  const source = vi.fn(() => pending.promise);
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const studio = library.editors.find((app) => app.id === "hyperframes")!;
+  expect(studio).toBeDefined();
+  const opening = library.acquire(studio, "get");
+  library.setEditor(null);
+  pending.resolve({ version: "0.10.42" });
+  await opening;
+  expect(library.activeEditor()).toBeNull();
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+});
