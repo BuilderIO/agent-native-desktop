@@ -1,6 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Temp profile directory fixtures for the pinned-browser tests.
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { beforeEach, vi } from "vite-plus/test";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 const { openExternalMock, writeTextMock } = vi.hoisted(() => ({
   openExternalMock: vi.fn(),
@@ -205,5 +209,128 @@ describe("ElectronShell", () => {
       Effect.provide(ElectronShell.layer),
       Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
     ),
+  );
+});
+
+describe("ElectronShell pinned QA browser profile", () => {
+  const authUrl = "https://www.builder.io/cli-auth?p=desktop&state=ephemeral";
+  const browserPath = "/devtools/browser/abc-123";
+  let profileDir: string;
+  const sockets: Array<{ url: string; sent: Array<string> }> = [];
+
+  const stubBrowser = (liveBrowserPath: string) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        json: async () => ({ webSocketDebuggerUrl: `ws://127.0.0.1:9455${liveBrowserPath}` }),
+      })),
+    );
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        sent: Array<string> = [];
+        private listeners = new Map<string, (event: unknown) => void>();
+        readonly url: string;
+        constructor(url: string) {
+          this.url = url;
+          sockets.push(this);
+          queueMicrotask(() => this.listeners.get("open")?.({}));
+        }
+        addEventListener(type: string, listener: (event: unknown) => void) {
+          this.listeners.set(type, listener);
+        }
+        send(message: string) {
+          this.sent.push(message);
+          queueMicrotask(() => this.listeners.get("message")?.({ data: '{"id":1,"result":{}}' }));
+        }
+        close() {}
+      },
+    );
+  };
+
+  beforeEach(() => {
+    sockets.length = 0;
+    profileDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "qa-chrome-"));
+    vi.stubEnv("AGENT_NATIVE_EXTERNAL_BROWSER_USER_DATA_DIR", profileDir);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    NodeFS.rmSync(profileDir, { recursive: true, force: true });
+  });
+
+  const open = (url: string) =>
+    Effect.gen(function* () {
+      const shell = yield* ElectronShell.ElectronShell;
+      return yield* shell.openExternal(url);
+    }).pipe(Effect.provide(ElectronShell.layer));
+
+  it.effect("opens through the guarded instance without touching the default browser", () =>
+    Effect.gen(function* () {
+      NodeFS.writeFileSync(
+        NodePath.join(profileDir, "DevToolsActivePort"),
+        `9455\n${browserPath}\n`,
+      );
+      stubBrowser(browserPath);
+
+      assert.equal(yield* open(authUrl), true);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+      assert.equal(sockets.length, 1);
+      assert.deepEqual(JSON.parse(sockets[0]!.sent[0]!).params, { url: authUrl });
+    }),
+  );
+
+  it.effect("refuses when the profile does not own the live debugging instance", () =>
+    Effect.gen(function* () {
+      NodeFS.writeFileSync(
+        NodePath.join(profileDir, "DevToolsActivePort"),
+        `9455\n${browserPath}\n`,
+      );
+      stubBrowser("/devtools/browser/another-instance");
+
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+      assert.equal(sockets.length, 0);
+    }),
+  );
+
+  it.effect("refuses a profile with no debugging instance and never falls back", () =>
+    Effect.gen(function* () {
+      stubBrowser(browserPath);
+
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("refuses the user's default Chrome profile", () =>
+    Effect.gen(function* () {
+      vi.stubEnv(
+        "AGENT_NATIVE_EXTERNAL_BROWSER_USER_DATA_DIR",
+        NodePath.join(
+          NodeOS.homedir(),
+          "Library",
+          "Application Support",
+          "Google",
+          "Chrome",
+          "Profile 1",
+        ),
+      );
+      stubBrowser(browserPath);
+
+      assert.equal(yield* open(authUrl), false);
+      assert.equal(openExternalMock.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("keeps default handling when no profile is pinned", () =>
+    Effect.gen(function* () {
+      vi.unstubAllEnvs();
+      openExternalMock.mockResolvedValue(undefined);
+
+      assert.equal(yield* open(authUrl), true);
+      assert.deepEqual(openExternalMock.mock.calls, [[authUrl]]);
+    }),
   );
 });
