@@ -13766,5 +13766,10 @@
   "b0e7d467d34548c6": "L’affichage sur une ligne masque les noms des projets et des ordinateurs.",
   "a296a63cc2db8a8a": "L'outil en ligne de commande n'est pas installé. Installez-le vous-même dans un terminal, puis appuyez sur Réessayer. Rien n'est installé à votre place.",
   "c858b671db7f72d6": "Connectez-vous à ce fournisseur dans un terminal, ou choisissez un autre fournisseur, puis appuyez sur Réessayer. Aucune connexion n'est faite à votre place.",
-  "0a7cda8bfdcfe896": "Vérifiez le chemin du binaire dans Configuration, puis appuyez sur Réessayer."
+  "0a7cda8bfdcfe896": "Vérifiez le chemin du binaire dans Configuration, puis appuyez sur Réessayer.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }
