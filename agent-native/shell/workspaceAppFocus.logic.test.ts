@@ -80,6 +80,7 @@ describe("keepAppKeyboardFocus", () => {
     const guestListeners = new Set<() => void>();
     const guest = {
       focus: vi.fn(),
+      blur: vi.fn(),
       addEventListener: (_type: "dom-ready", listener: () => void) => guestListeners.add(listener),
       removeEventListener: (_type: "dom-ready", listener: () => void) =>
         guestListeners.delete(listener),
@@ -189,7 +190,12 @@ describe("keepAppKeyboardFocus", () => {
     const first = setup(sidebarRow);
     first.doc.emit("click", sidebarRow);
     first.stop();
-    const guest = { focus: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const guest = {
+      focus: vi.fn(),
+      blur: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
     const doc = fakeDocument(composer);
     const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
     let queued: (() => void) | null = null;
@@ -243,9 +249,14 @@ describe("keepAppKeyboardFocus", () => {
     expect(t.guest.focus).not.toHaveBeenCalled();
   });
 
-  it("removes every listener when the pane is hidden", () => {
+  it("releases the hidden guest and cancels queued focus before another pane takes over", () => {
     const t = setup(sidebarRow);
+    t.paint();
+    t.doc.emit("click", sidebarRow);
     t.stop();
+    expect(t.guest.blur).toHaveBeenCalledOnce();
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
     expect(t.doc.listenerCount()).toBe(0);
     expect(t.guestListeners.size).toBe(0);
     expect(t.winListeners.size).toBe(0);
