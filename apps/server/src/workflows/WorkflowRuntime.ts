@@ -36,6 +36,7 @@ import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
+import { watchPath } from "../darwinWatchBackend.ts";
 import * as Workflows from "./Workflows.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the T3 home. */
@@ -559,7 +560,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   if (!(yield* Deferred.isDone(ready))) yield* boot([]);
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
-  yield* fileSystem.watch(directory).pipe(
+  yield* watchPath(fileSystem, directory).pipe(
     Stream.debounce(RELOAD_SETTLE),
     Stream.runForEach(() =>
       lock

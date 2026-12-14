@@ -57,6 +57,7 @@ import {
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
+import { watchPath } from "./darwinWatchBackend.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import {
   readSecretFieldValues,
@@ -1318,7 +1319,7 @@ const make = Effect.gen(function* () {
     const fileName = pathService.basename(filePath);
     const resolvedFilePath = pathService.resolve(filePath);
     const markReady = () => Deferred.doneUnsafe(ready, Exit.void);
-    return fs.watch(directory, { onReady: markReady }).pipe(
+    return watchPath(fs, directory, { onReady: markReady }).pipe(
       Stream.filter(
         (event) =>
           event.path === fileName ||
