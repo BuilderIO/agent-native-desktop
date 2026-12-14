@@ -95,7 +95,13 @@ it("leads with T3 and opens Excalidraw as a website without claiming a download 
       .not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
-    expect(source.mock.calls.every(([request]) => request.action === "localList")).toBe(true);
+    expect(
+      source.mock.calls.every(
+        ([request]) =>
+          request.action === "localList" ||
+          (request.action === "editorStatus" && request.id === "excalidraw"),
+      ),
+    ).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

@@ -322,3 +322,45 @@ it("strips known launcher IPC and package wrappers while preserving details and 
   expect(formatLauncherError(new Error("   "), fallback)).toBe(fallback);
   expect(formatLauncherError("unexpected", fallback)).toBe(fallback);
 });
+
+it("keeps Excalidraw on its hosted fallback until a local managed edition is active", async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, value: string) => store.set(k, value),
+  });
+  let editionUrl: string | undefined;
+  const source = vi.fn(async () => ({
+    prepared: Boolean(editionUrl),
+    saved: Boolean(editionUrl),
+    canRollback: Boolean(editionUrl),
+    preview: false,
+    previewing: false,
+    version: "0.18.1",
+    ...(editionUrl ? { editionUrl, activeVersion: "0.18.1" } : {}),
+  }));
+  vi.stubGlobal("launcherPackages", {
+    ensure: vi.fn(),
+    remove: vi.fn(),
+    source,
+  });
+
+  const library = await import("./library");
+  const excalidraw = library.editors.find((app) => app.id === "excalidraw")!;
+
+  // Without a local edition, Excalidraw opens its hosted website fallback.
+  await library.acquire(excalidraw, "open");
+  expect(library.useLibrary).toBeDefined();
+  expect(library.activeEditor()).toBe("excalidraw");
+  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("web");
+
+  // Switching tab edition updates version/url cleanly, and cold reopen uses the active editionUrl.
+  library.setTabEdition("excalidraw", "t3code://excalidraw.artcraft.invalid/", "0.18.1");
+  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("0.18.1");
+  library.closeEditor("excalidraw");
+
+  editionUrl = "t3code://excalidraw.artcraft.invalid/";
+  await library.acquire(excalidraw, "open");
+  expect(library.activeEditor()).toBe("excalidraw");
+  expect(JSON.parse(store.get(key) ?? "{}").installed.excalidraw.version).toBe("0.18.1");
+});

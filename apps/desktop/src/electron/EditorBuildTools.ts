@@ -5,6 +5,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
@@ -92,6 +93,51 @@ const wasmBindgenReleases = {
   },
 } as const;
 
+const node22Release = {
+  title: "Node.js 22.24.0",
+  version: "22.24.0",
+  url: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+  bytes: 50_034_294,
+  hash: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+  entries: ["node-v22.24.0-darwin-arm64/bin/node", "node-v22.24.0-darwin-arm64/LICENSE"],
+  executable: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+} as const;
+
+const yarnRelease = {
+  title: "Yarn 1.22.22",
+  version: "1.22.22",
+  url: "https://registry.npmjs.org/yarn/-/yarn-1.22.22.tgz",
+  bytes: 1_238_429,
+  hash: "c17d3797fb9a9115bf375e31bfd30058cac6bc9c3b8807a3d8cb2094794b51ca",
+  files: [
+    {
+      entry: "package/bin/yarn.js",
+      dest: "bin/yarn.js",
+      hash: "148e19db309ec9eaf7720b28df811337906eea8a1758deaa54afee60a6305e04",
+    },
+    {
+      entry: "package/lib/cli.js",
+      dest: "lib/cli.js",
+      hash: "443ed69e76443b89afddccfc9faec1ff16eb5e500979cc079c696dec4c3d94ee",
+    },
+    {
+      entry: "package/lib/v8-compile-cache.js",
+      dest: "lib/v8-compile-cache.js",
+      hash: "ec1d7229ff64232637f255f2f042daf9aeb59b3dd3c66db64e2c2b75cb4562d6",
+    },
+    {
+      entry: "package/package.json",
+      dest: "package.json",
+      hash: "9533b84eaaeea708ab99bcf92772bc81c7389f90a04f8b0188c163f9b3b621c3",
+    },
+    {
+      entry: "package/LICENSE",
+      dest: "LICENSE",
+      hash: "ae09761b5d27e237571245437653b483bbb85de3cc64b802e8ef47d03aabec1e",
+    },
+  ],
+} as const;
+
 async function exists(path: string) {
   return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -148,6 +194,66 @@ function compatibleTrunk(version: string) {
 
 function compatibleWasmBindgen(version: string, expected: string) {
   return version.trim() === `wasm-bindgen ${expected}`;
+}
+
+function compatibleNode(version: string, major: number) {
+  return new RegExp(`^v${major}\\.\\d+\\.\\d+$`).test(version.trim());
+}
+
+function compatibleYarn(version: string, expected: string) {
+  return version.trim() === expected;
+}
+
+async function installNode22(root: string, destination: string) {
+  const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-node-"));
+  try {
+    const archive = NodePath.join(stage, "archive.tar.gz");
+    await downloadVerified(node22Release.url, node22Release.bytes, node22Release.hash, archive);
+    await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...node22Release.entries], {
+      env: { PATH: "/usr/bin:/bin" },
+      timeout: 60_000,
+    });
+    const extracted = NodePath.join(stage, node22Release.entries[0]);
+    await verifyHash(extracted, node22Release.executable);
+    await NodeFSP.chmod(extracted, 0o755);
+    const out = NodePath.join(stage, "out");
+    await NodeFSP.mkdir(NodePath.join(out, "bin"), { mode: 0o700, recursive: true });
+    await NodeFSP.rename(extracted, NodePath.join(out, "bin/node"));
+    const license = NodePath.join(stage, node22Release.entries[1]);
+    if ((await exists(license))?.isFile()) {
+      await NodeFSP.rename(license, NodePath.join(out, "LICENSE"));
+    }
+    await NodeFSP.rm(destination, { recursive: true, force: true });
+    await NodeFSP.rename(out, destination);
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+  }
+}
+
+async function installYarn(root: string, destination: string) {
+  const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-yarn-"));
+  try {
+    const archive = NodePath.join(stage, "archive.tgz");
+    await downloadVerified(yarnRelease.url, yarnRelease.bytes, yarnRelease.hash, archive);
+    await execFile(
+      "/usr/bin/tar",
+      ["-xzf", archive, "-C", stage, ...yarnRelease.files.map((item) => item.entry)],
+      { env: { PATH: "/usr/bin:/bin" }, timeout: 60_000 },
+    );
+    const out = NodePath.join(stage, "out");
+    await NodeFSP.mkdir(out, { mode: 0o700, recursive: true });
+    for (const item of yarnRelease.files) {
+      const file = NodePath.join(stage, item.entry);
+      await verifyHash(file, item.hash);
+      const target = NodePath.join(out, item.dest);
+      await NodeFSP.mkdir(NodePath.dirname(target), { mode: 0o700, recursive: true });
+      await NodeFSP.rename(file, target);
+    }
+    await NodeFSP.rm(destination, { recursive: true, force: true });
+    await NodeFSP.rename(out, destination);
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+  }
 }
 
 async function installGit(root: string, destination: string) {
@@ -250,6 +356,10 @@ export function createEditorBuildTools(
       root,
       `tool-wasm-bindgen-${version}-${wasmBindgenReleases[version].hash.slice(0, 12)}`,
     );
+  const node22Dir = () =>
+    NodePath.join(root, `tool-node-${node22Release.version}-${node22Release.hash.slice(0, 12)}`);
+  const yarnDir = () =>
+    NodePath.join(root, `tool-yarn-${yarnRelease.version}-${yarnRelease.hash.slice(0, 12)}`);
 
   const canAutoInstall = () =>
     options.autoInstall ??
@@ -257,7 +367,9 @@ export function createEditorBuildTools(
       HostProcess.Architecture.defaultValue() === "arm64");
 
   async function probeExec(file: string, args: string[]) {
-    const { stdout } = await execFile(file, args, { timeout: 6_000, cwd: root, env });
+    // Cold first-exec of freshly extracted macOS toolchains (e.g. rustc + librustc_driver)
+    // can take several seconds under XProtect/dyld verification; avoid false re-download prompts.
+    const { stdout } = await execFile(file, args, { timeout: 30_000, cwd: root, env });
     return stdout.trim();
   }
 
@@ -294,9 +406,11 @@ export function createEditorBuildTools(
     try {
       await NodeFSP.access(rustcPath, NodeFS.constants.X_OK);
       await NodeFSP.access(cargoPath, NodeFS.constants.X_OK);
-      const version = await probeExec(rustcPath, ["--version"]);
+      const [version] = await Promise.all([
+        probeExec(rustcPath, ["--version"]),
+        probeExec(cargoPath, ["--version"]),
+      ]);
       if (!compatibleRust(version, minMinor)) return false;
-      await probeExec(cargoPath, ["--version"]);
       const sysroot = await probeExec(rustcPath, ["--print", "sysroot"]);
       return !!(
         await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
@@ -364,12 +478,125 @@ export function createEditorBuildTools(
     return undefined;
   }
 
+  async function findNode(major: number) {
+    const managed = NodePath.join(node22Dir(), "bin/node");
+    if ((await exists(managed))?.isFile()) {
+      try {
+        await verifyHash(managed, node22Release.executable);
+        if (compatibleNode(await probeExec(managed, ["-v"]), major)) return managed;
+      } catch {
+        // Damaged managed node will be replaced after consent.
+      }
+    }
+    const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
+    const nvmBins: string[] = [];
+    if ((await exists(nvmRoot))?.isDirectory()) {
+      const entries = await NodeFSP.readdir(nvmRoot).catch(() => [] as string[]);
+      for (const entry of entries.sort().reverse()) {
+        if (entry.startsWith(`v${major}.`)) nvmBins.push(NodePath.join(nvmRoot, entry, "bin"));
+      }
+    }
+    for (const bin of [...search, ...nvmBins]) {
+      const file = NodePath.join(bin, "node");
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        if (compatibleNode(await probeExec(file, ["-v"]), major)) return file;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
+  async function findYarn(
+    expectedVersion: string,
+  ): Promise<
+    | { readonly kind: "managed-js"; readonly path: string }
+    | { readonly kind: "bin"; readonly path: string }
+    | undefined
+  > {
+    const managed = NodePath.join(yarnDir(), "bin/yarn.js");
+    if ((await exists(managed))?.isFile()) {
+      try {
+        for (const item of yarnRelease.files) {
+          await verifyHash(NodePath.join(yarnDir(), item.dest), item.hash);
+        }
+        return { kind: "managed-js", path: managed };
+      } catch {
+        // Damaged managed yarn will be replaced after consent.
+      }
+    }
+    for (const bin of search) {
+      const file = NodePath.join(bin, "yarn");
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        if (compatibleYarn(await probeExec(file, ["--version"]), expectedVersion)) {
+          return { kind: "bin", path: file };
+        }
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
   async function ensure(
     spec: EditorSourceSpec,
     checkout: boolean,
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    if (spec.kind === "node-vite") {
+      const [git, node, yarn] = await Promise.all([
+        findGit(),
+        findNode(spec.nodeMajor),
+        findYarn(spec.yarnVersion),
+      ]);
+      const missing: Array<"git" | "node" | "yarn"> = [];
+      if (!git) missing.push("git");
+      if (!node) missing.push("node");
+      if (!yarn) missing.push("yarn");
+      if (!missing.length && !checkout) return;
+      if (missing.length && !canAutoInstall()) {
+        throw new Error(
+          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and Yarn ${spec.yarnVersion}) to edit ${spec.name} source on this platform.`,
+        );
+      }
+      const titles: Record<(typeof missing)[number], string> = {
+        git: gitRelease.title,
+        node: node22Release.title,
+        yarn: yarnRelease.title,
+      };
+      const sizes: Record<(typeof missing)[number], number> = {
+        git: gitRelease.bytes,
+        node: node22Release.bytes,
+        yarn: yarnRelease.bytes,
+      };
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: missing.map((name) => titles[name]),
+        downloadBytes: missing.reduce((total, name) => total + sizes[name], 0),
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      const tasks = missing.map((name) => {
+        switch (name) {
+          case "git":
+            return installGit(root, gitDir());
+          case "node":
+            return installNode22(root, node22Dir());
+          case "yarn":
+            return installYarn(root, yarnDir());
+        }
+      });
+      const results = await Promise.allSettled(tasks);
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+      return;
+    }
+
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
@@ -426,7 +653,14 @@ export function createEditorBuildTools(
     }
   }
 
-  async function command(spec: EditorSourceSpec, program: "git" | "trunk") {
+  async function command(
+    spec: EditorSourceSpec,
+    program: "git" | "trunk" | "node" | "yarn",
+  ): Promise<{
+    readonly program: string;
+    readonly prefixArgs?: readonly string[];
+    readonly env: NodeJS.ProcessEnv;
+  }> {
     const git = await findGit();
     if (!git) throw new Error(`Set up ${spec.name} source editing to install Git.`);
     if (program === "git") {
@@ -440,6 +674,37 @@ export function createEditorBuildTools(
             : {}),
         },
       };
+    }
+    if (program === "node" || program === "yarn") {
+      if (spec.kind !== "node-vite") {
+        throw new Error(`${program} is not used for ${spec.name}.`);
+      }
+      const [node, yarn] = await Promise.all([
+        findNode(spec.nodeMajor),
+        program === "yarn" ? findYarn(spec.yarnVersion) : Promise.resolve(undefined),
+      ]);
+      if (!node || (program === "yarn" && !yarn)) {
+        throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      }
+      const path = [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+        .filter(Boolean)
+        .join(NodePath.delimiter);
+      const sharedEnv: NodeJS.ProcessEnv = {
+        ...env,
+        PATH: path,
+        ...(NodePath.dirname(git) === gitDir()
+          ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+          : {}),
+      };
+      if (program === "node") {
+        return { program: node, env: sharedEnv };
+      }
+      return yarn!.kind === "managed-js"
+        ? { program: node, prefixArgs: [yarn!.path], env: sharedEnv }
+        : { program: yarn!.path, env: sharedEnv };
+    }
+    if (spec.kind !== "rust-trunk") {
+      throw new Error(`trunk is not used for ${spec.name}.`);
     }
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
