@@ -1,4 +1,8 @@
-import { WORKSPACE_APP_SHELL_COMMANDS, type PreviewForwardedShortcut } from "@t3tools/contracts";
+import {
+  isAppTabShortcut,
+  WORKSPACE_APP_SHELL_COMMANDS,
+  type PreviewForwardedShortcut,
+} from "@t3tools/contracts";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import type { BrowserWindow, WebContents } from "electron";
 
@@ -19,9 +23,12 @@ export function forwardWorkspaceAppShortcuts(
   guest.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown" || input.isComposing || event.defaultPrevented) return;
     if (owner.isDestroyed()) return;
+    const inHost = guest === owner.webContents;
+    if (inHost && (!guest.focusedFrame || guest.focusedFrame === guest.mainFrame)) return;
     const forwarded = shortcuts().find(
       ({ command, shortcut }) =>
-        APP_GUEST_COMMANDS.has(command) &&
+        ((inHost ? command === "workspaceApp.newTab" : APP_GUEST_COMMANDS.has(command)) ||
+          isAppTabShortcut(command, shortcut)) &&
         matchesKeybindingShortcut(
           {
             key: input.key,

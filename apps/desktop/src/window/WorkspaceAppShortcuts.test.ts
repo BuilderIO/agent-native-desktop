@@ -6,6 +6,8 @@ import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
+  "thread.jump.1",
+  "thread.next",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
   "sidebar.toggle",

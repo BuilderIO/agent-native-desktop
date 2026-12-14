@@ -129,6 +129,9 @@ it("a model picked for an existing thread reaches the server before any message 
   await router.navigate({ to: "/draft/$draftId", params: { draftId } });
   const heading = page.getByRole("heading", { name: "What can I help with?" });
   await expect.element(heading).toHaveAttribute("data-draft-style", "chatgpt");
+  const stack = heading.element().closest("[data-chat-composer-stack]");
+  expect(stack).toBeTruthy();
+  expect(stack?.textContent).not.toMatch(/Current checkout|Select ref/);
   await page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }).click();
   await page
     .getByRole("option", { name: /Opus 5\.5/ })

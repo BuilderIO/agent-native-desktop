@@ -1,3 +1,4 @@
+import { useLibrary } from "./launcher/library";
 import { useLauncherPreview } from "../lib/appLauncher";
 import { useWorkspaceApp } from "@agent-native/shell";
 import { m } from "../i18n/messages";
@@ -9,6 +10,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import {
+  APP_TAB_NAVIGATION_COMMANDS,
   WORKSPACE_APP_SHELL_COMMANDS,
   type KeybindingCommand,
   type ScopedThreadRef,
@@ -85,6 +87,7 @@ const isGlobalIssues = (ref: ScopedThreadRef) =>
 export function ReopenClosedViewShortcut() {
   const workspaceApp = useWorkspaceApp();
   const launcher = useLauncherPreview();
+  const editorActive = useLibrary().active !== null;
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
@@ -293,11 +296,15 @@ export function ReopenClosedViewShortcut() {
           options,
         ),
         ...(workspaceApp === null
-          ? []
+          ? launcher && editorActive
+            ? forward(["workspaceApp.newTab", ...APP_TAB_NAVIGATION_COMMANDS], appOptions)
+            : []
           : forward(
-              WORKSPACE_APP_SHELL_COMMANDS.filter(
-                (command) => launcher || command !== "workspaceApp.newTab",
-              ),
+              launcher
+                ? [...WORKSPACE_APP_SHELL_COMMANDS, ...APP_TAB_NAVIGATION_COMMANDS]
+                : WORKSPACE_APP_SHELL_COMMANDS.filter(
+                    (command) => command !== "workspaceApp.newTab",
+                  ),
               appOptions,
             )),
       ])
@@ -305,7 +312,7 @@ export function ReopenClosedViewShortcut() {
     return () => {
       void preview.setForwardedShortcuts([]).catch(() => undefined);
     };
-  }, [hasHistory, keybindings, launcher, terminalOpen, workspaceApp]);
+  }, [editorActive, hasHistory, keybindings, launcher, terminalOpen, workspaceApp]);
 
   return null;
 }

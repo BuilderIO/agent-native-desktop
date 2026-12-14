@@ -11,6 +11,8 @@ import {
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
+import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { FilePlus2Icon, PanelLeftIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
@@ -21,7 +23,12 @@ import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import { dispatchMenuAction, registerCommands, registerMenuAction } from "~/shortcuts/dispatcher";
+import {
+  type CommandHandlers,
+  dispatchMenuAction,
+  registerCommands,
+  registerMenuAction,
+} from "~/shortcuts/dispatcher";
 import { toggleChatBesideApp } from "~/lib/revealChatPane";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
 import { Button } from "../ui/button";
@@ -77,6 +84,41 @@ export function LauncherTabs() {
   }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
+    // Reuse the thread navigation bindings only when the window has app tabs.
+    // The rendered order includes workspace guests and individual FigCraft documents.
+    const commands: CommandHandlers = {};
+    const cleanups: Array<() => void> = [];
+    if (apps.length || tabs.length) {
+      for (const command of APP_TAB_NAVIGATION_COMMANDS) {
+        const activate = () => {
+          const buttons = Array.from(
+            node.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
+          );
+          if (!buttons.length) return;
+          const activeIndex = buttons.findIndex((button) => button.hasAttribute("aria-current"));
+          const jump = threadJumpIndexFromCommand(command);
+          if (jump !== null) {
+            buttons.at(jump === 8 ? -1 : jump)?.click();
+            return;
+          }
+          const next =
+            command === "thread.next"
+              ? (activeIndex + 1) % buttons.length
+              : (activeIndex <= 0 ? buttons.length : activeIndex) - 1;
+          buttons[next]?.click();
+        };
+        commands[command] = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) activate();
+        };
+        cleanups.push(registerMenuAction(command, activate));
+      }
+    }
+    const releaseTabs = registerCommands(commands, {
+      capture: true,
+      when: (event) => event.metaKey || event.ctrlKey,
+    });
     const unregister = registerCommands({
       "workspaceApp.newTab": (event) => {
         event.preventDefault();
@@ -86,6 +128,8 @@ export function LauncherTabs() {
     });
     const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
     return () => {
+      releaseTabs();
+      for (const cleanup of cleanups) cleanup();
       unregister();
       unsubscribe();
     };
@@ -156,6 +200,7 @@ export function LauncherTabs() {
         }}
         aria-label={doc ? name : undefined}
         aria-description={doc?.name}
+        data-launcher-tab-target=""
         aria-current={focused ? "page" : undefined}
         className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
       >

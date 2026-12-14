@@ -204,6 +204,21 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await click(photo.name);
     await at("/draft/chat-11");
 
+    const selectedTab = () =>
+      screen.container.querySelector('[data-launcher-tab-target][aria-current="page"]')
+        ?.textContent;
+    const jump = async (command: string, name: string) => {
+      await act(() => dispatchMenuAction(command));
+      await vi.waitFor(() => expect(selectedTab()).toContain(name));
+      await at("/draft/chat-11");
+    };
+    await jump("thread.jump.1", fig.name);
+    await jump("thread.previous", "T3");
+    await jump("thread.next", fig.name);
+    await jump("thread.jump.2", photo.name);
+    await jump("thread.jump.9", "T3");
+    await jump("thread.jump.2", photo.name);
+
     // Focused guest webviews forward the new-tab shortcut as a menu action.
     await act(() => dispatchMenuAction("workspaceApp.newTab"));
     await at("/");
