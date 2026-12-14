@@ -59,16 +59,31 @@ it("keeps Home beyond the native Mac window controls as zoom changes", async () 
   }
 });
 
-it("keeps one sidebar across the launcher and the chat route", async () => {
+it("defaults to desktop tabs without writing a preference and keeps the sidebar on opt-out", async () => {
   await page.viewport(1280, 800);
-  using _launcher = enableLauncher();
-  await using screen = await render(<Shell />, { router: "/" });
-  const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
-  expect(sidebar()).not.toBeNull();
-  await act(() => setLauncherPreview(false));
-  expect(sidebar()).not.toBeNull();
-  await act(() => setLauncherPreview(true));
-  expect(sidebar()).not.toBeNull();
+  const key = "agent-native:launcher-preview";
+  const previous = localStorage.getItem(key);
+  localStorage.removeItem(key);
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), enabledByDefault: true });
+  try {
+    await using screen = await render(<Shell />, { router: "/" });
+    const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
+    const tabs = screen.getByRole("navigation", { name: "Open apps" });
+    expect(sidebar()).not.toBeNull();
+    await expect.element(tabs).toBeVisible();
+    expect(localStorage.getItem(key)).toBeNull();
+    await act(() => setLauncherPreview(false));
+    expect(localStorage.getItem(key)).toBe("0");
+    await expect.element(tabs).not.toBeInTheDocument();
+    expect(sidebar()).not.toBeNull();
+    await act(() => setLauncherPreview(true));
+    await expect.element(tabs).toBeVisible();
+    expect(sidebar()).not.toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  }
 });
 
 it("returns from a split chat to Apps, restores the sidebar in chat, and opens Providers from Home", async () => {

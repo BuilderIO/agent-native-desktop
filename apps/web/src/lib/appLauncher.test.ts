@@ -57,7 +57,22 @@ describe("launcher startup", () => {
     }
   });
 
+  it("opens the desktop launcher without a Labs choice and keeps first-run setup", async () => {
+    vi.stubGlobal("launcherPackages", { ensure: vi.fn(), enabledByDefault: true });
+    const launcher = await startup("", null);
+    expect(launcher.isLauncherHome(home)).toBe(true);
+    expect(launcher.skipLauncherSetup()).toBe(false);
+    expect(launcher.isLauncherHome({ ...home, search: { newThread: true } })).toBe(false);
+    expect(launcher.isLauncherHome({ ...home, pathname: "/local/thread-123" })).toBe(false);
+    expect((await startup("", "0")).isLauncherHome(home)).toBe(false);
+    expect((await startup("", "invalid")).isLauncherHome(home)).toBe(false);
+    expect((await startup("", "1")).isLauncherHome(home)).toBe(true);
+    expect((await startup("", "1")).skipLauncherSetup()).toBe(true);
+    expect((await startup("1", null)).skipLauncherSetup()).toBe(true);
+  });
+
   it("does not break startup when storage access is blocked", async () => {
+    vi.stubGlobal("launcherPackages", { ensure: vi.fn(), enabledByDefault: true });
     vi.stubEnv("VITE_AGENT_NATIVE_LAUNCHER", "");
     vi.stubGlobal("localStorage", {
       getItem() {

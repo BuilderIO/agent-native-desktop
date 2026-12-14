@@ -21,11 +21,11 @@ import * as ElectronProtocol from "./ElectronProtocol.ts";
 const layerProtocol = ElectronProtocol.layer.pipe(Layer.provide(NodeServices.layer));
 
 describe("ElectronProtocol", () => {
-  it("exposes the opt-in bridge in normal Agent Native and keeps unrelated proof profiles isolated", () => {
+  it("defaults to the launcher in normal Agent Native and keeps unrelated proof profiles isolated", () => {
     const shipped = { AGENT_NATIVE_PROOF_MODE: "1" };
     const isolated = { ...shipped, AGENT_NATIVE_ISOLATED: "1" };
     assert.equal(ElectronProtocol.launcherMode({}), "off");
-    assert.equal(ElectronProtocol.launcherMode(shipped), "labs");
+    assert.equal(ElectronProtocol.launcherMode(shipped), "default");
     assert.equal(ElectronProtocol.launcherMode(isolated), "off");
     assert.equal(
       ElectronProtocol.launcherMode({ ...isolated, AGENT_NATIVE_LAUNCHER: "1" }),

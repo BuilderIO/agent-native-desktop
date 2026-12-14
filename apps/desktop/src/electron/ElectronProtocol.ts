@@ -17,7 +17,9 @@ export const DESKTOP_HOST = "app";
 // smoke profiles must never inherit the production package bridge.
 export function launcherMode(env: NodeJS.ProcessEnv) {
   if (env.AGENT_NATIVE_LAUNCHER === "1" || env.VITE_AGENT_NATIVE_LAUNCHER === "1") return "preview";
-  return env.AGENT_NATIVE_PROOF_MODE === "1" && env.AGENT_NATIVE_ISOLATED !== "1" ? "labs" : "off";
+  return env.AGENT_NATIVE_PROOF_MODE === "1" && env.AGENT_NATIVE_ISOLATED !== "1"
+    ? "default"
+    : "off";
 }
 export const launcherRuntime = launcherMode(process.env);
 export const launcherEnabled = launcherRuntime !== "off";
