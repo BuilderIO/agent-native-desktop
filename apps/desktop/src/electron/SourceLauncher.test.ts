@@ -63,7 +63,7 @@ vi.mock("./T3Standalone.ts", () => ({
 }));
 vi.mock("./T3Shortcut.ts", () => ({
   standaloneDataRoot: () => "/fixture/app-data",
-  standaloneAppPath: () => "/fixture/Applications/T3 Code (Custom).app",
+  standaloneAppPath: () => "/fixture/Applications/T3 (Custom).app",
   setT3ShortcutPreference: vi.fn(),
   listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
     desktop.shortcut.mockImplementation(open);
@@ -674,7 +674,7 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   await expect(app.handle({ action: "standaloneOpen" })).rejects.toThrow("Install");
   desktop.macExists.mockResolvedValueOnce(true);
   await app.handle({ action: "standaloneOpen" });
-  expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 Code (Custom).app");
+  expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 (Custom).app");
   expect(desktop.buildMac).toHaveBeenCalledOnce();
   expect(desktop.popOut).not.toHaveBeenCalled();
 });

@@ -21,7 +21,7 @@ Mac app** in the app toolbar, then **Open Mac app**. The standalone app appears 
 (Custom)** in your home folder’s Applications folder. It has its own profile, so sign in on
 first launch. Your original T3 installation stays in place.
 
-Drag **T3 Code (Custom)** to the Dock or choose **… → Add to Desktop**. **Remove from Desktop**
+Drag **T3 (Custom)** to the Dock or choose **… → Add to Desktop**. **Remove from Desktop**
 removes only the shortcut. To work in a second window with your existing Agent Native session,
 choose **Open in separate window**.
 

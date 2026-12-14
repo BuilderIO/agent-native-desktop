@@ -63,7 +63,7 @@ export function AppWindowMenu({ appId, className }: { appId: string; className?:
       if (!installed)
         toastManager.add({
           type: "success",
-          title: gt("T3 Code (Custom) is in Applications. Sign in separately on first launch."),
+          title: gt("T3 (Custom) is in Applications. Sign in separately on first launch."),
         });
     } catch (cause) {
       fail(

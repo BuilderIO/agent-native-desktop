@@ -5,7 +5,14 @@ import { selectedItemForSend } from "~/lib/selectedItem";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { render, act } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { acquire, closeEditor, editors, removeEditor, setEditor } from "../launcher/library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  removeEditor,
+  setEditor,
+  toggleEditorChat,
+} from "../launcher/library";
 import { LauncherTabs } from "../launcher/LauncherTabs";
 import { SidebarProvider } from "../ui/sidebar";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
@@ -13,6 +20,8 @@ import { AppSelectionChip } from "./AppSelectionChip";
 
 vi.mock("../launcher/sourceClient", () => ({
   hasT3: true,
+  hasT3Shortcut: false,
+  subscribeToT3Window: () => () => {},
   hasSource: true,
   source: async () => ({ blender: { version: "5.3.1" } }),
 }));
@@ -113,7 +122,9 @@ it("limits the selected Blender object to its open chat pane", async () => {
     await expect.element(screen.getByText("Key light")).toBeVisible();
     expect(screen.getByText("Hero cube").query()).toBeNull();
     expect(selectedItemForSend("object-draft")?.id).toBe("light-2");
-    await screen.getByRole("button", { name: "Hide chat", exact: true }).click();
+    // Hide chat lives in the chat header, outside this tab strip.
+    await act(() => toggleEditorChat());
+    await expect.element(screen.getByRole("button", { name: "Chat", exact: true })).toBeVisible();
     expect(selectedItemForSend("object-draft")).toBeNull();
     await act(() => setEditor("figcraft", true));
     expect(selectedItemForSend("object-draft")).toBeNull();

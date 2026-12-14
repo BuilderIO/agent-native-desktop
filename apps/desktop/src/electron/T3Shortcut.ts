@@ -274,20 +274,18 @@ async function install(home: string) {
 
 export function standaloneDataRoot() {
   const home = launcherHome();
-  return home
-    ? NodePath.join(home, "Library", "Application Support", "T3 Code (Custom)")
-    : undefined;
+  return home ? NodePath.join(home, "Library", "Application Support", "T3 (Custom)") : undefined;
 }
 
 export function standaloneAppPath() {
   const home = launcherHome();
   if (!home || !currentPreference()?.enabled)
     throw new Error("Enable the app launcher in Settings.");
-  return NodePath.join(home, "Applications", "T3 Code (Custom).app");
+  return NodePath.join(home, "Applications", "T3 (Custom).app");
 }
 
 function desktopPaths(home: string, standalone = false) {
-  const file = standalone ? "T3 Code (Custom).app" : name;
+  const file = standalone ? "T3 (Custom).app" : name;
   return {
     folder: NodePath.join(home, "Desktop"),
     link: NodePath.join(home, "Desktop", file),
