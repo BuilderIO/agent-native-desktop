@@ -3,10 +3,15 @@ import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { startStudio } from "./HyperFramesRuntime.ts";
-import { createLocalTab } from "./LocalTab.ts";
+import { createAppTab } from "./AppTab.ts";
+import { createLocalTab, createWorldMonitorTab } from "./LocalTab.ts";
 
 vi.mock("electron", () => ({ BrowserWindow: { fromWebContents: () => ({}) } }));
-vi.mock("./LocalTab.ts", () => ({ createLocalTab: vi.fn() }));
+vi.mock("./LocalTab.ts", () => ({
+  createLocalTab: vi.fn(),
+  createWorldMonitorTab: vi.fn(),
+  worldMonitorUrl: "https://www.worldmonitor.app/dashboard",
+}));
 vi.mock("./HyperFramesRuntime.ts", () => ({ startStudio: vi.fn() }));
 
 function fixture() {
@@ -80,4 +85,29 @@ it("cancels an open when the launcher quits during setup", async () => {
   await studio.close();
   await expect(opening).rejects.toThrow("Could not start");
   expect(startStudio).not.toHaveBeenCalled();
+});
+
+it("closes only the failed dashboard when Studio is still running", async () => {
+  const web = fixture();
+  vi.mocked(createWorldMonitorTab).mockReturnValue(
+    web.tab as unknown as ReturnType<typeof createWorldMonitorTab>,
+  );
+  const { studio, owner, server, contents } = fixture();
+  const site = createAppTab({ id: "worldmonitor" });
+  await studio.open(owner);
+  await site.open(owner);
+  expect(startStudio).toHaveBeenCalledOnce();
+  expect(web.contents.loadURL).toHaveBeenCalledExactlyOnceWith(
+    "https://www.worldmonitor.app/dashboard",
+  );
+  web.contents.emit("render-process-gone");
+  expect(owner.send).toHaveBeenCalledExactlyOnceWith(
+    "desktop:launcher-tab-stopped",
+    "worldmonitor",
+  );
+  expect(web.contents.close).toHaveBeenCalledOnce();
+  expect(contents.close).not.toHaveBeenCalled();
+  expect(server.stop).not.toHaveBeenCalled();
+  await studio.close();
+  expect(server.stop).toHaveBeenCalledOnce();
 });

@@ -180,4 +180,19 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
       triggers: msg("When you review a pull request"),
     },
   },
+  {
+    id: "mail-unanswered-questions",
+    requiresCatalog: true,
+    appCatalogId: "mail-2",
+    appName: msg("Mail"),
+    appIcon: "mail",
+    kind: "ui",
+    title: msg("Unanswered questions"),
+    tagline: msg("Check every question in a message before you reply."),
+    permissions: {
+      data: msg("The questions in the message you are reading"),
+      actions: msg("Show a checklist of questions you have not answered yet"),
+      triggers: msg("When you read a message in Mail"),
+    },
+  },
 ];
