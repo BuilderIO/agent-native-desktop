@@ -371,7 +371,26 @@ it("asks for the Agent-Native account after AI setup, and only gates the apps st
     .not.toBeInTheDocument();
 });
 
-it("keeps the live editor document and its unsaved canvas through Welcome, Skip, Settings and Escape", async () => {
+it("keeps the live editor document and its unsaved canvas through Welcome, Skip, Settings and Escape", async ({
+  onTestFinished,
+}) => {
+  await page.viewport(1460, 900);
+  const root = document.documentElement;
+  const inset = "--desktop-window-controls-inset";
+  const priorInset = root.style.getPropertyValue(inset);
+  const wasMac = root.classList.contains("electron-macos");
+  root.classList.add("electron-macos");
+  onTestFinished(() => {
+    root.classList.toggle("electron-macos", wasMac);
+    root.style.setProperty(inset, priorInset);
+  });
+  const checkControls = (name: string) => {
+    const button = page.getByRole("button", { name, exact: true }).element();
+    for (const zoom of [0.75, 1.25, 1]) {
+      root.style.setProperty(inset, `${90 / zoom}px`);
+      expect(button.getBoundingClientRect().left * zoom).toBeGreaterThanOrEqual(89.9);
+    }
+  };
   const { bridge, signOutAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
   await using screen = await render(
@@ -408,9 +427,11 @@ it("keeps the live editor document and its unsaved canvas through Welcome, Skip,
     await click("Open");
     await expect.element(dialog).toBeVisible();
     checkDrawing();
+    checkControls("Settings");
     await click("Skip for now");
     if (exit === "skip") {
       await click("Sign in or create account");
+      checkControls("Cancel sign-in");
       await click("Cancel sign-in");
       await click("Skip for now");
     } else if (exit === "settings") {
