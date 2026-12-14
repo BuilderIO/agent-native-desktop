@@ -3,7 +3,7 @@ import test from "node:test";
 
 import * as Option from "effect/Option";
 
-import { parseSafeExternalUrl } from "./ElectronShell.ts";
+import { parseAgentShareUrl } from "./ElectronShell.ts";
 
 test("allows only exact Agent-Native share links", () => {
   const allowed = [
@@ -12,7 +12,7 @@ test("allows only exact Agent-Native share links", () => {
     "codex://threads/new?q=hello%20world",
   ];
   for (const url of allowed) {
-    const parsed = parseSafeExternalUrl(url);
+    const parsed = parseAgentShareUrl(url);
     assert.equal(Option.isSome(parsed), true);
     if (Option.isSome(parsed)) assert.equal(parsed.value, url);
   }
@@ -36,6 +36,6 @@ test("allows only exact Agent-Native share links", () => {
     "cursor://threads/new?q=a",
   ];
   for (const url of rejected) {
-    assert.equal(Option.isNone(parseSafeExternalUrl(url)), true, url);
+    assert.equal(Option.isNone(parseAgentShareUrl(url)), true, url);
   }
 });

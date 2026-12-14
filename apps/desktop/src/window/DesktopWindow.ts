@@ -849,6 +849,12 @@ export const make = Effect.gen(function* () {
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);
       if (isRegisteredAppSession(contents.session)) {
+        contents.on("will-navigate", (event, url) => {
+          const agentShareUrl = ElectronShell.parseAgentShareUrl(url);
+          if (Option.isNone(agentShareUrl)) return;
+          event.preventDefault();
+          void runPromise(electronShell.openExternal(agentShareUrl.value));
+        });
         registerWorkspaceGuest(contents, window);
         forwardWorkspaceAppShortcuts(
           contents,

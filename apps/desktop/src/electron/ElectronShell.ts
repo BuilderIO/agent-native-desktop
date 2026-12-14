@@ -49,6 +49,16 @@ const isAgentShareUrl = (url: URL) =>
   [...url.searchParams.keys()].join() === "q" &&
   (url.searchParams.get("q") ?? "").length > 0;
 
+export function parseAgentShareUrl(rawUrl: unknown): Option.Option<string> {
+  if (typeof rawUrl !== "string") return Option.none();
+  try {
+    const url = new URL(rawUrl);
+    return isAgentShareUrl(url) ? Option.some(url.href) : Option.none();
+  } catch {
+    return Option.none();
+  }
+}
+
 // Zed embeds [user@]host in the path; reject passwords and ports there.
 const ZED_SSH_PATHNAME = /^\/(?:[^/@:]+@)?[^/@:]+\/.*$/;
 

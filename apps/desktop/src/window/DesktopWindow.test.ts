@@ -1817,6 +1817,56 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("opens agent-share navigations from registered app webviews", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+      const appOrigin = "https://clips.agent-native.com";
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
+        if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
+
+        const guestSession = {};
+        registerAppSession(guestSession, appOrigin);
+        const guestListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const guest = {
+          id: 34,
+          hostWebContents: fakeWindow.window.webContents,
+          session: guestSession,
+          getType: () => "webview",
+          getURL: () => `${appOrigin}/share/recording`,
+          isDestroyed: () => false,
+          on: vi.fn((name: string, listener: (...args: readonly unknown[]) => void) => {
+            guestListeners.set(name, listener);
+          }),
+          once: vi.fn(),
+          off: vi.fn(),
+          setWindowOpenHandler: vi.fn(),
+        };
+        didAttach({}, guest);
+
+        const willNavigate = guestListeners.get("will-navigate");
+        if (!willNavigate) return yield* Effect.die("guest navigation handler was not registered");
+        const preventDefault = vi.fn();
+        const url = "claude://claude.ai/new?q=Review%20this%20clip";
+        willNavigate({ preventDefault }, url);
+        yield* Effect.promise(() => Promise.resolve());
+
+        assert.equal(preventDefault.mock.calls.length, 1);
+        assert.deepEqual(openedExternalUrls, [url]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
