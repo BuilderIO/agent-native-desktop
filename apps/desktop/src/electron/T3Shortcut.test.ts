@@ -92,8 +92,7 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
   await using home = await tempHome();
   const origin = "agent-native-proof://app";
   const app = await installed(home.path, [
-    flag,
-    "--launcher-mode=labs",
+    "--launcher-mode=default",
     "--launcher-t3-shortcut",
     `--launcher-url=${origin}/`,
   ]);
@@ -122,7 +121,9 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
     }),
   );
   type Bridge = {
+    enabledByDefault: boolean;
     t3ShortcutSupported: boolean;
+    status(id: string): Promise<unknown>;
     source(request: { action: string; enabled?: boolean }): Promise<unknown>;
   };
   const exposed = new Map<string, Bridge>();
@@ -150,28 +151,36 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
   const bridge = exposed.get("launcherPackages")!;
   expect(bridge.t3ShortcutSupported).toBe(true);
   events.dispatchEvent(new Event("DOMContentLoaded"));
-  expect(preferences).toEqual([false]);
+  expect(bridge.enabledByDefault).toBe(true);
+  expect(preferences).toEqual([true]);
+  await expect(bridge.status("figcraft")).resolves.toBeUndefined();
   expect(open).not.toHaveBeenCalled();
+  saved = "0";
+  events.dispatchEvent(new Event("storage"));
+  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
   await expect(bridge.source({ action: "shortcut" })).rejects.toThrow("Labs");
   saved = "1";
   events.dispatchEvent(new Event("t3code:local_storage_change"));
   await expect(bridge.source({ action: "shortcutPreference", enabled: true })).rejects.toThrow(
     "Labs",
   );
-  expect(preferences).toEqual([false, true]);
+  expect(preferences).toEqual([true, false, true]);
   expect(open).not.toHaveBeenCalled();
   expect(app.dispatchT3Shortcut([flag])).toBe(true);
   expect(open).toHaveBeenCalledTimes(1);
   saved = "0";
   // Simulate an interrupted change notification. The stored value still wins.
   app.dispatchT3Shortcut([flag]);
-  expect(preferences).toEqual([false, true, true, false]);
+  expect(preferences).toEqual([true, false, true, true, false]);
   expect(open).toHaveBeenCalledTimes(1);
   saved = "1";
   events.dispatchEvent(new Event("storage"));
   app.dispatchT3Shortcut([flag]);
   expect(open).toHaveBeenCalledTimes(2);
+  saved = "invalid";
+  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
   saved = "blocked";
+  await expect(bridge.status("figcraft")).rejects.toThrow("Labs");
   app.dispatchT3Shortcut([flag]);
   expect(open).toHaveBeenCalledTimes(2);
   expect(preferences.at(-1)).toBe(false);
