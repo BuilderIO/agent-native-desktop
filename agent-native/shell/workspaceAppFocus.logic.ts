@@ -63,6 +63,7 @@ export function isShellChromeTarget(target: FocusElement | null): boolean {
 
 export interface AppFocusGuest {
   focus(): void;
+  blur(): void;
   addEventListener(type: "dom-ready", listener: () => void): void;
   removeEventListener(type: "dom-ready", listener: () => void): void;
 }
@@ -179,5 +180,7 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("visibilitychange", onVisible);
+    // Electron can keep routing keys to a hidden webview even after its sibling gets DOM focus.
+    guest.blur();
   };
 }

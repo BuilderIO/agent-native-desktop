@@ -127,6 +127,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
         <AppSidebarLayout>
           <LauncherSurface>
             <PaneProbe />
+            <textarea aria-label="Workspace draft" />
             <button type="button" className="fixed top-0 right-0 z-50 h-12 w-36">
               Thread controls
             </button>
@@ -143,11 +144,14 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
   });
   try {
     const open = screen.getByRole("button", { name: "Open sketch" });
+    const workspace = screen.getByLabelText("Workspace draft");
+    await workspace.fill("Unsent reply");
     await open.click();
     const frame = screen.container.querySelector("iframe");
     const document = frame!.contentDocument!;
     const closeTab = screen.getByRole("button", { name: "Close Sketch fixture", exact: true });
     await expect.element(closeTab).toBeVisible();
+    await expect.element(workspace).toHaveValue("Unsent reply");
     const draft = document.createElement("input");
     draft.value = "Unsaved sketch";
     document.body.append(draft);
@@ -248,6 +252,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
       await removeEditor(app);
     });
   }
+  await expect.element(screen.getByLabelText("Workspace draft")).toHaveValue("Unsent reply");
 });
 
 it("applies a completed chat recipe only after the user chooses Apply", async () => {
