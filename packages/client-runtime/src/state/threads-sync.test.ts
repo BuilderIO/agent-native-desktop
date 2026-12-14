@@ -49,6 +49,7 @@ import {
   decodeOrDiscardOrchestrationCache,
 } from "../platform/orchestrationCache.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { deriveThreadRuntime } from "./threadExecution.ts";
 import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { onThreadRequestsResolved, type ThreadRequestsResolved } from "./threadRequests.ts";
 import { EMPTY_THREAD_HISTORY_META } from "./threadHistoryMerge.ts";
@@ -2383,32 +2384,116 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  const runningThread = (): OrchestrationV2ThreadProjection => ({
+    ...BASE_PROJECTION,
+    runs: [
+      {
+        id: RunId.make("run-running"),
+        threadId: THREAD_ID,
+        ordinal: 1,
+        providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
+        modelSelection: BASE_PROJECTION.thread.modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make("message-running"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "running",
+        requestedAt: v2Now,
+        startedAt: v2Now,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    ],
+  });
+
+  it.effect("replays a completed turn once after a stalled connection without a manual retry", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ completionMarker: true });
+      const running = runningThread();
+      const run = running.runs[0]!;
+      yield* Queue.offerAll(harness.inputs, [snapshot(running, 4), synchronized()]);
+      const before = yield* awaitThreadState(
+        harness.observed,
+        (v) => v.status === "live" && Option.isSome(v.data),
+      );
+      expect(deriveThreadRuntime(Option.getOrThrow(before.data))?.activeRunId).toBe(run.id);
+      yield* TestClock.adjust("8664 millis");
+      yield* SubscriptionRef.set(harness.supervisorSession, Option.none());
+      yield* TestClock.adjust("137 seconds");
+      yield* harness.replaceSession;
+      yield* awaitSubscriptionCount(harness, 2);
+      expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(4);
+      const answer: OrchestrationV2ThreadStreamItem = {
+        kind: "event",
+        sequence: 5,
+        event: {
+          id: EventId.make("answer"),
+          threadId: THREAD_ID,
+          occurredAt: v2Now,
+          type: "turn-item.updated",
+          payload: {
+            id: TurnItemId.make("answer"),
+            threadId: THREAD_ID,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: null,
+            startedAt: v2Now,
+            completedAt: v2Now,
+            updatedAt: v2Now,
+            type: "assistant_message",
+            messageId: MessageId.make("answer"),
+            runId: run.id,
+            phase: "final_answer",
+            text: "Done",
+            streaming: false,
+          },
+        },
+      };
+      const end: OrchestrationV2ThreadStreamItem = {
+        kind: "event",
+        sequence: 6,
+        event: {
+          id: EventId.make("done"),
+          threadId: THREAD_ID,
+          occurredAt: v2Now,
+          type: "run.updated",
+          payload: { ...run, status: "completed", completedAt: v2Now },
+        },
+      };
+      yield* Queue.offerAll(harness.inputs, [
+        answer,
+        end,
+        synchronized(),
+        answer,
+        end,
+        titleUpdated("Caught up", 7),
+      ]);
+      const resumed = yield* awaitThreadState(
+        harness.observed,
+        (v) =>
+          v.status === "live" && Option.isSome(v.data) && v.data.value.thread.title === "Caught up",
+      );
+      const data = Option.getOrThrow(resumed.data);
+      expect(deriveThreadRuntime(data)).toMatchObject({
+        activeRunId: null,
+        activityStartedAt: null,
+      });
+      expect(data.runs.map((r) => r.status)).toEqual(["completed"]);
+      expect(data.visibleTurnItems.map((row) => row.item.id)).toEqual(["answer"]);
+      expect(yield* Ref.get(harness.retryCount)).toBe(0);
+    }),
+  );
   it.effect("caches a running thread once when its view closes, not on each update", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();
       const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
-      const running: OrchestrationV2ThreadProjection = {
-        ...BASE_PROJECTION,
-        runs: [
-          {
-            id: RunId.make("run-running"),
-            threadId: THREAD_ID,
-            ordinal: 1,
-            providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
-            modelSelection: BASE_PROJECTION.thread.modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make("message-running"),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "running",
-            requestedAt: v2Now,
-            startedAt: v2Now,
-            completedAt: null,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        ],
-      };
+      const running = runningThread();
       yield* Queue.offer(harness.inputs, snapshot(running, 4));
       yield* Queue.offer(harness.inputs, titleUpdated("Streaming update", 5));
       yield* awaitThreadState(

@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Array from "effect/Array";
 import * as Cache from "effect/Cache";
+import { watchPath } from "./darwinWatchBackend.ts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -614,7 +615,7 @@ const make = Effect.gen(function* () {
     const revalidateAndEmitSafely = revalidateAndEmit.pipe(Effect.ignoreCause({ log: true }));
 
     // Saves emit multiple events; fs.watch may fire before content is flushed.
-    const debouncedKeybindingsEvents = fs.watch(keybindingsConfigDir).pipe(
+    const debouncedKeybindingsEvents = watchPath(fs, keybindingsConfigDir).pipe(
       Stream.filter((event) => {
         return (
           event.path === keybindingsConfigFile ||

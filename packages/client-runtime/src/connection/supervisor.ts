@@ -46,6 +46,10 @@ import {
 const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
+// Local builds can stall the desktop server. Keep checking while it recovers,
+// then return to normal backoff if it stays down.
+const LOCAL_RECOVERY_WINDOW = Duration.toNanosUnsafe("3 minutes");
+const LOCAL_RECOVERY_MAX_DELAY_MS = 5_000;
 // Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
 // A request lives 10 minutes; past that nobody is approving, so a forgotten device backs off.
@@ -1173,6 +1177,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const run = Effect.fnUntraced(function* () {
     let failureCount = 0;
+    const localPrimary =
+      target._tag === "PrimaryConnectionTarget" && connectionRouteKind(entry) === "loopback";
+    let localRecoveryUntil = 0n;
     // Approval waits count as attempts but not toward backoff, so a later outage starts low.
     let backoffFailures = 0;
     let approvalWaits = 0;
@@ -1197,6 +1204,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
       const currentIntent = yield* Ref.get(intent);
       if (!currentIntent.desired) {
+        localRecoveryUntil = 0n;
         resetRetryLadder();
         latestFailure = null;
         yield* clearLease;
@@ -1243,6 +1251,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         // a socket the OS killed while the app was suspended: its replacement
         // reports no failure until it fails itself.
         latestFailure = null;
+        if (localPrimary)
+          localRecoveryUntil = (yield* Clock.monotonicTimeNanos) + LOCAL_RECOVERY_WINDOW;
         if (outcome.stable) {
           resetRetryLadder();
         }
@@ -1294,7 +1304,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const awaitingApproval =
         error.reason === "approval-pending" && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
       if (!awaitingApproval) backoffFailures += 1;
-      const delayMs = awaitingApproval
+      const scheduledDelayMs = awaitingApproval
         ? APPROVAL_PENDING_RETRY_DELAY_MS
         : firstLoss
           ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
@@ -1304,6 +1314,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                 retryDelayMs(backoffFailures - 1, yield* Random.next),
               )
             : retryDelayMs(backoffFailures - 1, yield* Random.next);
+      const delayMs =
+        localPrimary &&
+        error.reason !== "approval-pending" &&
+        error.reason !== "session-pending" &&
+        (yield* Clock.monotonicTimeNanos) < localRecoveryUntil
+          ? Math.min(scheduledDelayMs, LOCAL_RECOVERY_MAX_DELAY_MS)
+          : scheduledDelayMs;
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,

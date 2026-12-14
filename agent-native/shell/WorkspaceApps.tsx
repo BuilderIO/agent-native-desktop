@@ -35,6 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
+import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
   encodeAppProfileId,
@@ -814,6 +815,8 @@ type WorkspaceAppGuest = HTMLElement & {
   getTitle?: () => string;
   loadURL?: (url: string) => Promise<void> | void;
   executeJavaScript?: (code: string) => Promise<unknown>;
+  insertCSS?: (css: string) => Promise<string>;
+  removeInsertedCSS?: (key: string) => Promise<void>;
 };
 
 function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
@@ -2938,6 +2941,36 @@ export function WorkspaceAppSurface({
     }
     return () => guest.removeEventListener("dom-ready", apply);
   }, [activeMods, catalogId, current?.partition, key]);
+  const userCss = useAppUserStyle(appKey).css;
+  useEffect(() => {
+    const guest = guestRef.current as WorkspaceAppGuest | null;
+    if (!current?.partition || !guest?.insertCSS || !userCss) return;
+    let inserted: Promise<string> | null = null;
+    const clear = () => {
+      const previous = inserted;
+      inserted = null;
+      void previous?.then((id) => guest.removeInsertedCSS?.(id)).catch(() => undefined);
+    };
+    const apply = () => {
+      clear();
+      try {
+        if (!appUserStyleAppliesTo(guest.getURL?.() ?? "", entry.url)) return;
+      } catch {
+        return;
+      }
+      inserted = guest.insertCSS?.(userCss) ?? null;
+      inserted?.catch(() => {
+        inserted = null;
+      });
+    };
+    const events = ["dom-ready", "did-navigate", "did-navigate-in-page"] as const;
+    for (const event of events) guest.addEventListener(event, apply);
+    apply();
+    return () => {
+      for (const event of events) guest.removeEventListener(event, apply);
+      clear();
+    };
+  }, [current?.partition, entry.url, userCss]);
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
