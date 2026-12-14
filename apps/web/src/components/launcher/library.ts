@@ -81,7 +81,7 @@ const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
   get summary() {
-    return m(msg("Create 3D scenes, animation and renders with native agent mods."));
+    return m(msg("Create 3D models, animated films and visual effects."));
   },
   get category() {
     return m(msg("3D", { $context: "application category" }));

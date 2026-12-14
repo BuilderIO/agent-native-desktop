@@ -45,7 +45,7 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
   await using screen = await render(
     <>
       {editors.map((app) => (
-        <section key={app.id}>
+        <section data-app={app.id} key={app.id}>
           <AppTile app={app} />
           <AppTile app={app} small />
           <AppPreview app={app} />
@@ -53,7 +53,9 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
       ))}
     </>,
   );
-  for (const row of screen.container.querySelectorAll("section")) {
+  for (const row of screen.container.querySelectorAll("[data-app]")) {
+    expect(row.querySelectorAll("section ul")).toHaveLength(3);
+    expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(6);
     const images = Array.from(row.querySelectorAll("img"));
     expect(images.length).toBeGreaterThanOrEqual(2);
     await Promise.all(images.map((image) => image.decode()));

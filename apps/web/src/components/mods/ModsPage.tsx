@@ -1,3 +1,4 @@
+import { StoreHighlights } from "../launcher/StoreHighlights";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, PauseIcon, PlayIcon, PuzzleIcon, Share2Icon } from "lucide-react";
 import { useState } from "react";
@@ -5,6 +6,8 @@ import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
+import { descriptionFor } from "../launcher/storeDescriptions";
+import { StoreModArt } from "../launcher/StoreModArt";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import {
   MOD_COMPATIBILITY,
@@ -468,7 +471,9 @@ export function ModDetail({
         <SheetDescription>{m(mod.tagline)}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-        <ModPreviewArt modId={mod.id} className="h-40 rounded-xl border" />
+        <StoreModArt modId={mod.id} name={m(mod.title)} detail />
+        <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
+        <StoreHighlights id={mod.id} />
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">
             <T>Compatible app versions</T>
