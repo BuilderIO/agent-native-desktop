@@ -310,7 +310,7 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
-const PREVIEW_CATALOG_IDS = new Set(["tasks-2", "merge-2"]);
+const PREVIEW_CATALOG_IDS = new Set(["tasks-2"]);
 const BUILDER_CATALOG_IDS = new Set([
   "analytics",
   "brain",

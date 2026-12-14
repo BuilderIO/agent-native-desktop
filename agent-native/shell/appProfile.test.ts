@@ -358,7 +358,7 @@ describe("Dispatch catalog", () => {
         .filter((app) => isPreviewWorkspaceApp({ ...app, workspaceId: LABS_WORKSPACE_ID }))
         .map((app) => app.catalogId)
         .sort(),
-    ).toEqual(["merge-2", "tasks-2"]);
+    ).toEqual(["tasks-2"]);
   });
 
   // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
@@ -570,6 +570,9 @@ describe("isPreviewWorkspaceApp", () => {
       false,
     );
     expect(isPreviewWorkspaceApp({ workspaceId: LABS_WORKSPACE_ID, catalogId: "merge-2" })).toBe(
+      false,
+    );
+    expect(isPreviewWorkspaceApp({ workspaceId: LABS_WORKSPACE_ID, catalogId: "tasks-2" })).toBe(
       true,
     );
     expect(isPreviewWorkspaceApp({ workspaceId: "acme", catalogId: "crm" })).toBe(false);
