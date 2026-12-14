@@ -1,5 +1,6 @@
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
@@ -81,7 +82,7 @@ const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
   get summary() {
-    return m(msg("Create 3D scenes, animation and renders with native agent mods."));
+    return m(msg("Create 3D models, animated films and visual effects."));
   },
   get category() {
     return m(msg("3D", { $context: "application category" }));
@@ -423,6 +424,10 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const managedSourceEdition =
+      !app.web && hasSource && isSourceEditableEditor(app.id) && action === "open"
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
       : nativeBlender
@@ -433,7 +438,14 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
           }
         : app.web && runtime
           ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-          : { url: app.url, version: "web", checkedAt: Date.now() };
+          : managedSourceEdition?.editionUrl
+            ? {
+                url: managedSourceEdition.editionUrl,
+                version:
+                  managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                checkedAt: Date.now(),
+              }
+            : { url: app.url, version: "web", checkedAt: Date.now() };
     const library = session.library;
     const latest = library.installed[app.id];
     const saved: Install = {
@@ -470,6 +482,29 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     });
   }
 }
+export function setTabEdition(id: string, url: string, version?: string) {
+  const current = session.tabs.find((tab) => tab.app.id === id);
+  if (!current) return;
+  const nextVersion = version ?? current.version;
+  const installed = session.library.installed[id];
+  patch({
+    tabs: session.tabs.map((tab) =>
+      tab.app.id === id ? { ...tab, url, version: nextVersion } : tab,
+    ),
+    ...(installed && installed.version !== nextVersion
+      ? {
+          library: {
+            ...session.library,
+            installed: {
+              ...session.library.installed,
+              [id]: { ...installed, version: nextVersion, checkedAt: Date.now() },
+            },
+          },
+        }
+      : {}),
+  });
+}
+
 // Photo copies use their own tab ids but share PhotoCraft's package origin.
 export function packageTab(tabs: readonly Tab[], id: string) {
   return tabs.find((tab) => tab.app.id === id || (id === "photocraft" && tab.photo));

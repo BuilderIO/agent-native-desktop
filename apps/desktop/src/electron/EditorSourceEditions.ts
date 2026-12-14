@@ -11,8 +11,24 @@ export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
-const allowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
-const blockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
+const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
+const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
+const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
+const nodeViteBlockedBasenames = new Set([
+  "package.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "vite.config.ts",
+  "vite.config.mts",
+  "vite.config.js",
+  "tsconfig.json",
+  "tsconfig.base.json",
+  "tsconfig.build.json",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+]);
 
 interface Edition {
   id: string;
@@ -112,7 +128,18 @@ function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean
     return false;
   }
   const base = parts.at(-1)!;
-  if (blockedBasenames.has(base) || !allowedExtensions.test(base)) return false;
+  if (spec.kind === "node-vite") {
+    if (
+      parts.includes("build") ||
+      parts.includes("dist") ||
+      nodeViteBlockedBasenames.has(base) ||
+      !nodeViteAllowedExtensions.test(base)
+    ) {
+      return false;
+    }
+    return spec.editableRoots.some((rootPrefix) => filePath.startsWith(rootPrefix));
+  }
+  if (rustBlockedBasenames.has(base) || !rustAllowedExtensions.test(base)) return false;
   if (filePath.startsWith(`${spec.webDir}/`)) return true;
   return /^crates\/[\w-]+\/src\//.test(filePath);
 }
@@ -229,6 +256,19 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  if (spec.kind === "node-vite") {
+    return [
+      `# ${spec.name} source mod workspace`,
+      "",
+      `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
+      "",
+      "You are editing real upstream TypeScript/React + Vite source for this app.",
+      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")} (regular text files only).`,
+      "- Do NOT edit `package.json`, `yarn.lock`, Vite/TypeScript configs, or files outside those paths.",
+      "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+      "",
+    ].join("\n");
+  }
   return [
     `# ${spec.name} source mod workspace`,
     "",
@@ -291,7 +331,11 @@ export function createEditorSourceEditions(
 
   function requireSpec(id: string): EditorSourceSpec {
     const spec = resolveSpec(id);
-    if (!spec || !commit.test(spec.revision) || !commit.test(spec.fontsRevision)) {
+    if (
+      !spec ||
+      !commit.test(spec.revision) ||
+      (spec.kind === "rust-trunk" && !commit.test(spec.fontsRevision))
+    ) {
       throw new Error(`Source editing is not configured for ${id}.`);
     }
     return spec;
@@ -307,7 +351,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk",
+    program: "git" | "trunk" | "node" | "yarn",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -322,10 +366,11 @@ export function createEditorSourceEditions(
       ...opts.env,
       ...(opts.gitIndex ? { GIT_INDEX_FILE: opts.gitIndex } : {}),
     };
+    const finalArgs = [...(command.prefixArgs ?? []), ...args];
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
         command.program,
-        args,
+        finalArgs,
         {
           cwd,
           env: mergedEnv,
@@ -468,6 +513,7 @@ export function createEditorSourceEditions(
     }
 
     async function ensureFonts(): Promise<string> {
+      if (spec.kind !== "rust-trunk") return "";
       const fontsDir = NodePath.join(fontsBase, spec.fontsRevision);
       if ((await exists(NodePath.join(fontsDir, ".git")))?.isDirectory()) return fontsDir;
       const stage = await NodeFSP.mkdtemp(NodePath.join(fontsBase, "fetch-"));
@@ -481,6 +527,28 @@ export function createEditorSourceEditions(
       }
     }
 
+    async function ensureNodeDeps(workspace: string) {
+      if (spec.kind !== "node-vite") return;
+      const integrity = NodePath.join(workspace, "node_modules/.yarn-integrity");
+      if ((await exists(integrity))?.isFile()) return;
+      const yarnCache = NodePath.join(root, "yarn-cache");
+      await NodeFSP.mkdir(yarnCache, { recursive: true, mode: 0o700 });
+      await run(
+        spec,
+        workspace,
+        "yarn",
+        [
+          "install",
+          "--frozen-lockfile",
+          "--ignore-scripts",
+          "--non-interactive",
+          "--cache-folder",
+          yarnCache,
+        ],
+        { timeout: 300_000 },
+      );
+    }
+
     async function writeExcludeAndGuide(workspace: string) {
       const excludePath = NodePath.join(workspace, ".git/info/exclude");
       await NodeFSP.mkdir(NodePath.dirname(excludePath), { recursive: true });
@@ -488,6 +556,8 @@ export function createEditorSourceEditions(
         ".DS_Store",
         "target/",
         "dist/",
+        "node_modules/",
+        `${spec.webDir}/build/`,
         ".agent-native-mod-guide.md",
         ".agent-native-base-patches/",
       ];
@@ -557,8 +627,12 @@ export function createEditorSourceEditions(
           .filter(Boolean);
         for (const file of [...changed, ...untracked]) {
           if (!isEditableEditorPath(spec, file)) {
+            const allowedLabel =
+              spec.kind === "node-vite"
+                ? spec.editableRoots.join(" and ")
+                : `${spec.webDir}/ and crates/*/src/`;
             throw new Error(
-              `Only regular source files in ${spec.webDir}/ and crates/*/src/ can be edited (${file} is not allowed).`,
+              `Only regular source files in ${allowedLabel} can be edited (${file} is not allowed).`,
             );
           }
         }
@@ -596,8 +670,12 @@ export function createEditorSourceEditions(
           to,
         ]);
         if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
+          const allowedLabel =
+            spec.kind === "node-vite"
+              ? spec.editableRoots.join(" and ")
+              : `${spec.webDir}/ and crates/*/src/`;
           throw new Error(
-            `Only plain-text source edits in ${spec.webDir}/ and crates/*/src/ up to 2 MB are supported.`,
+            `Only plain-text source edits in ${allowedLabel} up to 2 MB are supported.`,
           );
         }
         return text;
@@ -723,24 +801,30 @@ export function createEditorSourceEditions(
           sourceDigest: NodeCrypto.hash("sha256", text),
         };
         const outDir = paths.dist(candidate);
-        const buildEnv: NodeJS.ProcessEnv = {
-          CRAFT_FONTS_DIR: fontsDir,
-          CARGO_TARGET_DIR: paths.targetDir,
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-            "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-          // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-          CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-          CARGO_PROFILE_DEV_DEBUG: "0",
-          CARGO_PROFILE_DEV_INCREMENTAL: "true",
-          CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-          CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-          CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-          CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-          CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-          CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-          CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-          CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-        };
+        const buildEnv: NodeJS.ProcessEnv =
+          spec.kind === "node-vite"
+            ? {
+                NODE_ENV: "production",
+                VITE_APP_DISABLE_SENTRY: "true",
+              }
+            : {
+                CRAFT_FONTS_DIR: fontsDir,
+                CARGO_TARGET_DIR: paths.targetDir,
+                CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                  "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                CARGO_PROFILE_DEV_DEBUG: "0",
+                CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+              };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -751,6 +835,19 @@ export function createEditorSourceEditions(
               fontsDir,
               env: { ...baseEnv, ...buildEnv },
             });
+          } else if (spec.kind === "node-vite") {
+            await ensureNodeDeps(workspace);
+            const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
+            if (!(await exists(viteBin))?.isFile()) {
+              throw new Error(`${spec.name} build dependencies are incomplete (missing Vite).`);
+            }
+            await run(
+              spec,
+              webDir,
+              "node",
+              [viteBin, "build", "--base", "./", "--outDir", outDir, "--emptyOutDir"],
+              { env: buildEnv, timeout: 300_000 },
+            );
           } else {
             await run(
               spec,
@@ -774,9 +871,15 @@ export function createEditorSourceEditions(
             throw new Error(`${spec.name} build did not produce index.html.`);
           }
           const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
-          if (!html.includes(`id="${spec.canvasId}"`)) {
+          if (spec.kind === "rust-trunk") {
+            if (!html.includes(`id="${spec.canvasId}"`)) {
+              throw new Error(
+                `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
+              );
+            }
+          } else if (!html.toLowerCase().includes(spec.entryMarker.toLowerCase())) {
             throw new Error(
-              `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
+              `${spec.name} build must preserve the ${spec.name} entry document in index.html.`,
             );
           }
           if (before !== (await snapshot())) {
@@ -821,6 +924,15 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
+      if (spec.kind === "node-vite") {
+        const state = await read();
+        const activeWorkspace = state
+          ? checkout(state.active).workspace
+          : NodePath.join(paths.appDir, "workspace");
+        return !(
+          await exists(NodePath.join(activeWorkspace, "node_modules/.yarn-integrity"))
+        )?.isFile();
+      }
       return !(
         await exists(NodePath.join(paths.targetDir, "wasm32-unknown-unknown"))
       )?.isDirectory();

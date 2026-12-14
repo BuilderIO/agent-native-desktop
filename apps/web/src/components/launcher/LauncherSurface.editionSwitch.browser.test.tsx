@@ -1,0 +1,319 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { useEffect, useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+
+const mocks = vi.hoisted(() => ({
+  source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
+  confirm: vi.fn(async (_message: string) => true),
+  toastAdd: vi.fn(),
+  mountCount: {} as Record<string, number>,
+}));
+
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useLocation: () => true,
+}));
+vi.mock("~/confirmDialog", () => ({
+  requestConfirmDialog: mocks.confirm,
+}));
+vi.mock("~/hooks/useTheme", () => ({
+  useRenderedAppearance: () => "light",
+}));
+vi.mock("~/lib/appLauncher", async (original) => ({
+  ...(await original<typeof import("~/lib/appLauncher")>()),
+  isLauncherIndex: () => true,
+  useLauncherPreview: () => true,
+  LauncherSideChatContext: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock("../ui/toast", () => ({
+  toastManager: { add: mocks.toastAdd },
+}));
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  hasT3: false,
+  source: mocks.source,
+  subscribeToTabStop: () => () => {},
+}));
+vi.mock("./useSourceChat", () => ({
+  useSourceChat: () => vi.fn(async () => {}),
+}));
+vi.mock("./EditorModStore", async (original) => ({
+  ...(await original<typeof import("./EditorModStore")>()),
+  EditorModStore: ({ tab }: { tab: { app: { id: string } } }) => (
+    <aside data-style-controls={tab.app.id} />
+  ),
+}));
+vi.mock("./FigcraftTabs", async (original) => ({
+  ...(await original<typeof import("./FigcraftTabs")>()),
+  EditorFrame: ({ editorId, url }: { editorId: string; url: string }) => {
+    const [draft, setDraft] = useState("");
+    useEffect(() => {
+      mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
+    }, [editorId]);
+    return (
+      <div data-testid={`frame-${editorId}`} data-url={url}>
+        <input
+          aria-label={`${editorId} unsaved board`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </div>
+    );
+  },
+}));
+
+import { acquire, closeEditor, editors, toggleDrawer } from "./library";
+import { LauncherSurface } from "./LauncherSurface";
+
+const samplePatch = [
+  "diff --git a/packages/excalidraw/components/Actions.tsx b/packages/excalidraw/components/Actions.tsx",
+  "--- a/packages/excalidraw/components/Actions.tsx",
+  "+++ b/packages/excalidraw/components/Actions.tsx",
+  "@@ -1 +1 @@",
+  '-export const mode = "stock";',
+  '+export const mode = "code-window";',
+  "",
+].join("\n");
+
+it("preserves the live Excalidraw board across status errors, declined origin switches, retry after export, and rollback without touching sibling tabs", async () => {
+  vi.clearAllMocks();
+  mocks.mountCount = {};
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  const excalidraw = editors.find((app) => app.id === "excalidraw")!;
+  const sibling = editors.find(
+    (app) => !app.web && app.url.startsWith("https://") && app.id !== "excalidraw",
+  )!;
+  expect(sibling).toBeDefined();
+
+  let activeEditionUrl: string | undefined;
+  let saved = false;
+  let previewing = false;
+  let failNextReloadStatus = false;
+  let previewCalls = 0;
+
+  mocks.source.mockImplementation(async (request) => {
+    if (request.id !== "excalidraw") {
+      return {
+        prepared: false,
+        saved: false,
+        canRollback: false,
+        preview: false,
+        previewing: false,
+      };
+    }
+    switch (request.action) {
+      case "editorStatus":
+        if (failNextReloadStatus) {
+          failNextReloadStatus = false;
+          throw new Error("Transient IPC disconnect");
+        }
+        return {
+          prepared: true,
+          saved,
+          canRollback: saved,
+          preview: previewing,
+          previewing,
+          coldBuild: false,
+          version: "0.18.1",
+          ...(activeEditionUrl ? { editionUrl: activeEditionUrl, activeVersion: "0.18.1" } : {}),
+        };
+      case "editorReview":
+        return { patch: previewing || saved ? "" : samplePatch };
+      case "editorPreview":
+        previewCalls += 1;
+        previewing = true;
+        activeEditionUrl = "t3code://excalidraw.artcraft.invalid/";
+        return {
+          prepared: true,
+          saved,
+          canRollback: saved,
+          preview: true,
+          previewing: true,
+          coldBuild: false,
+          editionId: "edition-1",
+          version: "0.18.1",
+          editionUrl: activeEditionUrl,
+          activeVersion: "0.18.1",
+        };
+      case "editorSave":
+        previewing = false;
+        saved = true;
+        activeEditionUrl = "t3code://excalidraw.artcraft.invalid/";
+        return {
+          prepared: true,
+          saved: true,
+          canRollback: true,
+          preview: false,
+          previewing: false,
+          version: "0.18.1",
+          editionUrl: activeEditionUrl,
+          activeVersion: "0.18.1",
+        };
+      case "editorRollback":
+        previewing = false;
+        saved = false;
+        activeEditionUrl = undefined;
+        return {
+          prepared: true,
+          saved: false,
+          canRollback: false,
+          preview: false,
+          previewing: false,
+          version: "0.18.1",
+        };
+      default:
+        return {};
+    }
+  });
+
+  // Open sibling tab first, then Excalidraw on hosted fallback, and open Mods drawer.
+  await acquire(sibling, "open");
+  await acquire(excalidraw, "open");
+  toggleDrawer();
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+
+  try {
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+    expect(mocks.mountCount.excalidraw).toBe(1);
+
+    // Type unsaved content on the live hosted Excalidraw board.
+    const boardInput = page.getByLabelText("excalidraw unsaved board");
+    await boardInput.fill("unsaved hosted sketch");
+    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+
+    // 1. Build preview succeeds, but reloadEdition's editorStatus fails transiently.
+    // The live board MUST NOT unmount or lose unsaved text, and Retry switch must appear.
+    await button("Review changes").click();
+    await expect.element(button("Build preview")).toBeVisible();
+    failNextReloadStatus = true;
+    await button("Build preview").click();
+    await expect.element(button("Retry switch")).toBeVisible();
+    expect(previewCalls).toBe(1);
+    expect(mocks.mountCount.excalidraw).toBe(1);
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+    expect(
+      screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
+    ).toBe("https://excalidraw.com/");
+
+    // 2. Retry switch -> user declines origin confirmation to export first.
+    // Live board MUST remain mounted with unsaved text intact, and explicit "Switch to local edition" appears.
+    mocks.confirm.mockResolvedValueOnce(false);
+    await button("Retry switch").click();
+    await expect.element(button("Switch to local edition")).toBeVisible();
+    expect(mocks.mountCount.excalidraw).toBe(1);
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+    expect(
+      screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
+    ).toBe("https://excalidraw.com/");
+
+    // 3. After exporting, user clicks "Switch to local edition" and confirms.
+    // Switches to local origin WITHOUT triggering a second build, leaving sibling FigCraft untouched.
+    mocks.confirm.mockResolvedValueOnce(true);
+    await button("Switch to local edition").click();
+    await vi.waitFor(() =>
+      expect(
+        screen.container
+          .querySelector('[data-testid="frame-excalidraw"]')
+          ?.getAttribute("data-url"),
+      ).toBe("t3code://excalidraw.artcraft.invalid/"),
+    );
+    expect(previewCalls).toBe(1);
+    expect(mocks.mountCount.excalidraw).toBe(2);
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+
+    // Keep the local build (same origin -> no prompt, updates cleanly).
+    await button("Keep").click();
+    await expect.element(button("Roll back")).toBeVisible();
+    const mountsAfterKeep = mocks.mountCount.excalidraw!;
+
+    // Type unsaved content on the live local Excalidraw board.
+    const localInput = page.getByLabelText("excalidraw unsaved board");
+    await localInput.fill("unsaved local code window");
+    await expect.element(localInput).toHaveValue("unsaved local code window");
+
+    // 4. Roll back on backend (confirm rollback = true), then DECLINE switching back to website.
+    // Live local board MUST remain mounted with unsaved text intact, and "Switch to website" appears.
+    mocks.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await button("Roll back").click();
+    await expect.element(button("Switch to website")).toBeVisible();
+    expect(mocks.mountCount.excalidraw).toBe(mountsAfterKeep);
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+    await expect.element(localInput).toHaveValue("unsaved local code window");
+    expect(
+      screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
+    ).toBe("t3code://excalidraw.artcraft.invalid/");
+
+    // 5. After exporting local board, click "Switch to website" and approve.
+    mocks.confirm.mockResolvedValueOnce(true);
+    await button("Switch to website").click();
+    await vi.waitFor(() =>
+      expect(
+        screen.container
+          .querySelector('[data-testid="frame-excalidraw"]')
+          ?.getAttribute("data-url"),
+      ).toBe("https://excalidraw.com/"),
+    );
+    expect(previewCalls).toBe(1);
+    expect(mocks.mountCount[sibling.id]).toBe(1);
+  } finally {
+    closeEditor("excalidraw");
+    closeEditor(sibling.id);
+  }
+});
+
+it("shows Excalidraw-appropriate source folder guidance instead of Rust crate copy on review failure", async () => {
+  vi.clearAllMocks();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const excalidraw = editors.find((app) => app.id === "excalidraw")!;
+
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorStatus") {
+      return {
+        prepared: true,
+        saved: false,
+        canRollback: false,
+        preview: false,
+        previewing: false,
+      };
+    }
+    if (request.action === "editorReview") {
+      throw new Error("Blocked path package.json");
+    }
+    return {};
+  });
+
+  await acquire(excalidraw, "open");
+  toggleDrawer();
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+
+  try {
+    await button("Review changes").click();
+    await expect
+      .element(screen.getByText(/Keep edits inside the allowed Excalidraw source folders/))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("crate");
+  } finally {
+    closeEditor("excalidraw");
+  }
+});
