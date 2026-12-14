@@ -12,6 +12,7 @@ export const DISPATCH_STARTER_SETUP_APPS = {
   "local-assistant-mentions": ["content-2", "slack-2"],
   "merge-review-draft-tray": ["merge-2"],
   "mail-unanswered-questions": ["mail-2"],
+  "calendar-conflict-preview": ["calendar-2"],
 } as const;
 export type DispatchStarterSetupId = keyof typeof DISPATCH_STARTER_SETUP_APPS;
 export const DISPATCH_STARTER_SETUP_IDS = Object.keys(

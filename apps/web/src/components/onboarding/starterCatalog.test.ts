@@ -11,6 +11,7 @@ it("ships Priority Inbox and Team Chat Priority Feed in the starter catalog", ()
 it.each([
   ["merge-review-draft-tray", "merge-2"],
   ["mail-unanswered-questions", "mail-2"],
+  ["calendar-conflict-preview", "calendar-2"],
 ] as const)("lists %s as an opt-in setup routed to %s", async (id, app) => {
   const { DISPATCH_STARTER_SETUP_APPS } = await import("@agent-native/shell");
   const mod = STARTER_MODS.find((entry) => entry.id === id);
