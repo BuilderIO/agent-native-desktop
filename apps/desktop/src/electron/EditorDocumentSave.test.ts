@@ -28,6 +28,9 @@ function editor(id: string) {
     parent,
     crypto,
     Blob,
+    Event,
+    setTimeout,
+    clearTimeout,
     performance: { now: () => now },
     URL: { createObjectURL: () => "blob:" + clicked.length, revokeObjectURL },
     document: {
@@ -44,6 +47,8 @@ function editor(id: string) {
   const api = (
     win as EventTarget & {
       agentNative: {
+        comment: (name: string, doc: string, thread: string, text: string) => void;
+        response: (doc: string, thread: string) => string;
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
         selected: (raw: string) => void;
@@ -80,7 +85,14 @@ function editor(id: string) {
             ...fields,
           },
         });
-      return { select, send, postMessage, request, api };
+      return {
+        select,
+        send,
+        postMessage,
+        request,
+        api,
+        receive: (data: unknown) => port.onmessage({ data }),
+      };
     },
     begin: () => api.saveDocument("same-name", new Uint8Array([42])),
     result: api.saveResult,
@@ -177,3 +189,43 @@ it("reports PhotoCraft start and document changes without selecting a layer", ()
     expect(guest.postMessage).toHaveBeenLastCalledWith(snapshot, []);
   }
 });
+
+it.each(editors)(
+  "%s forwards only the addressed comment and writes the answer to its original thread",
+  async (id) => {
+    const { receive, api, postMessage, request, select } = editor(id).connect();
+    receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+    const token = select("7");
+    const thread = id === "figcraft" ? "1" : "layer-2";
+    postMessage.mockClear();
+    api.comment("", "7", thread, "private note");
+    expect(postMessage).not.toHaveBeenCalled();
+    const text = "@Local Suggest a color";
+    api.comment("Local", "7", thread, text);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    const message = postMessage.mock.calls[0]![0];
+    expect(message.mention.prompt).toContain(text);
+    expect(message.mention.prompt).not.toContain("private note");
+    expect(message.mention.prompt).not.toContain(token!);
+    expect(message.mention.prompt).not.toContain("editTool");
+    receive({ type: "result", id: message.id, ok: true });
+    select("8");
+    request
+      .mockResolvedValueOnce({ comments: [{ id: 1, text, replies: [] }] })
+      .mockResolvedValueOnce({});
+    const reply = { type: "reply", deliveryId: message.mention.deliveryId, text: "Try violet." };
+    receive(reply);
+    receive(reply);
+    if (id === "figcraft") {
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      expect(request).toHaveBeenLastCalledWith("engine.execute", {
+        document: 7,
+        command: "comment.reply",
+        params: { id: 1, author: "Local (assistant)", text: reply.text },
+      });
+    } else {
+      expect(api.response("7", thread)).toContain(reply.text);
+      expect(api.response("8", thread)).not.toContain(reply.text);
+    }
+  },
+);

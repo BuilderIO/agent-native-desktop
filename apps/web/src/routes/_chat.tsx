@@ -38,6 +38,9 @@ import * as Effect from "effect/Effect";
 import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import { useAtomValue } from "@effect/atom-react";
+import { primaryServerProvidersAtom } from "~/state/server";
+import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
@@ -109,6 +112,7 @@ function useAppAssistantMentions(
   editors: boolean,
 ) {
   const navigate = useNavigate();
+  const providers = useAtomValue(primaryServerProvidersAtom);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = (enabled || editors) && isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
@@ -116,7 +120,14 @@ function useAppAssistantMentions(
     async (
       appId: string,
       appKey: string,
-      { handle, source, deliveryId, prompt, response }: WorkspaceAppAssistantMention,
+      {
+        handle,
+        source,
+        deliveryId,
+        prompt,
+        response,
+        editorProvider,
+      }: WorkspaceAppAssistantMention,
     ) => {
       if (!activeEnvironmentId || readPrimaryEnvironmentId() !== activeEnvironmentId) return false;
       const { threadId } = await runPrimaryHttp(
@@ -129,6 +140,7 @@ function useAppAssistantMentions(
                 handle,
                 source,
                 deliveryId,
+                ...(editorProvider ? { editorProvider } : {}),
                 sender: "Desktop",
                 senderIsOwner: true,
                 text: prompt.slice(0, 8_000),
@@ -172,10 +184,11 @@ function useAppAssistantMentions(
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
+      editorRecipients: editors ? editorRecipients(providers, state.bots) : [],
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state, enabled, editors, defaultEnabled]);
+  }, [activeEnvironmentId, state, enabled, editors, defaultEnabled, providers]);
 }
 
 function ChatRouteLayout() {
