@@ -7,14 +7,25 @@ import corners from "./icons/mods/corners.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
 import before from "./previews/compact-before.jpg";
 import after from "./previews/compact-after.jpg";
+import { descriptionFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { Button } from "../ui/button";
 import { ModIcon, ModListing } from "./ModListing";
 import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
-type Artwork = "rows" | "titles" | "stay" | "corners" | "scrollbar" | "custom";
+type Artwork =
+  | "sidebar"
+  | "inbox"
+  | "rows"
+  | "titles"
+  | "stay"
+  | "corners"
+  | "scrollbar"
+  | "custom";
 const visuals = new Map<string, Artwork>([
+  ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
+  ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
   ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
   ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
@@ -23,8 +34,8 @@ const visuals = new Map<string, Artwork>([
 ]);
 
 export function modArtwork(mod: SourceMod) {
-  // All illustrated patches are under 4 KiB. Avoid hashing large imports while browsing.
-  if (mod.patch.length > 4096) return "custom";
+  // All illustrated patches are under 16 KiB. Avoid hashing large imports while browsing.
+  if (mod.patch.length > 16384) return "custom";
   return (
     visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
   );
@@ -52,7 +63,7 @@ export function T3ModArtwork({ kind }: { kind: Artwork }) {
       />
     );
   if (kind === "stay") return <ModIcon id="stay" />;
-  if (kind === "custom") {
+  if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
     return (
       <span
         aria-hidden
@@ -137,7 +148,7 @@ export function T3ModCard({
       ? gt("Fit each thread on one line.")
       : kind === "titles"
         ? gt("Tell matching threads apart by project.")
-        : mod.instructions;
+        : (descriptionFor(kind) ?? mod.instructions);
   return (
     <ModListing
       name={mod.name}
