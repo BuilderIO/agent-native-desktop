@@ -343,7 +343,9 @@ function SourceList({
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-muted-foreground">{app.name}</p>
                 <h3 className="text-sm font-semibold">{name}</h3>
-                <p className="mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
+                <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">
+                  {summary}
+                </p>
               </div>
               {item ? (
                 <ReviewedAction item={item} controller={reviewed} />

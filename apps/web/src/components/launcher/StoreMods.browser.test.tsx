@@ -6,7 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { StoreMods } from "./StoreMods";
-import { acquire, editors, removeEditor } from "./library";
+import { acquire, closeEditor, editors, removeEditor } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => {
@@ -213,7 +213,9 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
 it("places installed apps before other downloads without starting setup", async () => {
   const app = editors.find((item) => item.id === "squoosh")!;
   const { web: _web, ...hosted } = app;
-  await acquire({ ...hosted, url: "about:blank" }, "get");
+  source.mockResolvedValueOnce({});
+  await acquire({ ...hosted, url: "about:blank" }, "open");
+  closeEditor(app.id);
   try {
     source.mockClear();
     source.mockResolvedValueOnce({

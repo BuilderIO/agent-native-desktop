@@ -210,6 +210,23 @@ const descriptions: Readonly<Record<string, string>> = {
     "Make the scrollbars in T3 ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
   ),
 };
+// One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
+const summaries: Readonly<Record<string, string>> = {
+  "simple-sidebar": msg("Keep pinned chats in place and spot replies at a glance."),
+  "browser-element-picker": msg("Point to a page element to show your agent what to change."),
+  "agent-inbox": msg("See chats waiting on you."),
+  inbox: msg("Answer or review chats waiting on you beside Settings."),
+  sidebar: msg("See chats waiting on you below Search."),
+  rows: msg("Fit each thread on one line."),
+  titles: msg("Tell matching threads apart by project."),
+  stay: msg("Keep working threads in the main sidebar list."),
+  corners: msg("Give buttons and inputs tighter corners."),
+  scrollbar: msg("Make scrollbars ten pixels wide."),
+};
+export function summaryFor(id: string) {
+  const value = summaries[id];
+  return typeof value === "string" ? m(value) : undefined;
+}
 export function descriptionFor(id: string) {
   const value = descriptions[id];
   return typeof value === "string" ? m(value) : undefined;

@@ -92,8 +92,58 @@ it("does not pull the user back after leaving a download or launch a website on 
   expect(library.activeEditor()).toBeNull();
   await library.acquire(hosted, "get");
   expect(library.activeEditor()).toBeNull();
+  expect(saved().installed.excalidraw).toBeUndefined();
   expect(ensure).toHaveBeenCalledOnce();
 });
+
+it("never installs a bookmark: Get is a no-op without a package, native app or source checkout", async () => {
+  const { ensure, saved } = setup();
+  const source = vi.fn(async () => ({ version: "web" }));
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  const byId = (id: string) => library.editors.find((app) => app.id === id)!;
+  for (const id of ["drawdb", "worldmonitor", "super-productivity", "markmap", "fontcraft"]) {
+    expect(library.canGet(byId(id))).toBe(false);
+    await library.acquire(byId(id), "get");
+  }
+  for (const id of ["excalidraw", "squoosh", "figcraft", "t3", "blender", "hyperframes"]) {
+    expect(library.canGet(byId(id))).toBe(true);
+  }
+  expect(source).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+  expect(saved().installed ?? {}).toEqual({});
+});
+
+it.each(["excalidraw", "squoosh"])(
+  "gets %s by preparing its editable source and opens it only once prepared",
+  async (id) => {
+    const { saved } = setup();
+    const replies: Array<Record<string, unknown>> = [
+      { setupIssue: "cancelled" },
+      { setupIssue: "failed" },
+      {},
+      { workspace: "/workspace/" + id },
+    ];
+    const source = vi.fn(async ({ action }: { action: string }) =>
+      action === "editorPrepare"
+        ? replies.shift()!
+        : { prepared: true, version: "1.0.0", saved: false },
+    );
+    vi.stubGlobal("launcherPackages", { source });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await library.acquire(app, "get");
+      expect(library.activeEditor()).toBeNull();
+      expect(saved().installed?.[id]).toBeUndefined();
+    }
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
+    await library.acquire(app, "get");
+    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id });
+    expect(library.activeEditor()).toBe(id);
+    expect(saved().installed[id].mods).toEqual([]);
+  },
+);
 
 it("keeps open documents on one release until close, including manual checks and mod installs", async () => {
   const { ensure, remove, saved } = setup();

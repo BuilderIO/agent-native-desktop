@@ -141,6 +141,19 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+// Get must put something on this device: a package, a native or guest app, or a managed
+// source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
+export function canGet(app: ArtcraftApp) {
+  if (localPackage(app)) return true;
+  if (
+    app.id === t3App.id ||
+    app.id === blenderApp.id ||
+    app.id === studioApp.id ||
+    app.id === plannotator.id
+  )
+    return hasT3;
+  return canOpenSourceEdition(app);
+}
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
 export type LocalApp = ArtcraftApp & {
@@ -452,7 +465,7 @@ export async function acquire(
   modId?: string,
   retryStartup = false,
 ) {
-  if (session.busy || !canLaunch(app)) return;
+  if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current) {
@@ -478,8 +491,18 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const sourceEditable = canOpenSourceEdition(app);
+    if (action === "get" && sourceEditable) {
+      const prepared = await source({ action: "editorPrepare", id: app.id });
+      // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
+      if (prepared.setupIssue === "cancelled") {
+        patch({ busy: null });
+        return;
+      }
+      if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
+    }
     const managedSourceEdition =
-      action === "open" && canOpenSourceEdition(app)
+      action !== "check" && sourceEditable
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     const result = guest
@@ -517,7 +540,8 @@ export async function acquire(
       await source({ action: "close", id: app.id });
       return;
     }
-    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app) || appTab);
+    const openAfterGet =
+      action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
       recordLaunch(app.id);
       patch({

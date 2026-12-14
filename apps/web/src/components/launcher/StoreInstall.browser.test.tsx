@@ -7,7 +7,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor, editors, removeEditor } from "./library";
+import { acquire, activeEditor, closeEditor, editors, removeEditor } from "./library";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -139,11 +139,18 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("labels Excalidraw by its live edition and stays neutral until launch", async () => {
+it("gets Excalidraw by preparing its source, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
   remove.mockClear();
   source.mockClear();
+  source.mockImplementation(async ({ action }) =>
+    action === "editorPrepare"
+      ? { workspace: "/workspace/excalidraw" }
+      : action === "editorStatus"
+        ? { prepared: true, version: "0.18.1", saved: false }
+        : { apps: [] },
+  );
   try {
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
@@ -159,7 +166,6 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
       "photocraft",
       "hyperframes",
       "figcraft",
-      "orca",
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
     expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
@@ -168,22 +174,13 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
       "Mods in Preview",
       "Preview",
       "Mods in Preview",
-      "Website only",
     ]);
     await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
-    await page.getByRole("button", { name: /Orca View app/ }).click();
-    await expect
-      .element(screen.getByText(/Installation and mods aren’t available here/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Open website" }))
-      .toHaveAttribute("href", "https://orca.dev/download");
-    await expect.element(page.getByRole("button", { name: "Get Orca" })).not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Back" }).click();
-    const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
-    const website = screen.getByRole("button", { name: "Open Excalidraw website" });
-    expect(open.element().textContent?.trim()).toBe("Open");
-    await expect.element(open).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
+    const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
+    await expect.element(get.first()).toBeVisible();
+    expect(get.first().element().textContent?.trim()).toBe("Get");
     await screen.getByRole("button", { name: /Excalidraw Drawing/ }).click();
     await expect
       .element(page.getByRole("link", { name: "Project website" }))
@@ -204,7 +201,7 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
     await expect.element(screen.getByText("Website or local app")).toBeVisible();
     const hosted = screen.getByText("Hosted app", { exact: true });
     await expect.element(hosted).not.toBeInTheDocument();
-    await expect.element(open).toBeVisible();
+    await expect.element(get).toBeVisible();
     await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
@@ -215,9 +212,12 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
       .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
-    await open.click();
+    await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    await expect.element(website).toHaveTextContent("Open website");
+    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id: app.id });
+    const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
+    await expect.element(open).toHaveTextContent("Open");
+    await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
     await expect.element(hosted).toBeVisible();
     await act(() => closeEditor(app.id));
 
@@ -235,7 +235,6 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
     await open.click();
     await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
     await expect.element(open).toBeVisible();
-    await expect.element(website).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
@@ -256,7 +255,8 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
           request.action === "localList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          (request.action === "editorStatus" && request.id === "excalidraw"),
+          ((request.action === "editorStatus" || request.action === "editorPrepare") &&
+            request.id === "excalidraw"),
       ),
     ).toBe(true);
   } finally {
@@ -269,8 +269,6 @@ it("labels Excalidraw by its live edition and stays neutral until launch", async
 it.each([
   { id: "hyperframes", button: "Get HyperFrames", version: "0.10.42" },
   { id: "plannotator", button: "Get Plannotator", version: "0.29.29" },
-  { id: "drawdb", button: "Open drawDB website", version: "web" },
-  { id: "worldmonitor", button: "Open World Monitor website", version: "web" },
 ])("retries a failed $id launch from the Store", async ({ id, button, version }) => {
   const app = editors.find((editor) => editor.id === id)!;
   let attempts = 0;
@@ -303,10 +301,102 @@ it.each([
   }
 });
 
-it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
-  "shows the upstream website and source for %s without offering a package",
+it("keeps websites and source-only projects out of the Store", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  for (const id of [
+    "super-productivity",
+    "pixelorama",
+    "readest",
+    "marimo",
+    "markmap",
+    "drawdb",
+    "worldmonitor",
+    "fontcraft",
+    "orca",
+  ]) {
+    const name = editors.find((entry) => entry.id === id)?.name ?? "Orca";
+    await expect
+      .element(screen.getByRole("button", { name: new RegExp("^" + name + " ") }))
+      .not.toBeInTheDocument();
+  }
+  await expect.element(screen.getByText("More open-source projects")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
+});
+
+it.each(["super-productivity", "pixelorama", "readest", "marimo"])(
+  "keeps a saved %s out of Store browsing but openable from search with its project links",
   async (id) => {
     const app = editors.find((entry) => entry.id === id)!;
+    await acquire(app, "open");
+    closeEditor(app.id);
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <LauncherHome
+              entries={[]}
+              initialPage="store"
+              onOpenApp={vi.fn()}
+              onOpenMods={vi.fn()}
+            />
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      const row = screen.getByRole("button", {
+        name: new RegExp("^" + app.name + " " + app.category),
+      });
+      await expect.element(row).not.toBeInTheDocument();
+      await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
+      await expect
+        .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }))
+        .not.toBeInTheDocument();
+      await row.first().click();
+      await expect
+        .element(screen.getByRole("heading", { name: "About " + app.name }))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Open " + app.name, exact: true }))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("link", { name: "GitHub repository" }))
+        .toHaveAttribute("href", app.source);
+      await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText(/You can’t edit its source here/)).toBeVisible();
+      await expect.element(screen.getByText(/prompt edits/)).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByText("Editable source", { exact: true }))
+        .not.toBeInTheDocument();
+      await screen.getByRole("button", { name: "Open " + app.name, exact: true }).click();
+      await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    } finally {
+      closeEditor(app.id);
+      await removeEditor(app);
+    }
+  },
+);
+
+it.each([
+  { id: "excalidraw", reply: { setupIssue: "cancelled" }, error: null },
+  {
+    id: "squoosh",
+    reply: { setupIssue: "failed" },
+    error: "Could not set up this app. Try again.",
+  },
+])("leaves $id uninstalled when its setup returns $reply", async ({ id, reply, error }) => {
+  const app = editors.find((entry) => entry.id === id)!;
+  source.mockImplementation(async ({ action }) =>
+    action === "editorPrepare" ? reply : { apps: [] },
+  );
+  try {
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
@@ -316,24 +406,20 @@ it.each(["super-productivity", "pixelorama", "readest", "marimo", "drawdb"])(
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
     await screen
-      .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
+      .getByRole("button", { name: "Get " + app.name, exact: true })
       .first()
       .click();
-    await expect.element(screen.getByRole("heading", { name: "About " + app.name })).toBeVisible();
+    if (error) await expect.element(screen.getByText(error)).toBeVisible();
+    await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id }));
     await expect
-      .element(screen.getByRole("button", { name: "Open " + app.name + " website" }))
+      .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
       .toBeVisible();
-    await expect
-      .element(screen.getByRole("link", { name: "GitHub repository" }))
-      .toHaveAttribute("href", app.source);
-    await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText(/You can’t edit its source here/)).toBeVisible();
-    await expect.element(screen.getByText(/prompt edits/)).not.toBeInTheDocument();
-    await expect
-      .element(screen.getByText("Editable source", { exact: true }))
-      .not.toBeInTheDocument();
-  },
-);
+    expect(activeEditor()).toBeNull();
+    expect(localStorage.getItem("agent-native:launcher-library:v1") ?? "").not.toContain(`"${id}"`);
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
+});
 
 const renderStore = (initialPage: "home" | "store" | "mods" | "updates") =>
   render(
@@ -402,8 +488,6 @@ it("keeps the limits for each Store listing visible on both tabs", async () => {
     ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods apply to a local copy/],
     ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
     ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
-    ["Apps", /^World Monitor /, /^Website only$/, /You can’t edit its source here/],
-    ["Apps", /^FontCraft /, /^Source only$/, /This app can’t run here/],
   ] as const) {
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
@@ -503,9 +587,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
         3,
       ),
     ).toEqual(["Simple Sidebar", "Browser Element Picker", "Inbox"]);
-    await expect
-      .element(screen.getByText("Answer or review every chat waiting on you from one list."))
-      .toBeVisible();
+    await expect.element(screen.getByText("See chats waiting on you.")).toBeVisible();
     await expect
       .element(screen.getByText("Long installation instructions"))
       .not.toBeInTheDocument();

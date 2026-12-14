@@ -12,7 +12,7 @@ import before from "./previews/compact-before.jpg";
 import after from "./previews/compact-after.jpg";
 import styles from "./launcher-art.module.css";
 import { galleryImages } from "./StoreGallery";
-import { descriptionFor } from "./storeDescriptions";
+import { summaryFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Button } from "../ui/button";
@@ -204,26 +204,6 @@ export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
   return reviewed.items.find((row) => row.id === id);
 }
 
-export function useT3ModSummary(kind: Artwork | null, fallback: string): string {
-  const gt = useGT();
-  switch (kind) {
-    case null:
-      return fallback;
-    case "simple-sidebar":
-      return gt("Keep pinned chats in place and spot replies at a glance.");
-    case "browser-element-picker":
-      return gt("Point to a page element to show your agent what to change.");
-    case "agent-inbox":
-      return gt("Answer or review every chat waiting on you from one list.");
-    case "rows":
-      return gt("Fit each thread on one line.");
-    case "titles":
-      return gt("Tell matching threads apart by project.");
-    default:
-      return descriptionFor(kind) ?? fallback;
-  }
-}
-
 export function T3ModCard({
   mod,
   kind = modArtwork(mod),
@@ -240,7 +220,7 @@ export function T3ModCard({
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
-  const summary = useT3ModSummary(kind, mod.instructions);
+  const summary = summaryFor(kind) ?? mod.intent ?? mod.instructions;
   const item = reviewedT3Item(mod, reviewed);
   const action = useReviewedAction(item, reviewed);
   const select =
@@ -262,7 +242,7 @@ export function T3ModCard({
           <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
             {mod.name}
           </span>
-          <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
+          <span className="line-clamp-1 max-w-sm text-sm leading-snug">{summary}</span>
           <button
             type="button"
             disabled={!!item?.disabledReason}
