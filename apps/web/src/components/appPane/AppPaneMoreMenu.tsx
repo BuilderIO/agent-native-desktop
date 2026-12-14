@@ -10,6 +10,7 @@ import {
 import { IconDots, IconLayoutSidebarLeftCollapse, IconRefresh } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useMailShortcutMenu } from "./useMailShortcutMenu";
 import { CustomAppMenu } from "../customApps/CustomAppMenu";
 
 /**
@@ -28,9 +29,10 @@ export function AppPaneMoreMenu({
   tab?: React.ReactElement;
 }) {
   const gt = useGT();
+  const mailShortcut = useMailShortcutMenu(entry);
   const environmentId = usePrimaryEnvironmentId();
   return (
-    <Menu.Root>
+    <Menu.Root onOpenChange={mailShortcut?.onOpenChange}>
       {tab ? (
         <Menu.Trigger render={tab} />
       ) : (
@@ -63,6 +65,7 @@ export function AppPaneMoreMenu({
                 {gt("Hide chat")}
               </Menu.Item>
             ) : null}
+            {mailShortcut?.items}
             <CustomAppMenu environmentId={environmentId} entry={entry} />
           </Menu.Popup>
         </Menu.Positioner>
