@@ -1,4 +1,7 @@
-import type { ReviewedChange } from "./ReviewedTransaction.ts";
+import * as Schema from "effect/Schema";
+import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
+
+const isReviewedConflict = Schema.is(ReviewedConflict);
 
 type Operation = ReviewedChange["operation"];
 export type ReviewedItem = ReviewedChange["patches"][number] & {
@@ -8,11 +11,13 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   description: string;
   disabledReason?: string;
   setupGB?: number;
+  drift?: boolean;
 };
 type Task = {
   operation: Operation;
   phase: "waiting" | "preparing" | "building" | "cancelled" | "failed";
   error?: string;
+  conflicts?: string[];
 };
 type Batch = { controller: AbortController; ids: string[]; operation: Operation };
 type Action =
@@ -57,6 +62,7 @@ export function createReviewedInstaller(driver: {
           const task = tasks.get(item.id);
           return {
             ...item,
+            canAdapt: !item.installed && !!(item.drift || task?.conflicts),
             phase: task?.phase ?? (item.installed ? "installed" : "idle"),
             ...(task?.error ? { error: task.error } : {}),
           };
@@ -121,6 +127,9 @@ export function createReviewedInstaller(driver: {
             : {
                 operation,
                 phase: "failed",
+                ...(operation === "install" && isReviewedConflict(error)
+                  ? { conflicts: batch.ids }
+                  : {}),
                 error: error instanceof Error ? error.message : "Installation failed.",
               },
         );
@@ -207,6 +216,14 @@ export function createReviewedInstaller(driver: {
   return {
     handle,
     busy,
+    adaptationIds(id: string) {
+      const row = find(id);
+      if (!row || row.installed || running.has(row.appId)) return;
+      return tasks.get(id)?.conflicts ?? (row.drift ? [id] : undefined);
+    },
+    clearFailure(ids: readonly string[]) {
+      for (const id of ids) if (tasks.get(id)?.phase === "failed") tasks.delete(id);
+    },
     active: (id: string) => running.has(id),
     close() {
       closed = true;

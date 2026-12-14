@@ -365,7 +365,7 @@ it("can browse to later team pages when search has no matches on this page", asy
   expect(mocks.call).toHaveBeenCalledWith({ action: "sync", page: "previous" });
 });
 
-it("shares saved changes for review only after receiving a review location", async () => {
+it("shares saved changes only after the details are reviewed and consent is given", async () => {
   const state = edition();
   state.savedPatch = "saved diff";
   state.patch = "private unsaved edits";
@@ -373,19 +373,26 @@ it("shares saved changes for review only after receiving a review location", asy
   await using screen = await render(<Surface />);
   await button("Share mod").click();
   await expect.element(button("Submit for review")).toBeDisabled();
-  expect(screen.container.querySelector("details")?.open).toBe(false);
+  await expect.element(button("Save mod file")).toBeDisabled();
   await page.getByRole("textbox", { name: "Name" }).fill("Tidy threads");
-  await page.getByRole("textbox", { name: "Description" }).fill("Fit more threads.");
-  await screen.getByText("Advanced").click();
+  await page.getByRole("textbox", { name: "What does this mod do?" }).fill("Fit more threads.");
+  await page.getByRole("textbox", { name: /Your name/ }).fill("Sam");
   await screen.getByText("View code").click();
   await expect.element(screen.getByText("saved diff")).toBeVisible();
   expect(screen.container.textContent).not.toContain(state.patch);
-  await button("Export file").click();
+  await expect.element(screen.getByText(/No secrets or personal details/)).toBeVisible();
+  // Details alone are not consent.
+  await expect.element(button("Save mod file")).toBeDisabled();
+  await screen.getByText(/I reviewed the changes/).click();
+  await button("Save mod file").click();
   const mod = expect.objectContaining({
     name: "Tidy threads",
     instructions: "Fit more threads.",
+    intent: "Fit more threads.",
+    author: "Sam",
     patch: "saved diff",
     base: starter.base,
+    sharedAt: expect.any(String),
   });
   expect(mocks.call).toHaveBeenCalledWith({ action: "export", mod });
   await button("Submit for review").click();
@@ -398,6 +405,52 @@ it("shares saved changes for review only after receiving a review location", asy
   expect(mocks.call).toHaveBeenCalledWith({ action: "submit", mod });
   expect(screen.container.textContent).not.toContain(state.location);
   expect(state.patch).toBe("private unsaved edits");
+});
+
+it("blocks sharing a mod that contains a secret", async () => {
+  const state = edition();
+  state.savedPatch = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "@@ -1,1 +1,1 @@",
+    "+const key = '-----BEGIN PRIVATE KEY-----'",
+  ].join("\n");
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await button("Share mod").click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Tidy threads");
+  await page.getByRole("textbox", { name: "What does this mod do?" }).fill("Fit more threads.");
+  await expect
+    .element(screen.getByText(/contains private data and cannot be shared/))
+    .toBeVisible();
+  await expect.element(page.getByRole("checkbox")).toBeDisabled();
+  await expect.element(button("Save mod file")).toBeDisabled();
+  await expect.element(button("Submit for review")).toBeDisabled();
+  expect(mocks.call.mock.calls.filter(([req]) => req.action === "export")).toHaveLength(0);
+});
+
+it("shows what an imported mod's author wrote and that the team has not reviewed it", async () => {
+  const state = edition();
+  state.item = {
+    ...starter,
+    name: "Imported mod",
+    intent: "Fit more threads.",
+    goal: "Denser thread list",
+    preservedBehaviors: ["Keyboard navigation"],
+    author: "Sam",
+    sharedAt: "2026-12-14T12:00:00.000Z",
+  };
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await screen.getByText("Advanced").click();
+  await button("Import file").click();
+  await expect.element(screen.getByText("Imported mod")).toBeVisible();
+  await expect
+    .element(screen.getByText("Imported from a file. The team has not reviewed it."))
+    .toBeVisible();
+  await expect.element(screen.getByText("Fit more threads.")).toBeVisible();
+  await screen.getByText("Notes for an agent").click();
+  await expect.element(screen.getByText("Keyboard navigation")).toBeVisible();
+  await expect.element(screen.getByText(/Sam/)).toBeVisible();
 });
 
 it("reads installed mods in the store, then recovers from an offline sync", async () => {

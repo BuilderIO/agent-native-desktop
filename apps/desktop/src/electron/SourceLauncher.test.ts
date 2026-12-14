@@ -25,6 +25,8 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  reviewedUndo: vi.fn(async () => undefined),
+  adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
   upgrade: vi.fn(async () => {}),
   rollback: vi.fn(async (_failed?: string): Promise<string | undefined> => undefined),
@@ -562,6 +564,40 @@ it("exposes editor source status for supported editors and rejects unknown edito
   await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
 });
 
+it("carries the author's intent in exported files and never exports an unsaved editor draft", async () => {
+  await using app = await fixture();
+  const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const mod = {
+    ...starter,
+    patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx"),
+    goal: "Make the sidebar calmer for first-time users",
+    preservedBehaviors: ["Keyboard navigation keeps working"],
+    acceptanceChecks: ["The sidebar opens at the same width"],
+  };
+  const file = NodePath.join(app.root, "intent.t3mod.json");
+  desktop.shareDiff.mockResolvedValueOnce(mod.patch);
+  desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+  await app.handle({ action: "export", mod });
+  expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toMatchObject({
+    goal: mod.goal,
+    preservedBehaviors: mod.preservedBehaviors,
+    acceptanceChecks: mod.acceptanceChecks,
+  });
+
+  // A managed editor with no kept edition has nothing to share or export.
+  const editorMod = { ...mod, app: "figcraft", base: "a".repeat(40) };
+  await expect(app.handle({ action: "editorShare", id: "figcraft" })).resolves.toEqual({
+    share: null,
+  });
+  await expect(
+    app.handle({ action: "editorExport", id: "figcraft", mod: editorMod }),
+  ).rejects.toThrow("Open Share mod again");
+  expect(desktop.showSaveDialog).toHaveBeenCalledTimes(1);
+  await expect(app.handle({ action: "editorShare", id: "unknown-app" })).rejects.toThrow(
+    "Source editing is not available",
+  );
+});
+
 it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
@@ -597,4 +633,47 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(desktop.prepare).not.toHaveBeenCalled();
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.preview).not.toHaveBeenCalled();
+});
+
+it("limits drift proposals to exact trusted packages and the workspace returned for this item", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const catalog = await app.handle({ action: "catalog" });
+  if (!("mods" in catalog) || !Array.isArray(catalog.mods)) throw new Error("Missing starters");
+  const first: SourceMod = catalog.mods[0]!;
+  const changed = {
+    ...first,
+    name: "Inbox",
+    patch: first.patch.replaceAll("Sidebar.tsx", "Changed.tsx") + "\n",
+  };
+  desktop.list.mockResolvedValueOnce([changed]);
+  await app.handle({ action: "sync" });
+  desktop.status.mockResolvedValue({ saved: true, updatePending: true });
+  try {
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw new Error("No reviewed catalog");
+    const rows = result.reviewedStatus.items.filter((row) => row.appId === "t3");
+    expect(rows).toHaveLength(catalog.mods.length);
+    expect(rows.every((row) => row.canAdapt)).toBe(true);
+    const id = rows[0]!.id;
+    const workspace = NodePath.join(app.root, "copy");
+    desktop.adapt.mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" });
+    await expect(app.handle({ action: "reviewedAdapt", id: "t3:unknown" }, owner)).rejects.toThrow(
+      "Refresh",
+    );
+    expect(await app.handle({ action: "reviewedAdapt", id }, owner)).toEqual({
+      workspace,
+      prompt: "Adapt",
+    });
+    expect(desktop.adapt.mock.calls[0]![0].mods[0]?.instructions).toBe(rows[0]?.description);
+    await expect(
+      app.handle({ action: "reviewedDiscard", id, workspace: "wrong" }, owner),
+    ).rejects.toThrow("no longer");
+    expect(await app.handle({ action: "reviewedDiscard", id, workspace }, owner)).toEqual({});
+    await expect(app.handle({ action: "reviewedInspect", id, workspace }, owner)).rejects.toThrow(
+      "no longer",
+    );
+  } finally {
+    desktop.status.mockResolvedValue({ saved: false, updatePending: false });
+  }
 });

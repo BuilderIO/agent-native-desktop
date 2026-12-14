@@ -12,6 +12,10 @@ In the Store, choose **Add** on each source patch you want. The first Add prepar
 
 Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
 
+If the source version has changed or patches overlap, choose **Adapt with** on the mod. Confirm the account and model before sharing an editable copy of the app source and the mod details. This uses an available GPT Sol model on ChatGPT or Sonnet on Claude. Your normal chat preferences stay the same.
+
+Open the chat to handle any approvals. When the turn finishes, choose **Review changes**. **Use as draft** copies the reviewed changes into the source workspace. Preview and test the result from the app’s Mods panel before choosing **Keep**. **Discard** deletes the suggestion and leaves your saved edition alone.
+
 ## What travels and per-app limits
 
 | Kind                         | Package, source pipeline, and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

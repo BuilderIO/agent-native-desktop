@@ -5699,6 +5699,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "Версия",
     " ",
@@ -5712,31 +5745,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "Этот пакет содержит исполняемый код. Устанавливайте моды только от тех, кому вы доверяете.",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -6534,10 +6542,19 @@
   "c9cae7bac5f42342": "Загрузить ещё",
   "54f59582f641cbaf": "Issues",
   "01e7836447bcad93": "Issues, назначенные мне",
+  "2a08f3727ccb6843": "Передать редактируемую копию исходного кода приложения и изменения мода в {account} ({model})? Проверьте результат перед применением.",
+  "9affdc236653bdc3": "Откройте раздел «Моды» в приложении для предпросмотра черновика.",
+  "34f742896cfef4a4": "Открыть чат",
+  "86522c53dd8e09d1": "Выполняется…",
+  "2ab497d8088f2b5f": "Изменений в исходном коде нет",
+  "e880959d9520231a": "Проверить изменения",
+  "bf5602410d695db3": "Отменить изменения",
+  "3c4aee910e8e24bf": "Использовать как черновик",
+  "e2d9f696fb066707": "Адаптировать с помощью {account}",
+  "1b9d2b06e8b2c861": "Для адаптации мода подключите ChatGPT с Sol или Claude с Sonnet.",
   "6fbc344621b8f94f": "Все патчи T3",
   "2e204649f3839149": "При добавлении первого мода загрузятся инструменты для локальной сборки {app}. Потребуется {size} ГБ свободного места.",
   "836048b293c122b8": "Модов пока нет.",
-  "0783ca0855fb0939": "Отменить последнее изменение",
   "aae096d94012a83b": "Если приложение {app} уже было открыто, сохраните работу и откройте его снова, чтобы применить изменение.",
   "ec6097a85fea9ef4": "Keep pinned chats in place and spot replies at a glance.",
   "cdd9f82022224753": "Point to a page element to show your agent what to change.",
@@ -6614,6 +6631,16 @@
   "b93d7ed53531e1fb": "Scene",
   "70f1bb1c926eb2e8": "Send to assistant",
   "bbfcc1d161e9b2ad": "Select",
+  "4d223a803de31340": "Последнее сохранённое изменение нельзя отправить отдельно.",
+  "356c616eb49f6dc1": "Could not read the saved mod. Try again.",
+  "2c7f7a36318403e3": "Mod file saved. Send it to someone you trust.",
+  "5469e6b9e0e383a8": "Could not save the mod file. Try again.",
+  "5e1701d2d5cefa60": "Поделиться модом",
+  "f35cc3236d4a7498": "Share your {name} mod",
+  "679cb3ffbc757e09": "Bigger toolbar",
+  "ed9aa5a6543762af": "Only the last change you kept is saved. Unsaved edits and your other data stay on this computer.",
+  "57df643ea0a731c8": "I reviewed the changes and details above. Anyone who gets this file can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "8198d915d6ca2e4f": "Моды {name}",
   "a97f58a54e0c65e4": "Назад к модам",
   "54d4e882d84410ec": "Закрыть моды",
@@ -6634,6 +6661,9 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
+  "1a408d52453a1586": "Reading mod file…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
+  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
   "32651e37a14a4108": "{name} preview is ready",
   "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
@@ -6661,11 +6691,10 @@
   "5f0fa7a465c5a0ec": "Update and replay",
   "30dcd49967de6831": "Для предпросмотра этот код собирается и запускается локально. Собирайте только те изменения, которым доверяете.",
   "114013f1f2f3b59e": "Собрать для предпросмотра",
-  "bf5602410d695db3": "Отменить изменения",
   "d3228297ff606248": "Изменить с агентом",
-  "e880959d9520231a": "Проверить изменения",
   "65ca6ca43f7d2d66": "Сохранить",
   "e5b6aad9736b97d6": "Создать свой мод",
+  "bdab3d76db7a0179": "Import mod file",
   "c594aa9a65d767c2": "Вернуть предыдущую версию",
   "d512751f5bbb4a8b": "Отменить несохранённые изменения стилей?",
   "42c50f7d86cd79f5": "Попросите агента исправить стили или отмените эти изменения.",
@@ -6797,7 +6826,6 @@
   "b38da6b2296af1f3": "Не удалось сохранить эту версию. Ещё раз проверьте изменения в предпросмотре.",
   "6a27f66938ed036a": "Сохраните или отмените изменения перед восстановлением предыдущей версии.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
-  "86522c53dd8e09d1": "Выполняется…",
   "b2488108efef6285": "Несохранённая версия",
   "7934dedb79bbd369": "Обновить предпросмотр",
   "bc714daca44e1826": "Сохранить изменения",
@@ -6823,6 +6851,7 @@
   "422041974cb15f51": "Репозиторий на GitHub",
   "49bff4f2efc63d27": "Фреймворк на GitHub",
   "a553be36e93303cd": "Готово",
+  "0783ca0855fb0939": "Отменить последнее изменение",
   "5c36b448d7a563ea": "Ждут вашего ответа",
   "1f676d506c57f61e": "Ожидающие вкладки",
   "73cb70e99d548703": "Классические инструменты",
@@ -7385,7 +7414,6 @@
   "594d64cc8301f947": "Не удалось настроить T3. Проверьте подключение и свободное место и повторите попытку.",
   "982d3f83381482f2": "Подготовка T3…",
   "4800bd235a7aed37": "Не удалось подготовить T3. Повторите попытку.",
-  "4d223a803de31340": "Последнее сохранённое изменение нельзя отправить отдельно.",
   "afd6bd8f64a95bff": "Не удалось прочитать изменения. Убедитесь, что правки касаются только файлов в apps/web/src.",
   "1de59d1789aa5e24": "Обновление T3…",
   "7b6f73d9dcbbb5cc": "Отменить все несохранённые изменения T3?",
@@ -7401,19 +7429,17 @@
   "f6e608cac6ec89d3": "Предпросмотр мода недоступен. Проверьте изменения или внесите правки вместе с агентом.",
   "cfae93a63222523a": "Не удалось собрать версию для предпросмотра. Проверьте изменения вместе с агентом и повторите попытку.",
   "9c987088b21989f3": "При предпросмотре код запускается на вашем компьютере. Собирайте только те изменения, которым доверяете.",
-  "5e1701d2d5cefa60": "Поделиться модом",
   "7cf8d467ed781249": "Моды T3",
   "1642cd44339db842": "Не удалось загрузить моды для T3. Обновите список.",
   "64473494f17be5b6": "Загрузка модов…",
   "fbbf3e2068ff4770": "Этот мод создан для другой версии T3.",
   "ed38c1c5b6d93e3c": "Адаптировать с агентом",
   "6188b7c3509dbad8": "Компактные строки",
-  "3e345ddbd76391f5": "Что делает ваш мод?",
   "6d5c8a65ab9c14ca": "На проверку команде отправляется только последнее сохранённое изменение. Одобренные моды появятся в Mod Store.",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
   "3d039b1120dda18f": "Отправить на проверку",
-  "2757a250104b4b7e": "Дополнительно",
-  "f26e61b7f6b4d121": "Экспортировать файл",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "Дополнительно",
   "debfcb6951632122": "Открытие мода…",
   "d266af83cdce0e1d": "Импортировать файл",
   "eb826fa440e30d78": "Открытие окна…",

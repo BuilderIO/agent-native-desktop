@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
-import type { ReviewedChange } from "./ReviewedTransaction.ts";
+import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 
 function fixture() {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
@@ -87,4 +87,22 @@ it("cancels one card during a combined build without silently dropping its sibli
   const { items } = (await job.handle("reviewedList")).reviewedStatus;
   expect(items[0]?.phase).toBe("cancelled");
   expect(items[1]?.installed).toBe(true);
+});
+
+it("retains the exact Add group for conflicts without offering adaptation for unrelated failures", async () => {
+  const job = fixture();
+  job.apply.mockRejectedValueOnce(
+    new ReviewedConflict({ message: "collision", cause: new Error("overlap") }),
+  );
+  await job.handle("reviewedInstall", ["t3:b", "t3:a"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items.map((row) => row.canAdapt)).toEqual([true, true, false]);
+  expect(job.adaptationIds("t3:b")).toEqual(["t3:a", "t3:b"]);
+  job.clearFailure(["t3:a", "t3:b"]);
+  expect(job.adaptationIds("t3:b")).toBeUndefined();
+  job.apply.mockRejectedValueOnce(new Error("build failed"));
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.adaptationIds("t3:a")).toBeUndefined();
 });
