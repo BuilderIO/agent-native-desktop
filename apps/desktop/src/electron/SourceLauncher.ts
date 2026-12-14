@@ -229,7 +229,13 @@ export function createSourceLauncher(
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const store = createSourceModStore();
   const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
-  const team = createModCatalog(undefined, NodePath.join(root, "team-catalog"), gitDir);
+  const team = createModCatalog(
+    undefined,
+    NodePath.join(root, "team-catalog"),
+    gitDir,
+    undefined,
+    hostCapabilities,
+  );
   const base = store.list()[0]!.base;
   let reviewed: SourceMod[] | undefined;
   let installing: { item: SourceMod; patch: string } | undefined;

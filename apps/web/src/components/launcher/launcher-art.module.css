@@ -142,6 +142,7 @@
   text-align: start;
   gap: 8px;
   width: 100%;
+  height: 100%;
   padding: 24px 52% 24px 5%;
   border-radius: 16px;
   overflow: hidden;
@@ -151,18 +152,33 @@
   top: 12%;
   inset-inline-end: 6%;
   width: min(42%, 300px);
+  display: grid;
+  gap: 12px;
+}
+.guestScreen svg {
+  display: block;
+  width: 100%;
   border-radius: 12px;
   box-shadow: 0 8px 28px #23369540;
 }
-@container (width < 420px) {
+@container (width < 520px) {
   .guestFeature {
-    padding: 18px 18px 0;
+    padding: 20px;
   }
   .guestScreen {
     position: static;
-    width: 100%;
-    margin: 8px 0 -8px;
+    align-self: center;
+    width: min(100%, 286px);
+    margin-top: auto;
+    padding-top: 8px;
   }
+}
+.guestFeature[data-mod="browser-element-picker"],
+.modShot[data-mod="browser-element-picker"] {
+  background:
+    radial-gradient(ellipse at 5% 10%, #e2fff4, transparent 70%),
+    linear-gradient(120deg, #8fe5cc, #43b9bf);
+  color: #063842;
 }
 .guestFeature[data-mod="simple-sidebar"],
 .modShot[data-mod="simple-sidebar"] {

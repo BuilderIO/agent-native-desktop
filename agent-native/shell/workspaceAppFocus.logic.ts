@@ -48,9 +48,9 @@ export function appFocusBlock(
   options: { readonly composerYields?: boolean } = {},
 ): AppFocusBlock | null {
   const active = deepActiveElement(doc);
+  if (doc.querySelector(OPEN_OVERLAY)) return "overlay";
   if (active?.closest(COMPOSER)) return options.composerYields ? null : "composer";
   if (active?.closest(EDITABLE)) return "typing";
-  if (doc.querySelector(OPEN_OVERLAY)) return "overlay";
   return null;
 }
 
@@ -97,6 +97,7 @@ export interface AppFocusHost {
 const CHROME_CLICK_ARM_MS = 2000;
 
 export interface ChromeClickArm {
+  readonly onArm: (request: () => void) => () => void;
   readonly armed: () => boolean;
   readonly arm: () => void;
   readonly disarm: () => void;
@@ -105,6 +106,7 @@ export interface ChromeClickArm {
 export function createChromeClickArm(
   after: (run: () => void, ms: number) => () => void,
 ): ChromeClickArm {
+  const listeners = new Set<() => void>();
   let armed = false;
   let cancel: (() => void) | null = null;
   const disarm = () => {
@@ -113,11 +115,16 @@ export function createChromeClickArm(
     cancel = null;
   };
   return {
+    onArm: (request) => {
+      listeners.add(request);
+      return () => listeners.delete(request);
+    },
     armed: () => armed,
     arm: () => {
       disarm();
       armed = true;
       cancel = after(disarm, CHROME_CLICK_ARM_MS);
+      for (const request of listeners) request();
     },
     disarm,
   };
@@ -154,7 +161,6 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   const onClick = (event: { target: unknown }) => {
     if (!isShellChromeTarget(event.target as FocusElement | null)) return;
     arm.arm();
-    request();
   };
   const onFocusIn = () => {
     if (deferred) request();
@@ -163,6 +169,7 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   const onVisible = () => {
     if (doc.visibilityState === "visible") request();
   };
+  const stop = arm.onArm(request);
   guest.addEventListener("dom-ready", request);
   win.addEventListener("focus", request);
   doc.addEventListener("click", onClick, true);
@@ -172,6 +179,7 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   doc.addEventListener("keydown", arm.disarm, true);
   request();
   return () => {
+    stop();
     cancel?.();
     doc.removeEventListener("pointerdown", arm.disarm, true);
     doc.removeEventListener("keydown", arm.disarm, true);

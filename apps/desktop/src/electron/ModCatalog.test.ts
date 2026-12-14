@@ -567,6 +567,41 @@ it("lists the public catalog from the reviewed manifest without the rate-limited
   await expect(wrongSize.list()).rejects.toThrow();
 });
 
+it("downloads only supported public mods and isolates the cache on downgrade", async () => {
+  await using tmp = await temp();
+  const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");
+  const capability = "guest-preview-picker-v1";
+  const picker = { ...mod, name: "Browser Element Picker", patch: mod.patch.replace("4px", "3px") };
+  const pickerId = NodeCrypto.createHash("sha256").update(sha).update(picker.patch).digest("hex");
+  const pickerPath = `reviewed/t3/${sha}/${capability}/${pickerId}.t3mod.json`;
+  const entry = { ...fixture(picker).file, path: pickerPath };
+  const { fetch, fetcher } = publicCatalog(
+    { [path]: Buffer.from(JSON.stringify(mod)), [pickerPath]: Buffer.from(JSON.stringify(picker)) },
+    [
+      file,
+      entry,
+      { ...entry, path: pickerPath.replace(capability, "guest-preview-picker-v2") },
+      { ...entry, path: pickerPath.replace(sha, "a".repeat(40)) },
+      { ...entry, path: pickerPath.replace(capability, `${capability}/..`) },
+    ],
+  );
+  vi.stubEnv("AGENT_NATIVE_PRIVATE_MOD_CATALOG", "");
+  try {
+    const client = (capabilities: readonly string[]) =>
+      createModCatalog(undefined, root, undefined, fetch, capabilities);
+    await expect(client([]).list()).resolves.toEqual([mod]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await expect(client([capability]).cached()).resolves.toEqual([mod]);
+    await expect(client([capability]).list()).resolves.toEqual([mod, picker]);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    await expect(client([capability]).cached()).resolves.toEqual([mod, picker]);
+    await expect(client([]).cached()).resolves.toEqual([mod]);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("keeps public and private cached listings apart in both directions, including after a 404", async () => {
   await using tmp = await temp();
   const root = NodePath.join(tmp.path, "launcher-packages", "team-catalog");

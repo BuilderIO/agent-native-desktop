@@ -3,6 +3,8 @@ import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
+import browserPicker from "./icons/mods/browser-element-picker.svg";
+import { guestCrops } from "./StoreModArt";
 import corners from "./icons/mods/corners.svg";
 import simpleSidebar from "./icons/mods/simple-sidebar.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
@@ -18,6 +20,7 @@ import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
 type Artwork =
+  | "browser-element-picker"
   | "simple-sidebar"
   | "sidebar"
   | "inbox"
@@ -28,7 +31,8 @@ type Artwork =
   | "scrollbar"
   | "custom";
 const visuals = new Map<string, Artwork>([
-  ["6f6759fbe642160a242cc5ee21582201f6182c0e87bb6a4f723bcf628406ad9b", "simple-sidebar"],
+  ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
+  ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
@@ -39,14 +43,19 @@ const visuals = new Map<string, Artwork>([
 ]);
 
 export function modArtwork(mod: SourceMod) {
-  // All illustrated patches fit within 32 KiB. Skip hashing large imports while browsing.
-  if (mod.patch.length > 32 * 1024) return "custom";
+  // All illustrated patches fit within 64 KiB. Skip hashing large imports while browsing.
+  if (mod.patch.length > 64 * 1024) return "custom";
   return (
     visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
   );
 }
 
-const priority: readonly Artwork[] = ["simple-sidebar", "inbox", "sidebar"];
+const priority: readonly Artwork[] = [
+  "simple-sidebar",
+  "browser-element-picker",
+  "inbox",
+  "sidebar",
+];
 
 export function orderedT3Mods(mods: readonly SourceMod[]) {
   return mods
@@ -70,10 +79,20 @@ export function T3ModComparison({ name }: { name: string }) {
   );
 }
 
-const icons = { "simple-sidebar": simpleSidebar, corners, scrollbar };
+const icons = {
+  "browser-element-picker": browserPicker,
+  "simple-sidebar": simpleSidebar,
+  corners,
+  scrollbar,
+};
 
 export function T3ModArtwork({ kind }: { kind: Artwork }) {
-  if (kind === "simple-sidebar" || kind === "corners" || kind === "scrollbar") {
+  if (
+    kind === "browser-element-picker" ||
+    kind === "simple-sidebar" ||
+    kind === "corners" ||
+    kind === "scrollbar"
+  ) {
     return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
   }
   if (kind === "stay") return <ModIcon id="stay" />;
@@ -166,8 +185,10 @@ export function T3ModCard({
       : kind === "titles"
         ? gt("Tell matching threads apart by project.")
         : (descriptionFor(kind) ?? mod.instructions);
-  const image = featured && galleryImages(kind)?.[1];
-  if (image) {
+  const images = featured ? galleryImages(kind) : undefined;
+  const image = images?.[1];
+  const crop = guestCrops.get(kind);
+  if (image && crop) {
     return (
       <button
         type="button"
@@ -190,9 +211,16 @@ export function T3ModCard({
           {installed ? <CheckIcon className="size-4" /> : null}
           {installed ? gt("Installed") : gt("Get")}
         </span>
-        <svg aria-hidden viewBox="0 96 256 266" className={styles.guestScreen}>
-          <image href={image} width="1024" height="768" />
-        </svg>
+        <span aria-hidden className={styles.guestScreen}>
+          {kind === "browser-element-picker" && images?.[0] ? (
+            <svg viewBox={crop.before}>
+              <image href={images[0]} width={crop.width} height={crop.height} />
+            </svg>
+          ) : null}
+          <svg viewBox={crop.tile}>
+            <image href={image} width={crop.width} height={crop.height} />
+          </svg>
+        </span>
       </button>
     );
   }

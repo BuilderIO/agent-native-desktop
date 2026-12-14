@@ -63,19 +63,22 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
   }
 });
 
-it("keeps a different patch with the featured name in ordinary results", async () => {
-  source.mockResolvedValueOnce({
-    mods: [{ name: "Simple Sidebar", instructions: "Unrelated edit", patch: "changed source" }],
-  });
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <StoreMods query="simple sidebar" onManage={vi.fn()} />
-    </GTProvider>,
-  );
-  await expect.element(screen.getByRole("button", { name: "Get Simple Sidebar" })).toBeVisible();
-  await expect.element(screen.getByText("Unrelated edit")).toBeVisible();
-  await expect.element(screen.getByText("Featured")).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "View Simple Sidebar" }))
-    .not.toBeInTheDocument();
-});
+it.each(["Simple Sidebar", "Browser Element Picker"])(
+  "keeps unrelated patches called %s in ordinary results",
+  async (name) => {
+    source.mockResolvedValueOnce({
+      mods: [{ name, instructions: "Unrelated edit", patch: "changed source" }],
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StoreMods query={name.toLowerCase()} onManage={vi.fn()} />
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("button", { name: `Get ${name}` })).toBeVisible();
+    await expect.element(screen.getByText("Unrelated edit")).toBeVisible();
+    await expect.element(screen.getByText("Featured")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: `View ${name}` }))
+      .not.toBeInTheDocument();
+  },
+);

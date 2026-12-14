@@ -2651,6 +2651,9 @@ function after(run: () => void, ms: number): () => void {
 
 const chromeClickArm = createChromeClickArm(after);
 
+// A global shortcut selects the app just like a tab click, without a DOM click event.
+export const focusWorkspaceAppFromShortcut = chromeClickArm.arm;
+
 /** Whether an app pane is on screen, so keyboard focus belongs to its webview rather than the shell. */
 export function workspaceAppHoldsKeyboard(): boolean {
   return (

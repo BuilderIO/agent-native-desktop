@@ -12,6 +12,7 @@ export interface AppShortcutOpenDeps {
   /** Releases the launcher editor tab, its side chat and its panel, as a tab click does. */
   readonly releaseEditor: () => void;
   readonly openApp: (entry: ShellAppEntry) => Promise<unknown>;
+  readonly focusApp: () => void;
   readonly closeApp: () => Promise<unknown>;
   readonly selectedAppKey: () => string | null;
   /** A settings or other modal route is covering the app host, so it must be dismissed. */
@@ -42,6 +43,7 @@ export async function handleAppShortcutOpen(
     }
     opened = deps.selectedAppKey() === request.appKey;
     if (opened && deps.modalOpen) await deps.leaveModal();
+    if (entry && opened && deps.selectedAppKey() === request.appKey) deps.focusApp();
   } catch {
     opened = false;
   }
