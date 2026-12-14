@@ -166,7 +166,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     ) {
       void openPhotoCopy(data.file).catch(() => port.postMessage({ type: "importFailed" }, []));
     }
-    if (data?.type === "selection") publishAppSelection(key, id, name, data.item);
+    if (data?.type === "selection") {
+      const doc = app === "photocraft" ? data.documentId : undefined;
+      if (
+        doc === undefined ||
+        doc === null ||
+        (typeof doc === "string" && /^[0-9]{1,20}$/.test(doc))
+      ) {
+        publishAppSelection(key, id, name, data.item, doc);
+      } else {
+        publishAppSelection(key, id, name, null);
+      }
+    }
     if (data?.type === "mention" && Number.isSafeInteger(data.id)) {
       void mention(data.mention)
         .catch(() => false)
