@@ -1,15 +1,8 @@
 import { rememberSourceDraft } from "../launcher/sourceTurn";
 import { activeCraftChat } from "../launcher/library";
-import {
-  appCaptureForSend,
-  captureAppTarget,
-  capturedScreenToAttachment,
-  isCaptureFresh,
-} from "../launcher/appCapture";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
-  currentAppCaptureTarget,
   previousTurnText,
   routeResultFromTransportError,
   shellAppKey,
@@ -50,7 +43,6 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -77,11 +69,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import {
-  createModelSelection,
-  modelSupportsImages,
-  resolveSelectableModel,
-} from "@t3tools/shared/model";
+import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -476,10 +464,6 @@ export function useComposerSend(input: ComposerSendInput) {
       input.launcherChat && source === "composer" && !detachedOverride ? activeCraftChat() : null;
     const sendingSelection =
       source === "composer" && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
-    const boundCapture =
-      source === "composer" && !detachedOverride && !directAnnotation
-        ? appCaptureForSend(routeThreadKey)
-        : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
@@ -924,10 +908,7 @@ export function useComposerSend(input: ComposerSendInput) {
       hasSendableContent,
     } = deriveComposerSendState({
       prompt: promptForSend,
-      imageCount:
-        composerImages.length +
-        composerFiles.length +
-        (boundCapture?.mode === "explicit" && boundCapture.preview ? 1 : 0),
+      imageCount: composerImages.length + composerFiles.length,
       terminalContexts: composerTerminalContexts,
       elementContextCount:
         composerPreviewAnnotations.length +
@@ -1068,138 +1049,6 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
     const routedView = routing?.view ?? null;
-    let composerImagesForSend = composerImages;
-    let screenCaptureContext:
-      | {
-          readonly attached: boolean;
-          readonly appKey?: string | undefined;
-          readonly appId?: string | undefined;
-          readonly appName?: string | undefined;
-          readonly url?: string | undefined;
-          readonly routeKind?: "local" | "hosted" | undefined;
-          readonly omittedReason?: "non-vision-model" | "capture-failed" | undefined;
-        }
-      | undefined;
-    if (boundCapture) {
-      const liveCapabilities = liveAttachmentCapabilities(environmentId, composerFiles);
-      const resolvedModelSlug = resolveSelectableModel(
-        ctxSelectedProvider,
-        ctxSelectedModel,
-        ctxSelectedProviderModels,
-      );
-      const resolvedCatalogModel = resolvedModelSlug
-        ? ctxSelectedProviderModels.find((model) => model.slug === resolvedModelSlug)
-        : undefined;
-      const modelAllowsImages =
-        liveCapabilities.supportsAttachmentUploads &&
-        modelSupportsImages(resolvedCatalogModel?.capabilities);
-      const captureIdentity = {
-        appKey: boundCapture.key,
-        appId: boundCapture.appId,
-        appName: boundCapture.appName,
-        url: boundCapture.url,
-        routeKind: boundCapture.routeKind,
-      };
-      if (!modelAllowsImages) {
-        screenCaptureContext = {
-          ...captureIdentity,
-          attached: false,
-          omittedReason: "non-vision-model",
-        };
-        toastManager.add(
-          stackedThreadToast({
-            type: "warning",
-            title: m(msg("Screenshot not attached")),
-            description: m(
-              msg(
-                "The selected model does not support images. Switch to a vision model to include the {name} screen.",
-              ),
-              { name: boundCapture.appName },
-            ),
-          }),
-        );
-      } else {
-        let capturedScreen =
-          boundCapture.mode === "explicit" && boundCapture.preview && isCaptureFresh(boundCapture)
-            ? boundCapture.preview
-            : null;
-        if (!capturedScreen) {
-          const liveTarget = currentAppCaptureTarget(boundCapture.key);
-          if (liveTarget && isCaptureFresh(boundCapture)) {
-            const captured = await captureAppTarget(liveTarget);
-            if (captured.ok) {
-              capturedScreen = captured.screen;
-            } else {
-              screenCaptureContext = {
-                ...captureIdentity,
-                attached: false,
-                omittedReason: "capture-failed",
-              };
-              toastManager.add(
-                stackedThreadToast({
-                  type: "warning",
-                  title: m(msg("Could not capture {name}"), { name: boundCapture.appName }),
-                  description: captured.message,
-                }),
-              );
-            }
-          } else {
-            screenCaptureContext = {
-              ...captureIdentity,
-              attached: false,
-              omittedReason: "capture-failed",
-            };
-          }
-        }
-        if (capturedScreen && isCaptureFresh(boundCapture)) {
-          const attachment = capturedScreenToAttachment(capturedScreen);
-          const totalAttachments = composerImagesForSend.length + composerFiles.length;
-          if (attachment && totalAttachments < PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-            composerImagesForSend = [...composerImagesForSend, attachment];
-            screenCaptureContext = {
-              ...captureIdentity,
-              attached: true,
-              routeKind: capturedScreen.routeKind,
-            };
-            boundCapture.onConsumed?.();
-          } else if (totalAttachments >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-            screenCaptureContext = {
-              ...captureIdentity,
-              attached: false,
-              omittedReason: "capture-failed",
-            };
-            toastManager.add(
-              stackedThreadToast({
-                type: "warning",
-                title: m(msg("Screenshot not attached")),
-                description: m(
-                  msg("Attachment limit reached. Remove an attachment to include the app screen."),
-                ),
-              }),
-            );
-          }
-        } else if (capturedScreen) {
-          screenCaptureContext = {
-            ...captureIdentity,
-            attached: false,
-            omittedReason: "capture-failed",
-          };
-        }
-      }
-      if (
-        trimmed.length === 0 &&
-        composerImagesForSend.length === 0 &&
-        composerFiles.length === 0 &&
-        sendableComposerTerminalContexts.length === 0 &&
-        composerPreviewAnnotations.length === 0 &&
-        composerReviewComments.length === 0 &&
-        composerThreadContexts.length === 0 &&
-        composerEnvironmentContexts.length === 0 &&
-        composerAppViewContexts.length === 0
-      ) {
-        return;
-      }
-    }
     const appView = await appViewContextForSend(
       promptForSend,
       routedView,
@@ -1210,7 +1059,7 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
-      { selectedItem: sendingSelection, editor, screenCapture: screenCaptureContext ?? null },
+      { selectedItem: sendingSelection, editor },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({
@@ -1225,7 +1074,7 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const sendSnapshot = snapshotComposerSend({
       prompt: promptWithAppView,
-      images: composerImagesForSend,
+      images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
       sendableTerminalContexts: sendableComposerTerminalContexts,
@@ -1255,7 +1104,7 @@ export function useComposerSend(input: ComposerSendInput) {
     } = sendSnapshot;
     const switchesModelWithImageDuringRun =
       phase === "running" &&
-      composerImagesForSend.length > 0 &&
+      composerImages.length > 0 &&
       (activeThread.modelSelection.instanceId !== ctxSelectedModelSelection.instanceId ||
         activeThread.modelSelection.model !== ctxSelectedModelSelection.model);
     const {

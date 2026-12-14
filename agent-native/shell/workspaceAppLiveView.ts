@@ -3,6 +3,7 @@ export interface LivePaneSnapshot {
   readonly url: string;
   readonly title: string;
   readonly selection: string;
+  readonly highlight: string;
   readonly liveState: string;
   readonly tabId?: string;
 }
@@ -48,12 +49,24 @@ function installLivePaneBridge(
     const tabId =
       sessionStorage.getItem("agent-native:browser-tab-id:" + mount) ??
       sessionStorage.getItem("agent-native:browser-tab-id");
-    const state = Object.keys(pushed).length ? JSON.stringify(pushed) : "";
+    const highlight = document.activeElement?.matches('input[type="password"]')
+      ? ""
+      : (window.getSelection()?.toString().slice(0, 2000).trim() ?? "");
+    // Highlighted text travels only through the removable composer chip.
+    const state = Object.keys(pushed).length
+      ? JSON.stringify(pushed, (key, value) =>
+          highlight && key === "selection" ? undefined : value,
+        )
+      : "";
     const next = {
       url: location.href,
       title: document.title.slice(0, 200),
-      selection:
-        typeof pushed.selection === "string" ? pushed.selection.slice(0, 2000) : readSelection(),
+      highlight,
+      selection: highlight
+        ? ""
+        : typeof pushed.selection === "string"
+          ? pushed.selection.slice(0, 2000)
+          : readSelection(),
       liveState: [state, snapshotScreen().screen].filter(Boolean).join("\n").slice(0, 6000),
       ...(tabId && /^[\w.-]{1,128}$/.test(tabId) ? { tabId } : {}),
     };
@@ -203,6 +216,7 @@ export function attachLivePaneView(
           view.url !== current() ||
           typeof view.title !== "string" ||
           typeof view.selection !== "string" ||
+          typeof view.highlight !== "string" ||
           typeof view.liveState !== "string"
         )
           continue;

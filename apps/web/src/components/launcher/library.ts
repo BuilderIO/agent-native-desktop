@@ -279,13 +279,14 @@ export function activeSourceChat(workspace: string) {
     ? session.active
     : null;
 }
+export function visibleChatEditor() {
+  return session.sideChat && session.panel === "chat" ? session.active : null;
+}
 export function activeEditorChat() {
-  return session.sideChat && session.panel === "chat" && !session.styleWorkspace
-    ? session.active
-    : null;
+  return session.styleWorkspace ? null : visibleChatEditor();
 }
 export function activeCraftChat() {
-  const id = session.sideChat && session.panel === "chat" ? session.active : null;
+  const id = visibleChatEditor();
   if (!id) return null;
   if (session.sourceChat)
     return {

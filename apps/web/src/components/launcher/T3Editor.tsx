@@ -142,7 +142,6 @@ export function T3Editor({
       kind: "t3-view",
       routeKind: "local",
       token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
-      autoFallback: false,
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);

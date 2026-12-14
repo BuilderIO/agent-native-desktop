@@ -93,7 +93,6 @@ function AppTab({
       kind: "app-tab",
       routeKind: id === "hyperframes" || id === "plannotator" ? "local" : "hosted",
       token: `${id}:open`,
-      autoFallback: false,
     });
   }, [visible, id, name, feedback, closedReason]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.

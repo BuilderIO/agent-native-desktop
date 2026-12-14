@@ -26,6 +26,13 @@ without a reload.
 The first time the agent uses an app, it connects with the account you are already signed in to
 in that app.
 
+Highlight text in a workspace app or select a layer in PhotoCraft to include it in your next
+message. Use the × on the selection to leave it out. Text selections include up to 2,000 characters.
+
+When the agent needs visual context, it can take a screenshot of the app pane beside the chat.
+Sending a message no longer attaches a screenshot automatically. Other apps and the chat itself
+stay outside the capture.
+
 ## What the agent asks before doing
 
 The agent asks you before an app action that reaches other people or cannot be undone:

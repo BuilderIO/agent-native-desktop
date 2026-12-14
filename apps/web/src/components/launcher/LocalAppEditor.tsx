@@ -203,7 +203,6 @@ export function LocalAppEditor({
       routeKind: "local",
       url: activeUrl,
       token: `${app.id}:${activeUrl}:${revision}`,
-      autoFallback: false,
       getElement: () => frameRef.current,
     });
   }, [visible, app.id, app.name, activeUrl, revision, emptyReason, listing, chatVisible]);
