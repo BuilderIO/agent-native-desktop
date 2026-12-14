@@ -1,19 +1,32 @@
-import { expect, it } from "vite-plus/test";
-import { editorAnswer } from "./editorReply";
-import type { ScopedThreadRef, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { editorAnswer, watchEditorAnswer } from "./editorReply";
+import { Atom } from "effect/reactivity";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import type {
+  OrchestrationV2Run,
+  ScopedThreadRef,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts";
 
+const ref = { threadId: "pin", environmentId: "local" } as ScopedThreadRef;
+function row(item: object, sourceThreadId = "pin") {
+  return {
+    sourceThreadId,
+    item: {
+      threadId: sourceThreadId,
+      parentItemId: null,
+      runId: "a",
+      status: "completed",
+      streaming: false,
+      ...item,
+    },
+  } as OrchestrationV2ProjectedTurnItem;
+}
+const request = row({
+  type: "user_message",
+  messageId: "assistant-discussion-mention:pin:delivery",
+});
 it("only returns the final answer for this document's exact mention", () => {
-  const ref = { threadId: "pin", environmentId: "local" } as ScopedThreadRef;
-  function row(item: object, sourceThreadId = "pin") {
-    return {
-      sourceThreadId,
-      item: { runId: "a", status: "completed", streaming: false, ...item },
-    } as OrchestrationV2ProjectedTurnItem;
-  }
-  const request = row({
-    type: "user_message",
-    messageId: "assistant-discussion-mention:pin:delivery",
-  });
   const answer = { type: "assistant_message", text: "Use the blue frame.", phase: "final_answer" };
   const ignored = [
     row({ ...answer, runId: "b" }),
@@ -26,3 +39,98 @@ it("only returns the final answer for this document's exact mention", () => {
   expect(editorAnswer([request, row(answer)], ref, "other")).toBeNull();
   expect(editorAnswer([request, row(answer), ...ignored], ref, "delivery")).toBe(answer.text);
 });
+
+const messageId = "assistant-discussion-mention:pin:delivery";
+const run = {
+  threadId: "pin",
+  id: "a",
+  userMessageId: messageId,
+  status: "completed",
+} as OrchestrationV2Run;
+const plain = row({ type: "assistant_message", text: " Violet " });
+const rows = [request, plain, row({ type: "checkpoint" })];
+const visible = Atom.make(rows);
+const thread = Atom.make({ projection: { runs: [run] } });
+vi.mock("~/state/threads", () => ({
+  environmentThreadDetails: { visibleTurnItemsAtom: () => visible, threadAtom: () => thread },
+}));
+
+it("requires successful completion of the exact addressed run for an unphased answer", () => {
+  expect(editorAnswer(rows, ref, "delivery", [run])).toBe("Violet");
+  for (const wrong of [
+    { status: "running" },
+    { status: "failed" },
+    { status: "interrupted" },
+    { threadId: "other" },
+    { id: "b" },
+    { userMessageId: "other" },
+  ]) {
+    expect(
+      editorAnswer(rows, ref, "delivery", [{ ...run, ...wrong } as OrchestrationV2Run]),
+    ).toBeNull();
+  }
+  expect(
+    editorAnswer([request, row({ ...plain.item, runId: "b" })], ref, "delivery", [run]),
+  ).toBeNull();
+  expect(
+    editorAnswer([request, row({ ...plain.item }, "other")], ref, "delivery", [run]),
+  ).toBeNull();
+});
+
+it("never falls back to commentary, tool progress, nested or unfinished messages", () => {
+  for (const item of [
+    { phase: "commentary" },
+    { phase: "partial_answer" },
+    { delivery: "async" },
+    { parentItemId: "tool" },
+    { streaming: true },
+    { status: "failed" },
+    { type: "command_execution" },
+    { type: "tool_call" },
+  ]) {
+    expect(
+      editorAnswer([request, plain, row({ ...plain.item, ...item })], ref, "delivery", [run]),
+    ).toBeNull();
+  }
+  expect(
+    editorAnswer(
+      [
+        request,
+        plain,
+        row({ type: "command_execution" }),
+        row({ ...plain.item, text: "Finished" }),
+      ],
+      ref,
+      "delivery",
+      [run],
+    ),
+  ).toBe("Finished");
+});
+
+it.each(["already completed", "run completes last", "answer arrives last", "aborted"])(
+  "handles %s without a second delivery",
+  (order) => {
+    const update = (done: boolean) =>
+      appAtomRegistry.set(thread, {
+        projection: { runs: [{ ...run, status: done ? "completed" : "running" }] },
+      });
+    appAtomRegistry.set(visible, order === "answer arrives last" ? [request] : rows);
+    update(order === "already completed" || order === "answer arrives last");
+    const send = vi.fn();
+    const controller = new AbortController();
+    try {
+      watchEditorAnswer(ref, "delivery", controller.signal, send);
+      if (order !== "already completed") expect(send).not.toHaveBeenCalled();
+      if (order === "aborted") controller.abort();
+      if (order === "answer arrives last") appAtomRegistry.set(visible, rows);
+      else update(true);
+      // A subsequent projection should not deliver twice, even if the answer changes.
+      appAtomRegistry.set(visible, [request, row({ ...plain.item, text: "Later update" })]);
+      update(true);
+      if (order === "aborted") expect(send).not.toHaveBeenCalled();
+      else expect(send).toHaveBeenCalledExactlyOnceWith("Violet");
+    } finally {
+      controller.abort();
+    }
+  },
+);

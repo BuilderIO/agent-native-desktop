@@ -1,4 +1,9 @@
-import type { ScopedThreadRef, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import type {
+  OrchestrationV2Run,
+  ScopedThreadRef,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 
@@ -7,26 +12,57 @@ export function editorAnswer(
   rows: readonly OrchestrationV2ProjectedTurnItem[],
   ref: ScopedThreadRef,
   deliveryId: string,
+  runs: readonly OrchestrationV2Run[] = [],
 ) {
   const messageId = "assistant-discussion-mention:" + ref.threadId + ":" + deliveryId;
   const request = rows.find(
     (row) =>
       row.sourceThreadId === ref.threadId &&
+      row.item.threadId === ref.threadId &&
       row.item.type === "user_message" &&
       row.item.messageId === messageId,
   );
   const run = request?.item.runId;
   if (!run) return null;
-  const reply = rows.findLast(
+  const addressed = (row: OrchestrationV2ProjectedTurnItem) =>
+    row.sourceThreadId === ref.threadId &&
+    row.item.threadId === ref.threadId &&
+    row.item.runId === run;
+  const explicit = rows.findLast(
     (row) =>
-      row.sourceThreadId === ref.threadId &&
-      row.item.runId === run &&
+      addressed(row) &&
       row.item.type === "assistant_message" &&
       row.item.phase === "final_answer" &&
       row.item.status === "completed" &&
-      !row.item.streaming,
-  )?.item;
-  return reply?.type === "assistant_message" ? reply.text.trim().slice(0, 8000) : null;
+      !row.item.streaming &&
+      !row.item.delivery &&
+      !row.item.parentItemId,
+  );
+  if (explicit?.item.type === "assistant_message") return explicit.item.text.trim().slice(0, 8000);
+
+  // Pi can complete an assistant message before it runs a tool. Only accept an
+  // unphased answer at the end of a successfully finished, matching turn.
+  if (
+    !runs.some(
+      (r) =>
+        r.id === run &&
+        r.threadId === ref.threadId &&
+        r.userMessageId === messageId &&
+        r.status === "completed",
+    )
+  )
+    return null;
+  const last = rows.findLast((row) => addressed(row) && row.item.type !== "checkpoint")?.item;
+  if (
+    last?.type !== "assistant_message" ||
+    last.phase !== undefined ||
+    last.delivery ||
+    last.parentItemId ||
+    last.status !== "completed" ||
+    last.streaming
+  )
+    return null;
+  return last.text.trim().slice(0, 8000);
 }
 
 export function watchEditorAnswer(
@@ -36,7 +72,12 @@ export function watchEditorAnswer(
   send: (text: string) => void,
 ) {
   if (signal.aborted) return;
-  const atom = environmentThreadDetails.visibleTurnItemsAtom(ref);
+  // Run completion can arrive without any new visible messages.
+  const rows = environmentThreadDetails.visibleTurnItemsAtom(ref);
+  const thread = environmentThreadDetails.threadAtom(ref);
+  const atom = Atom.make((get) =>
+    editorAnswer(get(rows), ref, deliveryId, get(thread)?.projection.runs),
+  );
   function stop() {
     clearTimeout(timeout);
     unsubscribe();
@@ -46,8 +87,7 @@ export function watchEditorAnswer(
     stop();
     send("No final reply received. Check the assistant conversation.");
   }, 10 * 60_000);
-  function update(rows: readonly OrchestrationV2ProjectedTurnItem[]) {
-    const answer = editorAnswer(rows, ref, deliveryId);
+  function update(answer: string | null) {
     if (answer) {
       stop();
       send(answer);
