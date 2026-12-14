@@ -96,7 +96,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("mixes the six featured apps and opens Excalidraw as a website without claiming a download or mods", async () => {
+it("labels Excalidraw by its live edition and stays neutral until launch", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
   remove.mockClear();
@@ -126,8 +126,10 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
       .toHaveAttribute("href", "https://orca.dev/download");
     await expect.element(page.getByRole("button", { name: "Get Orca" })).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Back" }).click();
+    const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     const website = screen.getByRole("button", { name: "Open Excalidraw website" });
-    await expect.element(website).toHaveTextContent("Open website");
+    expect(open.element().textContent?.trim()).toBe("Open");
+    await expect.element(open).toBeVisible();
     await screen.getByRole("button", { name: /Excalidraw Drawing/ }).click();
     await expect
       .element(page.getByRole("link", { name: "Project website" }))
@@ -144,7 +146,9 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
     }
     expect(features[1]?.textContent).toContain("same board in real time");
     expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
-    await expect.element(screen.getByText("Hosted app", { exact: true })).toBeVisible();
+    const hosted = screen.getByText("Hosted app", { exact: true });
+    await expect.element(hosted).not.toBeInTheDocument();
+    await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Mods", { exact: true })).not.toBeInTheDocument();
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
@@ -155,10 +159,30 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
       .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
-    await website.click();
+    await open.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     await expect.element(website).toHaveTextContent("Open website");
+    await expect.element(hosted).toBeVisible();
     await act(() => closeEditor(app.id));
+
+    // A saved edition can differ from the last version recorded in My Apps.
+    source.mockImplementation(async ({ action }) =>
+      action === "editorStatus"
+        ? {
+            editionUrl: "t3code://excalidraw.artcraft.invalid/",
+            activeVersion: "0.18.1",
+            saved: true,
+          }
+        : { apps: [] },
+    );
+    await expect.element(open).toBeVisible();
+    await open.click();
+    await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
+    await expect.element(open).toBeVisible();
+    await expect.element(website).not.toBeInTheDocument();
+    await act(() => closeEditor(app.id));
+    await expect.element(hosted).not.toBeInTheDocument();
+    await expect.element(open).toBeVisible();
     confirmRemoval.mockResolvedValueOnce(true);
     await screen.getByRole("button", { name: "Remove from My Apps" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
@@ -180,6 +204,7 @@ it("mixes the six featured apps and opens Excalidraw as a website without claimi
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
   }
 });
 
