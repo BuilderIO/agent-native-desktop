@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, InboxIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
@@ -25,6 +25,7 @@ type Artwork =
   | "simple-sidebar"
   | "sidebar"
   | "inbox"
+  | "agent-inbox"
   | "rows"
   | "titles"
   | "stay"
@@ -36,6 +37,7 @@ const visuals = new Map<string, Artwork>([
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
   ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
   ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
@@ -54,6 +56,7 @@ export function modArtwork(mod: SourceMod) {
 const priority: readonly Artwork[] = [
   "simple-sidebar",
   "browser-element-picker",
+  "agent-inbox",
   "inbox",
   "sidebar",
 ];
@@ -97,6 +100,16 @@ export function T3ModArtwork({ kind }: { kind: Artwork }) {
     return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
   }
   if (kind === "stay") return <ModIcon id="stay" />;
+  if (kind === "agent-inbox") {
+    return (
+      <span
+        aria-hidden
+        className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-warning to-destructive text-background shadow-xs"
+      >
+        <InboxIcon className="size-6" />
+      </span>
+    );
+  }
   if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
     return (
       <span
@@ -185,11 +198,13 @@ export function T3ModCard({
       ? gt("Keep pinned chats in place and spot replies at a glance.")
       : kind === "browser-element-picker"
         ? gt("Point to a page element to show your agent what to change.")
-        : kind === "rows"
-          ? gt("Fit each thread on one line.")
-          : kind === "titles"
-            ? gt("Tell matching threads apart by project.")
-            : (descriptionFor(kind) ?? mod.instructions);
+        : kind === "agent-inbox"
+          ? gt("Answer or review every chat waiting on you from one list.")
+          : kind === "rows"
+            ? gt("Fit each thread on one line.")
+            : kind === "titles"
+              ? gt("Tell matching threads apart by project.")
+              : (descriptionFor(kind) ?? mod.instructions);
   const images = featured ? galleryImages(kind) : undefined;
   const image = images?.[1];
   const crop = guestCrops.get(kind);
