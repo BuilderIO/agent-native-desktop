@@ -1420,7 +1420,50 @@ export const DesktopHostedWorkspace = Schema.Struct({
 });
 export type DesktopHostedWorkspace = typeof DesktopHostedWorkspace.Type;
 
+export type DesktopAppViewCaptureKind =
+  | "editor-frame"
+  | "app-tab"
+  | "t3-view"
+  | "workspace-webview";
+
+export type DesktopAppViewCaptureErrorCode =
+  | "unsupported"
+  | "unavailable"
+  | "minimized"
+  | "hidden"
+  | "invalid-rect"
+  | "empty"
+  | "oversized"
+  | "failed";
+
+export interface DesktopAppViewCaptureRequest {
+  readonly kind: DesktopAppViewCaptureKind;
+  readonly id?: string | undefined;
+  readonly rect?:
+    | { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+    | null
+    | undefined;
+  readonly guestWebContentsId?: number | undefined;
+}
+
+export type DesktopAppViewCaptureReply =
+  | {
+      readonly ok: true;
+      readonly dataUrl: string;
+      readonly mimeType: "image/png";
+      readonly width: number;
+      readonly height: number;
+      readonly byteLength: number;
+      readonly capturedAt: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: DesktopAppViewCaptureErrorCode;
+      readonly message: string;
+    };
+
 export interface DesktopBridge {
+  captureAppView?: (request: DesktopAppViewCaptureRequest) => Promise<DesktopAppViewCaptureReply>;
   smokeAppUrlOverrides?: Readonly<Record<string, string>>;
   hostedWorkspaces?: {
     probe: (origin: string) => Promise<unknown>;

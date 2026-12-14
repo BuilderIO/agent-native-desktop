@@ -403,3 +403,68 @@ layer("CommandPolicyV2", (it) => {
       }),
   );
 });
+
+it("queues image sends that switch models mid-turn instead of steering pixels to the running model", () => {
+  const piInstanceId = ProviderInstanceId.make("pi-default");
+  const projection = dispatchProjection(baseCapabilities);
+  const projectionWithModel = {
+    ...projection,
+    runs: projection.runs.map((run) => ({
+      ...run,
+      providerInstanceId: piInstanceId,
+      modelSelection: {
+        instanceId: piInstanceId,
+        model: "fixture/text-only-model",
+      },
+    })),
+  } as unknown as OrchestrationV2ThreadProjection;
+  const imageAttachments = [
+    {
+      type: "image" as const,
+      id: "screen-1",
+      name: "calendar-screen.png",
+      mimeType: "image/png",
+      sizeBytes: 128,
+    },
+  ];
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatch(projectionWithModel, {
+      dispatchMode: { type: "start_immediately" },
+      deliveryIntent: "auto",
+      text: "Inspect this screenshot",
+      attachments: imageAttachments,
+      modelSelection: {
+        instanceId: piInstanceId,
+        model: "fixture/vision-model",
+      },
+    }),
+    { type: "queue_after_active" },
+  );
+  // Same-model image steers and text-only model switches still follow normal steering.
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatch(projectionWithModel, {
+      dispatchMode: { type: "start_immediately" },
+      deliveryIntent: "auto",
+      text: "Follow up on same model",
+      attachments: imageAttachments,
+      modelSelection: {
+        instanceId: piInstanceId,
+        model: "fixture/text-only-model",
+      },
+    }),
+    { type: "steer_active", targetRunId: activeRunId },
+  );
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatch(projectionWithModel, {
+      dispatchMode: { type: "start_immediately" },
+      deliveryIntent: "auto",
+      text: "Text-only follow up",
+      attachments: [],
+      modelSelection: {
+        instanceId: piInstanceId,
+        model: "fixture/vision-model",
+      },
+    }),
+    { type: "steer_active", targetRunId: activeRunId },
+  );
+});

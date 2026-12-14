@@ -31,6 +31,7 @@ interface TabSession {
   ready: Promise<{ version: string }>;
   tab?: ReturnType<typeof createLocalTab>;
   server?: LocalServer;
+  hidden?: boolean;
 }
 
 export function createAppTab(app: TabApp) {
@@ -87,8 +88,10 @@ export function createAppTab(app: TabApp) {
           response.statusCode === 200 &&
           url.origin === server.origin &&
           (url.pathname === "/api/feedback" || url.pathname === "/api/exit")
-        )
+        ) {
+          session.hidden = true;
           tab.view.setVisible(false);
+        }
         resume({});
       });
     }
@@ -139,6 +142,13 @@ export function createAppTab(app: TabApp) {
       const window = rect && !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
       if (window) current.tab?.place(window, rect);
       else current.tab?.detach();
+    },
+    capture(owner: Electron.WebContents): Electron.WebContents | undefined {
+      if (!current || current.owner !== owner || current.hidden) return undefined;
+      const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
+      if (!window || !current.tab?.isVisible(window)) return undefined;
+      const contents = current.tab.view.webContents;
+      return contents.isDestroyed() ? undefined : contents;
     },
     close,
     remove() {

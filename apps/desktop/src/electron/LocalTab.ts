@@ -148,6 +148,12 @@ function isolatedView(
     view,
     detach,
     focused: () => attached?.isFocused(),
+    isVisible(window?: Electron.BrowserWindow) {
+      if (contents.isDestroyed() || !attached || attached.isDestroyed()) return false;
+      if (window && attached !== window) return false;
+      const bounds = view.getBounds();
+      return bounds.width > 0 && bounds.height > 0;
+    },
     place(window: Electron.BrowserWindow, slot: Electron.Rectangle | null) {
       if (contents.isDestroyed() || window.isDestroyed()) return detach();
       const rect = slot

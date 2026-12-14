@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
+import { registerAppCaptureTarget } from "@agent-native/shell";
+import { lazy, Suspense, useLayoutEffect, useState, useEffect, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -52,9 +53,11 @@ function ReviewResult({ text }: { text: string }) {
 
 function AppTab({
   id,
+  name,
   visible,
 }: {
   id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb";
+  name: string;
   visible: boolean;
 }) {
   const [feedback, setFeedback] = useState<string>();
@@ -68,6 +71,30 @@ function AppTab({
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
+  const closedReason = gt("{name} has already closed.", { name });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expose explicit-only capture target for active WebContentsView app tabs.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (feedback !== undefined) {
+      return registerAppCaptureTarget({
+        key: "editor:" + id,
+        appId: id,
+        appName: name,
+        kind: "unsupported",
+        token: `${id}:closed`,
+        unsupportedReason: closedReason,
+      });
+    }
+    return registerAppCaptureTarget({
+      key: "editor:" + id,
+      appId: id,
+      appName: name,
+      kind: "app-tab",
+      routeKind: id === "hyperframes" || id === "plannotator" ? "local" : "hosted",
+      token: `${id}:open`,
+      autoFallback: false,
+    });
+  }, [visible, id, name, feedback, closedReason]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
@@ -224,14 +251,16 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <LocalAppEditor
                     app={app}
                     url={url}
+                    visible={show && active === app.id}
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface />
+                  <BlenderSurface visible={show && active === app.id} />
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}
                     id={app.id}
+                    name={app.name}
                     visible={show && active === app.id}
                   />
                 ) : app.id === "t3" ? (
