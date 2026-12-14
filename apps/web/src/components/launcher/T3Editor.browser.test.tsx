@@ -2,7 +2,15 @@ import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
-import { setEditor, toggleDrawer, useLibrary } from "./library";
+import {
+  acquire,
+  closeEditor,
+  noteModChanges,
+  setEditor,
+  t3App,
+  toggleDrawer,
+  useLibrary,
+} from "./library";
 import { SourceMods } from "./StoreMods";
 import { T3Editor } from "./T3Editor";
 import type { SourceMod } from "./sourceClient";
@@ -542,4 +550,26 @@ it("drafts Needs You in the managed guest without installing an existing mod", a
   );
   expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe("Needs You · T3");
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+it("shows pending Store changes in the open guest drawer without closing the guest", async () => {
+  vi.clearAllMocks();
+  edition();
+  await acquire(t3App, "open");
+  try {
+    await using screen = await render(<Surface />);
+    const notice = screen.getByText(/Save your work, then close and reopen T3/);
+    await expect.element(notice).not.toBeInTheDocument();
+    const inbox = { appId: t3App.id, id: "t3:inbox" };
+    const sidebar = { appId: t3App.id, id: "t3:sidebar" };
+    await act(() => noteModChanges([inbox, sidebar]));
+    await expect.element(notice).toBeVisible();
+    await act(() => noteModChanges([inbox]));
+    await expect.element(notice).toBeVisible();
+    await act(() => noteModChanges([sidebar]));
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
+  } finally {
+    closeEditor(t3App.id);
+  }
 });
