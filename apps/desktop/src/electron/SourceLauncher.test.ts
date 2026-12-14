@@ -721,3 +721,91 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
     desktop.status.mockResolvedValue({ saved: false, updatePending: false });
   }
 });
+
+it("installs only the current team revision through the private review path and never marks it reviewed", async () => {
+  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
+  const { createSourceModStore } = await import("./SourceModStore.ts");
+  const starter = createSourceModStore().list()[0]!;
+  const pkg = (patch: string) => ({
+    version: 1 as const,
+    app: "t3" as const,
+    base: starter.base,
+    name: "Team sidebar",
+    instructions: "Shared by a teammate.",
+    patch,
+  });
+  const v1 = pkg(starter.patch);
+  const v2 = pkg(starter.patch.replaceAll("Sidebar.tsx", "TeamSidebar.tsx"));
+  const dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "team-install-"));
+  const services = (email: string) =>
+    createDirectoryTeamService({ root: dir.path, identity: { email, name: email } });
+  const launch = async (email: string) => {
+    const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
+    const launcher = createSourceLauncher(
+      root.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      () => services(email),
+    );
+    return {
+      handle: launcher.handle,
+      dispose: async () => (await launcher.dispose(), root.remove()),
+    };
+  };
+  const listing = { title: "Team sidebar", summary: "A teammate's sidebar." };
+  const a = await launch("a@example.test");
+  let b = await launch("b@example.test");
+  try {
+    desktop.shareDiff.mockResolvedValue(v1.patch);
+    const first = await a.handle({ action: "teamSubmit", teamEnv: "env", mod: v1, listing });
+    const firstKey = (first as { team: { submitted: { key: string } } }).team.submitted.key;
+
+    // A draft that differs from the saved mod, or a resubmission of the same changes, is refused.
+    await expect(
+      a.handle({ action: "teamSubmit", teamEnv: "env", mod: v2, listing }),
+    ).rejects.toThrow("changed");
+    await expect(
+      a.handle({ action: "teamSubmit", teamEnv: "env", mod: v1, listing }),
+    ).rejects.toThrow("duplicate-key");
+
+    // B installs the exact patch the author saved, and nothing is applied by listing or installing.
+    const installed = await b.handle({ action: "teamInstall", teamEnv: "env", teamKey: firstKey });
+    expect(installed).toMatchObject({ source: "team", item: { patch: v1.patch } });
+    expect(installed).not.toHaveProperty("item.reviewed");
+    expect(desktop.apply).not.toHaveBeenCalled();
+    // Applying goes through the same review path as a private file import.
+    desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+    await b.handle({ action: "apply", mod: (installed as { item: SourceMod }).item });
+    expect(desktop.apply).toHaveBeenCalledExactlyOnceWith(v1.patch, true);
+
+    // After a cold reopen of B, the author updates. Only the new revision lists and installs.
+    await b.dispose();
+    b = await launch("b@example.test");
+    desktop.shareDiff.mockResolvedValue(v2.patch);
+    const second = await a.handle({ action: "teamSubmit", teamEnv: "env", mod: v2, listing });
+    const secondKey = (second as { team: { submitted: { key: string } } }).team.submitted.key;
+    const listed = await b.handle({ action: "teamList", teamEnv: "env" });
+    expect((listed as { team: { items: { key: string }[] } }).team.items.map((i) => i.key)).toEqual(
+      [secondKey],
+    );
+    await expect(
+      b.handle({ action: "teamInstall", teamEnv: "env", teamKey: firstKey }),
+    ).rejects.toThrow("not-found");
+    await expect(
+      b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
+    ).resolves.toMatchObject({ item: { patch: v2.patch } });
+
+    // Withdrawing the current key removes it for B at once.
+    await a.handle({ action: "teamWithdraw", teamEnv: "env", teamKey: secondKey });
+    await expect(
+      b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
+    ).rejects.toThrow("not-found");
+  } finally {
+    await a.dispose();
+    await b.dispose();
+    await dir.remove();
+  }
+});
