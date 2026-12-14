@@ -12,6 +12,7 @@ import * as NodePath from "node:path";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
+import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { createModCatalog } from "./ModCatalog.ts";
@@ -277,8 +278,8 @@ export function createSourceLauncher(
     }
   }
   async function details() {
-    if (updating) return { updating, updatePending: true, previewing };
-    return { ...(await editions.status()), previewing, updating, updateError };
+    if (updating) return { updating, updatePending: true, previewing, hostCapabilities };
+    return { ...(await editions.status()), previewing, updating, updateError, hostCapabilities };
   }
   async function catalog(selected?: SourceMod) {
     if (!reviewed) {

@@ -1,4 +1,4 @@
-import { ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 import {
   flushAppearance,
   hostAppearance,
@@ -9,9 +9,45 @@ import {
   t3Appearance,
 } from "./electron/T3Appearance.ts";
 import { composerKey, draftLimit, readDrafts, saveDrafts, t3Drafts } from "./electron/T3Drafts.ts";
+import {
+  T3_GUEST_PREVIEW_CAPABILITY,
+  t3GuestPreviewBounds,
+  t3GuestPreviewClose,
+  t3GuestPreviewEventChannel,
+  t3GuestPreviewHistory,
+  t3GuestPreviewNavigate,
+  t3GuestPreviewOpen,
+  t3GuestPreviewPickCancel,
+  t3GuestPreviewPickStart,
+  t3GuestPreviewReload,
+  t3GuestPreviewStop,
+  type T3GuestPreviewBridge,
+  type T3GuestPreviewEvent,
+} from "./electron/T3GuestPreviewContract.ts";
 
-// Isolated sandbox world. Expose no bridge or Node APIs to the guest.
+// Isolated sandbox world. Expose only the narrow opt-in guest preview/picker bridge on the local guest main frame.
 if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") {
+  const previewBridge: T3GuestPreviewBridge = {
+    version: 1,
+    capability: T3_GUEST_PREVIEW_CAPABILITY,
+    open: (input) => ipcRenderer.invoke(t3GuestPreviewOpen, input),
+    navigate: (input) => ipcRenderer.invoke(t3GuestPreviewNavigate, input),
+    bounds: (input) => ipcRenderer.invoke(t3GuestPreviewBounds, input),
+    history: (input) => ipcRenderer.invoke(t3GuestPreviewHistory, input),
+    reload: (input) => ipcRenderer.invoke(t3GuestPreviewReload, input),
+    stop: (input) => ipcRenderer.invoke(t3GuestPreviewStop, input),
+    close: (input) => ipcRenderer.invoke(t3GuestPreviewClose, input),
+    pickStart: (input) => ipcRenderer.invoke(t3GuestPreviewPickStart, input),
+    pickCancel: (input) => ipcRenderer.invoke(t3GuestPreviewPickCancel, input),
+    subscribe: (listener) => {
+      const handler = (_event: unknown, payload: unknown) => {
+        if (payload && typeof payload === "object") listener(payload as T3GuestPreviewEvent);
+      };
+      ipcRenderer.on(t3GuestPreviewEventChannel, handler);
+      return () => ipcRenderer.off(t3GuestPreviewEventChannel, handler);
+    },
+  };
+  contextBridge.exposeInMainWorld("t3GuestPreview", previewBridge);
   const key = "t3code:client-settings:v1";
   // Restore before T3 reads its router and composer stores. A reload in the
   // current session may already have more recent edits than the recovery copy.
