@@ -221,11 +221,13 @@ describe("GitHubRest", () => {
           return Effect.succeed(HttpClientResponse.fromWeb(request, json({}, { status: 401 })));
         }),
       );
+      let configReads = 0;
       const host = TestSourceControlHost.layer({
         process: {
           run: (input) => {
             expect(input.command).toBe("gh");
             if (input.args[0] === "config") {
+              configReads++;
               expect(input.args).toEqual(["config", "get", "http_unix_socket"]);
               return Effect.succeed(TestSourceControlHost.processOutput(`${socketPath}\n`));
             }
@@ -251,6 +253,7 @@ describe("GitHubRest", () => {
         const client = yield* GraphQLClient.make(
           PullRequestBatchesGraphQLGroup.middleware(GitHubGraphQlClient.GitHubGraphQlAuth),
         ).pipe(Effect.provide(GitHubGraphQlClient.layer));
+        expect(configReads).toBe(0);
         for (const [host, apiHost, root] of [
           ["github.com", "api.github.com", ""],
           ["git.acme.test:8443", "git.acme.test:8443", "/api/v3"],
@@ -285,6 +288,7 @@ describe("GitHubRest", () => {
             number: 7,
           });
         }
+        expect(configReads).toBe(1);
         const renamed = yield* rest.rest({
           host: "github.com",
           operation: "renamedUser",
@@ -381,30 +385,39 @@ describe("GitHubRest", () => {
           );
         }),
       );
+      let probes = 0;
       const host = TestSourceControlHost.layer({
         process: {
           run: () =>
-            config === ""
-              ? Effect.succeed(TestSourceControlHost.processOutput("\n"))
-              : Effect.fail(
-                  new VcsProcessTimeoutError({
-                    operation: "GitHubHttpClient.config",
-                    command: "gh",
-                    cwd: "/",
-                    timeoutMs: 10_000,
-                  }),
-                ),
+            Effect.gen(function* () {
+              probes++;
+              yield* Effect.yieldNow;
+              return yield* config === ""
+                ? Effect.succeed(TestSourceControlHost.processOutput("\n"))
+                : Effect.fail(
+                    new VcsProcessTimeoutError({
+                      operation: "GitHubHttpClient.config",
+                      command: "gh",
+                      cwd: "/",
+                      timeoutMs: 10_000,
+                    }),
+                  );
+            }),
         },
       });
       return Effect.gen(function* () {
         const api = yield* HttpClient.HttpClient;
-        const answer = yield* api.execute(
+        expect(probes).toBe(0);
+        const getUser = api.execute(
           HttpClientRequest.get("https://api.github.com/user").pipe(
             HttpClientRequest.bearerToken("first"),
           ),
         );
+        const [answer] = yield* Effect.all([getUser, getUser], { concurrency: 2 });
+        yield* getUser;
+        expect(probes).toBe(1);
         expect(yield* answer.json).toEqual({ login: "direct-user" });
-        expect(requests).toHaveLength(1);
+        expect(requests).toHaveLength(3);
         expect(requests[0]).toMatchObject({
           url: "https://api.github.com/user",
           headers: { authorization: "Bearer first" },
