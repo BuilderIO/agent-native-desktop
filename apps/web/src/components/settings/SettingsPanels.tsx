@@ -2540,7 +2540,7 @@ export function AboutSettingsPanel() {
             {...setting("welcome-page")}
             description={gt("Connect ChatGPT, Claude, or Builder.")}
             control={
-              <Button size="sm" variant="outline" render={<Link to="/welcome" />}>
+              <Button size="sm" variant="outline" render={<Link to="/welcome" hash="settings" />}>
                 <T context="verb, opens a page">Open</T>
               </Button>
             }

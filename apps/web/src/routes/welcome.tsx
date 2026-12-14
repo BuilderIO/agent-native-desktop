@@ -50,6 +50,8 @@ function WelcomeRouteView() {
 
 function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
+  const fromSettings = useLocation({ select: (location) => location.hash === "settings" });
+  const returnToSettings = () => navigate({ to: "/settings/about", replace: true });
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const providerInstances = useEnvironmentSettings(
@@ -73,5 +75,11 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
     await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
   };
 
-  return <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />;
+  return (
+    <SimpleOnboardingPage
+      environmentId={environmentId}
+      onDone={handleDone}
+      onExit={fromSettings ? returnToSettings : undefined}
+    />
+  );
 }

@@ -12,6 +12,8 @@ import * as Option from "effect/Option";
 
 import * as Electron from "electron";
 
+import { openInPinnedBrowserProfile, pinnedBrowserProfileDir } from "./PinnedBrowserProfile.ts";
+
 // Remote editor deep links and local editor file links must reach the OS handler.
 const SAFE_WEB_PROTOCOLS = new Set(["http:", "https:"]);
 const REMOTE_EDITOR_PROTOCOLS = new Set(
@@ -134,12 +136,17 @@ export const make = ElectronShell.of({
     return Option.match(parseSafeExternalUrl(rawUrl), {
       onNone: () => Effect.succeed(false),
       onSome: (externalUrl) =>
-        Effect.promise(() =>
-          Electron.shell.openExternal(externalUrl).then(
-            () => true,
-            () => false,
-          ),
-        ),
+        Effect.promise(() => {
+          const pinned = SAFE_WEB_PROTOCOLS.has(new URL(externalUrl).protocol)
+            ? pinnedBrowserProfileDir()
+            : undefined;
+          return pinned === undefined
+            ? Electron.shell.openExternal(externalUrl).then(
+                () => true,
+                () => false,
+              )
+            : openInPinnedBrowserProfile(externalUrl, pinned);
+        }),
     });
   }),
   openSystemSettings: Effect.fn("ElectronShell.openSystemSettings")(function (pane) {
