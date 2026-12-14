@@ -48,6 +48,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.customAppsListMods]: AuthOrchestrationReadScope,
   [WS_METHODS.customAppsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.customAppsGithubAuth]: AuthOrchestrationReadScope,
+  [WS_METHODS.desktopHandoffGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.desktopHandoffSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.appActionApprovalsList]: AuthOrchestrationReadScope,
   [WS_METHODS.appIntentRoute]: AuthOrchestrationOperateScope,
   [WS_METHODS.appCatalogSet]: AuthOrchestrationOperateScope,

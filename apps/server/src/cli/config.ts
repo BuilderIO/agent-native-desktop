@@ -380,6 +380,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopTelemetryFd = bootstrap?.desktopTelemetryFd;
   const desktopTelemetryControlFd = bootstrap?.desktopTelemetryControlFd;
   const desktopAppUpdate = bootstrap?.desktopAppUpdate;
+  const desktopHandoff = bootstrap?.desktopHandoff;
   const desktopBrowserFd = bootstrap?.desktopBrowserFd;
   const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd;
   const desktopNativeFd = bootstrap?.desktopNativeFd;
@@ -534,6 +535,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     desktopTelemetryFd,
     desktopTelemetryControlFd,
     ...(desktopAppUpdate === undefined ? {} : { desktopAppUpdate }),
+    ...(desktopHandoff === undefined ? {} : { desktopHandoff }),
     ...(bootstrap?.desktopAppVersion === undefined
       ? {}
       : { desktopAppVersion: bootstrap.desktopAppVersion }),

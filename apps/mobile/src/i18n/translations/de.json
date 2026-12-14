@@ -2797,6 +2797,152 @@
   "1e726fbe61076269": "Bereich verbreitern",
   "4af8c6ef39e00592": "Bereich verschmälern",
   "54940a3e03ca7fc7": "{width} Punkte breit",
+  "a9b005d195b411ce": "Mac offline",
+  "a3ec72de092a290b": "{mac} is offline for {name}",
+  "e519170e8726681f": "Read-only access on {mac} for {name}",
+  "4260d744e269cc14": "Approve on Mac",
+  "544caedd0b5c5f91": "Installing…",
+  "44ece16ae29e7cff": "{name} status on {mac}",
+  "5041192526814997": "Mac options for {name}",
+  "89b1e4dd40aff7e8": "Update on {mac}",
+  "92ec037434bb4ae6": "Roll back to v{version}",
+  "2e31980d7efcbe7c": "Roll back on {mac}",
+  "79e44ac8d3116a56": "Install on Mac",
+  "8e49b6f61da8a467": "Install {name} on {mac}",
+  "53e84abc61a737ff": "Install {name} on Mac",
+  "db90a7198793c23f": "Waiting for approval on {mac}…",
+  "994c96f322ae5787": "Cancel request",
+  "90d2d202109eff30": "Wird gesendet…",
+  "d5019ffc9d907dd9": "Request install",
+  "551fda2d69cea3d9": "On Mac",
+  "bb440431dcc15aa0": [
+    "Destination: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a7c99558ddf0ef5d": [
+    "Request the verified ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " desktop package on",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "ed0f29c54e25e282": [
+    "Your Mac will show a confirmation prompt first. Nothing downloads or installs until you approve it on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a74ea466f4d2659f": [
+    "Verified catalog release: v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "f7257ef3f396c20c": "Connected · Requests require approval on {name}",
+  "0fd0d22b0e077650": "Offline · Reconnect {name} to send requests",
+  "3980d27cc85748d1": "Read-only access · Grant maintain permission to send requests",
+  "75a15019fc3d1aa7": "Update Agent Native on {name} to enable mobile handoff",
+  "1bd9a1d9ac7d617c": "Choose paired Mac destination",
+  "4ba692b01a327ce3": "Offline",
+  "1d19dbc10a08e26f": "Update erforderlich",
+  "6cf1569460ac1b85": "Switch",
+  "5571e7a0b2bdf686": "Waiting for approval on {mac}",
+  "8e39d1aabbb1fd9a": "Running on {mac}",
+  "7f4f756a07940d69": "{name} ready for review",
+  "a44ca333cb6f0af1": "{name} updated on {mac}",
+  "e17a0ae88f4379e1": "Declined on {mac}",
+  "83547ce3b5252a3f": "Request cancelled",
+  "f2185450bdb1806f": "{name} request failed",
+  "979b4098f0c3297a": "Cancel {name} request",
+  "bf5602410d695db3": "Discard",
+  "fdf689302a92d87a": [
+    "Checking installed apps and mods on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "92038ce3b2e9fd4d": "Ready for review on {mac}",
+  "7e7df829d569b080": "Review & Keep",
+  "90d7858c03f80339": "Review {name} changes",
+  "3c7d9f26026f78bc": "Discard {name} preview",
+  "8f439f8acc0800d1": "Kept on {mac}",
+  "6592383098ccac2a": "Custom edition active · Rollback available",
+  "83db7052d1089ea7": "Custom edition active",
+  "c594aa9a65d767c2": "Roll back",
+  "76d43e8cf8d546a0": "Roll back {name} on {mac}",
+  "ab53cb900ebeab3c": "T3 mods on {mac}",
+  "f7cdbd5e8f5ed66e": "Preview on Mac",
+  "327ea73310ec9dd6": "Preview {name} on {mac}",
+  "fcf091dab1a5e61a": [
+    "Preview built on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Review the diff before keeping, or discard it."
+  ],
+  "5c174688fdb31c00": "Installed",
+  "d83be448585828f1": "Review {name}",
+  "7211bc04bd44d099": "Keep on Mac",
+  "25e3e5da3afb0445": [
+    "Review the source changes built on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Keeping, discarding, or rolling back asks for confirmation on your Mac."
+  ],
+  "3567588d31c65342": [
+    "Loading changes from ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "db115b9f7fa986d4": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " files"
+  ],
+  "e2fb20ffcf133b45": "Geänderte Dateien",
+  "3a97b006d1724ba8": "Diff preview",
+  "94caec0919225170": "Showing the first portion of the diff. Open your Mac for the full patch.",
+  "6d981b612df69ed7": "No paired Mac is selected.",
+  "d59db0f317340deb": "{mac} is offline. Reconnect your Mac and try again.",
+  "9125159e47f2d9f9": "{mac} does not support mobile handoff yet.",
+  "47bb5667e252bb3b": "This device has read-only access on {mac}.",
+  "3e68c43f7c8fcc3e": "Could not send request to {mac}.",
+  "a96d12c01c51f718": "Could not cancel request on {mac}.",
+  "4f5959fd2edc2124": "{mac} is offline.",
+  "19e449a337260472": "Could not load changes from {mac}.",
   "211c9d4830452abc": "Allow app notifications?",
   "a78bf3fba2f9471b": "{path} wants to send local notifications.",
   "b1043ff2793170eb": "Projekt existiert bereits",
@@ -2947,7 +3093,6 @@
     }
   ],
   "bfa2f673593efc5c": "Keine Textänderungen verfügbar.",
-  "e2fb20ffcf133b45": "Geänderte Dateien",
   "ff6b088c383bf910": "Autoren durchsuchen",
   "300be410c27c2096": "Nach Autor filtern",
   "795dd1ec1f3c15c5": "Label-Filter schließen",
@@ -3548,7 +3693,6 @@
   "2a7f4a26dd17b132": "{product} {version} installieren. {product} startet auf diesem Rechner neu und verbindet sich wieder. Laufende Threads können unterbrochen werden.",
   "99568715d786f38a": "Aktualisieren",
   "2b91127dff4ad62f": "Version {version}",
-  "1d19dbc10a08e26f": "Update erforderlich",
   "0356ab8716efe1e5": "Wird neu gestartet und neu verbunden…",
   "d264feafaa87e4bf": "Update wird installiert…",
   "9aa01b35f0238455": "Update wird heruntergeladen…",
@@ -4596,7 +4740,13 @@
   "292cccd1075abd6e": "Der Anbieter hat keine Aufzeichnung darüber, welche Subagenten dieser Aufruf gestartet hat.",
   "9c1ae7fa9c9b2d0d": "Frühere Schritte werden nicht angezeigt.",
   "19074843c7d134dc": "Noch kein Transkript.",
-  "4ba692b01a327ce3": "Offline",
+  "e3ed7fd8ecdcb874": "Review",
+  "0718ad2567028415": "Answer",
+  "bb1e06f3b02886cf": "Waiting for your approval",
+  "cff84ea88171b008": "Waiting for your answer",
+  "fbc0c438a9accf99": "{count, plural, one {{count} request waiting} other {{count} requests waiting}}",
+  "8ae8a9fa94f36e4e": "{action}: {title}. {summary}",
+  "d25661576338fcf0": "Needs you",
   "60f1e4428eca5eac": "Verbindungsdetails für {title} ausblenden",
   "400667ed9c6be7f1": "Verbindungsdetails für {title} anzeigen",
   "70a6342814614ba1": "Jetzt neu verbinden",
@@ -5124,7 +5274,6 @@
   "512d8afab852df1a": "Rechner konnte nicht gewechselt werden",
   "3e5104c3e03c6a10": "Der Server konnte die Triage nicht vorbereiten.",
   "af2057b5701fe49e": "Gast",
-  "90d2d202109eff30": "Wird gesendet…",
   "8d9b77276216a416": "Anbietererkennung fehlgeschlagen.",
   "346e42415ac6d374": "Frühere Ausgabe nicht angezeigt",
   "4d765811334b8edf": "Kontextübergabe",
@@ -5584,6 +5733,11 @@
   "744127f8dfad7d22": "Verbinde eine Umgebung, um ihre Workflow-Ausführungen zu sehen.",
   "b9aae2f7cdb1a379": "Noch keine Workflow-Ausführungen",
   "ace8fc1c643cf9f6": "Ein Workflow verbindet Agenten, Code, Zeitpläne und Fragen an dich zu einer Ausführung, die Neustarts übersteht. Schreib einen auf deinem Computer, unter Workflows, dann Definitionen.",
+  "05c0fe86e4a100e7": "Asking about {name}",
+  "4df989d751f7dd60": "{name}: {selection}",
+  "001763dd5a78c2ae": "{name} left out",
+  "47ffe770bdcd1f01": "Leave {name} out",
+  "551785efaf809971": "Include {name}",
   "a9fdf7a60ac2da1d": "Letzte Antwort im Chat öffnen",
   "f78fae2c1afed1e5": "Antwortvorschau ausblenden",
   "4fae76516685c0a0": [
@@ -5666,16 +5820,24 @@
   "94940c337fdd77ca": "Drag to resize the chat and app panes",
   "f3c2049c7b3841ca": "Chat-Seitenleiste einblenden",
   "c45458479459e3f9": "Chat",
+  "179017a50f964dcd": "Ask Advisor to help make a mod",
+  "e82f3bfa594ebe61": "Help me make a mod for Agent Native. Ask what I want to change, propose the smallest change that does it, and show me the result before applying it.",
+  "6f48ee11d3b676c7": "Composition guides",
   "d6303714273f375b": "Optionen für {name}",
   "5f15c57e992313c7": "Aus „Meine Apps“ entfernen",
   "d3c8cce202e3752a": "Laden",
   "f91272ee51aeb65a": "{name} laden",
+  "27dcae60ba950bd2": "Source",
+  "f657fcb1256762ad": "View {name} source",
   "c448440b143b07b4": "Deine Änderungen konnten nicht gespeichert werden.",
   "548d148df287416a": "Aus dem App Store hinzugefügt",
-  "e72d3beae587dcff": "Hilfslinien",
-  "6f5ead0ac5285450": "Blende ein Drittelraster ein, ohne die Datei zu verändern. Beim Einschalten wird die App zu „Meine Apps“ hinzugefügt.",
+  "ff34e8cbeb6f9a67": "Make your own mod",
+  "56c12b86f3f8ee52": "Describe a change to Agent Native. This opens a new chat with the request filled in, and nothing is sent until you send it.",
+  "77d7bc2017b86138": "Show a rule-of-thirds grid over an app without changing your file. Turning it on adds the app to My Apps.",
   "0b3a4245d2b963f4": "Kreativ-Apps",
   "9b3aebca35cb95d3": "Mit „Laden“ fügst du eine Web-App zu „Meine Apps“ hinzu. Internetverbindung erforderlich.",
+  "4bbd2b8d9dc7a52e": "On desktop",
+  "e4eab943d2ca4397": "These apps run in the Agent Native desktop app and can't be added on mobile.",
   "a2c396ce1e2558b3": "Hilfslinien ausblenden",
   "fc66323a274f85f6": "Hilfslinien einblenden",
   "352fdf6b17a645eb": "{name} konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",

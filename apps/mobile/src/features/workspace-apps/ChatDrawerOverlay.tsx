@@ -57,6 +57,7 @@ import { WorkspaceTabsContext } from "../layout/workspace/WorkspaceTabsContext";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useActiveAppBackgroundColor } from "./appViewSurface";
 import { AppGlyph } from "./AppGlyph";
+import { AppScopeChip } from "./AppScopeChip";
 import { CompanionHostContext, SplitContext } from "./companionHostContext";
 import { setCompanionMode, type Companion } from "./companionStore";
 import { findCatalogApp } from "./mobileApps";
@@ -666,6 +667,16 @@ export function ChatDrawerOverlay(props: {
               </Pressable>
             </View>
           </GestureDetector>
+          {open ? (
+            <View className="flex-row px-4 pt-2">
+              <AppScopeChip
+                companionKey={key}
+                baseUrl={companion.baseUrl}
+                name={companion.name}
+                showSelection
+              />
+            </View>
+          ) : null}
 
           <GestureDetector gesture={bodyDismissGesture}>
             <View collapsable={false} className="min-h-0 flex-1">

@@ -252,6 +252,12 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
           onOpenSettings={() => selectTab("settings")}
           onSearchQueryChange={setSearchQuery}
           onSelectThread={handleSelectThread}
+          onOpenNeedsYouThread={(thread) =>
+            selectThreadRoute({
+              environmentId: String(thread.environmentId),
+              threadId: String(thread.threadId),
+            })
+          }
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
           onNewThreadOnBranch={handleNewThreadOnBranch}

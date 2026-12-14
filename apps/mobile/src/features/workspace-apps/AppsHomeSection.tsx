@@ -11,7 +11,7 @@ import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { AppGlyph } from "./AppGlyph";
+import { AppArtwork } from "./AppArtwork";
 import { useReadyApps, visibleLauncherApps, type CatalogApp } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
 
@@ -42,7 +42,7 @@ export function AppTile(props: {
       className={cn("w-[72px] items-center gap-1.5 active:opacity-75")}
     >
       <View className="size-14 items-center justify-center rounded-2xl border border-border bg-card">
-        <AppGlyph icon={app.icon} size={22} variant="badge" badgeSize={38} />
+        <AppArtwork id={app.app} icon={app.icon} size={38} />
         {props.pinned ? (
           <View className="absolute -right-1 -top-1 size-5 items-center justify-center rounded-full border border-border bg-sheet-solid">
             <SymbolView

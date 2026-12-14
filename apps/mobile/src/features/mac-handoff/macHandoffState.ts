@@ -1,0 +1,248 @@
+import { useAtom } from "@effect/atom-react";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  AuthEnvironmentMaintainScope,
+  WS_METHODS,
+  type DesktopHandoffAction,
+  type DesktopHandoffRequestState,
+  type DesktopHandoffReviewSummary,
+  type DesktopHandoffReviewTargetKind,
+  type DesktopHandoffSnapshot,
+  type DesktopHandoffTargetKind,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { msg } from "gt-react-native";
+import { useState } from "react";
+
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { m } from "../../i18n/messages";
+import { useEnvironments } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentsWithScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  resolvePairedMacDestinations,
+  selectPairedMac,
+  type PairedMacDestination,
+} from "./pairedMacs";
+
+const handoffScheduler = createAtomCommandScheduler();
+
+const desktopHandoffEnvironment = {
+  state: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:desktop-handoff:state",
+    tag: WS_METHODS.desktopHandoffSubscribe,
+  }),
+  getReview: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:desktop-handoff:review",
+    tag: WS_METHODS.desktopHandoffGetReview,
+  }),
+  request: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:desktop-handoff:request",
+    tag: WS_METHODS.desktopHandoffRequest,
+    scheduler: handoffScheduler,
+  }),
+  cancel: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:desktop-handoff:cancel",
+    tag: WS_METHODS.desktopHandoffCancel,
+  }),
+};
+
+const selectedPairedMacIdAtom = Atom.make<EnvironmentId | null>(null).pipe(
+  Atom.withLabel("mobile:mac-handoff:selected-environment"),
+);
+
+export function usePairedMacs() {
+  const { environments } = useEnvironments();
+  const maintainable = useEnvironmentsWithScope(environments, AuthEnvironmentMaintainScope);
+  const [preferredId, setPreferredId] = useAtom(selectedPairedMacIdAtom);
+  const destinations = resolvePairedMacDestinations(environments, maintainable);
+  const selectedDestination = selectPairedMac(destinations, preferredId);
+  const hasCapableMac = destinations.some((destination) => destination.supportsHandoff);
+
+  return {
+    destinations,
+    selectedDestination,
+    selectDestination: (environmentId: EnvironmentId) => setPreferredId(environmentId),
+    hasCapableMac,
+  };
+}
+
+export interface MacHandoffController {
+  readonly destination: PairedMacDestination | null;
+  readonly snapshot: DesktopHandoffSnapshot | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly submitting: boolean;
+  readonly commandError: string | null;
+  readonly clearCommandError: () => void;
+  readonly refresh: () => void;
+  readonly submitRequest: (input: {
+    readonly targetKind: DesktopHandoffTargetKind;
+    readonly targetId: string;
+    readonly action: DesktopHandoffAction;
+    readonly expectedReviewDigest?: string;
+  }) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestAppInstall: (appId: string) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestAppRollback: (appId: string) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestT3ModPreview: (modId: string) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestKeep: (
+    targetKind: DesktopHandoffReviewTargetKind,
+    targetId: string,
+    expectedReviewDigest: string,
+  ) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestDiscard: (
+    targetKind: DesktopHandoffReviewTargetKind,
+    targetId: string,
+  ) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestRollback: (
+    targetKind: DesktopHandoffTargetKind,
+    targetId: string,
+  ) => Promise<DesktopHandoffRequestState | null>;
+  readonly cancelRequest: (requestId: string) => Promise<boolean>;
+  readonly fetchReview: (
+    targetKind: DesktopHandoffReviewTargetKind,
+    targetId: string,
+  ) => Promise<{
+    readonly review: DesktopHandoffReviewSummary | null;
+    readonly error: string | null;
+  }>;
+}
+
+export function useMacHandoff(destination: PairedMacDestination | null): MacHandoffController {
+  const canSubscribe = destination !== null && destination.online && destination.supportsHandoff;
+  const subscription = useEnvironmentQuery(
+    canSubscribe
+      ? desktopHandoffEnvironment.state({
+          environmentId: destination.environmentId,
+          input: {},
+        })
+      : null,
+  );
+  const runRequest = useAtomCommand(desktopHandoffEnvironment.request, { reportFailure: false });
+  const runCancel = useAtomCommand(desktopHandoffEnvironment.cancel, { reportFailure: false });
+  const runReview = useAtomCommand(desktopHandoffEnvironment.getReview, { reportFailure: false });
+  const [submitting, setSubmitting] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
+
+  const submitRequest: MacHandoffController["submitRequest"] = async (input) => {
+    if (!destination) {
+      setCommandError(m(msg("No paired Mac is selected.")));
+      return null;
+    }
+    if (!destination.online) {
+      setCommandError(
+        m(msg("{mac} is offline. Reconnect your Mac and try again.", { mac: destination.name })),
+      );
+      return null;
+    }
+    if (!destination.supportsHandoff) {
+      setCommandError(
+        m(msg("{mac} does not support mobile handoff yet.", { mac: destination.name })),
+      );
+      return null;
+    }
+    if (!destination.canOperate) {
+      setCommandError(
+        m(msg("This device has read-only access on {mac}.", { mac: destination.name })),
+      );
+      return null;
+    }
+    setSubmitting(true);
+    setCommandError(null);
+    const result = await runRequest({
+      environmentId: destination.environmentId,
+      input,
+    });
+    setSubmitting(false);
+    if (result._tag === "Success") {
+      return result.value;
+    }
+    const failure = squashAtomCommandFailure(result);
+    setCommandError(
+      failure instanceof Error && failure.message.trim().length > 0
+        ? failure.message
+        : m(msg("Could not send request to {mac}.", { mac: destination.name })),
+    );
+    return null;
+  };
+
+  const cancelRequest: MacHandoffController["cancelRequest"] = async (requestId) => {
+    if (!destination || !destination.online || !destination.canOperate) return false;
+    setCommandError(null);
+    const result = await runCancel({
+      environmentId: destination.environmentId,
+      input: { requestId },
+    });
+    if (result._tag === "Success") return result.value.cancelled;
+    const failure = squashAtomCommandFailure(result);
+    setCommandError(
+      failure instanceof Error && failure.message.trim().length > 0
+        ? failure.message
+        : m(msg("Could not cancel request on {mac}.", { mac: destination.name })),
+    );
+    return false;
+  };
+
+  const fetchReview: MacHandoffController["fetchReview"] = async (targetKind, targetId) => {
+    if (!destination) {
+      return { review: null, error: m(msg("No paired Mac is selected.")) };
+    }
+    if (!destination.online || !destination.supportsHandoff) {
+      return { review: null, error: m(msg("{mac} is offline.", { mac: destination.name })) };
+    }
+    if (!destination.canOperate) {
+      return {
+        review: null,
+        error: m(msg("This device has read-only access on {mac}.", { mac: destination.name })),
+      };
+    }
+    const result = await runReview({
+      environmentId: destination.environmentId,
+      input: { targetKind, targetId },
+    });
+    if (result._tag === "Success") {
+      return { review: result.value, error: null };
+    }
+    const failure = squashAtomCommandFailure(result);
+    return {
+      review: null,
+      error:
+        failure instanceof Error && failure.message.trim().length > 0
+          ? failure.message
+          : m(msg("Could not load changes from {mac}.", { mac: destination.name })),
+    };
+  };
+
+  return {
+    destination,
+    snapshot: canSubscribe ? subscription.data : null,
+    loading: canSubscribe && subscription.isPending && subscription.data === null,
+    error: canSubscribe ? subscription.error : null,
+    submitting,
+    commandError,
+    clearCommandError: () => setCommandError(null),
+    refresh: subscription.refresh,
+    submitRequest,
+    requestAppInstall: (appId) =>
+      submitRequest({ targetKind: "app", targetId: appId, action: "install" }),
+    requestAppRollback: (appId) =>
+      submitRequest({ targetKind: "app", targetId: appId, action: "rollback" }),
+    requestT3ModPreview: (modId) =>
+      submitRequest({ targetKind: "t3_mod", targetId: modId, action: "install" }),
+    requestKeep: (targetKind, targetId, expectedReviewDigest) =>
+      submitRequest({ targetKind, targetId, action: "keep", expectedReviewDigest }),
+    requestDiscard: (targetKind, targetId) =>
+      submitRequest({ targetKind, targetId, action: "discard" }),
+    requestRollback: (targetKind, targetId) =>
+      submitRequest({ targetKind, targetId, action: "rollback" }),
+    cancelRequest,
+    fetchReview,
+  };
+}

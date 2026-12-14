@@ -195,6 +195,12 @@ function layerPool(
           updateRequests: Stream.empty,
           updateCommits: Stream.empty,
           updateCancellations: Stream.empty,
+          publishHandoffStatus: () => Effect.void,
+          publishHandoffReview: () => Effect.void,
+          handoffStatusQueries: Stream.empty,
+          handoffReviewQueries: Stream.empty,
+          handoffRequests: Stream.empty,
+          handoffCancellations: Stream.empty,
         }),
         DesktopBrowserHost.layer,
         Layer.succeed(DesktopBackendConfiguration.DesktopBackendConfiguration, {

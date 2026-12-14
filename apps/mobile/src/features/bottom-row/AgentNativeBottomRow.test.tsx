@@ -529,7 +529,7 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Open Mail"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
 });
 
 it("keeps the Apps grid reachable on Assistant while the composer is focused without the keyboard", () => {

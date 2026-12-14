@@ -206,6 +206,11 @@ export const make = Effect.gen(function* () {
     serverSelfUpdate === "desktop-managed" &&
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
+  const desktopHandoff =
+    serverConfig.mode === "desktop" &&
+    hostPlatform === "darwin" &&
+    serverConfig.desktopHandoff === true &&
+    serverConfig.desktopTelemetryControlFd !== undefined;
 
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const descriptor: ExecutionEnvironmentDescriptor = {
@@ -298,6 +303,7 @@ export const make = Effect.gen(function* () {
         : {}),
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
+      ...(desktopHandoff ? { desktopHandoff: true } : {}),
       serverBrowser: true,
       peerLinks: true,
       mcpModeLimitHeader: true,

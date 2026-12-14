@@ -2794,6 +2794,152 @@
   "1e726fbe61076269": "창 넓히기",
   "4af8c6ef39e00592": "창 좁히기",
   "54940a3e03ca7fc7": "너비 {width}포인트",
+  "a9b005d195b411ce": "Mac offline",
+  "a3ec72de092a290b": "{mac} is offline for {name}",
+  "e519170e8726681f": "Read-only access on {mac} for {name}",
+  "4260d744e269cc14": "Approve on Mac",
+  "544caedd0b5c5f91": "Installing…",
+  "44ece16ae29e7cff": "{name} status on {mac}",
+  "5041192526814997": "Mac options for {name}",
+  "89b1e4dd40aff7e8": "Update on {mac}",
+  "92ec037434bb4ae6": "Roll back to v{version}",
+  "2e31980d7efcbe7c": "Roll back on {mac}",
+  "79e44ac8d3116a56": "Install on Mac",
+  "8e49b6f61da8a467": "Install {name} on {mac}",
+  "53e84abc61a737ff": "Install {name} on Mac",
+  "db90a7198793c23f": "Waiting for approval on {mac}…",
+  "994c96f322ae5787": "Cancel request",
+  "90d2d202109eff30": "보내는 중…",
+  "d5019ffc9d907dd9": "Request install",
+  "551fda2d69cea3d9": "On Mac",
+  "bb440431dcc15aa0": [
+    "Destination: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a7c99558ddf0ef5d": [
+    "Request the verified ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " desktop package on",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "ed0f29c54e25e282": [
+    "Your Mac will show a confirmation prompt first. Nothing downloads or installs until you approve it on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "a74ea466f4d2659f": [
+    "Verified catalog release: v",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "f7257ef3f396c20c": "Connected · Requests require approval on {name}",
+  "0fd0d22b0e077650": "Offline · Reconnect {name} to send requests",
+  "3980d27cc85748d1": "Read-only access · Grant maintain permission to send requests",
+  "75a15019fc3d1aa7": "Update Agent Native on {name} to enable mobile handoff",
+  "1bd9a1d9ac7d617c": "Choose paired Mac destination",
+  "4ba692b01a327ce3": "오프라인",
+  "1d19dbc10a08e26f": "업데이트 필요",
+  "6cf1569460ac1b85": "Switch",
+  "5571e7a0b2bdf686": "Waiting for approval on {mac}",
+  "8e39d1aabbb1fd9a": "Running on {mac}",
+  "7f4f756a07940d69": "{name} ready for review",
+  "a44ca333cb6f0af1": "{name} updated on {mac}",
+  "e17a0ae88f4379e1": "Declined on {mac}",
+  "83547ce3b5252a3f": "Request cancelled",
+  "f2185450bdb1806f": "{name} request failed",
+  "979b4098f0c3297a": "Cancel {name} request",
+  "bf5602410d695db3": "Discard",
+  "fdf689302a92d87a": [
+    "Checking installed apps and mods on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "92038ce3b2e9fd4d": "Ready for review on {mac}",
+  "7e7df829d569b080": "Review & Keep",
+  "90d7858c03f80339": "Review {name} changes",
+  "3c7d9f26026f78bc": "Discard {name} preview",
+  "8f439f8acc0800d1": "Kept on {mac}",
+  "6592383098ccac2a": "Custom edition active · Rollback available",
+  "83db7052d1089ea7": "Custom edition active",
+  "c594aa9a65d767c2": "Roll back",
+  "76d43e8cf8d546a0": "Roll back {name} on {mac}",
+  "ab53cb900ebeab3c": "T3 mods on {mac}",
+  "f7cdbd5e8f5ed66e": "Preview on Mac",
+  "327ea73310ec9dd6": "Preview {name} on {mac}",
+  "fcf091dab1a5e61a": [
+    "Preview built on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Review the diff before keeping, or discard it."
+  ],
+  "5c174688fdb31c00": "Installed",
+  "d83be448585828f1": "Review {name}",
+  "7211bc04bd44d099": "Keep on Mac",
+  "25e3e5da3afb0445": [
+    "Review the source changes built on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Keeping, discarding, or rolling back asks for confirmation on your Mac."
+  ],
+  "3567588d31c65342": [
+    "Loading changes from ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "…"
+  ],
+  "db115b9f7fa986d4": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " files"
+  ],
+  "e2fb20ffcf133b45": "변경된 파일",
+  "3a97b006d1724ba8": "Diff preview",
+  "94caec0919225170": "Showing the first portion of the diff. Open your Mac for the full patch.",
+  "6d981b612df69ed7": "No paired Mac is selected.",
+  "d59db0f317340deb": "{mac} is offline. Reconnect your Mac and try again.",
+  "9125159e47f2d9f9": "{mac} does not support mobile handoff yet.",
+  "47bb5667e252bb3b": "This device has read-only access on {mac}.",
+  "3e68c43f7c8fcc3e": "Could not send request to {mac}.",
+  "a96d12c01c51f718": "Could not cancel request on {mac}.",
+  "4f5959fd2edc2124": "{mac} is offline.",
+  "19e449a337260472": "Could not load changes from {mac}.",
   "211c9d4830452abc": "Allow app notifications?",
   "a78bf3fba2f9471b": "{path} wants to send local notifications.",
   "b1043ff2793170eb": "프로젝트가 이미 있습니다",
@@ -2944,7 +3090,6 @@
     "에서 이름 바뀜"
   ],
   "bfa2f673593efc5c": "텍스트 변경 사항이 없습니다.",
-  "e2fb20ffcf133b45": "변경된 파일",
   "ff6b088c383bf910": "작성자 검색",
   "300be410c27c2096": "작성자별 필터",
   "795dd1ec1f3c15c5": "레이블 필터 닫기",
@@ -3543,7 +3688,6 @@
   "2a7f4a26dd17b132": "{product} {version}을(를) 설치합니다. 해당 머신에서 {product}이(가) 다시 시작되고 다시 연결됩니다. 실행 중인 스레드가 중단될 수 있습니다.",
   "99568715d786f38a": "업데이트",
   "2b91127dff4ad62f": "버전 {version}",
-  "1d19dbc10a08e26f": "업데이트 필요",
   "0356ab8716efe1e5": "다시 시작 및 다시 연결 중…",
   "d264feafaa87e4bf": "업데이트 설치 중…",
   "9aa01b35f0238455": "업데이트 다운로드 중…",
@@ -4586,7 +4730,13 @@
   "292cccd1075abd6e": "제공자에 이 호출이 시작한 서브에이전트 기록이 없습니다.",
   "9c1ae7fa9c9b2d0d": "이전 단계는 표시되지 않습니다.",
   "19074843c7d134dc": "아직 기록이 없습니다.",
-  "4ba692b01a327ce3": "오프라인",
+  "e3ed7fd8ecdcb874": "Review",
+  "0718ad2567028415": "Answer",
+  "bb1e06f3b02886cf": "Waiting for your approval",
+  "cff84ea88171b008": "Waiting for your answer",
+  "fbc0c438a9accf99": "{count, plural, one {{count} request waiting} other {{count} requests waiting}}",
+  "8ae8a9fa94f36e4e": "{action}: {title}. {summary}",
+  "d25661576338fcf0": "Needs you",
   "60f1e4428eca5eac": "{title} 연결 세부 정보 숨기기",
   "400667ed9c6be7f1": "{title} 연결 세부 정보 표시",
   "70a6342814614ba1": "지금 다시 연결",
@@ -5103,7 +5253,6 @@
   "512d8afab852df1a": "머신을 전환할 수 없습니다",
   "3e5104c3e03c6a10": "서버에서 분류를 준비할 수 없습니다.",
   "af2057b5701fe49e": "게스트",
-  "90d2d202109eff30": "보내는 중…",
   "8d9b77276216a416": "제공자 검색에 실패했습니다.",
   "346e42415ac6d374": "이전 출력은 표시되지 않음",
   "4d765811334b8edf": "컨텍스트 인계",
@@ -5564,6 +5713,11 @@
   "744127f8dfad7d22": "환경을 연결하면 해당 환경의 워크플로 실행을 볼 수 있습니다.",
   "b9aae2f7cdb1a379": "아직 워크플로 실행이 없습니다",
   "ace8fc1c643cf9f6": "워크플로는 에이전트, 코드, 일정, 사용자에게 묻는 질문을 다시 시작해도 유지되는 하나의 실행으로 묶습니다. 컴퓨터에서 워크플로 → 정의로 이동해 작성하세요.",
+  "05c0fe86e4a100e7": "Asking about {name}",
+  "4df989d751f7dd60": "{name}: {selection}",
+  "001763dd5a78c2ae": "{name} left out",
+  "47ffe770bdcd1f01": "Leave {name} out",
+  "551785efaf809971": "Include {name}",
   "a9fdf7a60ac2da1d": "채팅에서 최신 답장 열기",
   "f78fae2c1afed1e5": "답장 미리보기 닫기",
   "4fae76516685c0a0": [
@@ -5646,16 +5800,24 @@
   "94940c337fdd77ca": "Drag to resize the chat and app panes",
   "f3c2049c7b3841ca": "채팅 사이드바 펼치기",
   "c45458479459e3f9": "채팅",
+  "179017a50f964dcd": "Ask Advisor to help make a mod",
+  "e82f3bfa594ebe61": "Help me make a mod for Agent Native. Ask what I want to change, propose the smallest change that does it, and show me the result before applying it.",
+  "6f48ee11d3b676c7": "Composition guides",
   "d6303714273f375b": "{name} 옵션",
   "5f15c57e992313c7": "내 앱에서 제거",
   "d3c8cce202e3752a": "받기",
   "f91272ee51aeb65a": "{name} 받기",
+  "27dcae60ba950bd2": "Source",
+  "f657fcb1256762ad": "View {name} source",
   "c448440b143b07b4": "변경 사항을 저장할 수 없습니다.",
   "548d148df287416a": "앱 스토어에서 추가한 앱",
-  "e72d3beae587dcff": "구도 가이드",
-  "6f5ead0ac5285450": "파일을 변경하지 않고 삼등분 격자를 표시합니다. 켜면 내 앱에 해당 앱이 추가됩니다.",
+  "ff34e8cbeb6f9a67": "Make your own mod",
+  "56c12b86f3f8ee52": "Describe a change to Agent Native. This opens a new chat with the request filled in, and nothing is sent until you send it.",
+  "77d7bc2017b86138": "Show a rule-of-thirds grid over an app without changing your file. Turning it on adds the app to My Apps.",
   "0b3a4245d2b963f4": "창작 앱",
   "9b3aebca35cb95d3": "받기를 누르면 내 앱에 웹 앱이 추가됩니다. 인터넷 연결이 필요합니다.",
+  "4bbd2b8d9dc7a52e": "On desktop",
+  "e4eab943d2ca4397": "These apps run in the Agent Native desktop app and can't be added on mobile.",
   "a2c396ce1e2558b3": "구도 가이드 숨기기",
   "fc66323a274f85f6": "구도 가이드 표시",
   "352fdf6b17a645eb": "{name} 앱을 불러올 수 없습니다. 연결을 확인하고 다시 시도하세요.",

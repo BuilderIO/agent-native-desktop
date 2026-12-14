@@ -182,8 +182,8 @@ it("cancels adding or editing a custom model on Escape without closing Settings"
 
 it("clears the model filter on Escape without closing Settings", async () => {
   const manyModels = Array.from({ length: 9 }, (_, index) => ({
-    slug: `gpt-${index}`,
-    name: `GPT ${index}`,
+    slug: `gpt-6.3-test-${index}`,
+    name: `GPT 6.3 Test ${index}`,
     isCustom: false,
     capabilities: null,
   }));
@@ -193,7 +193,7 @@ it("clears the model filter on Escape without closing Settings", async () => {
   );
   const settings = page.getByRole("dialog", { name: "Settings" });
   const filter = page.getByRole("textbox", { name: "Filter models" });
-  await userEvent.type(filter, "gpt 1");
+  await userEvent.type(filter, "test 1");
   for (const composition of [
     { key: "Escape", isComposing: true, keyCode: 27 },
     { key: "Escape", isComposing: false, keyCode: 229 },
@@ -205,7 +205,7 @@ it("clears the model filter on Escape without closing Settings", async () => {
         .element()
         .dispatchEvent(new KeyboardEvent("keydown", { ...composition, bubbles: true }));
     });
-    await expect.element(filter).toHaveValue("gpt 1");
+    await expect.element(filter).toHaveValue("test 1");
   }
 
   await userEvent.keyboard("{Escape}");

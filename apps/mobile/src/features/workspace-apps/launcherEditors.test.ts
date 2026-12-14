@@ -26,6 +26,15 @@ describe("mobile editor launcher", () => {
     }
   });
 
+  it("lists catalog apps without a mobile launch URL as desktop only", async () => {
+    const { desktopOnlyApps, editors } = await import("./launcherEditors");
+    const ids = desktopOnlyApps.map(({ id }) => id);
+    expect(ids).toContain("figcraft");
+    expect(ids).toContain("solidcraft");
+    for (const { id } of editors) expect(ids).not.toContain(id);
+    for (const app of desktopOnlyApps) expect(app.source).toMatch(/^https:\/\//);
+  });
+
   it("only resolves packages on separate versioned HTTPS hosts", () => {
     const fig = {
       id: "figcraft",

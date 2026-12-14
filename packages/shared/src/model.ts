@@ -594,3 +594,52 @@ export function applyClaudePromptEffortPrefix(
   }
   return `Ultrathink:\n${trimmed}`;
 }
+
+export type ModelChatStyle = "claude" | "chatgpt";
+
+// A single connected provider can serve several families. Match the selection,
+// never the list of connected accounts or the previous turn's reported model.
+export function modelChatStyle(
+  model: string | null | undefined,
+  driver?: string | null,
+): ModelChatStyle | undefined {
+  const name = model?.trim().toLowerCase();
+  if (name && /(?:^|[/:.])(?:claude|sonnet|opus|haiku)(?:[-.:@]|$)/.test(name)) return "claude";
+  if (name && /(?:^|[/:.])(?:chatgpt|gpt|codex|o[134])(?:[-.:@]|$)/.test(name)) return "chatgpt";
+  if (!name || name === "default" || name === "auto") {
+    if (
+      driver &&
+      [
+        "claude",
+        "claudeAgent",
+        "anthropic",
+        "claude-code",
+        "claude-acp",
+        "claude-code-acp",
+      ].includes(driver)
+    )
+      return "claude";
+    if (driver && ["codex", "codex-acp", "openai", "chatgpt"].includes(driver)) return "chatgpt";
+  }
+  return undefined;
+}
+
+// Filter suggestions only. A stored thread must still describe exactly what it ran.
+export function isCurrentChatModel(slug: string, label?: string): boolean {
+  const id = slug.toLowerCase();
+  if (/(?:^|[/:. (])(?:o[134]|(?:chat)?gpt-?4o|claude[- ][1-4])(?:$|[-.:@ )])/.test(id))
+    return false;
+  const match =
+    /(?:^|[/:. (])(?:(chatgpt|gpt)[- ]?|(?:claude[- ])?(opus|sonnet|haiku)[- ])(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(
+      id,
+    );
+  if (match) {
+    const major = Number(match[3]);
+    const minor = Number(match[4] ?? 0);
+    return match[1]
+      ? major > 6 || (major === 6 && minor >= 2)
+      : major > 5 || (major === 5 && minor >= 5);
+  }
+  if (label && label !== slug) return isCurrentChatModel(label);
+  return true;
+}

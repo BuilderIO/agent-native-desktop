@@ -2,6 +2,14 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
+import {
+  DesktopHandoffReviewReport,
+  DesktopHandoffStatusReport,
+  DesktopTelemetryCancelHandoff,
+  DesktopTelemetryQueryHandoffReview,
+  DesktopTelemetryQueryHandoffStatus,
+  DesktopTelemetryRequestHandoff,
+} from "./desktopHandoff.ts";
 import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./ipc.ts";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
@@ -346,6 +354,8 @@ export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
   DesktopUpdateStatusReport,
+  DesktopHandoffStatusReport,
+  DesktopHandoffReviewReport,
 ]);
 export type DesktopHostTelemetryMessage = typeof DesktopHostTelemetryMessage.Type;
 
@@ -404,6 +414,10 @@ export const DesktopTelemetryControlMessage = Schema.Union([
   DesktopTelemetryRequestDesktopUpdate,
   DesktopTelemetryCommitDesktopUpdate,
   DesktopTelemetryCancelDesktopUpdate,
+  DesktopTelemetryQueryHandoffStatus,
+  DesktopTelemetryQueryHandoffReview,
+  DesktopTelemetryRequestHandoff,
+  DesktopTelemetryCancelHandoff,
 ]);
 export type DesktopTelemetryControlMessage = typeof DesktopTelemetryControlMessage.Type;
 

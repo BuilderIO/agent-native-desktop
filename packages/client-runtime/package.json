@@ -471,6 +471,10 @@
       "types": "./src/state/pendingUserInput.ts",
       "default": "./src/state/pendingUserInput.ts"
     },
+    "./state/needs-you": {
+      "types": "./src/state/needsYou.ts",
+      "default": "./src/state/needsYou.ts"
+    },
     "./state/thread-requests": {
       "types": "./src/state/threadRequests.ts",
       "default": "./src/state/threadRequests.ts"

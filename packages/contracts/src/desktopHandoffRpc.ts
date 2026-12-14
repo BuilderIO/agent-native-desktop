@@ -1,0 +1,45 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import {
+  DESKTOP_HANDOFF_WS_METHODS as methods,
+  DesktopHandoffCancelInput,
+  DesktopHandoffCancelResult,
+  DesktopHandoffError,
+  DesktopHandoffRequestInput,
+  DesktopHandoffRequestState,
+  DesktopHandoffReviewInput,
+  DesktopHandoffReviewSummary,
+  DesktopHandoffSnapshot,
+} from "./desktopHandoff.ts";
+
+const error = Schema.Union([DesktopHandoffError, EnvironmentAuthorizationError]);
+
+export const desktopHandoffRpcs = [
+  Rpc.make(methods.desktopHandoffGetStatus, {
+    payload: Schema.Struct({}),
+    success: DesktopHandoffSnapshot,
+    error,
+  }),
+  Rpc.make(methods.desktopHandoffSubscribe, {
+    payload: Schema.Struct({}),
+    success: DesktopHandoffSnapshot,
+    error,
+    stream: true,
+  }),
+  Rpc.make(methods.desktopHandoffGetReview, {
+    payload: DesktopHandoffReviewInput,
+    success: DesktopHandoffReviewSummary,
+    error,
+  }),
+  Rpc.make(methods.desktopHandoffRequest, {
+    payload: DesktopHandoffRequestInput,
+    success: DesktopHandoffRequestState,
+    error,
+  }),
+  Rpc.make(methods.desktopHandoffCancel, {
+    payload: DesktopHandoffCancelInput,
+    success: DesktopHandoffCancelResult,
+    error,
+  }),
+] as const;

@@ -20,7 +20,7 @@ export const SHOWCASE_SCENES = [
 ] as const;
 export type ShowcaseScene = (typeof SHOWCASE_SCENES)[number];
 
-const MODEL_SELECTION = JSON.stringify({ instanceId: "codex", model: "gpt-5.4" });
+const MODEL_SELECTION = JSON.stringify({ instanceId: "codex", model: "gpt-6.3-astra" });
 const PROJECT_SCRIPTS = JSON.stringify([
   {
     id: "dev",

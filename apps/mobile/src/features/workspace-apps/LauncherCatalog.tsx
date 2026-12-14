@@ -1,6 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -8,10 +8,14 @@ import { Button } from "../../components/ui/Button";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { Menu } from "../../components/ui/Menu";
 import { SettingsSection } from "../settings/components/SettingsSection";
-import { AppGlyph } from "./AppGlyph";
+import {
+  MacHandoffAppAction,
+  MacHandoffDestinationBar,
+  MacHandoffModsSection,
+} from "../mac-handoff";
+import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
-import { CompositionGuides } from "./CompositionGuides";
-import { editors } from "./launcherEditors";
+import { desktopOnlyApps, editors } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 export type LauncherTab = "library" | "store" | "mods";
@@ -30,6 +34,9 @@ export function LauncherCatalog(props: {
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
   const installed = matches.filter((app) => apps[app.id]);
+  const desktopMatches = desktopOnlyApps.filter((app) =>
+    [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+  );
   const error = failed ? (
     <Text className="text-sm text-danger">
       <T>Could not save your changes.</T>
@@ -79,23 +86,35 @@ export function LauncherCatalog(props: {
   if (props.tab === "mods") {
     return (
       <>
-        <View className="gap-2">
-          <View className="mb-2 h-28 items-center justify-center overflow-hidden rounded-2xl bg-subtle">
-            <AppGlyph size={38} icon="hexagon" />
-            <CompositionGuides />
+        <View className="gap-3 rounded-2xl border border-border bg-card p-4">
+          <View className="gap-1">
+            <Text className="text-xl font-t3-bold text-foreground">
+              <T>Make your own mod</T>
+            </Text>
+            <Text className="text-sm leading-normal text-foreground-muted">
+              <T>
+                Describe a change to Agent Native. This opens a new chat with the request filled in,
+                and nothing is sent until you send it.
+              </T>
+            </Text>
           </View>
-          <Text className="text-xl font-t3-bold text-foreground">
-            <T>Composition guides</T>
-          </Text>
-          <Text className="text-sm leading-normal text-foreground-muted">
-            <T>
-              Overlay a rule-of-thirds grid without changing your file. Turning it on adds the app
-              to My Apps.
-            </T>
-          </Text>
+          <Button
+            label={gt("Ask Advisor")}
+            icon="robot"
+            tone="primary"
+            accessibilityLabel={gt("Ask Advisor to help make a mod")}
+            onPress={() =>
+              navigation.navigate("NewTaskProject", {
+                prompt: gt(
+                  "Help me make a mod for Agent Native. Ask what I want to change, propose the smallest change that does it, and show me the result before applying it.",
+                ),
+              })
+            }
+          />
         </View>
+        <MacHandoffModsSection query={props.query} />
         {error}
-        <SettingsSection>
+        <SettingsSection title={gt("Composition guides")}>
           {matches.map((editor) => (
             <View key={editor.id} className="flex-row items-center pr-3">
               <View className="min-w-0 flex-1">
@@ -120,6 +139,12 @@ export function LauncherCatalog(props: {
             </View>
           ))}
         </SettingsSection>
+        <Text className="-mt-3 px-1 text-xs leading-normal text-foreground-muted">
+          <T>
+            Show a rule-of-thirds grid over an app without changing your file. Turning it on adds
+            the app to My Apps.
+          </T>
+        </Text>
       </>
     );
   }
@@ -127,7 +152,7 @@ export function LauncherCatalog(props: {
   return (
     <>
       {error}
-      {matches.length === 0 && !props.hasWorkspaceResults ? (
+      {matches.length === 0 && desktopMatches.length === 0 && !props.hasWorkspaceResults ? (
         <Text className="py-8 text-center text-sm text-foreground-muted">
           <T>No matching apps</T>
         </Text>
@@ -145,7 +170,7 @@ export function LauncherCatalog(props: {
               key={editor.id}
               className="flex-row items-center gap-3 border-b border-border-subtle py-3 last:border-b-0"
             >
-              <AppGlyph icon={editor.icon} size={26} variant="badge" badgeSize={46} />
+              <AppArtwork id={editor.id} icon={editor.icon} size={46} />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="font-t3-medium text-foreground">{editor.name}</Text>
                 <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -191,6 +216,41 @@ export function LauncherCatalog(props: {
                 onPress={() =>
                   apps[editor.id] ? open(editor.id) : void change(editor.id, "standard")
                 }
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {desktopMatches.length ? (
+        <View className="gap-2">
+          <View>
+            <Text className="text-xl font-t3-bold text-foreground">
+              <T>On desktop</T>
+            </Text>
+            <Text className="mb-1 mt-1 text-sm text-foreground-muted">
+              <T>These apps run in the Agent Native desktop app and can't be added on mobile.</T>
+            </Text>
+          </View>
+          <MacHandoffDestinationBar />
+          {desktopMatches.map((app) => (
+            <View
+              key={app.id}
+              className="flex-row items-center gap-3 border-b border-border-subtle py-3 last:border-b-0"
+            >
+              <AppArtwork id={app.id} size={46} />
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="font-t3-medium text-foreground">{app.name}</Text>
+                <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                  {app.summary}
+                </Text>
+              </View>
+              <MacHandoffAppAction appId={app.id} appName={app.name} />
+              <Button
+                size="compact"
+                tone="text"
+                label={gt("Source")}
+                accessibilityLabel={gt("View {name} source", { name: app.name })}
+                onPress={() => void Linking.openURL(app.source).catch(() => {})}
               />
             </View>
           ))}
