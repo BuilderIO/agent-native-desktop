@@ -44,6 +44,7 @@ import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { modPublish } from "./EditorModShare";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -398,6 +399,7 @@ export function T3Editor({
             </Button>
           </header>
           <div className="space-y-4 p-4">
+            <ModReopenNotice appId={t3App.id} />
             {busy ? (
               <p
                 role="status"
