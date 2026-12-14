@@ -137,6 +137,28 @@ export function isCommandMissingCause(error: unknown): boolean {
 }
 
 /**
+ * A spawn that failed before the process started. For a bare command name this means PATH held
+ * no runnable binary: an unreadable or non-directory PATH entry surfaces as PermissionDenied or
+ * BadResource instead of NotFound, and the user still needs the install guidance.
+ */
+export function isCommandSpawnFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const tagged = error as { _tag?: unknown; reason?: { method?: unknown } };
+  if (!PlatformError.isPlatformError(error) && tagged._tag !== "PlatformError") return false;
+  return tagged.reason?.method === "spawn";
+}
+
+/** Reason tag and errno code for logs, so a misclassified health check can be diagnosed. */
+export function describeSpawnFailure(error: unknown): { reasonTag?: string; code?: string } {
+  const reason = (error as { reason?: { _tag?: unknown; cause?: { code?: unknown } } } | null)
+    ?.reason;
+  return {
+    ...(typeof reason?._tag === "string" ? { reasonTag: reason._tag } : {}),
+    ...(typeof reason?.cause?.code === "string" ? { code: reason.cause.code } : {}),
+  };
+}
+
+/**
  * Environment for background status probes. A mise shim for a missing tool would otherwise
  * download it on every refresh and leave a partial download behind when the probe times out.
  * Sessions and user-started commands keep the plain environment, so mise still installs there.

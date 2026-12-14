@@ -1126,6 +1126,42 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   }
 });
 
+it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("pdfcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.23.2");
+  expect(spec?.revision).toBe("1955e5635f37405e001a086eb00f06762d3296a7");
+  expect(isSourceEditableEditor("pdfcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk pdfcraft spec");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.canvasId).toBe("pdfcraft");
+
+  const allowedPatch = [
+    "diff --git a/crates/ocr/src/ocrs.rs b/crates/ocr/src/ocrs.rs",
+    "--- a/crates/ocr/src/ocrs.rs",
+    "+++ b/crates/ocr/src/ocrs.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/pdfcraft-web/Trunk.toml b/apps/pdfcraft-web/Trunk.toml",
+    "--- a/apps/pdfcraft-web/Trunk.toml",
+    "+++ b/apps/pdfcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");

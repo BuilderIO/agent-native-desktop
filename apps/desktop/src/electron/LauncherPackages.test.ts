@@ -982,3 +982,76 @@ it("serves an active source-built edition even when no stock release ZIP is moun
     packages.close();
   }
 });
+
+it("falls back to the verified stock ZIP strictly for PdfCraft models/* assets while a managed edition is active", async () => {
+  await using tmp = await tempCache();
+  const stockArchive = zip({
+    "pdfcraft-web-0.23.2/index.html": "<!doctype html><body>Stock PdfCraft</body>",
+    "pdfcraft-web-0.23.2/app.js": "stock-js",
+    "pdfcraft-web-0.23.2/models/text-detection.onnx": "verified-det-model",
+  });
+  const editionDir = NodePath.join(tmp.path, "pdfcraft-edition");
+  await NodeFSP.mkdir(editionDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "index.html"),
+    "<!doctype html><body><canvas id='pdfcraft'></canvas>Modded PdfCraft</body>",
+  );
+  const packages = createLauncherPackages(
+    NodePath.join(tmp.path, "packages"),
+    origin,
+    [{ id: "pdfcraft", web: pin(stockArchive, "0.23.2") }],
+    () => 1000,
+    {
+      resolveEdition: async (id) =>
+        id === "pdfcraft" ? { dir: editionDir, id: "edition-pdf1" } : undefined,
+    },
+  );
+  using _download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(stockArchive));
+  try {
+    await packages.ensure("pdfcraft", "manual");
+    const scheme = new URL(origin).protocol;
+
+    // Edition index is served from editionDir (never stock).
+    const indexRes = await packages.serve(new Request(`${scheme}//pdfcraft.artcraft.invalid/`));
+    expect(indexRes.status).toBe(200);
+    expect(await indexRes.text()).toContain("Modded PdfCraft");
+
+    // Verified static OCR models fall back to the pinned stock ZIP (GET and HEAD).
+    const modelRes = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/models/text-detection.onnx`),
+    );
+    expect(modelRes.status).toBe(200);
+    expect(await modelRes.text()).toBe("verified-det-model");
+
+    const modelHead = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/models/text-detection.onnx`, {
+        method: "HEAD",
+      }),
+    );
+    expect(modelHead.status).toBe(200);
+
+    // Missing app JS/WASM or traversal paths must NEVER fall back to stock while an edition is active.
+    const missingJs = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/app.js`),
+    );
+    expect(missingJs.status).toBe(404);
+
+    const traversalToStock = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/models/%2e%2e/app.js`),
+    );
+    expect(traversalToStock.status).toBe(404);
+
+    const backslashTraversal = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/models/..%5capp.js`),
+    );
+    expect(backslashTraversal.status).toBe(404);
+
+    const traversalToIndex = await packages.serve(
+      new Request(`${scheme}//pdfcraft.artcraft.invalid/models/%2e%2e/index.html`),
+    );
+    expect(traversalToIndex.status).toBe(200);
+    expect(await traversalToIndex.text()).toContain("Modded PdfCraft");
+  } finally {
+    packages.close();
+  }
+});
