@@ -321,6 +321,66 @@ describe("Pi MCP tool exposure", () => {
     ui: { notify: () => undefined },
   };
 
+  it.each(["editor", "t3"])(
+    "routes %s source edits to files even on the eager loadout",
+    async (sourceWorkspace) => {
+      const appTools = [
+        "agent_native_apps",
+        "agent_native_app_open",
+        "agent_native_app_tools",
+        "agent_native_app_call",
+        "agent_native_tool_search",
+        "agent_native_edit_selection",
+        "custom_app_prepare",
+      ];
+      const bridge = await loadMcpBridge({
+        sourceWorkspace,
+        workspaceAppsFile: "/must-not-read/workspace-apps.txt",
+        modern: true,
+        activatesOnRegistration: true,
+        toolSearchAvailable: true,
+        extraTools: appTools.map((name) => ({ name, description: name })),
+        runtimeMode: "approval-required",
+      });
+      const ctx = { ...discoveryContext, model: { api: "openai-completions" } };
+      const sections = { cwd: "/checkout" };
+      const start = bridge.handlers.get("before_agent_start")!;
+      await start({ systemPrompt: "base", systemPromptOptions: { sections } }, ctx);
+      const prompt = (await start({ systemPrompt: "base" }, ctx))!.systemPrompt;
+      for (const instructions of [Object.values(sections).join(" "), prompt]) {
+        assert.notInclude(instructions, "agent_native_app_open");
+        assert.notInclude(instructions, "<agent_native_apps>");
+        assert.include(
+          instructions,
+          sourceWorkspace === "editor" ? ".agent-native-mod-guide.md" : "apps/web/src/",
+        );
+        assert.include(instructions, PULL_REQUEST_LINKING_INSTRUCTIONS);
+      }
+      assert.include(bridge.getActiveTools(), "read");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__orchestrator_capabilities");
+      for (const tool of bridge.tools) {
+        assert.isFalse(
+          appTools.some((app) => tool.name.endsWith("__" + app)),
+          tool.name,
+        );
+      }
+      for (const prefix of ["mcp__t3-code__", "mcp__t3_code__"]) {
+        const attempt = await bridge.callModelTool(prefix + "agent_native_app_open", {
+          app: "excalidraw",
+        });
+        assert.isTrue(attempt.isError);
+      }
+      assert.isFalse(bridge.requests.some((request) => request.method === "tools/call"));
+      const gate = bridge.handlers.get("tool_call") as unknown as (
+        event: { toolName: string; input: unknown },
+        ctx: { ui: { confirm: () => Promise<boolean> } },
+      ) => Promise<{ block: true } | undefined>;
+      const decline = { ui: { confirm: async () => false } };
+      assert.isUndefined(await gate({ toolName: "read", input: {} }, decline));
+      assert.isTrue((await gate({ toolName: "edit", input: {} }, decline))?.block);
+    },
+  );
+
   it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
     const bridge = await loadMcpBridge({
       modern: true,

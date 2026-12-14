@@ -1,3 +1,4 @@
+import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
@@ -12,8 +13,8 @@ import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
-import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
+import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
 import {
   canLaunch,
   canMatchTheme,
@@ -57,12 +58,10 @@ function guestArt(id: string) {
 function ReviewedCards({
   mods,
   app,
-  open,
   children,
 }: {
   mods: ReviewedMods;
   app: ArtcraftApp;
-  open: boolean;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -77,6 +76,7 @@ function ReviewedCards({
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
+      <ModReopenNotice appId={app.id} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span className="min-w-0 wrap-anywhere">{mods.error}</span>
@@ -103,13 +103,6 @@ function ReviewedCards({
         {children}
       </div>
       <ReviewedGroupUndo controller={mods} appId={app.id} />
-      {open && undoable.length > 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {gt("If {app} was already open, save your work and reopen it to apply the change.", {
-            app: app.name,
-          })}
-        </p>
-      )}
     </>
   );
 }
@@ -303,7 +296,7 @@ export function AppDetailMods({
   return (
     <>
       {reviewed ? (
-        <ReviewedCards mods={reviewed} app={app} open={!!current}>
+        <ReviewedCards mods={reviewed} app={app}>
           {included}
         </ReviewedCards>
       ) : (

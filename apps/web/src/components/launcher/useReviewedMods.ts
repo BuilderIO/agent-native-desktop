@@ -7,6 +7,7 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   installed: boolean;
+  operation?: "install" | "remove" | "undo";
   disabledReason?: string;
   canUndo: boolean;
   phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
@@ -28,6 +29,7 @@ export type ReviewedMods = {
 
 import { useSyncExternalStore } from "react";
 import { useMessages } from "gt-react";
+import { noteModChanges } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
@@ -91,6 +93,14 @@ async function request(action: Command, ids: readonly string[] = []) {
     if (!reviewedStatus) {
       if (state.loading) update({ ...state, loading: false });
       return;
+    }
+    if (state.busy) {
+      const previous = new Map(state.items.map((item) => [item.id, item.installed]));
+      noteModChanges(
+        reviewedStatus.items.filter(
+          (item) => previous.has(item.id) && previous.get(item.id) !== item.installed,
+        ),
+      );
     }
     update(reviewedStatus);
     modJobStore.observe(reviewedStatus);

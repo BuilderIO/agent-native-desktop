@@ -12,6 +12,7 @@ import {
 } from "./library";
 import { Switch } from "../ui/switch";
 import { ModIcon, ModListing } from "./ModListing";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { ModArt } from "./StoreArt";
 
 const RecipeTools = lazy(async () => ({
@@ -108,6 +109,7 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
           <XIcon />
         </Button>
       </header>
+      <ModReopenNotice appId={app.id} />
       {detail ? (
         <div className="space-y-4 p-4">
           <p className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</p>

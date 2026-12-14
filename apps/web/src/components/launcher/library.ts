@@ -188,7 +188,13 @@ export async function readLocalApps() {
   return apps.map((app) => localApp(app.id, app.name, !app.draft, app.canRollback));
 }
 
-type Tab = { photo?: File; app: ArtcraftApp; url: string; version: string };
+type Tab = {
+  photo?: File;
+  app: ArtcraftApp;
+  url: string;
+  version: string;
+  pendingMods?: ReadonlySet<string>;
+};
 export function canMatchTheme({ app, version, url }: Tab) {
   return (
     !!app.web?.matchTheme &&
@@ -560,6 +566,24 @@ export async function acquire(
     });
   }
 }
+// A background build changes what will load next. Never reload a live document or chat.
+// Track the difference on this tab only. Undoing a change cancels its pending flag.
+export function noteModChanges(changes: readonly { appId: string; id: string }[]) {
+  if (!changes.length) return;
+  const tabs = session.tabs.map((tab) => {
+    const relevant = changes.filter(
+      ({ appId }) => appId === (tab.photo ? "photocraft" : tab.app.id),
+    );
+    if (!relevant.length) return tab;
+    const pendingMods = new Set(tab.pendingMods);
+    for (const { id } of relevant) {
+      if (!pendingMods.delete(id)) pendingMods.add(id);
+    }
+    return { ...tab, pendingMods };
+  });
+  if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
 export function setTabEdition(id: string, url: string, version?: string) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;
@@ -567,7 +591,9 @@ export function setTabEdition(id: string, url: string, version?: string) {
   const installed = session.library.installed[id];
   patch({
     tabs: session.tabs.map((tab) =>
-      tab.app.id === id ? { ...tab, url, version: nextVersion } : tab,
+      tab.app.id === id
+        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>() }
+        : tab,
     ),
     ...(installed && installed.version !== nextVersion
       ? {

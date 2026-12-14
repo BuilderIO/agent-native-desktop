@@ -106,3 +106,29 @@ it("retains the exact Add group for conflicts without offering adaptation for un
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   expect(job.adaptationIds("t3:a")).toBeUndefined();
 });
+
+it.each(["remove", "undo"] as const)(
+  "reports %s during preparation and build, then clears it",
+  async (operation) => {
+    const job = fixture();
+    await job.handle("reviewedInstall", ["t3:a"]);
+    await vi.waitFor(() => expect(job.busy()).toBe(false));
+    const build = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    job.apply.mockImplementationOnce(async () => {
+      started.resolve();
+      await build.promise;
+    });
+    const { reviewedStatus } =
+      operation === "remove"
+        ? await job.handle("reviewedRemove", ["t3:a"])
+        : await job.handle("reviewedUndo", ["t3"]);
+    expect(reviewedStatus.items[0]).toMatchObject({ phase: "preparing", operation });
+    await started.promise;
+    const status = async () => (await job.handle("reviewedList")).reviewedStatus.items[0];
+    expect(await status()).toMatchObject({ phase: "building", operation, installed: true });
+    build.resolve();
+    await vi.waitFor(() => expect(job.busy()).toBe(false));
+    expect(await status()).not.toHaveProperty("operation");
+  },
+);

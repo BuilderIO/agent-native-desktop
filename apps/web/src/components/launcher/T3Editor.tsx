@@ -60,6 +60,7 @@ import { SourceModIdeas } from "./SourceModIdeas";
 import { ModListingDraft } from "./ModListingDraft";
 import { ModPreviewCapture } from "./ModPreviewCapture";
 import { EMPTY_LISTING } from "./submitListing";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -508,6 +509,7 @@ export function T3Editor({
             </Button>
           </header>
           <div className="space-y-4 p-4">
+            <ModReopenNotice appId={t3App.id} />
             {busy ? (
               <p
                 role="status"
