@@ -531,10 +531,10 @@ export function T3Editor({
                     <ModListingDraft
                       compact
                       patch={review.patch}
-                      value={{ ...EMPTY_LISTING, title: name, summary: description }}
+                      value={{ ...EMPTY_LISTING, title: name, summary: draft.intent }}
                       onChange={(next) => {
                         setName(next.title.slice(0, 100));
-                        setDescription(next.summary.slice(0, 180));
+                        describe({ ...draft, intent: next.summary.slice(0, 180) });
                       }}
                     />
                     <ModCode patch={review.patch} />
