@@ -1,12 +1,16 @@
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { AGENT_NATIVE_ASSISTANT_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  AGENT_NATIVE_ASSISTANT_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
+export const T3_PI_SOURCE_WORKSPACE_ENV = "T3_PI_SOURCE_WORKSPACE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 /** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
@@ -35,7 +39,13 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(`${T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()}\n\n${piAssistantInstructions}`)};
+const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
+const ROLE = SOURCE_WORKSPACE
+  ? ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)} + "\\n\\nYou are editing the app source code already checked out in the current directory. " +
+    (SOURCE_WORKSPACE === "editor" ? "First read .agent-native-mod-guide.md for the editable folders. " : "Edit only apps/web/src/. ") +
+    "Use local file tools to search for the relevant UI, read its implementation and edit the source here. Do not open a live app or change a document. Check the diff before reporting a change. Leave build, preview and saving the edition to Desktop."
+  : ${JSON.stringify(piAssistantInstructions)};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())} + "\\n\\n" + ROLE;
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PROTOCOL = "2025-06-18";
@@ -536,7 +546,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      catalog = await client.listTools(signal);
+      const tools = await client.listTools(signal);
+      catalog = SOURCE_WORKSPACE
+        ? tools.filter(({ name }) => !name.startsWith("agent_native_") && !name.startsWith("custom_app_"))
+        : tools;
       registerTools();
     })();
     started = attempt;
@@ -624,7 +637,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", async (event, ctx) => {
     reconcileDiscovery(ctx);
-    const workspaceAppsFile = env(WORKSPACE_APPS_FILE_ENV);
+    const workspaceAppsFile = SOURCE_WORKSPACE ? undefined : env(WORKSPACE_APPS_FILE_ENV);
     const workspaceApps = workspaceAppsFile ? await NodeFSP.readFile(workspaceAppsFile, "utf8") : "";
     const instructions = ORCHESTRATION_INSTRUCTIONS + (workspaceApps ? "\\n\\n" + workspaceApps : "");
     const sections = event.systemPromptOptions?.sections;
