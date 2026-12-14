@@ -92,6 +92,7 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await expect
     .element(screen.getByRole("button", { name: "Preview Assistant Mentions" }))
     .toBeVisible();
+  await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
   await back.click();
   await listing("Docs").click();
   await screen.getByRole("button", { name: "Preview Assistant Mentions" }).click();
