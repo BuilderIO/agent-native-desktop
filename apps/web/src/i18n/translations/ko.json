@@ -5682,6 +5682,39 @@
   "c73951de6937ab5d": "This mod contains private data and cannot be shared. Remove it, then try again.",
   "bf5a89bc4f78da6e": "These may be personal. Check that you want everyone with the file to see them.",
   "30d5629e047fb6df": "No secrets or personal details were found in the changes.",
+  "70c02df6b7cd6a09": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified) · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "1915860f24291bf0": [
+    "From ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (not verified)"
+  ],
+  "037853d1e55bf15c": [
+    "Shared ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
+  "088f391f89482511": "Notes for an agent",
   "03bd3585a77511ab": [
     "버전",
     " ",
@@ -5695,31 +5728,6 @@
       }
     }
   ],
-  "aeb28912713f4281": [
-    "From ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " (not verified) ·",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    }
-  ],
-  "037853d1e55bf15c": [
-    "Shared ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "18734ed5ff6d1915": "The sender did not describe this mod. Read the changes before you install it.",
-  "088f391f89482511": "Notes for an agent",
   "53c267d2be64a4b2": "This mod does not fit this version of the app, so it cannot be installed as is. Nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
   "85635395d34b8688": "이 패키지에는 실행 가능한 코드가 포함되어 있습니다. 신뢰할 수 있는 사람이 제공한 모드만 설치하세요.",
   "358dd189829e2690": "This file includes source code and anyone who has it can read it. Share it only with people you trust.",
@@ -6516,6 +6524,16 @@
   "c9cae7bac5f42342": "더 불러오기",
   "54f59582f641cbaf": "이슈",
   "01e7836447bcad93": "나에게 할당된 이슈",
+  "2a08f3727ccb6843": "이 앱의 편집 가능한 소스 코드 사본과 모드 변경 사항을 {account}({model})에 공유할까요? 적용 전에 결과를 검토하세요.",
+  "9affdc236653bdc3": "앱에서 모드를 열어 초안을 미리 보세요.",
+  "34f742896cfef4a4": "채팅 열기",
+  "86522c53dd8e09d1": "작업 중…",
+  "2ab497d8088f2b5f": "소스 코드 변경 사항이 없습니다",
+  "e880959d9520231a": "변경 사항 검토",
+  "bf5602410d695db3": "버리기",
+  "3c4aee910e8e24bf": "초안으로 사용",
+  "e2d9f696fb066707": "{account} 계정으로 조정",
+  "1b9d2b06e8b2c861": "이 모드를 조정하려면 Sol을 지원하는 ChatGPT 또는 Sonnet을 지원하는 Claude를 연결하세요.",
   "6fbc344621b8f94f": "T3 패치 모두 보기",
   "2e204649f3839149": "첫 모드를 추가하면 도구를 다운로드하고 {app} 앱을 로컬에서 빌드합니다. 여유 공간 {size}GB가 필요합니다.",
   "836048b293c122b8": "아직 모드가 없습니다.",
@@ -6595,6 +6613,16 @@
   "b93d7ed53531e1fb": "Scene",
   "70f1bb1c926eb2e8": "Send to assistant",
   "bbfcc1d161e9b2ad": "Select",
+  "4d223a803de31340": "마지막으로 저장한 변경 사항은 따로 공유할 수 없습니다.",
+  "356c616eb49f6dc1": "Could not read the saved mod. Try again.",
+  "2c7f7a36318403e3": "Mod file saved. Send it to someone you trust.",
+  "5469e6b9e0e383a8": "Could not save the mod file. Try again.",
+  "5e1701d2d5cefa60": "모드 공유",
+  "f35cc3236d4a7498": "Share your {name} mod",
+  "679cb3ffbc757e09": "Bigger toolbar",
+  "ed9aa5a6543762af": "Only the last change you kept is saved. Unsaved edits and your other data stay on this computer.",
+  "57df643ea0a731c8": "I reviewed the changes and details above. Anyone who gets this file can read them. They leave this computer only when I send them.",
+  "5ffb340621106d89": "Save mod file",
   "8198d915d6ca2e4f": "{name} 모드",
   "a97f58a54e0c65e4": "모드로 돌아가기",
   "54d4e882d84410ec": "모드 닫기",
@@ -6615,6 +6643,9 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
+  "1a408d52453a1586": "Reading mod file…",
+  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
+  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
   "32651e37a14a4108": "{name} preview is ready",
   "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
@@ -6642,11 +6673,10 @@
   "5f0fa7a465c5a0ec": "Update and replay",
   "30dcd49967de6831": "미리 보기에서는 이 코드를 로컬에서 빌드하고 실행합니다. 신뢰할 수 있는 변경 사항만 빌드하세요.",
   "114013f1f2f3b59e": "미리 보기 빌드",
-  "bf5602410d695db3": "버리기",
   "d3228297ff606248": "에이전트와 편집",
-  "e880959d9520231a": "변경 사항 검토",
   "65ca6ca43f7d2d66": "저장",
   "e5b6aad9736b97d6": "나만의 모드 만들기",
+  "bdab3d76db7a0179": "Import mod file",
   "c594aa9a65d767c2": "이전 버전으로 되돌리기",
   "d512751f5bbb4a8b": "저장하지 않은 스타일 변경 사항을 버릴까요?",
   "42c50f7d86cd79f5": "에이전트에게 스타일을 수정해 달라고 요청하거나 변경 사항을 취소하세요.",
@@ -6778,7 +6808,6 @@
   "b38da6b2296af1f3": "이 버전을 저장할 수 없습니다. 변경 사항을 다시 미리 보세요.",
   "6a27f66938ed036a": "이전 버전으로 복원하기 전에 변경 사항을 저장하거나 버리세요.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
-  "86522c53dd8e09d1": "작업 중…",
   "b2488108efef6285": "저장하지 않은 미리 보기",
   "7934dedb79bbd369": "미리 보기 새로 고침",
   "bc714daca44e1826": "변경 사항 저장",
@@ -7384,7 +7413,6 @@
   "594d64cc8301f947": "T3를 설정할 수 없습니다. 연결 상태와 여유 공간을 확인한 후 다시 시도하세요.",
   "982d3f83381482f2": "T3 준비 중…",
   "4800bd235a7aed37": "T3를 준비하지 못했습니다. 다시 시도하세요.",
-  "4d223a803de31340": "마지막으로 저장한 변경 사항은 따로 공유할 수 없습니다.",
   "afd6bd8f64a95bff": "변경 사항을 읽을 수 없습니다. apps/web/src 안의 파일만 편집했는지 확인하세요.",
   "1de59d1789aa5e24": "T3 업데이트 중…",
   "7b6f73d9dcbbb5cc": "T3의 저장하지 않은 변경 사항을 모두 버릴까요?",
@@ -7400,19 +7428,17 @@
   "f6e608cac6ec89d3": "모드를 미리 볼 수 없습니다. 변경 사항을 검토하거나 에이전트와 함께 편집하세요.",
   "cfae93a63222523a": "미리 보기를 빌드할 수 없습니다. 에이전트와 변경 사항을 확인한 후 다시 시도하세요.",
   "9c987088b21989f3": "미리 보기에서는 이 코드를 로컬에서 실행합니다. 신뢰할 수 있는 변경 사항만 빌드하세요.",
-  "5e1701d2d5cefa60": "모드 공유",
   "7cf8d467ed781249": "T3 모드",
   "1642cd44339db842": "T3 모드를 불러올 수 없습니다. 새로 고침하여 다시 시도하세요.",
   "64473494f17be5b6": "모드 불러오는 중…",
   "fbbf3e2068ff4770": "이 모드는 다른 버전의 T3용으로 제작되었습니다.",
   "ed38c1c5b6d93e3c": "에이전트와 함께 조정",
   "6188b7c3509dbad8": "간결한 행",
-  "3e345ddbd76391f5": "어떤 기능의 모드인가요?",
   "6d5c8a65ab9c14ca": "마지막으로 저장한 변경 사항만 팀에 검토용으로 전송됩니다. 승인된 모드는 Mod Store에 표시됩니다.",
+  "fac0ec34bf881ccc": "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
   "3d039b1120dda18f": "검토 요청",
-  "2757a250104b4b7e": "고급",
-  "f26e61b7f6b4d121": "파일 내보내기",
   "93e7c075c2092f46": "Source patches",
+  "2757a250104b4b7e": "고급",
   "debfcb6951632122": "모드를 여는 중…",
   "d266af83cdce0e1d": "파일 가져오기",
   "eb826fa440e30d78": "창을 여는 중…",

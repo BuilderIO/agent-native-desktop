@@ -12,7 +12,7 @@ import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
-import { ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
+import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
 import { SourceMods } from "./StoreMods";
 import {
   canLaunch,
@@ -220,6 +220,7 @@ function ReviewedCard({
           )}
         </p>
       )}
+      <AdaptationAction item={item} controller={mods} />
       {item.error ? (
         <p role="alert" className="text-sm wrap-anywhere text-destructive">
           {item.error}

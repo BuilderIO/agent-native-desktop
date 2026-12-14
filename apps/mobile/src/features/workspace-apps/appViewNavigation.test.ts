@@ -83,6 +83,21 @@ describe("external request decisions", () => {
     ).toBe("block");
   });
 
+  it("starts Merge GitHub consent in the browser that receives the callback", () => {
+    const baseUrl = "https://labs.agent-native.com/merge-2";
+    const start =
+      "/_agent-native/connections/oauth/github/start?appId=merge-2&scope=user&return=%2F";
+    const request = { baseUrl, url: baseUrl + start, canOpenExternal: true, isTopFrame: true };
+    expect(decideAppViewRequest({ ...request, navigationType: "click" })).toBe("open-external");
+    expect(decideAppViewRequest({ ...request, navigationType: "other" })).toBe("open-external");
+    expect(decideAppViewRequest({ ...request, isTopFrame: false })).toBe("block");
+    expect(decideAppViewRequest({ ...request, canOpenExternal: false })).toBe("block");
+    expect(
+      decideAppViewRequest({ ...request, url: request.url.replace("/start?", "/callback?") }),
+    ).toBe("allow");
+    expect(decideAppViewRequest({ ...request, url: "https://other.test" + start })).toBe("block");
+  });
+
   it("allows same-origin requests", () => {
     expect(decideAppViewRequest({ ...base, url: app + "/home", isTopFrame: true })).toBe("allow");
   });

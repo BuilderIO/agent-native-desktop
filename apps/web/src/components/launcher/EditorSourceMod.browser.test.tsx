@@ -348,3 +348,100 @@ it("shows any existing edits before opening another idea", async () => {
   expect(mocks.chat).not.toHaveBeenCalled();
   await expect.element(button("History wipe")).not.toBeInTheDocument();
 });
+
+it("shares only the saved edition after consent and stages an imported file for review", async () => {
+  vi.clearAllMocks();
+  const shared = { patch: samplePatch, base: "rev-0.20.0" };
+  mocks.source.mockImplementation(async (request) => {
+    switch (request.action) {
+      case "editorShare":
+        return { share: shared };
+      case "editorExport":
+        return {};
+      case "editorImport":
+        return { item: { name: "Bigger menu", app: "figcraft" }, patch: samplePatch };
+      default:
+        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
+    }
+  });
+
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+
+  await button("Share mod").click();
+  await expect.element(page.getByText("Share your FigCraft mod")).toBeVisible();
+  const save = button("Save mod file");
+  await expect.element(save).toBeDisabled();
+
+  await page.getByPlaceholder("Bigger toolbar").fill("Bigger menu");
+  await page.getByLabelText("What does this mod do?").fill("Make the menu label clearer.");
+  await expect.element(save).toBeDisabled();
+  await page.getByRole("checkbox").click();
+  await expect.element(save).toBeEnabled();
+
+  await save.click();
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "editorExport",
+        id: "figcraft",
+        mod: expect.objectContaining({
+          app: "figcraft",
+          base: "rev-0.20.0",
+          patch: samplePatch,
+          name: "Bigger menu",
+        }),
+      }),
+    ),
+  );
+  await expect
+    .element(page.getByText("Mod file saved. Send it to someone you trust."))
+    .toBeVisible();
+  void screen;
+});
+
+it("refuses to share a patch with a secret in it", async () => {
+  vi.clearAllMocks();
+  const leaky = samplePatch.replace(
+    '+const LABEL: &str = "New";',
+    '+const KEY: &str = "-----BEGIN PRIVATE KEY-----";',
+  );
+  mocks.source.mockImplementation(async (request) =>
+    request.action === "editorShare"
+      ? { share: { patch: leaky, base: "rev" } }
+      : { prepared: true, saved: true, canRollback: true, coldBuild: false },
+  );
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+  await button("Share mod").click();
+  await page.getByPlaceholder("Bigger toolbar").fill("Menu");
+  await page.getByLabelText("What does this mod do?").fill("Clearer label.");
+  await expect.element(page.getByRole("checkbox")).toHaveAttribute("data-disabled");
+  await expect.element(button("Save mod file")).toBeDisabled();
+  void screen;
+});
+
+it("imports a mod file into review and shows why a refused file failed", async () => {
+  vi.clearAllMocks();
+  let refuse = false;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorImport") {
+      if (refuse) throw new Error("This mod targets another version of FigCraft.");
+      return { item: { name: "Bigger menu", app: "figcraft" }, patch: samplePatch };
+    }
+    return { prepared: false, saved: false, coldBuild: true };
+  });
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+
+  refuse = true;
+  await button("Import mod file").click();
+  await expect
+    .element(page.getByText("This mod targets another version of FigCraft."))
+    .toBeVisible();
+
+  refuse = false;
+  await button("Import mod file").click();
+  await expect
+    .element(page.getByText("Imported from a file. The team has not reviewed it."))
+    .toBeVisible();
+  await expect.element(button("Build preview")).toBeVisible();
+  void screen;
+});

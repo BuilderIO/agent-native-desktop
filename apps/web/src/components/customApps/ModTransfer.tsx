@@ -8,6 +8,7 @@ import {
   CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS,
   CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT,
   type CustomAppModDescription,
+  type CustomAppModDetails,
   type CustomAppModPrivacy,
   type CustomAppRecord,
   type CustomAppTransferModInput,
@@ -55,7 +56,7 @@ type ImportReview = Extract<CustomAppTransferModResult, { _tag: "Review" }>;
 type Target = { environmentId: EnvironmentId; appId: string; appName: string; commitSha?: string };
 
 /** What the sender typed. Lists are one item per line until they are sent. */
-type Draft = {
+export type Draft = {
   intent: string;
   context: string;
   author: string;
@@ -67,7 +68,7 @@ type Draft = {
   acceptanceChecks: string;
   screenshots: ReadonlyArray<string>;
 };
-const EMPTY_DRAFT: Draft = {
+export const EMPTY_DRAFT: Draft = {
   intent: "",
   context: "",
   author: "",
@@ -119,7 +120,7 @@ function parseLines(text: string): string[] | null {
     : lines;
 }
 
-function toDescription(draft: Draft): CustomAppModDescription | null {
+export function toDescription(draft: Draft): CustomAppModDescription | null {
   const intent = draft.intent.trim();
   if (intent.length === 0 || intent.length > MAX_LINE_CHARS) return null;
   const context = draft.context.trim();
@@ -552,7 +553,7 @@ function LabeledField({
   );
 }
 
-function ModTransferDescribe({
+export function ModTransferDescribe({
   draft,
   onChange,
   disabled,
@@ -734,7 +735,7 @@ function privacyLabel(kind: string) {
   }
 }
 
-function PrivacyFindings({ privacy }: { privacy: CustomAppModPrivacy }) {
+export function PrivacyFindings({ privacy }: { privacy: CustomAppModPrivacy }) {
   const gt = useGT();
   const list = (items: CustomAppModPrivacy["blocking"]) => (
     <ul className="mt-1 space-y-0.5 font-mono text-xs">
@@ -774,11 +775,19 @@ function PrivacyFindings({ privacy }: { privacy: CustomAppModPrivacy }) {
   );
 }
 
-function ModTransferReview({ review }: { review: ExportPreview | ImportReview }) {
+export type IntentDetails = Omit<CustomAppModDetails, "sharedAt"> & { sharedAt?: string };
+
+/** What the author said this mod is for, shown before anything is installed. */
+export function ModIntent({
+  details,
+  importing,
+}: {
+  details: IntentDetails | undefined;
+  importing: boolean;
+}) {
   const gt = useGT();
-  const details = review.details;
-  const importing = review._tag === "Review";
-  const conflict = review._tag === "Review" ? review.conflict : undefined;
+  const sharedTime = details?.sharedAt ? Date.parse(details.sharedAt) : Number.NaN;
+  const shared = Number.isNaN(sharedTime) ? "" : new Date(sharedTime).toLocaleDateString();
   const adaptation: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = details
     ? [
         [gt("Goal"), details.goal ? [details.goal] : []],
@@ -791,17 +800,6 @@ function ModTransferReview({ review }: { review: ExportPreview | ImportReview })
     : [];
   return (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="wrap-anywhere font-medium text-sm">{review.name}</p>
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Version{" "}
-            <code>
-              <Var>{review.version.slice(0, 12)}</Var>
-            </code>
-          </T>
-        </p>
-      </div>
       {details ? (
         <div className="space-y-2 rounded-md border bg-muted/40 px-3 py-2.5">
           <p className="wrap-anywhere font-medium text-sm">{details.intent}</p>
@@ -810,18 +808,23 @@ function ModTransferReview({ review }: { review: ExportPreview | ImportReview })
               {details.context}
             </p>
           )}
-          <p className="text-muted-foreground text-xs">
-            {details.author ? (
-              <T>
-                From <Var>{details.author}</Var> (not verified) ·{" "}
-                <Var>{new Date(details.sharedAt).toLocaleDateString()}</Var>
-              </T>
-            ) : (
-              <T>
-                Shared <Var>{new Date(details.sharedAt).toLocaleDateString()}</Var>
-              </T>
-            )}
-          </p>
+          {(details.author || shared) && (
+            <p className="text-muted-foreground text-xs">
+              {details.author && shared ? (
+                <T>
+                  From <Var>{details.author}</Var> (not verified) · <Var>{shared}</Var>
+                </T>
+              ) : details.author ? (
+                <T>
+                  From <Var>{details.author}</Var> (not verified)
+                </T>
+              ) : (
+                <T>
+                  Shared <Var>{shared}</Var>
+                </T>
+              )}
+            </p>
+          )}
           {details.screenshots && details.screenshots.length > 0 && (
             <ul className="flex flex-wrap gap-2">
               {details.screenshots.map((url, index) => (
@@ -871,6 +874,29 @@ function ModTransferReview({ review }: { review: ExportPreview | ImportReview })
           </CollapsiblePanel>
         </Collapsible>
       )}
+    </>
+  );
+}
+
+function ModTransferReview({ review }: { review: ExportPreview | ImportReview }) {
+  const gt = useGT();
+  const details = review.details;
+  const importing = review._tag === "Review";
+  const conflict = review._tag === "Review" ? review.conflict : undefined;
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="wrap-anywhere font-medium text-sm">{review.name}</p>
+        <p className="text-xs text-muted-foreground">
+          <T>
+            Version{" "}
+            <code>
+              <Var>{review.version.slice(0, 12)}</Var>
+            </code>
+          </T>
+        </p>
+      </div>
+      <ModIntent details={details} importing={importing} />
       <PrivacyFindings privacy={review.privacy} />
       {conflict !== undefined && (
         <Alert variant="error">
