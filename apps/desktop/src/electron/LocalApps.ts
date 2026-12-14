@@ -270,18 +270,27 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
   }
 
   return {
-    async create() {
+    // An imported folder passes the same snapshot checks as a preview and lands as an unsaved draft.
+    async create(source?: string) {
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       const id = "app-" + token();
       const dir = join(await directory(base), id);
       const workspace = join(dir, "workspace");
       await NodeFSP.mkdir(dir, { mode: 0o700 });
       try {
-        await NodeFSP.mkdir(join(workspace, "public"), { recursive: true });
-        await NodeFSP.writeFile(join(workspace, "app.json"), starterMetadata);
+        if (source) {
+          await NodeFSP.mkdir(workspace);
+          await snapshot(source, workspace);
+        } else {
+          await NodeFSP.mkdir(join(workspace, "public"), { recursive: true });
+          await NodeFSP.writeFile(join(workspace, "app.json"), starterMetadata);
+        }
         await NodeFSP.writeFile(join(workspace, "AGENTS.md"), guide);
         await NodeFSP.writeFile(join(workspace, "CLAUDE.md"), "@AGENTS.md\n");
-        await NodeFSP.writeFile(join(dir, "editions.json"), '{"updatedAt":0}');
+        await NodeFSP.writeFile(
+          join(dir, "editions.json"),
+          JSON.stringify({ updatedAt: source ? now() : 0 }),
+        );
         return { id, workspace };
       } catch (error) {
         await NodeFSP.rm(dir, { recursive: true, force: true });
@@ -370,6 +379,34 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       const { saved, previous } = state;
       if (!saved || !previous) throw new Error("There is no previous version.");
       await restore(dir, state, previous, { saved: previous, updatedAt: now() });
+    }),
+
+    // Exports the saved edition, never the draft, into a new folder inside `parent`. Never overwrites.
+    export: change(async (dir, state, _id, parent: string) => {
+      const { saved } = state;
+      if (!saved) throw new Error("Save this app before sharing it.");
+      const stem = saved.name
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/^-+|-+$/g, "");
+      for (let n = 1; n < 100; n++) {
+        const destination = join(parent, `${stem.slice(0, 60) || "app"}${n > 1 ? `-${n}` : ""}`);
+        try {
+          await NodeFSP.mkdir(destination);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+          throw error;
+        }
+        try {
+          const copy = await snapshot(join(dir, saved.id), destination);
+          if (copy.digest !== saved.digest) throw new Error("Stored app files changed.");
+          return destination;
+        } catch (error) {
+          await NodeFSP.rm(destination, { recursive: true, force: true });
+          throw error;
+        }
+      }
+      throw new Error("Choose a folder without existing copies of this app.");
     }),
 
     remove: change((dir, state) =>
