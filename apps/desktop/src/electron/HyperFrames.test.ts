@@ -1,0 +1,83 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Model Electron's real event lifecycle without starting a browser or downloading binaries.
+import * as NodeEvents from "node:events";
+import { expect, it, vi } from "vite-plus/test";
+import { createHyperFrames } from "./HyperFrames.ts";
+import { startStudio } from "./HyperFramesRuntime.ts";
+import { createLocalTab } from "./LocalTab.ts";
+
+vi.mock("electron", () => ({ BrowserWindow: { fromWebContents: () => ({}) } }));
+vi.mock("./LocalTab.ts", () => ({ createLocalTab: vi.fn() }));
+vi.mock("./HyperFramesRuntime.ts", () => ({ startStudio: vi.fn() }));
+
+function fixture() {
+  const exit = Promise.withResolvers<void>();
+  const origin = "http://127.0.0.1:53000";
+  const server = {
+    origin,
+    url: origin + "/#project/project",
+    version: "test",
+    stop: vi.fn(async () => exit.resolve()),
+    exited: exit.promise,
+  };
+  const contents = Object.assign(new NodeEvents.EventEmitter(), {
+    loadURL: vi.fn(async () => {}),
+    isDestroyed: () => false,
+    close: vi.fn(),
+  });
+  const tab = {
+    view: { webContents: contents },
+    place: vi.fn(),
+    detach: vi.fn(),
+    focused: () => false,
+  };
+  vi.mocked(createLocalTab).mockReturnValue(tab as unknown as ReturnType<typeof createLocalTab>);
+  vi.mocked(startStudio).mockReset().mockResolvedValue(server);
+  const owner = Object.assign(new NodeEvents.EventEmitter(), {
+    send: vi.fn(),
+    isDestroyed: () => false,
+  }) as unknown as Electron.WebContents;
+  return { exit, server, contents, tab, owner, studio: createHyperFrames("fixture") };
+}
+
+it("keeps one process across tab changes, rejects another owner and drains a crash", async () => {
+  const { studio, owner, exit, server, tab, contents } = fixture();
+  await Promise.all([studio.open(owner), studio.open(owner)]);
+  expect(startStudio).toHaveBeenCalledOnce();
+  expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(server.url);
+  const other = { isDestroyed: () => false } as Electron.WebContents;
+  await expect(studio.open(other)).rejects.toThrow("another window");
+  const rect = { x: 10, y: 20, width: 800, height: 500 };
+  expect(() => studio.bounds(other, rect)).toThrow();
+  studio.bounds(owner, rect);
+  studio.bounds(owner, null);
+  studio.bounds(owner, { ...rect, width: 600 });
+  expect(tab.place).toHaveBeenCalledTimes(2);
+  expect(server.stop).not.toHaveBeenCalled();
+  exit.resolve();
+  await exit.promise;
+  await studio.close();
+  expect(owner.send).toHaveBeenCalledOnce();
+  expect(contents.close).toHaveBeenCalledOnce();
+  expect(server.stop).toHaveBeenCalledOnce();
+});
+
+it("stops on load failure and can reopen without inheriting a stale tab", async () => {
+  const { studio, owner, contents, server } = fixture();
+  contents.loadURL.mockRejectedValueOnce(new Error("fixture failure"));
+  await expect(studio.open(owner)).rejects.toThrow("Could not start");
+  expect(server.stop).toHaveBeenCalledOnce();
+  const next = fixture();
+  await studio.open(owner);
+  owner.emit("destroyed");
+  await studio.close();
+  expect(next.server.stop).toHaveBeenCalledOnce();
+  expect(owner.send).not.toHaveBeenCalled();
+});
+
+it("cancels an open when the launcher quits during setup", async () => {
+  const { studio, owner } = fixture();
+  const opening = studio.open(owner);
+  await studio.close();
+  await expect(opening).rejects.toThrow("Could not start");
+  expect(startStudio).not.toHaveBeenCalled();
+});

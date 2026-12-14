@@ -407,9 +407,11 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
   async function remove() {
     if (
       await requestConfirmDialog(
-        hosted
-          ? gt("Remove {name} from My Apps?", { name: app.name })
-          : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+        app.id === "hyperframes"
+          ? gt("Remove HyperFrames? Your local video project will be kept.")
+          : hosted
+            ? gt("Remove {name} from My Apps?", { name: app.name })
+            : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
@@ -452,21 +454,25 @@ function Detail({ app, back }: { readonly app: ArtcraftApp; readonly back: () =>
             ? canLaunch(app)
               ? gt("Mods")
               : gt("Requires Agent Native on an Apple silicon Mac")
-            : nativeApp
+            : app.id === "hyperframes"
               ? canLaunch(app)
-                ? gt("Native desktop app · {version}", { version: installed?.version ?? "5.3.1" })
+                ? gt("One local project · No thumbnails")
                 : gt("Requires Agent Native on an Apple silicon Mac")
-              : localPackage(app)
-                ? gt("Desktop download · {version}", {
-                    version: installed?.version ?? app.web!.version,
-                  })
-                : publisherLink(app)
-                  ? gt("External desktop app")
-                  : app.url
-                    ? gt("Hosted app")
-                    : app.web
-                      ? gt("Requires Agent Native desktop")
-                      : gt("Source only")}
+              : nativeApp
+                ? canLaunch(app)
+                  ? gt("Native desktop app · {version}", { version: installed?.version ?? "5.3.1" })
+                  : gt("Requires Agent Native on an Apple silicon Mac")
+                : localPackage(app)
+                  ? gt("Desktop download · {version}", {
+                      version: installed?.version ?? app.web!.version,
+                    })
+                  : publisherLink(app)
+                    ? gt("External desktop app")
+                    : app.url
+                      ? gt("Hosted app")
+                      : app.web
+                        ? gt("Requires Agent Native desktop")
+                        : gt("Source only")}
         </span>
         {editableSource(app) ? (
           <Badge variant="outline">
