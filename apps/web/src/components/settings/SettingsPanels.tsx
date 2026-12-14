@@ -41,6 +41,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { WelcomeSettingsDialog } from "./WelcomeSettingsDialog";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -2539,11 +2540,7 @@ export function AboutSettingsPanel() {
           <SettingsRow
             {...setting("welcome-page")}
             description={gt("Connect ChatGPT, Claude, or Builder.")}
-            control={
-              <Button size="sm" variant="outline" render={<Link to="/welcome" hash="settings" />}>
-                <T context="verb, opens a page">Open</T>
-              </Button>
-            }
+            control={<WelcomeSettingsDialog environmentId={primaryEnvironmentId} />}
           />
         )}
       </SettingsSection>

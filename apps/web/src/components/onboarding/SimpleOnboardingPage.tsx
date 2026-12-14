@@ -222,8 +222,7 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
   const completeAll = async () => {
     if (finishing) return;
     setFinishing(true);
-    if (onExit) await onExit();
-    else await onDone(connectedPlan);
+    await onDone(connectedPlan);
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {

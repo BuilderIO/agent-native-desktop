@@ -4,7 +4,6 @@ import { T } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { Button } from "../ui/button";
 
 function getPreviewConfig(environmentId: EnvironmentId, profileId: string) {
@@ -30,7 +29,6 @@ export function OnboardingAppPane({
 }) {
   return (
     <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background">
-      <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
       <WorkspacePageHeader
         electron
         className="border-b border-border pl-(--workspace-controls-left)"

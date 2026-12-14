@@ -4,6 +4,7 @@ import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/r
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
@@ -50,8 +51,6 @@ function WelcomeRouteView() {
 
 function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
-  const fromSettings = useLocation({ select: (location) => location.hash === "settings" });
-  const returnToSettings = () => navigate({ to: "/settings/about", replace: true });
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const providerInstances = useEnvironmentSettings(
@@ -75,11 +74,11 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
     await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
   };
 
+  // The chat shell already provides automation when Welcome is reopened inside Settings.
   return (
-    <SimpleOnboardingPage
-      environmentId={environmentId}
-      onDone={handleDone}
-      onExit={fromSettings ? returnToSettings : undefined}
-    />
+    <>
+      <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />
+    </>
   );
 }
