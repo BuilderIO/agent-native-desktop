@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..2bdc6dd
+index 0000000..2bb80e6
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,245 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -103,6 +103,10 @@ index 0000000..2bdc6dd
 +    },
 +    selection(item) {
 +      selected = item;
++      if (item?.metadata.count === 1) {
++        item.metadata.editTarget = crypto.randomUUID();
++        item.metadata.editTool = "agent_native_edit_selection";
++      }
 +      connection?.postMessage({ type: "selection", item }, []);
 +    },
 +    mention(mention) {
@@ -135,6 +139,32 @@ index 0000000..2bdc6dd
 +    connection?.close();
 +    connection = event.ports[0];
 +    connection.onmessage = ({ data }) => {
++      if (data.type === "editSelection") {
++        const reply = (ok) => connection.postMessage({ type: "editResult", id: data.id, ok });
++        if (!selected || !data.target || selected.metadata.editTarget !== data.target ||
++            selected.metadata.count !== 1 || Date.now() > data.expires) return reply(false);
++        const props = {};
++        if (typeof data.name === "string" && data.name.trim() && data.name.length <= 96)
++          props.name = data.name;
++        if (Number.isFinite(data.opacity) && data.opacity >= 0 && data.opacity <= 1)
++          props.opacity = data.opacity;
++        if (typeof data.fill === "string" && /^#[0-9a-f]{6}$/i.test(data.fill))
++          props.fill = data.fill.toUpperCase();
++        if (!Object.keys(props).length) return reply(false);
++        const document = Number(selected.documentId), id = Number(selected.id);
++        if (!Number.isSafeInteger(document) || !Number.isSafeInteger(id) ||
++            !window.figcraft?.request) return reply(false);
++        window.figcraft.request("engine.execute", {
++          document, command: "node.set", params: { ids: [id], props }
++        }).then(() => window.figcraft.request("node.get", {document, id, depth: 0}))
++          .then(node => reply(node.id === id &&
++            (props.name === undefined || node.name === props.name) &&
++            (props.opacity === undefined || Math.abs((node.opacity ?? 1) - props.opacity) < 0.0001) &&
++            (props.fill === undefined || (node.fills?.length === 1 && node.fills[0].type === "solid" &&
++              node.fills[0].color?.toUpperCase() === props.fill))))
++          .catch(() => reply(false));
++        return;
++      }
 +      if (data.type === "assistants") {
 +        api.assistants = data.assistants;
 +        window.dispatchEvent(new Event("agentNative.assistantsChanged"));

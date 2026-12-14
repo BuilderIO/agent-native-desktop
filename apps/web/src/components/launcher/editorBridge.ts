@@ -1,4 +1,7 @@
-import { decodeAlwaysOnDiscussionMention } from "@t3tools/contracts";
+import { hasSelectionChip } from "~/lib/selectedItem";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { randomUUID } from "~/lib/utils";
+import { type EditorSelectionRequest, decodeAlwaysOnDiscussionMention } from "@t3tools/contracts";
 import {
   publishAppSelection,
   currentAppSelection,
@@ -6,7 +9,47 @@ import {
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { activeEditor, openPhotoCopy } from "./library";
+import { activeEditor, activeEditorChat, openPhotoCopy } from "./library";
+
+type SelectionEdit = typeof EditorSelectionRequest.Type;
+const editors = new Map<string, (input: SelectionEdit) => Promise<boolean>>();
+
+export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
+  const id = activeEditorChat();
+  if (!id || !visible()) return false;
+  const send = editors.get(id);
+  const item = currentAppSelection("editor:" + id);
+  if (
+    !send ||
+    !item ||
+    !hasSelectionChip(item) ||
+    item.metadata.count !== 1 ||
+    item.metadata.editTarget !== input.target
+  )
+    return false;
+  if (input.fill !== undefined && id !== "figcraft") return false;
+  if (input.confirm) {
+    const expires = Date.now() + 50000;
+    const details = [
+      input.name !== undefined ? item.title + " → " + input.name : item.title,
+      input.fill,
+      input.opacity !== undefined ? Math.round(input.opacity * 100) + "%" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const approved = await requestConfirmDialog(item.appName + "\n" + details);
+    if (!approved || Date.now() > expires) return false;
+  }
+  if (
+    !visible() ||
+    id !== activeEditorChat() ||
+    send !== editors.get(id) ||
+    !hasSelectionChip(item) ||
+    item !== currentAppSelection(item.key)
+  )
+    return false;
+  return send(input);
+}
 
 export function attachEditorBridge(guest: Window, id: string, name: string, url: string) {
   const app = id.startsWith("photo-copy-") ? "photocraft" : id;
@@ -76,7 +119,40 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       },
     });
   }
+  let inFlight: { id: string; finish: (ok: boolean) => void } | undefined;
+  const edit = (input: SelectionEdit) =>
+    new Promise<boolean>((resolve) => {
+      if (inFlight || lifetime.signal.aborted || environment !== readPrimaryEnvironmentId()) {
+        resolve(false);
+        return;
+      }
+      const requestId = randomUUID();
+      const timeout = setTimeout(() => inFlight?.finish(false), 5000);
+      inFlight = {
+        id: requestId,
+        finish(ok) {
+          clearTimeout(timeout);
+          inFlight = undefined;
+          resolve(ok);
+        },
+      };
+      port.postMessage(
+        {
+          type: "editSelection",
+          id: requestId,
+          target: input.target,
+          name: input.name,
+          opacity: input.opacity,
+          fill: input.fill,
+          expires: Date.now() + 4000,
+        },
+        [],
+      );
+    });
+  editors.set(id, edit);
   port.onmessage = ({ data }) => {
+    if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
+      inFlight.finish(data.ok === true);
     if (
       data?.type === "photo" &&
       id === "figcraft" &&
@@ -100,6 +176,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     lifetime.abort();
     stop();
     port.close();
+    inFlight?.finish(false);
+    if (editors.get(id) !== edit) return;
+    editors.delete(id);
     publishAppSelection(key, id, name, null);
   };
 }

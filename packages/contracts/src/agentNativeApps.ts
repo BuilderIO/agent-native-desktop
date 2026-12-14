@@ -366,3 +366,22 @@ export const AppIntentRouteResult = Schema.Union([
   }),
 ]);
 export type AppIntentRouteResult = typeof AppIntentRouteResult.Type;
+
+// Only bounded properties on the selection attached to the message. No command or file access.
+export const EditorSelectionEdit = Schema.Struct({
+  target: Schema.String.check(Schema.isPattern(/^[0-9a-f-]{36}$/)),
+  name: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(96),
+      Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
+    ),
+  ),
+  fill: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  opacity: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+});
+export const EditorSelectionRequest = Schema.Struct({
+  ...EditorSelectionEdit.fields,
+  operation: Schema.Literal("editSelection"),
+  confirm: Schema.Boolean,
+});

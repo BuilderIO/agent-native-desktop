@@ -407,6 +407,62 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect(
+    "routes the built-in selection tool to the caller's desktop without an app connection",
+    () =>
+      run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const args = {
+              target: "12345678-abcd-4000-8012-123456789012",
+              name: "Hero",
+              fill: "#800080",
+              opacity: 0.4,
+            };
+            const result = yield* call("agent_native_edit_selection", args);
+            expect(result.isError).toBe(false);
+            expect(text(result)).toContain("Edited the selection");
+            expect(invocations).toHaveLength(1);
+            expect(invocations[0]).toMatchObject({
+              operation: "workspaceApp",
+              scope: { thread: { threadId } },
+              input: { ...args, operation: "editSelection" },
+            });
+            const missing = yield* call("agent_native_edit_selection", { target: args.target });
+            expect(missing.isError).toBe(true);
+            expect(invocations).toHaveLength(1);
+          }),
+        [],
+        undefined,
+        { paneResponse: () => ({ applied: true }) },
+      ),
+  );
+
+  it.effect("does not claim an edit from an unavailable or unverified guest", () =>
+    run(["preview"], (call) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_edit_selection", {
+          target: "12345678-abcd-4000-8012-123456789012",
+          fill: "#800080",
+        });
+        expect(text(result)).toContain("Edit not confirmed");
+      }),
+    ),
+  );
+  it.effect("does not call an editor without the preview capability", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_edit_selection", {
+          target: "12345678-abcd-4000-8012-123456789012",
+          fill: "#800080",
+        });
+        expect(result.isError).toBe(true);
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+
   it.effect("opens the Dispatch apps pane for a show-my-apps ask (K-DISP-1-2)", () =>
     run(["preview"], (call, invocations) =>
       Effect.gen(function* () {

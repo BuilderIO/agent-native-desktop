@@ -450,6 +450,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_app_tools",
     "agent_native_app_call",
     "agent_native_app_open",
+    "agent_native_edit_selection",
   ]);
   const ALIAS_PREFIX = "mcp__t3_code__";
   let deferOptionalTools = supportsExposure;
