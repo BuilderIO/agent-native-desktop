@@ -2931,12 +2931,10 @@ html[data-theme-id="agent-native"] {
   top: var(--launcher-bar);
   height: calc(100dvh - var(--launcher-bar));
 }
-[data-launcher-tabs] [data-sidebar-control] {
-  top: var(--launcher-bar);
-  left: calc(var(--sidebar-width) - 44px);
-}
-[data-launcher-tabs][data-sidebar-state="collapsed"] [data-sidebar-control] {
-  left: 12px;
+[data-launcher-tabs]
+  :is(nav, [data-testid="launcher-home"], [data-app-sidebar])
+  :is(button:enabled, a[href], [role="button"]:not([aria-disabled="true"]), summary) {
+  cursor: pointer;
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes launcher-enter {

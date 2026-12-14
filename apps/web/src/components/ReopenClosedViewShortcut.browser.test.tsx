@@ -19,12 +19,17 @@ const state = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   workspaceAvailable: true,
   appSelected: false,
+  launcher: false,
   navigate: vi.fn(),
   openPreview: vi.fn(),
   setShortcuts: vi.fn(async (_shortcuts: ReadonlyArray<{ command: string }>) => undefined),
   toast: vi.fn(),
 }));
 
+vi.mock("../lib/appLauncher", async (original) => ({
+  ...(await original<typeof import("../lib/appLauncher")>()),
+  useLauncherPreview: () => state.launcher,
+}));
 vi.mock("@agent-native/shell", () => ({
   useWorkspaceApp: () => (state.appSelected ? { appId: "mail" } : null),
   selectedWorkspaceAppKey: () => (state.appSelected ? "mail" : null),
@@ -386,18 +391,23 @@ describe("root reopen shortcut", () => {
   });
 });
 
-it.each([false, true])(
-  "forwards the app chat shortcut only with an app selected (%s)",
-  async (selected) => {
-    setup();
-    state.appSelected = selected;
-    await using _screen = await renderShortcut();
-    await vi.waitFor(() => {
-      const shortcuts = state.setShortcuts.mock.calls.at(-1)?.[0] as unknown as ReadonlyArray<{
-        command: string;
-      }>;
-      expect(shortcuts.some(({ command }) => command === "workspaceApp.toggleChat")).toBe(selected);
-      expect(shortcuts.some(({ command }) => command === "workspaceApp.reload")).toBe(selected);
-    });
-  },
-);
+it.each([
+  [false, true],
+  [true, true],
+  [true, false],
+] as const)("forwards app shortcuts for selected=%s, launcher=%s", async (selected, launcher) => {
+  state.launcher = launcher;
+  setup();
+  state.appSelected = selected;
+  await using _screen = await renderShortcut();
+  await vi.waitFor(() => {
+    const shortcuts = state.setShortcuts.mock.calls.at(-1)?.[0] as unknown as ReadonlyArray<{
+      command: string;
+    }>;
+    expect(shortcuts.some(({ command }) => command === "workspaceApp.toggleChat")).toBe(selected);
+    expect(shortcuts.some(({ command }) => command === "workspaceApp.reload")).toBe(selected);
+    expect(shortcuts.some(({ command }) => command === "workspaceApp.newTab")).toBe(
+      selected && launcher,
+    );
+  });
+});

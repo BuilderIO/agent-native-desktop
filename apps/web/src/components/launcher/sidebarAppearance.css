@@ -116,6 +116,7 @@
 [data-sidebar-style="claude"] [data-editor-suggestions] button svg {
   color: var(--sidebar-action);
 }
+[data-draft-style="claude"],
 [data-sidebar-style="claude"] [data-assistant-citation-source] .chat-markdown {
   font-family: Georgia, "Times New Roman", serif;
 }

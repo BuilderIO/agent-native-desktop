@@ -1,5 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -14,6 +16,7 @@ import { readThemePreference, setTheme } from "~/hooks/useTheme";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  PROJECT_ID,
   CODEX_PROVIDER,
   CLAUDE_PROVIDER,
   dispatchedCommands,
@@ -116,4 +119,24 @@ it("a model picked for an existing thread reaches the server before any message 
   await router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
   expect(modelSets().every((command) => command.threadId !== aliasThread.id)).toBe(true);
+
+  const draftId = DraftId.make("model-style-draft");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId: ThreadId.make("model-style-new"),
+  });
+  drafts.setModelSelection(draftId, stored);
+  await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  const heading = page.getByRole("heading", { name: "What can I help with?" });
+  await expect.element(heading).toHaveAttribute("data-draft-style", "chatgpt");
+  const stack = heading.element().closest("[data-chat-composer-stack]");
+  expect(stack).toBeTruthy();
+  expect(stack?.textContent).not.toMatch(/Current checkout|Select ref/);
+  await page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }).click();
+  await page
+    .getByRole("option", { name: /Opus 5\.5/ })
+    .first()
+    .click();
+  await expect.element(heading).toHaveAttribute("data-draft-style", "claude");
+  await userEvent.keyboard("{Escape}");
 });

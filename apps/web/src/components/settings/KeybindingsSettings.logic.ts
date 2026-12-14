@@ -542,6 +542,7 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),
   "workspaceApp.toggleChat": msg("App: Toggle Chat Beside App"),
+  "workspaceApp.newTab": msg("App: New Tab"),
   "workspaceApp.reload": msg("App: Reload App"),
   "browser.open": msg("Browser: Open or Toggle Chat"),
 };

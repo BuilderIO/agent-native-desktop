@@ -73,6 +73,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.close",
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
+  "workspaceApp.newTab",
   "browser.open",
   "view.reopenClosed",
   "pullRequest.copyNumber",
@@ -181,14 +182,29 @@ export const PreviewForwardedShortcut = Schema.Struct({
 export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 
 // An app page keeps its own keys; only these chords act on the shell around it and are taken from the page.
+export const APP_TAB_NAVIGATION_COMMANDS = [
+  ...THREAD_JUMP_KEYBINDING_COMMANDS,
+  "thread.previous",
+  "thread.next",
+] as const;
+
 export const WORKSPACE_APP_SHELL_COMMANDS = [
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
+  "workspaceApp.newTab",
   "sidebar.toggle",
   "browser.open",
   "workspace.focusNext",
   "workspace.focusPrevious",
 ] as const satisfies ReadonlyArray<KeybindingCommand>;
+
+// A custom thread shortcut such as ArrowDown must stay with the focused page.
+export function isAppTabShortcut(command: string, shortcut: KeybindingShortcut): boolean {
+  return (
+    (shortcut.modKey || shortcut.metaKey || shortcut.ctrlKey) &&
+    APP_TAB_NAVIGATION_COMMANDS.some((item) => item === command)
+  );
+}
 
 const KeybindingWhenNodeRef = Schema.suspend(
   (): Schema.Codec<KeybindingWhenNode> => KeybindingWhenNode,

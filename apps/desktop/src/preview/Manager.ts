@@ -5,6 +5,7 @@ import {
   DesktopPreviewAnnotationVoiceEventSchema,
   DesktopPreviewRecordingInputSchema,
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
+  isAppTabShortcut,
   WORKSPACE_APP_SHELL_COMMANDS,
 } from "@t3tools/contracts";
 import type {
@@ -1580,7 +1581,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         ({ command, shortcut }) =>
           // A preview tab reloads itself on this chord; the command is for the workspace app pane.
           (isRegisteredAppSession(wc.session)
-            ? appShellCommands.has(command)
+            ? appShellCommands.has(command) || isAppTabShortcut(command, shortcut)
             : command !== "workspaceApp.reload") &&
           matchesKeybindingShortcut(
             keys,

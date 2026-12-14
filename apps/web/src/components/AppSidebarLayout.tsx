@@ -351,7 +351,13 @@ function CollapsedAppRail() {
   return <DesktopAppRail onExpand={toggleSidebar} />;
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  withTabs,
+}: {
+  readonly showSidebar: boolean;
+  readonly withTabs: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -428,7 +434,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )}
       data-sidebar-control=""
     >
-      {showSidebar ? (
+      {showSidebar && !withTabs ? (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -544,7 +550,7 @@ export function AppSidebarLayout({
           {children}
         </WorkspaceAppTooltipProvider>
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} withTabs={withTabs} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
