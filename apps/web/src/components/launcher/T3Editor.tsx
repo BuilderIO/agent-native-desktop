@@ -476,6 +476,12 @@ export function T3Editor({
       }
     });
   }
+  function choose(mod: SourceMod | null) {
+    selectSourceMod(mod);
+    setReview(null);
+    setNote("");
+    setError("");
+  }
   async function installTeam(entry: TeamEntry) {
     if (busy || status.updatePending) return;
     const result = await source({
@@ -530,12 +536,6 @@ export function T3Editor({
         ? gt("Could not preview this mod. Review your changes or try editing with your agent.")
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
-  }
-  function choose(mod: SourceMod | null) {
-    selectSourceMod(mod);
-    setReview(null);
-    setNote("");
-    setError("");
   }
   const warning = (
     <p className="text-xs leading-relaxed text-muted-foreground">

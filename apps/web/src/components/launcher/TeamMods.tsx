@@ -213,36 +213,32 @@ export function TeamBrowse({
   }, [appId, base, environmentId, refreshKey, reload, gt]);
 
   const install = useCallback(
-    async (entry: TeamEntry) => {
+    (entry: TeamEntry) => {
       setBusyKey(entry.key);
       setError("");
-      try {
-        await onInstall(entry);
-      } catch (failure) {
-        setError(teamErrorMessage(failure, gt("Could not get this team mod."), gt));
-      } finally {
-        setBusyKey("");
-      }
+      return onInstall(entry)
+        .catch((failure: unknown) => {
+          setError(teamErrorMessage(failure, gt("Could not get this team mod."), gt));
+        })
+        .then(() => setBusyKey(""));
     },
     [onInstall, gt],
   );
 
   const withdraw = useCallback(
-    async (entry: TeamEntry) => {
+    (entry: TeamEntry) => {
       setBusyKey(entry.key);
       setError("");
-      try {
-        await source({
-          action: "teamWithdraw",
-          teamKey: entry.key,
-          ...(environmentId ? { teamEnv: environmentId } : {}),
-        });
-        setReload((count) => count + 1);
-      } catch (failure) {
-        setError(teamErrorMessage(failure, gt("Could not withdraw this mod."), gt));
-      } finally {
-        setBusyKey("");
-      }
+      return source({
+        action: "teamWithdraw",
+        teamKey: entry.key,
+        ...(environmentId ? { teamEnv: environmentId } : {}),
+      })
+        .then(() => setReload((count) => count + 1))
+        .catch((failure: unknown) => {
+          setError(teamErrorMessage(failure, gt("Could not withdraw this mod."), gt));
+        })
+        .then(() => setBusyKey(""));
     },
     [environmentId, gt],
   );
