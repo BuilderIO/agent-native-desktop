@@ -8,6 +8,7 @@ import { createEditorStyles } from "./EditorStyles.ts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { createEditorSourceEditions, type EditorSetupPlan } from "./EditorSourceEditions.ts";
 import * as NodeFS from "node:fs";
+import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, version } from "./T3Host.ts";
@@ -133,6 +134,7 @@ export const sourceRequest = Schema.Struct({
     "editorStatus",
     "editorPrepare",
     "editorReview",
+    "sourceDraft",
     "editorStageReviewed",
     "editorPreview",
     "editorSave",
@@ -172,6 +174,7 @@ export const sourceRequest = Schema.Struct({
   ]),
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   page: Schema.optional(Schema.Literals(["next", "previous"])),
+  workspace: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
@@ -343,6 +346,7 @@ export function createSourceLauncher(
       frequency,
       id,
       version: release,
+      workspace: expectedWorkspace,
       enabled,
       reviewedCss,
       reviewedDigest,
@@ -426,6 +430,17 @@ export function createSourceLauncher(
           throw new Error("Unknown style action.");
       }
       return styles.status(id, release);
+    }
+    // A passive turn check must never enter Review's tool setup or approval flow.
+    // The supplied path is only a guard against a stale chat, never a checkout to open.
+    if (action === "sourceDraft") {
+      if (!expectedWorkspace || !id || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
+        throw new Error("Source workspace unavailable.");
+      const patch =
+        id === "t3"
+          ? await editions.diff(expectedWorkspace)
+          : await editorEditions.diff(id, expectedWorkspace);
+      return { draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "" };
     }
     if (action.startsWith("editor")) {
       if (!id || !editorEditions.supported(id))

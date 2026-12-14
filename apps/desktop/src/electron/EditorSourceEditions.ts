@@ -1155,11 +1155,18 @@ export function createEditorSourceEditions(
       return checkout(state.active).stageReviewedPatch(state, text);
     }
 
-    async function diff() {
+    async function diff(expectedWorkspace?: string) {
       const state = await read();
-      if (!state) return "";
-      const active = checkout(state.active);
-      if (!(await active.prepared())) return "";
+      const active = state && checkout(state.active);
+      if (
+        !state ||
+        !active ||
+        !(await active.prepared()) ||
+        (expectedWorkspace !== undefined && active.workspace !== expectedWorkspace)
+      ) {
+        if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
+        return "";
+      }
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
     }
@@ -1632,7 +1639,8 @@ export function createEditorSourceEditions(
       return ids.filter((id) => id !== undefined);
     },
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
-    diff: (id: string) => serial(id, () => appManager(id).diff()),
+    diff: (id: string, expectedWorkspace?: string) =>
+      serial(id, () => appManager(id).diff(expectedWorkspace)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
     save: (id: string) => serial(id, () => appManager(id).save()),

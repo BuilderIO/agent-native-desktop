@@ -1281,6 +1281,10 @@ export default function ChatView(props: ChatViewProps) {
   const [chatCanvasStore] = useState(createChatCanvasStore);
 
   const latestRunSettled = isLatestRunSettled(activeLatestRun, activeRuntime);
+  const sourceRun =
+    launcherChat && environmentId === primaryEnvironment?.environmentId && activeLatestRun
+      ? serverProjection?.runs.findLast((run) => run.id === activeLatestRun.runId)
+      : undefined;
   const activeThreadEnvironmentId = activeThread?.environmentId;
   const activeThreadProjectId = activeThread?.projectId;
   const activeProjectRef =
@@ -4085,6 +4089,23 @@ export default function ChatView(props: ChatViewProps) {
                       onSendAppMessage={sendAppMessageStable}
                     />
                     <div className="relative">
+                      {sourceRun &&
+                        activeProjectCwd &&
+                        !activeThreadWorktreePath &&
+                        (pendingApprovals.length > 0 ||
+                          (!isSendBusy &&
+                            optimisticUserMessages.length === 0 &&
+                            !activePendingUserInput)) && (
+                          <Suspense fallback={null}>
+                            <SourceTurnStatus
+                              workspace={activeProjectCwd}
+                              messageId={sourceRun.userMessageId}
+                              pending={pendingApprovals.length > 0}
+                              settled={latestRunSettled && !isWorking}
+                              failed={sourceRun.status === "failed"}
+                            />
+                          </Suspense>
+                        )}
                       {launcherChat &&
                       composerMounted &&
                       !isWorking &&
@@ -4649,6 +4670,10 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
   usePreviewSession(props.threadRef);
   return null;
 }
+
+const SourceTurnStatus = lazy(async () => ({
+  default: (await import("./launcher/SourceTurnStatus")).SourceTurnStatus,
+}));
 
 const EditorSuggestions = lazy(async () => ({
   default: (await import("./launcher/overlays/EditorSuggestions")).EditorSuggestions,

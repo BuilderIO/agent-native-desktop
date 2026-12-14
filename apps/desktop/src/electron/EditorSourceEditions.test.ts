@@ -242,6 +242,8 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
   await mgr.ensureTools("figcraft", async () => true);
   const workspace = await mgr.prepare("figcraft");
 
+  await expect(mgr.diff("figcraft", workspace + "-stale")).rejects.toThrow("workspace unavailable");
+  expect(await mgr.diff("figcraft", workspace)).toBe("");
   const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
   expect(await NodeFSP.readFile(menusPath, "utf8")).toContain("Edit copy in PhotoCraft");
   expect(await mgr.diff("figcraft")).toBe("");
@@ -252,7 +254,7 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
 
   expect((await mgr.status("figcraft")).hasReviewedPatch).toBe(true);
   const diff1 = await mgr.stageReviewed("figcraft");
-  expect(await mgr.diff("figcraft")).toBe(diff1);
+  expect(await mgr.diff("figcraft", workspace)).toBe(diff1);
   expect(diff1).toContain("Custom V1");
   expect(diff1).not.toContain("Copy");
 

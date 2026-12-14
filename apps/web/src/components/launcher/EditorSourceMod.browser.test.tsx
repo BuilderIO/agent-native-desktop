@@ -110,11 +110,9 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
 
   await button("Make your own mod").click();
   await vi.waitFor(() =>
-    expect(mocks.editor).toHaveBeenCalledWith(
-      "figcraft",
-      true,
-      "/local/editor-source/figcraft/workspace",
-    ),
+    expect(mocks.editor).toHaveBeenCalledWith("figcraft", true, {
+      source: "/local/editor-source/figcraft/workspace",
+    }),
   );
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/local/editor-source/figcraft/workspace", "");
 
@@ -323,7 +321,7 @@ it.each([
     expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(workspace, expect.stringContaining(content)),
   );
   expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe(`${label} · ${name}`);
-  expect(mocks.editor).toHaveBeenCalledWith(appId, true, workspace);
+  expect(mocks.editor).toHaveBeenCalledWith(appId, true, { source: workspace });
   expect(mocks.source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "editorPreview" }),
   );

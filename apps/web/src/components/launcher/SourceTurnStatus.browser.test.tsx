@@ -1,0 +1,130 @@
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { fakeTimers, render } from "../../../test/render";
+import { setEditor } from "./library";
+import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import { SourceTurnStatus } from "./SourceTurnStatus";
+import "~/index.css";
+
+const source = vi.hoisted(() => vi.fn<() => Promise<{ draftDigest?: string }>>());
+vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
+const workspace = "/managed/figcraft";
+function open(id = "figcraft", path = workspace) {
+  setEditor(id, true, { source: path });
+  return {
+    [Symbol.dispose]() {
+      setEditor(null);
+      source.mockReset();
+    },
+  };
+}
+
+function view(
+  messageId: string,
+  options: { pending?: boolean; settled?: boolean; failed?: boolean } = {},
+) {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SourceTurnStatus
+        workspace={workspace}
+        messageId={messageId}
+        pending={false}
+        settled
+        failed={false}
+        {...options}
+      />
+    </GTProvider>
+  );
+}
+
+it("leaves document, style and unrelated workspace chats alone", async () => {
+  using _editor = open();
+  setEditor("figcraft", true);
+  await rememberSourceDraft(workspace, "canvas");
+  await using screen = await render(view("canvas"));
+  setEditor("figcraft", true, workspace);
+  await rememberSourceDraft(workspace, "style");
+  await screen.rerender(view("style"));
+  setEditor("figcraft", true, { source: "/other" });
+  await rememberSourceDraft(workspace, "other");
+  await screen.rerender(view("other"));
+  expect(source).not.toHaveBeenCalled();
+  expect(screen.getByRole("status").query()).toBeNull();
+});
+
+it("waits for settlement and reports an empty diff after approval without invoking Review", async () => {
+  using _editor = open();
+  source.mockResolvedValue({ draftDigest: "" });
+  await rememberSourceDraft(workspace, "read-only");
+  await using screen = await render(view("read-only", { settled: false }));
+  expect(screen.getByRole("status").query()).toBeNull();
+  await screen.rerender(view("read-only", { pending: true }));
+  await expect.element(screen.getByText("Waiting for approval")).toBeVisible();
+  expect(source).toHaveBeenCalledTimes(1);
+  await screen.rerender(view("read-only"));
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  expect(source).toHaveBeenCalledTimes(2);
+  expect(source).toHaveBeenLastCalledWith({ action: "sourceDraft", id: "figcraft", workspace });
+});
+
+it.each([
+  ["same", "a", "a", "No new source changes. Earlier edits remain."],
+  ["new", "", "b", "Source changes detected. Review before building."],
+  ["updated", "a", "b", "Source changes detected. Review before building."],
+  ["restored", "a", "", "Earlier edits were cleared. No source changes remain."],
+])(
+  "compares the actual %s draft with the submitted message",
+  async (message, before, after, result) => {
+    using _editor = open();
+    source
+      .mockResolvedValueOnce({ draftDigest: before })
+      .mockResolvedValueOnce({ draftDigest: after });
+    await rememberSourceDraft(workspace, message);
+    await using screen = await render(view(message));
+    await expect.element(screen.getByText(result)).toBeVisible();
+  },
+);
+
+it("distinguishes a failed turn with partial edits from a failed check and an unknown baseline", async () => {
+  using _editor = open("t3");
+  source
+    .mockResolvedValueOnce({ draftDigest: "" })
+    .mockResolvedValueOnce({ draftDigest: "a" })
+    .mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce({ draftDigest: "b" });
+  await rememberSourceDraft(workspace, "failed");
+  await using screen = await render(view("failed", { failed: true }));
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Turn failed. Source changes detected. Review before building.");
+  await screen.rerender(view("error"));
+  await expect.element(screen.getByText("Could not check source changes.")).toBeVisible();
+  await screen.rerender(view("reopened"));
+  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+});
+
+it("ignores a late read after switching threads", async () => {
+  using _editor = open();
+  const old = Promise.withResolvers<{ draftDigest: string }>();
+  source.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ draftDigest: "" });
+  await using screen = await render(view("first"));
+  await expect.element(screen.getByText("Checking source changes…")).toBeVisible();
+  await screen.rerender(view("second"));
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  old.resolve({ draftDigest: "old" });
+  await old.promise;
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+});
+
+it("does not hold a send behind a long build or attribute a late baseline to the turn", async () => {
+  using _editor = open();
+  using _clock = fakeTimers();
+  const locked = Promise.withResolvers<{ draftDigest: string }>();
+  source.mockReturnValueOnce(locked.promise);
+  const capture = rememberSourceDraft(workspace, "locked");
+  await vi.advanceTimersByTimeAsync(1500);
+  await capture;
+  locked.resolve({ draftDigest: "too late" });
+  await locked.promise;
+  expect(sourceBaseline("locked", "figcraft", workspace)).toBeNull();
+});
