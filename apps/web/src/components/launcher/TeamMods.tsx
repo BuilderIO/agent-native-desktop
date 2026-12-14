@@ -41,6 +41,19 @@ function knownTeamError(code: string, gt: (text: string) => string) {
 }
 
 /** Turns a launcher error such as "invalid: a; b" into a short readable sentence. */
+/** The review-screen provenance line for a team mod, shared by every editor that installs one. */
+export function TeamSourceLine({ by, revision }: { by: string; revision: number }) {
+  const gt = useGT();
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      {gt("Shared by {name}, version {revision}. Not reviewed for the public Mod Store.", {
+        name: by,
+        revision,
+      })}
+    </p>
+  );
+}
+
 export function teamErrorMessage(error: unknown, fallback: string, gt: (text: string) => string) {
   const text = formatLauncherError(error, fallback);
   const code = text.split(":")[0]?.trim() ?? "";

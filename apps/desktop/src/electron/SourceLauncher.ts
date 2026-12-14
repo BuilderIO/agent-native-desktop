@@ -26,6 +26,7 @@ import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
+  TeamModError,
   type TeamListing,
   type TeamModService,
 } from "./TeamModClient.ts";
@@ -590,15 +591,39 @@ export function createSourceLauncher(
         (!editor && (await editions.status()).updatePending)
       )
         throw new Error("The saved mod changed. Open Share mod again.");
+      // The service chains revisions by package id and refuses another author's id. Reuse the id of
+      // the author's own active entry with this name so an update supersedes it. Otherwise mint a
+      // unique id, so a new mod never collides with a teammate's.
+      const pkg = item as SourceModPackage;
+      const own = pkg.id
+        ? undefined
+        : (await service.list({ app, base: pkg.base })).find(
+            (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
+          );
+      const lineage =
+        pkg.id ??
+        own?.id ??
+        `${
+          pkg.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 40) || "mod"
+        }-${NodeCrypto.randomBytes(3).toString("hex")}`;
       const submitted = await service.submit({
-        package: item as SourceModPackage,
+        package: { ...pkg, id: lineage },
         listing: input.listing as TeamListing,
       });
       return { team: { available: true as const, preview, submitted } };
     }
     // Managed editors stage a team mod through editorStageTeam, inside their own setup flow.
     if (editor) throw new Error("Use the editor install action.");
-    const { package: pkg } = await service.get(input.key ?? "");
+    // Install exactly the revision the service lists as current. A key the author has since
+    // updated or withdrawn is refused, so a stale card can never install an older version.
+    const key = input.key ?? "";
+    const current = await service.list({ app, base });
+    if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+    const { package: pkg } = await service.get(key);
     const item = requireMod(pkg);
     return { item, source: "team" as const, ...(await catalog(item)) };
   }

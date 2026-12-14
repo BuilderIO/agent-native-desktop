@@ -42,6 +42,7 @@ import {
   subscribeToT3Window,
   type SourceMod,
   type SourceStatus,
+  type TeamEntry,
 } from "./sourceClient";
 import { selectSourceMod, setEditor, t3App, toggleDrawer, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
@@ -59,7 +60,7 @@ import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { ModListingDraft } from "./ModListingDraft";
 import { EMPTY_LISTING, type ModListing } from "./submitListing";
-import { TeamBrowse, teamErrorMessage, toTeamListing } from "./TeamMods";
+import { TeamBrowse, TeamSourceLine, teamErrorMessage, toTeamListing } from "./TeamMods";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -150,6 +151,8 @@ export function T3Editor({
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [consented, setConsented] = useState(false);
   const [imported, setImported] = useState("");
+  // Who shared the team mod now under review, so its source line never reads as a file or as reviewed.
+  const [teamSource, setTeamSource] = useState<{ patch: string; by: string; revision: number }>();
   const [name, setName] = useState("");
   const [teamFor, setTeamFor] = useState("");
   const [teamListing, setTeamListing] = useState<ModListing>(EMPTY_LISTING);
@@ -472,7 +475,7 @@ export function T3Editor({
       }
     });
   }
-  async function installTeam(entry: { key: string }) {
+  async function installTeam(entry: TeamEntry) {
     if (busy || status.updatePending) return;
     const result = await source({
       action: "teamInstall",
@@ -484,6 +487,11 @@ export function T3Editor({
     setCatalog(result);
     choose(result.item);
     setImported(result.item.patch);
+    setTeamSource({
+      patch: result.item.patch,
+      by: entry.author.name || entry.author.email,
+      revision: entry.revision,
+    });
   }
   function build(mod?: SourceMod) {
     if (mod && (incompatible || installed || status.updatePending)) return;
@@ -612,7 +620,9 @@ export function T3Editor({
                         {requestedMod.name}
                       </h3>
                     </div>
-                    {imported === requestedMod.patch ? (
+                    {teamSource?.patch === requestedMod.patch ? (
+                      <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
+                    ) : imported === requestedMod.patch ? (
                       <p role="status" className="text-xs text-muted-foreground">
                         {gt("Imported from a file. The team has not reviewed it.")}
                       </p>
@@ -895,6 +905,7 @@ export function T3Editor({
                                 setCatalog(result);
                                 choose(result.item);
                                 setImported(result.item.patch);
+                                setTeamSource(undefined);
                               })
                             }
                           >
