@@ -1,3 +1,4 @@
+import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
@@ -109,6 +110,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
+      <ModReopenNotice appId={t3App.id} />
       {picks.some(({ mod }) => reviewedT3Item(mod, reviewed)) && <ModPreviewNote />}
       <fieldset
         disabled={!!busy}
@@ -254,6 +256,7 @@ function SourceList({
               {gt("No results found.")}
             </p>
           ) : null}
+          {!embedded && <ModReopenNotice appId={t3App.id} />}
           {showT3Preview && <ModPreviewNote />}
           {offline ? (
             <p role="status" className="text-sm text-muted-foreground">
@@ -333,6 +336,7 @@ function SourceList({
               <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">
                 <AppTile app={app} small />
                 <div className="min-w-0 flex-1">
+                  <ModReopenNotice appId={app.id} />
                   <p className="text-xs text-muted-foreground">{app.name}</p>
                   <h3 className="text-sm font-semibold">{name}</h3>
                   <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">
