@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { RefreshCwIcon, UsersIcon } from "lucide-react";
+import { ChevronRightIcon, RefreshCwIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Badge } from "../ui/badge";
@@ -162,8 +162,10 @@ function teamRequestKey(
 }
 
 /**
- * Mods teammates shared with the team. Renders nothing when the team service is not available, and
- * labels the list "Preview" while a local directory stands in for the real service.
+ * Mods teammates shared with the team, behind a Team entry that stays closed until the user opens
+ * it, so browsing built-in and local mods never contacts the team service. Sharing a mod opens the
+ * list so the author sees it. The list is labeled "Preview" while a local directory stands in for
+ * the real service.
  */
 export function TeamBrowse({
   appId,
@@ -188,12 +190,19 @@ export function TeamBrowse({
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const [seenRefresh, setSeenRefresh] = useState(refreshKey);
   const environmentId = usePrimaryEnvironmentId();
   const requestKey = teamRequestKey(appId, base, environmentId, refreshKey, reload);
-  const loading = loadedKey !== requestKey;
+  if (refreshKey !== seenRefresh) {
+    setSeenRefresh(refreshKey);
+    setExpanded(true);
+  }
+  const loading = expanded && loadedKey !== requestKey;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the panel opens or the author refreshes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the user opens Team or the author refreshes.
   useEffect(() => {
+    if (!expanded) return;
     let current = true;
     const key = teamRequestKey(appId, base, environmentId, refreshKey, reload);
     void source({
@@ -222,7 +231,7 @@ export function TeamBrowse({
     return () => {
       current = false;
     };
-  }, [appId, base, environmentId, refreshKey, reload, gt]);
+  }, [appId, base, environmentId, refreshKey, reload, expanded, gt]);
 
   const install = (entry: TeamEntry) => {
     setBusyKey(entry.key);
@@ -249,35 +258,55 @@ export function TeamBrowse({
       .then(() => setBusyKey(""));
   };
 
-  if (!available || (items === null && !error && !loading)) return null;
-  if (items === null && !error) return null;
   return (
     <section className="space-y-2" aria-label={gt("Team mods")}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="font-medium text-sm">{gt("Team mods")}</h3>
-          {preview ? (
+          <h3 className="font-medium text-sm">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className="flex items-center gap-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <ChevronRightIcon className={expanded ? "size-4 rotate-90" : "size-4"} />
+              {gt("Team mods")}
+            </button>
+          </h3>
+          {expanded && preview ? (
             <Badge size="sm" variant="warning">
               {gt("Preview")}
             </Badge>
           ) : null}
         </div>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={gt("Refresh team mods")}
-          disabled={loading}
-          onClick={() => setReload((count) => count + 1)}
-        >
-          <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
-        </Button>
+        {expanded ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt("Refresh team mods")}
+            disabled={loading}
+            onClick={() => setReload((count) => count + 1)}
+          >
+            <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+          </Button>
+        ) : null}
       </div>
-      {error ? (
+      {expanded && error ? (
         <p className="text-destructive-foreground text-xs" role="alert">
           {error}
         </p>
       ) : null}
-      {items && items.length > 0 ? (
+      {expanded && loading && !items ? (
+        <p role="status" className="text-muted-foreground text-xs">
+          {gt("Loading team mods…")}
+        </p>
+      ) : null}
+      {expanded && !loading && !available ? (
+        <p className="text-muted-foreground text-xs">
+          {gt("Team mods are not available right now.")}
+        </p>
+      ) : null}
+      {expanded && available && items && items.length > 0 ? (
         <ul className="space-y-2">
           {items.map((entry) => (
             <TeamCard
@@ -290,7 +319,7 @@ export function TeamBrowse({
             />
           ))}
         </ul>
-      ) : items ? (
+      ) : expanded && available && items ? (
         <p className="text-muted-foreground text-xs">
           {gt("Nothing shared with the team yet. Share a mod you made to see it here.")}
         </p>

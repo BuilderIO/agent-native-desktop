@@ -326,6 +326,31 @@ it("imports into review and passes a selected mod to the agent without applying 
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
 });
 
+const teamCalls = () =>
+  mocks.call.mock.calls.filter(([request]) => request.action.startsWith("team"));
+
+it("never contacts the team service while browsing mods or reviewing a local file", async () => {
+  edition();
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await expect.element(button("Get Compact rows")).toBeVisible();
+  await expect.element(button("Team mods")).toBeVisible();
+  expect(teamCalls()).toEqual([]);
+  await screen.getByText("Advanced").click();
+  await button("Import file").click();
+  await expect.element(screen.getByText("Imported mod")).toBeVisible();
+  expect(teamCalls()).toEqual([]);
+});
+
+it("asks the team service for its list only once the user opens Team", async () => {
+  edition();
+  using _drawer = setupDrawer();
+  await using _screen = await render(<Surface />);
+  await button("Team mods").click();
+  await expect.poll(() => teamCalls().length).toBe(1);
+  expect(teamCalls()[0]?.[0]).toMatchObject({ action: "teamList", id: "t3" });
+});
+
 it("checks a private import after a restart, and offers adaptation for other versions", async () => {
   const state = edition();
   state.savedPatch = "private";
