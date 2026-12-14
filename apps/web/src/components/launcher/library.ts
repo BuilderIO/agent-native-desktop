@@ -109,7 +109,11 @@ export const designMods = [
     summary: msg("Check your layout at different screen sizes."),
   },
 ] as const;
+export function isAppTab(id: string) {
+  return id === "hyperframes" || id === "worldmonitor";
+}
 export function canLaunch(app: ArtcraftApp) {
+  if (app.id === "worldmonitor") return hasSource;
   if (app.id === t3App.id || app.id === blenderApp.id || app.id === studioApp.id) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
@@ -282,7 +286,7 @@ export function clearError() {
   patch({ error: "" });
 }
 export function closeEditor(id: string, error = "") {
-  if (id === studioApp.id) void source({ action: "close", id }).catch(() => {});
+  if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
   if (id === t3App.id) void source({ action: "close" }).catch(() => {});
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
@@ -388,13 +392,13 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     if (app.id === t3App.id) toggleDrawer();
     return;
   }
-  if (action === "check" && (app.id === studioApp.id || packageTab(session.tabs, app.id))) return;
+  if (action === "check" && (isAppTab(app.id) || packageTab(session.tabs, app.id))) return;
   const requestedFrom = selection;
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
-    const studio = app.id === studioApp.id;
-    const guest = studio
+    const appTab = isAppTab(app.id);
+    const guest = appTab
       ? await source({ action: "open", id: app.id })
       : app.id === t3App.id
         ? await source({ action: "open" })
@@ -438,11 +442,11 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
       busy: null,
     });
     if (modId) toggleMod(app.id, modId, true);
-    if (studio && requestedFrom !== selection) {
+    if (appTab && requestedFrom !== selection) {
       await source({ action: "close", id: app.id });
       return;
     }
-    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app) || studio);
+    const openAfterGet = action === "get" && (localPackage(app) || isNativeApp(app) || appTab);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
       recordLaunch(app.id);
       patch({

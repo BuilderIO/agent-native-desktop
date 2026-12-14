@@ -136,6 +136,14 @@ it("separates websites, downloads and source links, and does no work on a dorman
     }
     if (app.id === "t3") continue;
     expect(library.localPackage(app)).toBe(false);
+    if (app.id === "worldmonitor") {
+      expect(app.url).toBe("https://www.worldmonitor.app/dashboard");
+      expect(library.canLaunch(app)).toBe(false);
+      await library.acquire(app, "open");
+      expect(library.activeEditor()).toBeNull();
+      expect(saved().installed?.[app.id]).toBeUndefined();
+      continue;
+    }
     expect(library.canLaunch(app)).toBe(Boolean(app.url));
     await library.acquire(app, "open");
     expect(library.activeEditor()).toBe(app.url ? app.id : null);
@@ -399,4 +407,24 @@ it("does not leave Studio running if the user leaves during setup", async () => 
   await opening;
   expect(library.activeEditor()).toBeNull();
   expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+});
+
+it("opens World Monitor in its own desktop view and leaves ordinary website frames alone", async () => {
+  setup();
+  const source = vi.fn(async () => ({ version: "web" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false });
+  const library = await import("./library");
+  const site = library.editors.find((app) => app.id === "worldmonitor")!;
+  expect(site).toBeDefined();
+  await library.acquire(site, "open");
+  expect(library.activeEditor()).toBe(site.id);
+  const squoosh = library.editors.find((app) => app.id === "squoosh")!;
+  await library.acquire(squoosh, "open");
+  expect(library.activeEditor()).toBe(squoosh.id);
+  await library.acquire(site, "open");
+  library.closeEditor(site.id);
+  expect(source.mock.calls).toEqual([
+    [{ action: "open", id: site.id }],
+    [{ action: "close", id: site.id }],
+  ]);
 });

@@ -89,6 +89,7 @@ function declined() {
 }
 
 type FrameProps = {
+  visible: boolean;
   editorId: string;
   photo?: File | undefined;
   name: string;
@@ -97,8 +98,20 @@ type FrameProps = {
   appearance: "light" | "dark" | null | undefined;
 };
 
-export function EditorFrame({ editorId, photo, name, url, unified, appearance }: FrameProps) {
+export function EditorFrame({
+  visible,
+  editorId,
+  photo,
+  name,
+  url,
+  unified,
+  appearance,
+}: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
+  useLayoutEffect(() => {
+    if (!visible) frame.current?.blur();
+  }, [visible]);
   const [load, setLoad] = useState(0);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
   const local = url === origin + "/";
