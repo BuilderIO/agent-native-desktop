@@ -238,3 +238,48 @@ it("keeps the saved listing intact for another profile after a cold reopen, acro
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });
+
+it("blocks secrets in extended package intent fields before submission", () => {
+  const token = "ghp_" + "A".repeat(36);
+  const cases: Array<Partial<SourceModPackage>> = [
+    { goal: `Goal with ${token}` },
+    { context: `Context with ${token}` },
+    { examples: [`Example with ${token}`] },
+    { preservedBehaviors: [`Keep ${token}`] },
+    { surfaces: [`Surface ${token}`] },
+    { changes: [`Change ${token}`] },
+    { acceptanceChecks: [`Verify ${token}`] },
+    { behaviors: [`Behavior ${token}`] },
+    { author: `author-${token}` },
+    { rollback: { strategy: "revert-patch", notes: `Notes ${token}` } },
+    { validation: { checks: [`Check ${token}`] } },
+  ];
+  for (const extra of cases) {
+    expect(() =>
+      checkTeamSubmission({
+        package: { ...mod(), ...extra },
+        listing,
+      }),
+    ).toThrow(TeamModError);
+  }
+});
+
+it("serializes concurrent directory submissions and refuses superseded keys on get", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "team-mods-race-"));
+  const a = createDirectoryTeamService({ root, identity: alice });
+  const b = createDirectoryTeamService({ root, identity: bob });
+  try {
+    const [first, second] = await Promise.all([
+      a.submit({ package: mod(".sidebar { margin: 3px }"), listing }),
+      a.submit({ package: mod(".sidebar { margin: 2px }"), listing }),
+    ]);
+    expect([first.revision, second.revision].toSorted((x, y) => x - y)).toEqual([1, 2]);
+    const listed = await b.list({ app: "t3", base });
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.revision).toBe(2);
+    const supersededKey = first.revision === 1 ? first.key : second.key;
+    expect(await code(b.get(supersededKey))).toBe("not-found");
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
