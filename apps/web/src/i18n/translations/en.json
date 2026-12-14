@@ -14461,5 +14461,21 @@
   "ec1785e14cea3ef5": "Batch compression",
   "d9d9445741304472": "Compare sizes and download JPEGs from a batch of images.",
   "e08f91aa1a3ab847": "Compare embedded text with a new scan and choose which regions to replace.",
-  "626b6b3b67c1905e": "Close these tabs? Save your work first. Unsaved changes may be lost."
+  "626b6b3b67c1905e": "Close these tabs? Save your work first. Unsaved changes may be lost.",
+  "6fbc344621b8f94f": "Browse all T3 patches",
+  "2e204649f3839149": "Adding your first mod downloads tools and builds {app} locally. Allow {size} GB of free space.",
+  "836048b293c122b8": "No mods yet.",
+  "0783ca0855fb0939": "Undo last change",
+  "aae096d94012a83b": "If {app} was already open, save your work and reopen it to apply the change.",
+  "2a1419da20c2bb27": "Queued",
+  "3383d3c1ee600859": "Cancel {name}",
+  "9d11d53f2a91c1eb": "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
+  "93af904299d3f10b": "Layer comments",
+  "52dc33b1f816579b": "Comment tool",
+  "a5b91c2d2961ccf4": "Included",
+  "e30fe43625e1f56c": "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
+  "c0d223d8d4ed5c5e": "Choose Comment in the toolbar, then click the canvas to start a thread there.",
+  "20d35ac693fd82df": "An @agent reply requires a ready provider.",
+  "f99897eb62688025": "On by default",
+  "c83fb5e64f34fb1a": "Overview"
 }

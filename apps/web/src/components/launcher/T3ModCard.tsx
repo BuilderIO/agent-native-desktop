@@ -44,12 +44,14 @@ const visuals = new Map<string, Artwork>([
   ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
 ]);
 
+export function artworkForDigest(digest: string) {
+  return visuals.get(digest) ?? "custom";
+}
+
 export function modArtwork(mod: SourceMod) {
   // All illustrated patches fit within 64 KiB. Skip hashing large imports while browsing.
   if (mod.patch.length > 64 * 1024) return "custom";
-  return (
-    visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
-  );
+  return artworkForDigest(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))));
 }
 
 const priority: readonly Artwork[] = [
@@ -59,12 +61,16 @@ const priority: readonly Artwork[] = [
   "sidebar",
 ];
 
+export function artworkRank(kind: Artwork) {
+  const index = priority.indexOf(kind);
+  return index === -1 ? priority.length : index;
+}
+
 export function orderedT3Mods(mods: readonly SourceMod[]) {
   return mods
     .map((mod) => {
       const kind = modArtwork(mod);
-      const index = priority.indexOf(kind);
-      return { mod, kind, rank: index === -1 ? priority.length : index };
+      return { mod, kind, rank: artworkRank(kind) };
     })
     .sort((a, b) => a.rank - b.rank);
 }

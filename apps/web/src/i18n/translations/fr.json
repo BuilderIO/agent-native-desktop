@@ -14453,5 +14453,21 @@
   "ec1785e14cea3ef5": "Compression par lot",
   "d9d9445741304472": "Comparez la taille de plusieurs images et téléchargez-les au format JPEG.",
   "e08f91aa1a3ab847": "Comparez le texte intégré à une nouvelle numérisation et choisissez les zones à remplacer.",
-  "626b6b3b67c1905e": "Fermer ces onglets ? Enregistrez d’abord votre travail. Les modifications non enregistrées risquent d’être perdues."
+  "626b6b3b67c1905e": "Fermer ces onglets ? Enregistrez d’abord votre travail. Les modifications non enregistrées risquent d’être perdues.",
+  "6fbc344621b8f94f": "Parcourir tous les correctifs T3",
+  "2e204649f3839149": "Le premier mod télécharge les outils et compile {app} sur cet appareil. Prévoyez {size} Go d’espace libre.",
+  "836048b293c122b8": "Aucun mod pour le moment.",
+  "0783ca0855fb0939": "Annuler la dernière modification",
+  "aae096d94012a83b": "Si {app} était déjà ouverte, enregistrez votre travail et rouvrez l’application pour appliquer la modification.",
+  "2a1419da20c2bb27": "En attente",
+  "3383d3c1ee600859": "Annuler {name}",
+  "9d11d53f2a91c1eb": "Retrouvez Classic tools dans View → Panels. Sur les canevas étroits, la barre d’outils reste en bas.",
+  "93af904299d3f10b": "Commentaires de calque",
+  "52dc33b1f816579b": "Outil de commentaire",
+  "a5b91c2d2961ccf4": "Inclus",
+  "e30fe43625e1f56c": "Ouvrez Calques → Commentaires de calque pour annoter le calque sélectionné. Les commentaires sont conservés pendant cette session.",
+  "c0d223d8d4ed5c5e": "Choisissez Commentaire dans la barre d’outils, puis cliquez sur le canevas pour y ouvrir une discussion.",
+  "20d35ac693fd82df": "Un fournisseur doit être prêt pour que @agent puisse répondre.",
+  "f99897eb62688025": "Activé par défaut",
+  "c83fb5e64f34fb1a": "Aperçu"
 }

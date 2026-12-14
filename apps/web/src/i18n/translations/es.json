@@ -14449,5 +14449,21 @@
   "ec1785e14cea3ef5": "Compresión por lotes",
   "d9d9445741304472": "Compara el tamaño de varias imágenes y descárgalas en formato JPEG.",
   "e08f91aa1a3ab847": "Compara el texto incrustado con un nuevo escaneo y elige qué zonas reemplazar.",
-  "626b6b3b67c1905e": "¿Cerrar estas pestañas? Guarda tu trabajo primero. Los cambios sin guardar podrían perderse."
+  "626b6b3b67c1905e": "¿Cerrar estas pestañas? Guarda tu trabajo primero. Los cambios sin guardar podrían perderse.",
+  "6fbc344621b8f94f": "Ver todos los parches de T3",
+  "2e204649f3839149": "Al añadir el primer mod, se descargan las herramientas y se compila {app} en tu equipo. Necesitas {size} GB de espacio libre.",
+  "836048b293c122b8": "Aún no hay mods.",
+  "0783ca0855fb0939": "Deshacer el último cambio",
+  "aae096d94012a83b": "Si {app} ya estaba abierta, guarda tu trabajo y vuelve a abrirla para aplicar el cambio.",
+  "2a1419da20c2bb27": "En cola",
+  "3383d3c1ee600859": "Cancelar {name}",
+  "9d11d53f2a91c1eb": "Encontrarás Classic tools en View → Panels. En lienzos estrechos, la barra de herramientas se queda abajo.",
+  "93af904299d3f10b": "Comentarios de capa",
+  "52dc33b1f816579b": "Herramienta de comentarios",
+  "a5b91c2d2961ccf4": "Incluido",
+  "e30fe43625e1f56c": "Abre Capas → Comentarios de capa para anotar la capa seleccionada. Los comentarios se conservan durante esta sesión.",
+  "c0d223d8d4ed5c5e": "Elige Comentario en la barra de herramientas y haz clic en el lienzo para iniciar una conversación ahí.",
+  "20d35ac693fd82df": "Para que @agent responda, debe haber un proveedor listo.",
+  "f99897eb62688025": "Activado por defecto",
+  "c83fb5e64f34fb1a": "Descripción general"
 }

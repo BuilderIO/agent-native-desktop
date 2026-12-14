@@ -14460,5 +14460,21 @@
   "ec1785e14cea3ef5": "Batchkomprimering",
   "d9d9445741304472": "Jämför storleken på flera bilder och ladda ner dem som JPEG-filer.",
   "e08f91aa1a3ab847": "Jämför inbäddad text med en ny skanning och välj vilka områden som ska ersättas.",
-  "626b6b3b67c1905e": "Stäng de här flikarna? Spara arbetet först. Ändringar som inte har sparats kan gå förlorade."
+  "626b6b3b67c1905e": "Stäng de här flikarna? Spara arbetet först. Ändringar som inte har sparats kan gå förlorade.",
+  "6fbc344621b8f94f": "Visa alla T3-patchar",
+  "2e204649f3839149": "När du lägger till din första mod hämtas verktyg och {app} byggs lokalt. Du behöver {size} GB ledigt utrymme.",
+  "836048b293c122b8": "Inga moddar än.",
+  "0783ca0855fb0939": "Ångra senaste ändringen",
+  "aae096d94012a83b": "Om {app} redan var öppen sparar du arbetet och öppnar appen igen för att tillämpa ändringen.",
+  "2a1419da20c2bb27": "I kö",
+  "3383d3c1ee600859": "Avbryt {name}",
+  "9d11d53f2a91c1eb": "Du hittar Classic tools under View → Panels. På smala arbetsytor ligger verktygsfältet kvar längst ned.",
+  "93af904299d3f10b": "Lagerkommentarer",
+  "52dc33b1f816579b": "Kommentarsverktyg",
+  "a5b91c2d2961ccf4": "Ingår",
+  "e30fe43625e1f56c": "Öppna Lager → Lagerkommentarer för att kommentera det valda lagret. Kommentarerna finns kvar under sessionen.",
+  "c0d223d8d4ed5c5e": "Välj Kommentar i verktygsfältet och klicka på arbetsytan för att starta en tråd där.",
+  "20d35ac693fd82df": "En leverantör måste vara redo för att @agent ska kunna svara.",
+  "f99897eb62688025": "På som standard",
+  "c83fb5e64f34fb1a": "Översikt"
 }
