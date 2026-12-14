@@ -224,32 +224,30 @@ export function T3ModCard({
   if (image && crop) {
     return (
       <div className="flex h-full flex-col gap-2">
-        <button
-          type="button"
-          disabled={!!item?.disabledReason}
-          aria-label={
-            action
-              ? action.label + " " + mod.name
-              : installed
-                ? gt("View {name}", { name: mod.name })
-                : gt("Get {name}", { name: mod.name })
-          }
-          onClick={select}
-          className={styles.guestFeature}
-          data-mod={kind}
-        >
+        <div className={styles.guestFeature} data-mod={kind}>
           <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
             <T3ModArtwork kind={kind} />
-            {gt("Featured")}
           </span>
           <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
             {mod.name}
           </span>
-          <span className="line-clamp-1 max-w-sm text-sm leading-snug text-pretty">{summary}</span>
-          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
+          <span className="line-clamp-1 max-w-sm text-sm leading-snug">{summary}</span>
+          <button
+            type="button"
+            disabled={!!item?.disabledReason}
+            aria-label={
+              action
+                ? action.label + " " + mod.name
+                : installed
+                  ? gt("View {name}", { name: mod.name })
+                  : gt("Get {name}", { name: mod.name })
+            }
+            onClick={select}
+            className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-60"
+          >
             {installed ? <CheckIcon className="size-4" /> : null}
             {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
-          </span>
+          </button>
           <span aria-hidden className={styles.guestScreen}>
             {kind === "browser-element-picker" && images?.[0] ? (
               <svg viewBox={crop.before}>
@@ -260,7 +258,7 @@ export function T3ModCard({
               <image href={image} width={crop.width} height={crop.height} />
             </svg>
           </span>
-        </button>
+        </div>
         {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
       </div>
     );

@@ -137,6 +137,14 @@ export function savedAppPage(saved: string | null, entryUrl: string): string | n
       ["code", "token", "access_token", "id_token"].some((key) => page.searchParams.has(key))
     )
       return null;
+    // Layout is shared across sign-ins. Let Mail choose its current mailbox
+    // before applying any account-specific route, including old saved URLs.
+    if (
+      base === "/mail-2" &&
+      (page.searchParams.has("account") || /^\/mail-2\/[^/]+(?:@|%40)/i.test(page.pathname))
+    ) {
+      return `${target.origin}/mail-2/home`;
+    }
     return `${target.origin}${page.pathname}${page.search}${page.hash}`;
   } catch {
     return null;

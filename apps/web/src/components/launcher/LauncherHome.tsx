@@ -28,7 +28,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canGet,
@@ -637,8 +637,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   );
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
-  // The Store lists what Get can install, plus apps already saved on this device.
-  const listed = editors.filter((app) => canGet(app) || library.installed[app.id]);
+  // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
+  const listed = editors.filter(canGet);
+  const savedSites = editors.filter(
+    (app) => !canGet(app) && library.installed[app.id] && canLaunch(app),
+  );
   const available = listed.filter(canLaunch).sort((a, b) => {
     const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
     return diff || a.name.localeCompare(b.name);
@@ -916,8 +919,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <StoreMods onManage={onOpenMods} query={query} />
           ) : query ? (
             <>
-              {list([...localApps, ...builtin, ...available])}
-              {![...localApps, ...builtin, ...available].some((a) => match(a, query)) ? (
+              {list([...localApps, ...builtin, ...available, ...savedSites])}
+              {![...localApps, ...builtin, ...available, ...savedSites].some((a) =>
+                match(a, query),
+              ) ? (
                 <p className="text-muted-foreground">
                   <T>No apps found.</T>
                 </p>
@@ -955,46 +960,47 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
-              {hasT3 ? <FeaturedMods /> : null}
-              {otherApps.length ? (
-                <section>
-                  <Title
-                    action={
-                      <Select
-                        value={sort}
-                        onValueChange={(value) => {
-                          if (value === "stars" || value === "name") setSort(value);
-                        }}
-                      >
-                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                          <SelectValue>
-                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          <SelectItem value="stars">
-                            <T>GitHub stars</T>
-                          </SelectItem>
-                          <SelectItem value="name">
-                            <T>Name</T>
-                          </SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    }
-                  >
-                    <T>Open-source apps</T>
-                  </Title>
-                  {list(otherApps)}
-                </section>
-              ) : null}
-              {builtin.length ? (
-                <section>
-                  <Title>
-                    <T>In your workspace</T>
-                  </Title>
-                  {list(builtin)}
-                </section>
-              ) : null}
+              <StoreListings>
+                {otherApps.length ? (
+                  <section>
+                    <Title
+                      action={
+                        <Select
+                          value={sort}
+                          onValueChange={(value) => {
+                            if (value === "stars" || value === "name") setSort(value);
+                          }}
+                        >
+                          <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                            <SelectValue>
+                              {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup>
+                            <SelectItem value="stars">
+                              <T>GitHub stars</T>
+                            </SelectItem>
+                            <SelectItem value="name">
+                              <T>Name</T>
+                            </SelectItem>
+                          </SelectPopup>
+                        </Select>
+                      }
+                    >
+                      <T>Open-source apps</T>
+                    </Title>
+                    {list(otherApps)}
+                  </section>
+                ) : null}
+                {builtin.length ? (
+                  <section>
+                    <Title>
+                      <T>In your workspace</T>
+                    </Title>
+                    {list(builtin)}
+                  </section>
+                ) : null}
+              </StoreListings>
             </>
           )}
         </div>

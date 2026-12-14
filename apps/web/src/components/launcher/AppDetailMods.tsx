@@ -13,7 +13,7 @@ import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
-import { SourceMods } from "./StoreMods";
+import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import {
   canLaunch,
   canMatchTheme,
@@ -76,6 +76,7 @@ function ReviewedCards({
   const undoable = items.filter((item) => item.canUndo);
   return (
     <>
+      {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span className="min-w-0 wrap-anywhere">{mods.error}</span>
@@ -92,7 +93,7 @@ function ReviewedCards({
           )}
         </p>
       )}
-      {!children && !items.length && !mods.error && (
+      {!children && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
       )}
       <div className="grid gap-x-6 gap-y-7 empty:hidden @2xl:grid-cols-2">

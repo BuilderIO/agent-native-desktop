@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
+import { watchPath } from "../../darwinWatchBackend.ts";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
@@ -405,7 +406,7 @@ export const CodexDriver: ProviderDriver<
 
     // `codex login` and `codex logout` rewrite auth.json outside T3.
     if (effectiveConfig.enabled) {
-      yield* fileSystem.watch(accountKey).pipe(
+      yield* watchPath(fileSystem, accountKey).pipe(
         Stream.filter((event) => pathService.basename(event.path) === "auth.json"),
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() => snapshot.refresh.pipe(Effect.ignoreCause({ log: true }))),
