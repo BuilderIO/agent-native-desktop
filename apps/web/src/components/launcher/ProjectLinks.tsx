@@ -5,6 +5,11 @@ import { CodeXmlIcon, GlobeIcon } from "lucide-react";
 // Only link to publisher landing pages we can identify. Projects without one
 // use their own README, separate from the code browser.
 const websites = new Map([
+  ["super-productivity", "https://super-productivity.com/"],
+  ["pixelorama", "https://www.oramainteractive.com/Pixelorama/"],
+  ["readest", "https://readest.com/"],
+  ["marimo", "https://marimo.io/"],
+  ["drawdb", "https://www.drawdb.app/"],
   ["excalidraw", "https://excalidraw.com/"],
   ["hyperframes", "https://hyperframes.studio/"],
   ["orca", "https://orca.dev/"],

@@ -1,6 +1,34 @@
 import { msg, useMessages } from "gt-react";
 
 const appFeatures: Readonly<Record<string, readonly [string, ...string[]][]>> = {
+  "super-productivity": [
+    [
+      msg("Daily planning"),
+      msg("Organize tasks by project or tag and move the next few into Today."),
+    ],
+    [msg("Time tracking"), msg("Start a timer on a task and pause it when you switch projects.")],
+    [msg("Review"), msg("Check your work log before planning the next day.")],
+  ],
+  pixelorama: [
+    [msg("Pixel tools"), msg("Paint with a palette and mirror strokes for symmetrical shapes.")],
+    [msg("Animation"), msg("Use onion skins to line up each frame with the previous one.")],
+    [msg("Export"), msg("Turn a sequence of frames into a sprite sheet.")],
+  ],
+  readest: [
+    [msg("Library"), msg("Import EPUB and PDF files from your device.")],
+    [msg("Reading view"), msg("Adjust type size and spacing in reflowable books.")],
+    [msg("Annotations"), msg("Highlight a passage and attach a note to it.")],
+  ],
+  marimo: [
+    [msg("Reactive cells"), msg("Change a value and watch the calculations that use it update.")],
+    [msg("Interactive controls"), msg("Connect a slider to a chart to explore a range of values.")],
+    [msg("Portable notebooks"), msg("Save the notebook as a Python file to keep working locally.")],
+  ],
+  drawdb: [
+    [msg("Tables"), msg("Add columns and choose a data type for each field.")],
+    [msg("Relationships"), msg("Connect keys to show how records fit together.")],
+    [msg("SQL"), msg("Switch from the diagram to the generated database definition.")],
+  ],
   figcraft: [
     [
       msg("Interface design"),
