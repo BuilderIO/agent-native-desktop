@@ -6573,6 +6573,10 @@
   "a0346b01b6406c18": "Manualmente",
   "8f93b1e220d090f1": "Feche o app antes de procurar atualizações.",
   "a9f34e34ad244526": "Remover o HyperFrames? Seu projeto de vídeo local será mantido.",
+  "8e9c7747475ab71c": "Remover o Plannotator? Seu plano local será mantido.",
+  "eff79f5d790a468c": "Revisão local · Download de 50 MB",
+  "928baa40fe7bce42": "Comentários locais",
+  "d2e459f07b129888": "Revise um plano local em Markdown. Use Enviar para copiar as notas aqui. Nenhum agente está conectado.",
   "2e675a51447f783a": "Um projeto local · Sem miniaturas",
   "c4e7ec1ec35416d5": "O HyperFrames foi encerrado. Abra-o novamente para continuar editando.",
   "fcc9f3b4635936b1": "Edite um vídeo na linha do tempo e veja a prévia no seu dispositivo.",
@@ -13766,5 +13770,10 @@
   "b0e7d467d34548c6": "O layout de uma linha oculta os nomes dos projetos e dos computadores.",
   "a296a63cc2db8a8a": "A ferramenta de linha de comando não está instalada. Instale você mesmo em um terminal e depois toque em Tentar novamente. Nada é instalado por você.",
   "c858b671db7f72d6": "Entre com este provedor em um terminal, ou escolha outro provedor, e depois toque em Tentar novamente. Nenhum login é feito por você.",
-  "0a7cda8bfdcfe896": "Verifique o caminho do binário em Configuração e depois toque em Tentar novamente."
+  "0a7cda8bfdcfe896": "Verifique o caminho do binário em Configuração e depois toque em Tentar novamente.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }

@@ -6575,6 +6575,10 @@
   "a0346b01b6406c18": "Manually",
   "8f93b1e220d090f1": "Close the app before checking for updates.",
   "a9f34e34ad244526": "Remove HyperFrames? Your local video project will be kept.",
+  "8e9c7747475ab71c": "Remove Plannotator? Your local plan will be kept.",
+  "eff79f5d790a468c": "Local review · 50 MB download",
+  "928baa40fe7bce42": "Local feedback",
+  "d2e459f07b129888": "Review one local Markdown plan. Send returns notes here for copying. No agent is connected.",
   "2e675a51447f783a": "One local project · No thumbnails",
   "c4e7ec1ec35416d5": "HyperFrames stopped. Reopen it to continue editing.",
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
@@ -13774,5 +13778,10 @@
   "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
   "a296a63cc2db8a8a": "The command line tool is not installed. Install it yourself in a terminal, then press Retry. Nothing is installed for you.",
   "c858b671db7f72d6": "Sign in with this provider in a terminal, or pick another provider, then press Retry. Nothing is signed in for you.",
-  "0a7cda8bfdcfe896": "Check the binary path under Setup, then press Retry."
+  "0a7cda8bfdcfe896": "Check the binary path under Setup, then press Retry.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }

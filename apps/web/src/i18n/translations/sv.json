@@ -6574,6 +6574,10 @@
   "a0346b01b6406c18": "Manuellt",
   "8f93b1e220d090f1": "Stäng appen innan du söker efter uppdateringar.",
   "a9f34e34ad244526": "Ta bort HyperFrames? Ditt lokala videoprojekt finns kvar.",
+  "8e9c7747475ab71c": "Ta bort Plannotator? Din lokala plan sparas.",
+  "eff79f5d790a468c": "Lokal granskning · Hämta 50 MB",
+  "928baa40fe7bce42": "Lokal återkoppling",
+  "d2e459f07b129888": "Granska en lokal Markdown-plan. Tryck på Skicka för att kopiera anteckningarna här. Ingen agent är ansluten.",
   "2e675a51447f783a": "Ett lokalt projekt · Inga miniatyrer",
   "c4e7ec1ec35416d5": "HyperFrames har stängts. Öppna det igen för att fortsätta redigera.",
   "fcc9f3b4635936b1": "Redigera en video på tidslinjen och förhandsgranska den lokalt.",
@@ -13773,5 +13777,10 @@
   "b0e7d467d34548c6": "Enradslayouten döljer projekt- och datornamn.",
   "a296a63cc2db8a8a": "Kommandoradsverktyget är inte installerat. Installera det själv i en terminal och tryck sedan på Försök igen. Inget installeras åt dig.",
   "c858b671db7f72d6": "Logga in hos den här leverantören i en terminal, eller välj en annan leverantör, och tryck sedan på Försök igen. Ingen inloggning sker åt dig.",
-  "0a7cda8bfdcfe896": "Kontrollera sökvägen till programfilen under Konfiguration och tryck sedan på Försök igen."
+  "0a7cda8bfdcfe896": "Kontrollera sökvägen till programfilen under Konfiguration och tryck sedan på Försök igen.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }

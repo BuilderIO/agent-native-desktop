@@ -6573,6 +6573,10 @@
   "a0346b01b6406c18": "Manualmente",
   "8f93b1e220d090f1": "Cierra la aplicación antes de buscar actualizaciones.",
   "a9f34e34ad244526": "¿Eliminar HyperFrames? Se conservará tu proyecto de vídeo local.",
+  "8e9c7747475ab71c": "¿Eliminar Plannotator? Se conservará tu plan local.",
+  "eff79f5d790a468c": "Revisión local · Descarga de 50 MB",
+  "928baa40fe7bce42": "Comentarios locales",
+  "d2e459f07b129888": "Revisa un plan local en Markdown. Al pulsar Enviar, podrás copiar las notas aquí. No hay ningún agente conectado.",
   "2e675a51447f783a": "Un proyecto local · Sin miniaturas",
   "c4e7ec1ec35416d5": "HyperFrames se ha cerrado. Vuelve a abrirlo para seguir editando.",
   "fcc9f3b4635936b1": "Edita un vídeo en la línea de tiempo y previsualízalo en tu equipo.",
@@ -13762,5 +13766,10 @@
   "b0e7d467d34548c6": "El diseño de una sola línea oculta los nombres de los proyectos y equipos.",
   "a296a63cc2db8a8a": "La herramienta de línea de comandos no está instalada. Instálala tú mismo en una terminal y pulsa Reintentar. No se instala nada por ti.",
   "c858b671db7f72d6": "Inicia sesión con este proveedor en una terminal, o elige otro proveedor, y pulsa Reintentar. No se inicia sesión por ti.",
-  "0a7cda8bfdcfe896": "Revisa la ruta del binario en Configuración y pulsa Reintentar."
+  "0a7cda8bfdcfe896": "Revisa la ruta del binario en Configuración y pulsa Reintentar.",
+  "29ea79cb3aeabe1a": "Answer",
+  "d852f7c11dbbd7e1": "Dismiss reminder",
+  "fb044e0405922006": "Dismiss reminder",
+  "1b7c524fccf06537": "Needs you",
+  "85dce58cc95211df": "Show"
 }
