@@ -29,7 +29,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { FeaturedMods, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canLaunch,
@@ -998,57 +998,58 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : (
             <>
               {featured}
-              {hasT3 ? <FeaturedMods /> : null}
-              {otherApps.length ? (
-                <section>
-                  <Title
-                    action={
-                      <Select
-                        value={sort}
-                        onValueChange={(value) => {
-                          if (value === "stars" || value === "name") setSort(value);
-                        }}
-                      >
-                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                          <SelectValue>
-                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          <SelectItem value="stars">
-                            <T>GitHub stars</T>
-                          </SelectItem>
-                          <SelectItem value="name">
-                            <T>Name</T>
-                          </SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    }
-                  >
-                    <T>Open-source apps</T>
-                  </Title>
-                  {list(otherApps)}
-                </section>
-              ) : null}
-              {builtin.length ? (
-                <section>
-                  <Title>
-                    <T>In your workspace</T>
-                  </Title>
-                  {list(builtin)}
-                </section>
-              ) : null}
-              {sourceOnly.length ? (
-                <section>
-                  <Title>
-                    <T>More open-source projects</T>
-                  </Title>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <T>Source links only. These projects cannot launch here yet.</T>
-                  </p>
-                  {list(sourceOnly)}
-                </section>
-              ) : null}
+              <StoreListings>
+                {otherApps.length ? (
+                  <section>
+                    <Title
+                      action={
+                        <Select
+                          value={sort}
+                          onValueChange={(value) => {
+                            if (value === "stars" || value === "name") setSort(value);
+                          }}
+                        >
+                          <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                            <SelectValue>
+                              {sort === "stars" ? gt("GitHub stars") : gt("Name")}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup>
+                            <SelectItem value="stars">
+                              <T>GitHub stars</T>
+                            </SelectItem>
+                            <SelectItem value="name">
+                              <T>Name</T>
+                            </SelectItem>
+                          </SelectPopup>
+                        </Select>
+                      }
+                    >
+                      <T>Open-source apps</T>
+                    </Title>
+                    {list(otherApps)}
+                  </section>
+                ) : null}
+                {builtin.length ? (
+                  <section>
+                    <Title>
+                      <T>In your workspace</T>
+                    </Title>
+                    {list(builtin)}
+                  </section>
+                ) : null}
+                {sourceOnly.length ? (
+                  <section>
+                    <Title>
+                      <T>More open-source projects</T>
+                    </Title>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      <T>Source links only. These projects cannot launch here yet.</T>
+                    </p>
+                    {list(sourceOnly)}
+                  </section>
+                ) : null}
+              </StoreListings>
             </>
           )}
         </div>
