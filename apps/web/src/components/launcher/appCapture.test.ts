@@ -17,13 +17,7 @@ vi.mock("./sourceClient", () => ({
   source: (...args: unknown[]) => sourceMock.source(...args),
 }));
 
-import {
-  appCaptureForSend,
-  bindAppCapture,
-  captureAppTarget,
-  capturedScreenToAttachment,
-  clearBoundAppCaptures,
-} from "./appCapture";
+import { captureAppTarget, isCaptureFresh } from "./appCapture";
 
 const SAMPLE_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -33,15 +27,13 @@ describe("appCapture", () => {
     vi.clearAllMocks();
     sourceMock.hasSource = true;
     resetAppCaptureTargets();
-    clearBoundAppCaptures();
   });
 
   afterEach(() => {
     resetAppCaptureTargets();
-    clearBoundAppCaptures();
   });
 
-  it("captures an app-tab target and decodes its PNG into a composer attachment", async () => {
+  it("returns the app-tab PNG only when capture is requested", async () => {
     const target: AppCaptureTarget = {
       key: "editor:drawdb",
       appId: "drawdb",
@@ -49,7 +41,6 @@ describe("appCapture", () => {
       kind: "app-tab",
       routeKind: "hosted",
       token: "drawdb:open",
-      autoFallback: false,
     };
     const unregister = registerAppCaptureTarget(target);
     sourceMock.source.mockResolvedValueOnce({
@@ -64,21 +55,23 @@ describe("appCapture", () => {
       },
     });
 
+    expect(sourceMock.source).not.toHaveBeenCalled();
     const result = await captureAppTarget(target);
     expect(sourceMock.source).toHaveBeenCalledWith({
       action: "captureView",
       captureKind: "app-tab",
       id: "drawdb",
     });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      const attachment = capturedScreenToAttachment(result.screen);
-      expect(attachment).not.toBeNull();
-      expect(attachment?.mimeType).toBe("image/png");
-      expect(attachment?.name).toBe("drawdb-screen.png");
-      expect(attachment?.sizeBytes).toBeGreaterThan(0);
-      expect(attachment?.file.type).toBe("image/png");
-    }
+    expect(result).toMatchObject({
+      ok: true,
+      screen: {
+        appId: target.appId,
+        token: target.token,
+        dataUrl: SAMPLE_PNG_DATA_URL,
+        mimeType: "image/png",
+        byteLength: 68,
+      },
+    });
     unregister();
   });
 
@@ -91,7 +84,6 @@ describe("appCapture", () => {
       routeKind: "hosted",
       url: "https://excalidraw.com/",
       token: "excalidraw:hosted:1",
-      autoFallback: true,
     };
     registerAppCaptureTarget(first);
     const deferred = Promise.withResolvers<unknown>();
@@ -125,7 +117,7 @@ describe("appCapture", () => {
     });
   });
 
-  it("invalidates bound captures when the live target changes token or URL", () => {
+  it("invalidates a capture after the live URL changes", () => {
     let liveUrl = "https://labs.agent-native.com/mail/inbox";
     const target: AppCaptureTarget = {
       key: "labs:mail",
@@ -137,18 +129,10 @@ describe("appCapture", () => {
       getGuestWebContentsId: () => 99,
     };
     registerAppCaptureTarget(target);
-    bindAppCapture("thread-1", {
-      key: target.key,
-      token: target.token,
-      appId: target.appId,
-      appName: target.appName,
-      url: liveUrl,
-      mode: "explicit",
-    });
-
-    expect(appCaptureForSend("thread-1")?.appId).toBe("mail");
+    const expected = { key: target.key, token: target.token, url: liveUrl };
+    expect(isCaptureFresh(expected)).toBe(true);
     liveUrl = "https://labs.agent-native.com/mail/settings";
-    expect(appCaptureForSend("thread-1")).toBeNull();
+    expect(isCaptureFresh(expected)).toBe(false);
   });
 
   it("reports truthful unsupported errors when desktop capture bridge is absent or target is unsupported", async () => {

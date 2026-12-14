@@ -1,4 +1,4 @@
-import { publishAppSelection } from "./appSelection";
+import { publishAppSelection, publishHighlightedText } from "./appSelection";
 import { registerAppCaptureTarget } from "./appCaptureTarget";
 import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 import {
@@ -938,14 +938,11 @@ export interface WorkspaceAppView {
   readonly tabId?: string;
 }
 
-const liveWorkspaceViews = new WeakMap<HTMLElement, LivePaneSnapshot>();
+const liveWorkspaceViews = new WeakMap<HTMLElement, Omit<LivePaneSnapshot, "highlight">>();
 const VIEW_SELECTION_LIMIT = 2000;
-// Runs in the app page. Text the person highlighted wins; otherwise the row or item the app itself
-// marks as selected, which is how list-based apps (mail, tasks) show what the person is on.
+// List-based apps mark their current row independently of a highlighted text range.
 const VIEW_SELECTION_SCRIPT = `(() => {
   const clean = (value) => String(value || "").replace(/\\s+/g, " ").trim();
-  const highlighted = clean(window.getSelection && window.getSelection());
-  if (highlighted) return highlighted.slice(0, ${VIEW_SELECTION_LIMIT});
   const marked = document.querySelector('[data-mail-thread-id][data-highlighted="true"]') || document.querySelector(
     '[aria-selected="true"], [data-selected="true"], [data-state="selected"], [aria-current="page"]'
   );
@@ -3019,14 +3016,17 @@ export function WorkspaceAppSurface({
   useLayoutEffect(() => {
     const guest = guestRef.current as WorkspaceAppGuest | null;
     if (!active || !visible || !current?.partition || !guest) return;
-    const onNavigate = () => setCaptureNavRevision((n) => n + 1);
+    const onNavigate = () => {
+      publishHighlightedText(appKey, workspaceRpcAppId(entry), entry.displayName, "");
+      setCaptureNavRevision((n) => n + 1);
+    };
     guest.addEventListener("did-navigate", onNavigate);
     guest.addEventListener("did-navigate-in-page", onNavigate);
     return () => {
       guest.removeEventListener("did-navigate", onNavigate);
       guest.removeEventListener("did-navigate-in-page", onNavigate);
     };
-  }, [active, visible, current?.partition]);
+  }, [active, visible, current?.partition, appKey, entry]);
   useLayoutEffect(() => {
     if (!active || !visible) return;
     if (settingsMounted || foreignSignInKey === key) {
@@ -3047,7 +3047,6 @@ export function WorkspaceAppSurface({
       kind: "workspace-webview",
       routeKind: "hosted",
       token: `${appKey}:${readyKey ?? "loading"}:${captureNavRevision}`,
-      autoFallback: false,
       getGuestWebContentsId: () => {
         try {
           const guest = guestRef.current as
@@ -3085,14 +3084,24 @@ export function WorkspaceAppSurface({
     const guest = guestRef.current as WorkspaceAppGuest | null;
     if (!active || !visible || !current?.partition || !guest?.getURL || !guest.executeJavaScript)
       return;
-    return attachLivePaneView(
+    if (settingsMounted || foreignSignInKey === key) return;
+    const updateHighlight = (text: string) =>
+      publishHighlightedText(appKey, workspaceRpcAppId(entry), entry.displayName, text);
+    const detach = attachLivePaneView(
       guest as Parameters<typeof attachLivePaneView>[0],
       entry.url,
       "() => (" + workspaceAppScreen.toString() + ")(" + JSON.stringify(entry.url) + ", 4500)",
       "() => " + VIEW_SELECTION_SCRIPT,
-      (view) => liveWorkspaceViews.set(guest, view),
+      ({ highlight, ...view }) => {
+        liveWorkspaceViews.set(guest, view);
+        updateHighlight(highlight);
+      },
     );
-  }, [entry.url, current?.partition, active, visible]);
+    return () => {
+      detach();
+      updateHighlight("");
+    };
+  }, [entry, appKey, current?.partition, active, visible, settingsMounted, foreignSignInKey, key]);
 
   useLayoutEffect(() => {
     const guest = guestRef.current as
