@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
 import * as NodePath from "node:path";
+import { createLocalTab, webPreferences } from "./LocalTab.ts";
 import * as Option from "effect/Option";
 import * as Electron from "electron";
 
@@ -11,46 +12,9 @@ import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts"
 import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
 import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 
-const webPreferences = {
-  sandbox: true,
-  contextIsolation: true,
-  nodeIntegration: false,
-  webviewTag: false,
-};
-
-let nextPartition = 0;
-
 function createGuest(origin: string) {
-  // Cookies ignore ports. A replacement server must never receive its predecessor's cookie.
-  const session = Electron.session.fromPartition(`t3-${++nextPartition}`);
-  const socketOrigin = origin.replace("http:", "ws:");
-  session.setPermissionCheckHandler(() => false);
-  session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
-  session.on("will-download", (event) => event.preventDefault());
-  session.webRequest.onBeforeRequest(({ url }, answer) => {
-    const target = URL.parse(url);
-    answer({
-      cancel:
-        target?.origin !== origin &&
-        target?.origin !== socketOrigin &&
-        target?.protocol !== "data:",
-    });
-  });
-
-  const view = new Electron.WebContentsView({
-    webPreferences: {
-      ...webPreferences,
-      session,
-      preload: NodePath.join(__dirname, "t3-appearance-preload.cjs"),
-    },
-  });
-  const contents = view.webContents;
-  contents.on("will-navigate", (event) => {
-    if (localAppOrigin(event.url) !== origin) event.preventDefault();
-  });
-  contents.on("will-redirect", (event) => {
-    if (event.isMainFrame && localAppOrigin(event.url) !== origin) event.preventDefault();
-  });
+  const tab = createLocalTab(origin, NodePath.join(__dirname, "t3-appearance-preload.cjs"));
+  const contents = tab.view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
     const safe = parseWebExternalUrl(url);
     if (Option.isSome(safe)) {
@@ -60,7 +24,7 @@ function createGuest(origin: string) {
     }
     return { action: "deny" };
   });
-  return view;
+  return tab;
 }
 
 async function pair(contents: Electron.WebContents, origin: string, credential: string) {
@@ -78,24 +42,11 @@ async function pair(contents: Electron.WebContents, origin: string, credential: 
   await contents.loadURL(origin);
 }
 
-function embeddedBounds(window: Electron.BrowserWindow, rect: Electron.Rectangle) {
-  const { width, height } = window.getContentBounds();
-  const zoom = window.webContents.getZoomFactor();
-  const x = Math.max(0, Math.round(rect.x * zoom));
-  const y = Math.max(0, Math.round(rect.y * zoom));
-  return {
-    x,
-    y,
-    width: Math.min(width, Math.round((rect.x + rect.width) * zoom)) - x,
-    height: Math.min(height, Math.round((rect.y + rect.height) * zoom)) - y,
-  };
-}
-
 export function createT3View(appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">) {
   let guest:
     | {
         url: string;
-        view: Electron.WebContentsView;
+        tab: ReturnType<typeof createLocalTab>;
         ready: Promise<void>;
         loaded: boolean;
         theme: GuestTheme;
@@ -104,7 +55,6 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   let embedded:
     | { window: Electron.BrowserWindow; rect: Electron.Rectangle; theme: GuestTheme }
     | undefined;
-  let attached: Electron.BrowserWindow | undefined;
   let popup: Electron.BrowserWindow | undefined;
   let disposed = false;
 
@@ -115,41 +65,23 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
     }
   }
 
-  function detach() {
-    if (guest && attached && !attached.isDestroyed())
-      attached.contentView.removeChildView(guest.view);
-    attached = undefined;
-  }
-
   function layout() {
-    if (!guest || guest.view.webContents.isDestroyed()) return;
+    if (!guest || guest.tab.view.webContents.isDestroyed()) return;
     const target = popup ? { window: popup, rect: null } : embedded;
-    if (!target || target.window.isDestroyed()) return detach();
-    const { window } = target;
-    const rect = target.rect
-      ? embeddedBounds(window, target.rect)
-      : { ...window.getContentBounds(), x: 0, y: 0 };
-    if (!(rect.width > 0 && rect.height > 0)) return detach();
-    if (attached !== window) {
-      detach();
-      window.contentView.addChildView(guest.view);
-      attached = window;
-    }
-    guest.view.setBounds(rect);
+    if (!target) return guest.tab.detach();
+    guest.tab.place(target.window, target.rect);
     const mode = popup ? null : (embedded?.theme ?? null);
     if (guest.loaded && guest.theme !== mode) {
-      guest.view.webContents.send(hostAppearance, mode);
+      guest.tab.view.webContents.send(hostAppearance, mode);
       guest.theme = mode;
     }
-    const zoom = window.webContents.getZoomFactor();
-    if (guest.view.webContents.getZoomFactor() !== zoom) guest.view.webContents.setZoomFactor(zoom);
   }
 
   async function closeGuest() {
     const previous = guest;
     if (!previous) return true;
-    detach();
-    const contents = previous.view.webContents;
+    previous.tab.detach();
+    const contents = previous.tab.view.webContents;
     // T3 commits its debounced composer in beforeunload. Keep its binding
     // through pagehide so the final update reaches the profile before a swap.
     if (!contents.isDestroyed() && !(await closeGuestContents(contents))) {
@@ -170,13 +102,14 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         throw new Error("Invalid local T3 pairing URL.");
 
       while (guest) {
-        if (guest.url === url && !guest.view.webContents.isDestroyed()) return guest.ready;
+        if (guest.url === url && !guest.tab.view.webContents.isDestroyed()) return guest.ready;
         if (!(await closeGuest()) || disposed) throw new Error("Unable to close local T3.");
       }
-      const view = createGuest(origin);
+      const tab = createGuest(origin);
+      const { view } = tab;
       // Chromium resets the guest's zoom when the first document commits.
       function loaded() {
-        if (guest?.view !== view) return;
+        if (guest?.tab.view !== view) return;
         guest.loaded = true;
         guest.theme = null;
         layout();
@@ -185,17 +118,17 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       const ready = appearance
         .bind(view.webContents, origin)
         .then(() => {
-          if (guest?.view !== view || view.webContents.isDestroyed()) return;
+          if (guest?.tab.view !== view || view.webContents.isDestroyed()) return;
           return pair(view.webContents, origin, credential);
         })
         .catch(async () => {
-          if (guest?.view === view) await closeGuest();
+          if (guest?.tab.view === view) await closeGuest();
           throw new Error("Unable to open local T3.");
         });
-      guest = { url, view, ready, loaded: false, theme: null };
+      guest = { url, tab, ready, loaded: false, theme: null };
       layout();
       await ready;
-      if (guest?.view === view && !guest.loaded) loaded();
+      if (guest?.tab.view === view && !guest.loaded) loaded();
     },
     bounds(
       owner: Electron.WebContents,
@@ -221,7 +154,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
           width: 1200,
           height: 800,
           show: false,
-          webPreferences: { ...webPreferences, session: guest.view.webContents.session },
+          webPreferences: { ...webPreferences, session: guest.tab.view.webContents.session },
         });
         registerAuxiliaryWindow(popup);
         popup.on("resize", layout);
@@ -229,7 +162,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
           popup = undefined;
           layout();
           reportWindow();
-          if (attached?.isFocused() && !isBackgroundProof()) guest?.view.webContents.focus();
+          if (guest?.tab.focused() && !isBackgroundProof()) guest?.tab.view.webContents.focus();
         });
         layout();
         reportWindow();
@@ -238,7 +171,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         if (popup.isMinimized()) popup.restore();
         popup.show();
         popup.focus();
-        guest.view.webContents.focus();
+        guest.tab.view.webContents.focus();
       }
     },
     dispose() {

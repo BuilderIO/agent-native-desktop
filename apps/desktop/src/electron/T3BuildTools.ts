@@ -59,33 +59,47 @@ async function verify(path: string, expected: string) {
   if (hash.digest("hex") !== expected) throw new Error("The T3 tool checksum did not match.");
 }
 
+async function unpack(stage: string, name: Tool, entries: string[], signal: AbortSignal) {
+  const spec = releases[name];
+  const archive = NodePath.join(stage, "archive.tar.gz");
+  // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
+  const response = await fetch(spec.url, { credentials: "omit", signal });
+  if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
+  let bytes = 0;
+  await NodeStreamPromises.pipeline(
+    response.body,
+    async function* (chunks) {
+      for await (const chunk of chunks) {
+        bytes += chunk.byteLength;
+        if (bytes > spec.bytes) throw new Error("The T3 tool download is too large.");
+        yield chunk;
+      }
+    },
+    NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
+    { signal },
+  );
+  await verify(archive, spec.hash);
+  await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...entries], {
+    env: { PATH: "/usr/bin:/bin" },
+    timeout: 60_000,
+    signal,
+  });
+}
+
+export async function unpackNodeWithNpm(stage: string, signal: AbortSignal) {
+  const spec = releases.node;
+  const prefix = NodePath.dirname(NodePath.dirname(spec.entries[0]!));
+  await unpack(stage, "node", [...spec.entries, prefix + "/lib/node_modules/npm"], signal);
+  const distribution = NodePath.join(stage, prefix);
+  await verify(NodePath.join(distribution, "bin/node"), spec.executable);
+  return distribution;
+}
+
 async function install(root: string, name: Tool, destination: string) {
   const spec = releases[name];
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-"));
   try {
-    const archive = NodePath.join(stage, "archive.tar.gz");
-    const signal = AbortSignal.timeout(180_000);
-    // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
-    const response = await fetch(spec.url, { credentials: "omit", signal });
-    if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
-    let bytes = 0;
-    await NodeStreamPromises.pipeline(
-      response.body,
-      async function* (chunks) {
-        for await (const chunk of chunks) {
-          bytes += chunk.byteLength;
-          if (bytes > spec.bytes) throw new Error("The T3 tool download is too large.");
-          yield chunk;
-        }
-      },
-      NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
-      { signal },
-    );
-    await verify(archive, spec.hash);
-    await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...spec.entries], {
-      env: { PATH: "/usr/bin:/bin" },
-      timeout: 60_000,
-    });
+    await unpack(stage, name, spec.entries, AbortSignal.timeout(180_000));
     await NodeFSP.mkdir(destination, { mode: 0o700, recursive: true });
     if (!(await NodeFSP.lstat(destination)).isDirectory())
       throw new Error("Invalid T3 tools folder.");

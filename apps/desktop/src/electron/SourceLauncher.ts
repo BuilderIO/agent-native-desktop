@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { createHyperFrames } from "./HyperFrames.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -156,6 +157,7 @@ export const sourceRequest = Schema.Struct({
     "shortcutPreference",
     "catalog",
     "bounds",
+    "studioRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -207,6 +209,7 @@ export function createSourceLauncher(
   },
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const studio = createHyperFrames(NodePath.join(root, "hyperframes"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -470,6 +473,17 @@ export function createSourceLauncher(
       }
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
+    if (action === "studioRemove") {
+      await studio.remove();
+      return {};
+    }
+    if (id === "hyperframes") {
+      if (action === "close") await studio.close();
+      else if (action === "open" && owner) return studio.open(owner);
+      else if (action === "bounds" && owner) studio.bounds(owner, rect ?? null);
+      else throw new Error("Invalid Studio request.");
+      return {};
+    }
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
@@ -746,7 +760,7 @@ export function createSourceLauncher(
       disposed = true;
       unsubscribe();
       closeRequested = true;
-      await close();
+      await Promise.all([close(), studio.close()]);
     },
   };
 }

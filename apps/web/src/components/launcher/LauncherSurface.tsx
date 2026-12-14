@@ -1,10 +1,12 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
+  closeEditor,
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
@@ -16,13 +18,25 @@ import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
-import { hasSource } from "./sourceClient";
+import { useLocalTab } from "./useLocalTab";
+import { hasSource, subscribeToStudioStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { EditorFrame } from "./FigcraftTabs";
 import { T3Editor } from "./T3Editor";
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
+
+function StudioTab({ visible }: { visible: boolean }) {
+  const gt = useGT();
+  const stopped = useStableCallback(() =>
+    closeEditor("hyperframes", gt("HyperFrames stopped. Reopen it to continue editing.")),
+  );
+  const slot = useLocalTab(visible, stopped, null, "hyperframes");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
+  useEffect(() => subscribeToStudioStop(stopped), [stopped]);
+  return <div ref={slot} className="size-full" />;
+}
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
   const { tabs, active, sideChat, library, panel } = useLibrary();
@@ -81,6 +95,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   />
                 ) : isNativeApp(app) ? (
                   <BlenderSurface />
+                ) : app.id === "hyperframes" ? (
+                  <StudioTab visible={show && active === app.id} />
                 ) : app.id === "t3" ? (
                   <T3Editor
                     visible={show && active === app.id}
@@ -147,6 +163,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           tab &&
           !isLocalApp(tab.app) &&
           !isNativeApp(tab.app) &&
+          tab.app.id !== "hyperframes" &&
           tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
