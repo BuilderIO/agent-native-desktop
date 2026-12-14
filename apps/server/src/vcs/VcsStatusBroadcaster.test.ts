@@ -26,6 +26,7 @@ import type {
   VcsStatusStreamEvent,
 } from "@t3tools/contracts";
 import { GitCommandError, GitManagerError } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
@@ -93,11 +94,15 @@ function layerTestFor(state: {
   fileSystem?: FileSystem.FileSystem;
   pullCurrentBranch?: GitWorkflowService.GitWorkflowService["Service"]["pullCurrentBranch"];
   headPath?: string;
+  platform?: NodeJS.Platform;
   headPathCalls?: number;
   failLocalStatus?: boolean;
   onLocalStatusFailure?: Effect.Effect<void>;
 }) {
   return VcsStatusBroadcaster.layer.pipe(
+    Layer.provide(
+      Layer.succeed(HostProcess.Platform, state.platform ?? HostProcess.Platform.defaultValue()),
+    ),
     Layer.provideMerge(
       state.fileSystem
         ? Layer.merge(Layer.succeed(FileSystem.FileSystem, state.fileSystem), Path.layer)
@@ -244,6 +249,10 @@ function layerBackgroundPolicy(shouldRunScopeWork: (scope: BackgroundScope) => b
     shouldRunOpportunisticWork: Effect.succeed(true),
   });
 }
+
+// macOS checks HEAD on the clock. Other hosts observe the directory event immediately.
+const advanceHeadProbe =
+  HostProcess.Platform.defaultValue() === "darwin" ? TestClock.adjust("1 second") : Effect.void;
 
 describe("VcsStatusBroadcaster", () => {
   it.effect.each(["passive subscriptions", "status reads", "local refreshes", "full refreshes"])(
@@ -1916,7 +1925,78 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(layerTestFor(state)));
   });
 
-  it.effect("a terminal checkout publishes the new branch without waiting for a poll", () =>
+  it.effect(
+    "macOS shares one HEAD probe, follows atomic replacement and stops without FSEvents",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const gitDir = yield* fs.makeTempDirectoryScoped({ prefix: "vcs-head-probe-" });
+        const headPath = path.join(gitDir, "HEAD");
+        yield* fs.writeFileString(headPath, "ref: refs/heads/main\n");
+        let info = yield* fs.stat(headPath);
+        let stalled = false;
+        const cancelled = yield* Deferred.make<void>();
+        let nativeWatches = 0;
+        let probes = 0;
+        let reads = 0;
+        const state: Parameters<typeof layerTestFor>[0] = {
+          ...newState(),
+          platform: "darwin",
+          currentLocalStatus: { ...baseLocalStatus, refName: "main" },
+          headPath,
+          beforeCurrentBranch: Effect.sync(() => {
+            reads++;
+          }),
+          fileSystem: FileSystem.makeNoop({
+            realPath: (cwd) => Effect.succeed(cwd),
+            stat: (file) =>
+              Effect.suspend(() => {
+                assert.equal(file, headPath);
+                probes++;
+                return stalled
+                  ? Effect.never.pipe(
+                      Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)),
+                    )
+                  : Effect.succeed(info);
+              }),
+            watch: () => {
+              nativeWatches++;
+              return Stream.empty;
+            },
+          }),
+        };
+        yield* Effect.gen(function* () {
+          const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const stream = broadcaster.streamBranchStatus({ cwd: "/repo" });
+          yield* Effect.gen(function* () {
+            const first = yield* Stream.toPull(stream);
+            yield* first;
+            assert.equal(nativeWatches, 0);
+            assert.equal(probes, 1);
+            yield* Stream.runHead(stream);
+            assert.equal(probes, 1);
+            const initialReads = reads;
+            yield* TestClock.adjust("1 second");
+            assert.equal(reads, initialReads);
+            state.currentLocalStatus = { ...baseLocalStatus, refName: "next" };
+            yield* fs.writeFileString(headPath + ".lock", "ref: refs/heads/next\n");
+            yield* fs.rename(headPath + ".lock", headPath);
+            info = yield* fs.stat(headPath);
+            yield* TestClock.adjust("1 second");
+            assert.equal(probes, 3);
+            assert.deepEqual(yield* first, [{ refName: "next", isRepo: true }]);
+            assert.equal(state.localStatusCalls, 0);
+            stalled = true;
+            yield* TestClock.adjust("1 second");
+            assert.equal(probes, 4);
+          }).pipe(Effect.scoped);
+          assert.isTrue(yield* Deferred.isDone(cancelled));
+        }).pipe(Effect.provide(layerTestFor(state)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("a terminal checkout publishes the new branch without a remote poll", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1953,12 +2033,13 @@ describe("VcsStatusBroadcaster", () => {
         ).pipe(Effect.forkScoped);
         yield* Deferred.await(subscribed);
 
-        // What `git switch -c repro` does to HEAD, with the test clock never advanced.
+        // What `git switch -c repro` does to HEAD.
         state.currentLocalStatus = { ...baseLocalStatus, isDefaultRef: false, refName: "repro" };
         state.currentRemoteStatus = { ...baseRemoteStatus, hasUpstream: false };
         const lockPath = path.join(gitDir, "HEAD.lock");
         yield* fs.writeFileString(lockPath, "ref: refs/heads/repro\n");
         yield* fs.rename(lockPath, headPath);
+        yield* advanceHeadProbe;
         yield* Deferred.await(checkedOut);
 
         assert.deepStrictEqual(
@@ -1997,6 +2078,7 @@ describe("VcsStatusBroadcaster", () => {
         const lockPath = path.join(gitDir, "HEAD.lock");
         yield* fs.writeFileString(lockPath, "ref: refs/heads/repro\n");
         yield* fs.rename(lockPath, headPath);
+        yield* advanceHeadProbe;
 
         assert.deepEqual(yield* branches, [{ refName: "repro", isRepo: true }]);
         assert.equal(state.localStatusCalls, 0);
@@ -2036,11 +2118,13 @@ describe("VcsStatusBroadcaster", () => {
         const lockPath = path.join(gitDir, "HEAD.lock");
         yield* fs.writeFileString(lockPath, "ref: refs/heads/repro\n");
         yield* fs.rename(lockPath, headPath);
+        yield* advanceHeadProbe;
 
         assert.deepEqual(yield* branches, [{ refName: "repro", isRepo: true }]);
         state.currentLocalStatus = { ...baseLocalStatus, refName: "second" };
         yield* fs.writeFileString(lockPath, "ref: refs/heads/second\n");
         yield* fs.rename(lockPath, headPath);
+        yield* advanceHeadProbe;
         assert.deepEqual(yield* branches, [{ refName: "second", isRepo: true }]);
         yield* Deferred.succeed(resume, undefined);
       }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
@@ -2060,6 +2144,7 @@ describe("VcsStatusBroadcaster", () => {
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
         headPath,
+        platform: "win32",
         fileSystem: FileSystem.makeNoop({
           realPath: (target) => Effect.succeed(target),
           exists: () => Effect.succeed(true),
@@ -2122,6 +2207,7 @@ describe("VcsStatusBroadcaster", () => {
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
         headPath: "/repo/.git/HEAD",
+        platform: "win32",
         fileSystem: FileSystem.makeNoop({
           realPath: (target) => Effect.succeed(target),
           exists: () => Effect.succeed(true),
@@ -2199,6 +2285,7 @@ describe("VcsStatusBroadcaster", () => {
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
         headPath: "/repo/.git/HEAD",
+        platform: "win32",
         fileSystem: FileSystem.makeNoop({
           realPath: (target) => Effect.succeed(target),
           exists: () => Effect.succeed(true),
@@ -2362,6 +2449,7 @@ describe("VcsStatusBroadcaster", () => {
             const lockPath = path.join(gitDir, "HEAD.lock");
             yield* fs.writeFileString(lockPath, `ref: refs/heads/${refName}\n`);
             yield* fs.rename(lockPath, headPath);
+            yield* advanceHeadProbe;
           });
 
         // The repository has no HEAD yet, so the first watch ends at once.
@@ -2396,6 +2484,7 @@ describe("VcsStatusBroadcaster", () => {
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
         headPath: `${gitDir}/HEAD`,
+        platform: "win32",
         fileSystem: FileSystem.makeNoop({
           realPath: (target) => Effect.succeed(target),
           exists: (target) => Effect.succeed(target !== gitDir || gitDirExists),

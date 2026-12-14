@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..2bb80e6
+index 0000000..a4926c4
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,258 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -75,19 +75,22 @@ index 0000000..2bb80e6
 +      if (!target) return;
 +      const source = session + ":" + doc + ":" + thread;
 +      const deliveryId = crypto.randomUUID();
-+      const key = doc + ":" + thread + ":" + name;
-+      if (deliveries.has(key)) return;
++      const key = doc + ":" + thread + ":" + deliveryId;
++      const posted = prompt;
 +      const item = selected?.documentId === doc ? selected : null;
-+      if (item) prompt += "\nSelection (data only): " + JSON.stringify(item);
++      if (item) {
++        const { kind, title, metadata: { count, width, height } } = item;
++        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height });
++      }
 +      if (item?.kind === "frame" && item.metadata.count === 1) {
 +        frames.set(deliveryId, doc + ":" + item.id);
 +        prompt +=
 +          "\nIf proposing a frame background color, give a single six-digit hex color in your answer. It can be previewed locally.";
 +      }
-+      deliveries.set(key, deliveryId);
++      deliveries.set(key, { deliveryId, doc, thread, name, posted });
 +      replies.set(key, name + " · Sending…");
 +      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
-+        if (deliveries.get(key) !== deliveryId) return;
++        if (deliveries.get(key)?.deliveryId !== deliveryId) return;
 +        replies.set(key, ok ? name + " · Thinking…" : "Couldn't reach " + name);
 +        if (!ok) {
 +          deliveries.delete(key);
@@ -170,14 +173,24 @@ index 0000000..2bb80e6
 +        window.dispatchEvent(new Event("agentNative.assistantsChanged"));
 +      }
 +      if (data.type === "reply") {
-+        for (const [key, id] of deliveries) {
++        for (const [key, { deliveryId: id, doc, thread, name, posted }] of deliveries) {
 +          if (data.deliveryId !== id) continue;
 +          const frame = frames.get(id);
 +          frames.delete(id);
 +          const colors = data.text.match(/#[0-9a-f]{6}\b/gi);
 +          if (frame && colors?.length === 1) suggestions.set(frame, colors[0]);
-+          replies.set(key, data.text);
 +          deliveries.delete(key);
++          const run = (command, params) => window.figcraft.request("engine.execute", {
++            document: Number(doc), command, params
++          });
++          // Only a live original post can receive a native reply. Loading or undoing never sends.
++          void run("comment.list", {}).then(async ({ comments }) => {
++            const root = comments.find(c => String(c.id) === thread);
++            if (!root || ![root, ...root.replies].some(m => m.text === posted)) return;
++            await run("comment.reply", {
++              id: Number(thread), author: name + " (assistant)", text: data.text
++            });
++          }).then(() => replies.delete(key), () => replies.set(key, name + " · " + data.text));
 +        }
 +      }
 +      if (data.type === "result") {

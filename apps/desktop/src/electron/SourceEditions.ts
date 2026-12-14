@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -26,7 +27,7 @@ interface Checkout {
   revision: string;
 }
 
-interface State {
+interface State extends ReviewedState {
   active: Checkout;
   skipAutomatic?: string | undefined;
   prior?: Checkout | undefined;
@@ -655,6 +656,19 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     };
   }
   return {
+    reviewedUndo: async () => (await read()).reviewedUndo,
+    applyReviewed: serial(async (change: ReviewedChange) => {
+      const state = await read();
+      if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
+        throw new Error("The reviewed patch or T3 version changed.");
+      const repo = checkout(state.active);
+      await commitReviewed<Edition, State>(state, repo, change, {
+        verify,
+        publish,
+        build: repo.build,
+        retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
+      });
+    }),
     ensureTools: serial(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();
@@ -672,7 +686,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
     current: async () => {
       const { saved, previous } = await read();
-      for (const edition of [saved, previous]) {
+      for (const edition of [saved, saved ? previous : undefined]) {
         if (
           edition &&
           (await verify(edition).then(

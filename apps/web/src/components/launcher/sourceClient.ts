@@ -61,7 +61,14 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type Request = {
+  ids?: readonly string[];
   action:
+    | "reviewedList"
+    | "reviewedInstall"
+    | "reviewedRemove"
+    | "reviewedUndo"
+    | "reviewedCancel"
+    | "reviewedRetry"
     | "updates"
     | "localList"
     | "localWorkspace"
@@ -71,6 +78,8 @@ type Request = {
     | "localDiscard"
     | "localRollback"
     | "localRemove"
+    | "localExport"
+    | "localImport"
     | "styleStatus"
     | "styleDraftDigest"
     | "styleWorkspace"
@@ -139,6 +148,7 @@ type Request = {
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
 type Reply = Partial<SourceStatus> & {
+  reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;
   schedule?: "daily" | "manual" | "weekly";

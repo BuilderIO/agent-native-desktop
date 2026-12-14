@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, InboxIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
@@ -14,8 +14,11 @@ import styles from "./launcher-art.module.css";
 import { galleryImages } from "./StoreGallery";
 import { descriptionFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
+import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Button } from "../ui/button";
 import { ModIcon, ModListing } from "./ModListing";
+import type { ReviewedMods } from "./useReviewedMods";
+import { ReviewedAction, useReviewedAction } from "./ReviewedAction";
 import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
@@ -24,6 +27,7 @@ type Artwork =
   | "simple-sidebar"
   | "sidebar"
   | "inbox"
+  | "agent-inbox"
   | "rows"
   | "titles"
   | "stay"
@@ -35,6 +39,7 @@ const visuals = new Map<string, Artwork>([
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
   ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
   ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
@@ -42,27 +47,34 @@ const visuals = new Map<string, Artwork>([
   ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
 ]);
 
+export function artworkForDigest(digest: string) {
+  return visuals.get(digest) ?? "custom";
+}
+
 export function modArtwork(mod: SourceMod) {
   // All illustrated patches fit within 64 KiB. Skip hashing large imports while browsing.
   if (mod.patch.length > 64 * 1024) return "custom";
-  return (
-    visuals.get(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)))) ?? "custom"
-  );
+  return artworkForDigest(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))));
 }
 
 const priority: readonly Artwork[] = [
   "simple-sidebar",
   "browser-element-picker",
+  "agent-inbox",
   "inbox",
   "sidebar",
 ];
+
+export function artworkRank(kind: Artwork) {
+  const index = priority.indexOf(kind);
+  return index === -1 ? priority.length : index;
+}
 
 export function orderedT3Mods(mods: readonly SourceMod[]) {
   return mods
     .map((mod) => {
       const kind = modArtwork(mod);
-      const index = priority.indexOf(kind);
-      return { mod, kind, rank: index === -1 ? priority.length : index };
+      return { mod, kind, rank: artworkRank(kind) };
     })
     .sort((a, b) => a.rank - b.rank);
 }
@@ -96,6 +108,16 @@ export function T3ModArtwork({ kind }: { kind: Artwork }) {
     return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
   }
   if (kind === "stay") return <ModIcon id="stay" />;
+  if (kind === "agent-inbox") {
+    return (
+      <span
+        aria-hidden
+        className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-warning to-destructive text-background shadow-xs"
+      >
+        <InboxIcon className="size-6" />
+      </span>
+    );
+  }
   if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
     return (
       <span
@@ -169,12 +191,14 @@ export function T3ModCard({
   mod,
   kind = modArtwork(mod),
   featured = false,
+  reviewed,
   installed,
   onSelect,
 }: {
   readonly mod: SourceMod;
   readonly kind?: Artwork;
   readonly featured?: boolean;
+  readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
   readonly onSelect: () => void;
 }) {
@@ -184,48 +208,68 @@ export function T3ModCard({
       ? gt("Keep pinned chats in place and spot replies at a glance.")
       : kind === "browser-element-picker"
         ? gt("Point to a page element to show your agent what to change.")
-        : kind === "rows"
-          ? gt("Fit each thread on one line.")
-          : kind === "titles"
-            ? gt("Tell matching threads apart by project.")
-            : (descriptionFor(kind) ?? mod.instructions);
+        : kind === "agent-inbox"
+          ? gt("Answer or review every chat waiting on you from one list.")
+          : kind === "rows"
+            ? gt("Fit each thread on one line.")
+            : kind === "titles"
+              ? gt("Tell matching threads apart by project.")
+              : (descriptionFor(kind) ?? mod.instructions);
+  const item = reviewed?.items.find(
+    (row) => row.id === "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))),
+  );
+  const action = useReviewedAction(item, reviewed);
+  const select =
+    action && !item?.installed
+      ? () => {
+          if (!item?.disabledReason) action.run?.();
+        }
+      : onSelect;
   const images = featured ? galleryImages(kind) : undefined;
   const image = images?.[1];
   const crop = guestCrops.get(kind);
   if (image && crop) {
     return (
-      <button
-        type="button"
-        aria-label={
-          installed ? gt("View {name}", { name: mod.name }) : gt("Get {name}", { name: mod.name })
-        }
-        onClick={onSelect}
-        className={styles.guestFeature}
-        data-mod={kind}
-      >
-        <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
-          <T3ModArtwork kind={kind} />
-          {gt("Featured")}
-        </span>
-        <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
-          {mod.name}
-        </span>
-        <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
-        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
-          {installed ? <CheckIcon className="size-4" /> : null}
-          {installed ? gt("Installed") : gt("Get")}
-        </span>
-        <span aria-hidden className={styles.guestScreen}>
-          {kind === "browser-element-picker" && images?.[0] ? (
-            <svg viewBox={crop.before}>
-              <image href={images[0]} width={crop.width} height={crop.height} />
+      <>
+        <button
+          type="button"
+          disabled={!!item?.disabledReason}
+          aria-label={
+            action
+              ? action.label + " " + mod.name
+              : installed
+                ? gt("View {name}", { name: mod.name })
+                : gt("Get {name}", { name: mod.name })
+          }
+          onClick={select}
+          className={styles.guestFeature}
+          data-mod={kind}
+        >
+          <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
+            <T3ModArtwork kind={kind} />
+            {gt("Featured")}
+          </span>
+          <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
+            {mod.name}
+          </span>
+          <span className="max-w-sm text-sm leading-snug text-pretty">{summary}</span>
+          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs">
+            {installed ? <CheckIcon className="size-4" /> : null}
+            {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
+          </span>
+          <span aria-hidden className={styles.guestScreen}>
+            {kind === "browser-element-picker" && images?.[0] ? (
+              <svg viewBox={crop.before}>
+                <image href={images[0]} width={crop.width} height={crop.height} />
+              </svg>
+            ) : null}
+            <svg viewBox={crop.tile}>
+              <image href={image} width={crop.width} height={crop.height} />
             </svg>
-          ) : null}
-          <svg viewBox={crop.tile}>
-            <image href={image} width={crop.width} height={crop.height} />
-          </svg>
-        </span>
-      </button>
+          </span>
+        </button>
+        {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
+      </>
     );
   }
   return (
@@ -233,9 +277,11 @@ export function T3ModCard({
       name={mod.name}
       summary={summary}
       icon={<T3ModArtwork kind={kind} />}
-      onSelect={onSelect}
+      onSelect={select}
       action={
-        installed ? (
+        item && reviewed ? (
+          <ReviewedAction item={item} controller={reviewed} />
+        ) : installed ? (
           <InstalledMod />
         ) : (
           <Button
@@ -253,21 +299,18 @@ export function T3ModCard({
   );
 }
 
-export function ModCode({
-  patch,
-  expanded = false,
-}: {
-  readonly patch: string;
-  readonly expanded?: boolean;
-}) {
+export function ModCode({ patch }: { readonly patch: string }) {
   const gt = useGT();
   return (
-    <details className="group/code" open={expanded}>
-      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
-        {gt("View code")}
+    <details className="group/code">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <span className="flex items-center gap-1">
+          <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
+          {gt("View code")}
+        </span>
+        <ModPatchSummary patch={patch} />
       </summary>
-      <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-muted p-2 text-xs">{patch}</pre>
+      <ModPatchReview patch={patch} />
     </details>
   );
 }

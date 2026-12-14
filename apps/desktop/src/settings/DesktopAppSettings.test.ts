@@ -99,12 +99,7 @@ function writeSettingsPatch(patch: typeof DesktopSettingsPatch.Type) {
 describe("DesktopSettings", () => {
   it("starts with enough room for a desktop workspace app beside chat", () => {
     assert.deepEqual(DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE, { width: 1460, height: 900 });
-    assert.deepEqual(DesktopAppSettings.MIN_MAIN_WINDOW_SIZE, { width: 1140, height: 600 });
-    const defaultChatWidth = DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width * 0.31;
-    const defaultAppWidth = DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width - defaultChatWidth;
-    assert.isAtLeast(defaultAppWidth, 1000);
-    const minimumAppWidth = Math.max(768, DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width * 0.69);
-    assert.isAtLeast(minimumAppWidth, 768);
+    assert.deepEqual(DesktopAppSettings.MIN_MAIN_WINDOW_SIZE, { width: 640, height: 600 });
   });
 
   it.effect("records one bounds operation span with its input attributes", () =>

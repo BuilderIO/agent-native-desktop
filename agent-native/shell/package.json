@@ -29,6 +29,7 @@
     "./theme.css": "./theme/index.css",
     "./icons": "./icons.tsx",
     "./appTags": "./appTags.ts",
+    "./modAdaptationModel": "./modAdaptationModel.ts",
     "./editorSources": "./editorSources.ts"
   },
   "scripts": {

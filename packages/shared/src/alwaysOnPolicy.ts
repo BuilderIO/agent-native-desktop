@@ -3,6 +3,8 @@ import {
   type AlwaysOnFrequency,
   type AlwaysOnSettings,
   type ModelSelection,
+  type ServerProvider,
+  deriveAlwaysOnBotHandle,
   ProviderInstanceId,
   type ProactiveCard,
   type ProactiveUrgency,
@@ -437,3 +439,42 @@ export const selectNativeAssistantModel = <
   }
   return undefined;
 };
+
+// A foreground editor discussion can use a connected provider without enabling scheduled work.
+// Resolve again at delivery so a disconnected or ambiguous recipient never falls back to another.
+export function editorRecipients(
+  providers: readonly ServerProvider[],
+  named: readonly { name: string; handle?: string | undefined }[],
+) {
+  const candidates = providers.flatMap((provider) => {
+    if (
+      !provider.enabled ||
+      !provider.installed ||
+      provider.status !== "ready" ||
+      provider.auth.status === "unauthenticated" ||
+      provider.availability === "unavailable" ||
+      provider.modelsRetained ||
+      !provider.models.length ||
+      provider.instanceId === "hermes" ||
+      (provider.supportedRuntimeModes &&
+        !provider.supportedRuntimeModes.includes("approval-required"))
+    )
+      return [];
+    const name = (provider.displayName || provider.driver).trim();
+    const handle = "editor-" + deriveAlwaysOnBotHandle(provider.instanceId);
+    if (
+      !name ||
+      name.length > 48 ||
+      /[@\r\n]/.test(name) ||
+      named.some((a) => a.name.toLowerCase() === name.toLowerCase() || a.handle === handle)
+    )
+      return [];
+    return [{ name, handle, editorProvider: provider.instanceId }];
+  });
+  return candidates.filter(
+    (a) =>
+      !candidates.some(
+        (b) => a !== b && (a.handle === b.handle || a.name.toLowerCase() === b.name.toLowerCase()),
+      ),
+  );
+}

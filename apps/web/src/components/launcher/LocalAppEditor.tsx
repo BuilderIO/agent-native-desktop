@@ -4,6 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   EllipsisIcon,
+  FolderOutputIcon,
   EyeIcon,
   PanelLeftIcon,
   PanelsTopLeftIcon,
@@ -244,6 +245,19 @@ export function LocalAppEditor({
               <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
                 <RotateCcwIcon />
                 {gt("Undo last save")}
+              </MenuItem>
+            ) : null}
+            {app.saved ? (
+              <MenuItem
+                disabled={writing}
+                onClick={() =>
+                  void run(async () => {
+                    await source({ action: "localExport", id });
+                  }, gt("Could not export this app. Choose another folder and try again."))
+                }
+              >
+                <FolderOutputIcon />
+                {gt("Export to folder…")}
               </MenuItem>
             ) : null}
             {app.saved ? (

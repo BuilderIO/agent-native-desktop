@@ -104,7 +104,7 @@ export function EditorSourceMod(props: Props) {
 
 function SourceSession({ appId, name, version, visible, pendingSwitch, onEditionChange }: Props) {
   const gt = useGT();
-  const chat = useSourceChat();
+  const chat = useSourceChat(true);
   const state = useSyncExternalStore(
     (cb) => subscribeSession(appId, cb),
     () => readSession(appId),
@@ -544,7 +544,7 @@ function SourceSession({ appId, name, version, visible, pendingSwitch, onEdition
 
         {reviewPatch ? (
           <>
-            {isRunningBuild ? null : <ModCode patch={reviewPatch} expanded />}
+            {isRunningBuild ? null : <ModCode patch={reviewPatch} />}
             <p className="text-xs leading-relaxed text-muted-foreground">
               {gt("Preview builds and runs this code locally. Only build changes you trust.")}
             </p>

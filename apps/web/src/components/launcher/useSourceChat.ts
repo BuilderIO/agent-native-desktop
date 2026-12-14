@@ -20,7 +20,7 @@ function beginRequest() {
 }
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 
-export function useSourceChat() {
+export function useSourceChat(sourceMod = false) {
   const gt = useGT();
   const workspace = useOpenLocalWorkspace();
   const newThread = useNewThreadHandler();
@@ -52,6 +52,7 @@ export function useSourceChat() {
         const draft = await newThread(projectRef, {
           fresh: true,
           localSource: true,
+          ...(sourceMod && prompt ? { sourceMod: true } : {}),
           envMode: "local",
           startFromOrigin: false,
           prompt,

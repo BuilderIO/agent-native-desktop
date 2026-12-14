@@ -67,8 +67,16 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
   const roster = () => workspaceAppAssistantMentions(environment, true);
-  const sync = () =>
-    port.postMessage({ type: "assistants", assistants: roster()?.assistants ?? [] }, []);
+  const sync = () => {
+    const target = roster();
+    const assistants = target
+      ? [...target.assistants, ...(target.editorRecipients ?? [])].map(({ handle, name }) => ({
+          handle,
+          name,
+        }))
+      : [];
+    port.postMessage({ type: "assistants", assistants }, []);
+  };
   const stop = subscribeWorkspaceAppAssistantMentions(sync);
   async function mention(raw: unknown) {
     if (
@@ -85,26 +93,29 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       typeof source !== "string" ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
-      prompt.length > 8000 ||
-      !target.assistants.some((a) => a.handle === handle)
+      prompt.length > 8000
     )
       return false;
     const layer = app === "photocraft" ? currentAppSelection(key) : null;
-    const label =
-      layer &&
-      layer.kind === "layer" &&
-      source.endsWith(":" + layer.documentId + ":layer-" + layer.id)
-        ? name + " · " + layer.title
-        : name;
+    if (
+      app === "photocraft" &&
+      (!layer ||
+        layer.kind !== "layer" ||
+        !source.endsWith(":" + layer.documentId + ":layer-" + layer.id))
+    )
+      return false;
+    const label = layer ? name + " · " + layer.title : name;
     const message = decodeAlwaysOnDiscussionMention({
       handle,
       deliveryId,
       source: { conversationId: source, label: label.slice(0, 120) },
     });
-    const assistant = target.assistants.find((a) => a.handle === message.handle);
+    const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
+    const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
     if (!assistant) return false;
     return target.deliver(app, key, {
       ...message,
+      ...(provider ? { editorProvider: provider.editorProvider } : {}),
       prompt: prompt.trim(),
       response: {
         signal: lifetime.signal,
@@ -114,7 +125,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
               {
                 type: "reply",
                 deliveryId: message.deliveryId,
-                text: app === "photocraft" ? text : assistant.name + " · " + text,
+                text,
               },
               [],
             );
@@ -166,7 +177,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     ) {
       void openPhotoCopy(data.file).catch(() => port.postMessage({ type: "importFailed" }, []));
     }
-    if (data?.type === "selection") publishAppSelection(key, id, name, data.item);
+    if (data?.type === "selection") {
+      const doc = app === "photocraft" ? data.documentId : undefined;
+      if (
+        doc === undefined ||
+        doc === null ||
+        (typeof doc === "string" && /^[0-9]{1,20}$/.test(doc))
+      ) {
+        publishAppSelection(key, id, name, data.item, doc);
+      } else {
+        publishAppSelection(key, id, name, null);
+      }
+    }
     if (data?.type === "mention" && Number.isSafeInteger(data.id)) {
       void mention(data.mention)
         .catch(() => false)

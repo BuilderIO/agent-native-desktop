@@ -59,7 +59,14 @@ export type EditorSourceSpec = (
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | BunViteEditorSourceSpec
-) & { readonly reviewedPatchSha256?: string };
+) & {
+  readonly reviewedPatchSha256?: string;
+  readonly additionalReviewedPatches?: readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly sha256: string;
+  }[];
+};
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
@@ -69,7 +76,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/figcraft",
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
-    reviewedPatchSha256: "d3e535127e0351008db7e3d4831a545ba812fb23434b8048de66f2c2bfa7cf0a",
+    reviewedPatchSha256: "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",

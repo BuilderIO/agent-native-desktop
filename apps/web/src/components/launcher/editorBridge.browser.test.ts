@@ -1,5 +1,10 @@
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { bindSelectedItem } from "~/lib/selectedItem";
-import { currentAppSelection } from "@agent-native/shell";
+import {
+  currentAppDocument,
+  currentAppSelection,
+  registerWorkspaceAppAssistantMentions,
+} from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
 import { attachEditorBridge, editVisibleSelection } from "./editorBridge";
 import { setEditor, toggleEditorChat } from "./library";
@@ -90,6 +95,17 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       expect(delivered).toEqual([
         expect.objectContaining({ name: "Hero", opacity: 0.4, target: fresh }),
       ]);
+      if (app === "photocraft") {
+        const key = "editor:" + id;
+        for (const documentId of [null, "42", null, "bad"]) {
+          port.postMessage({ type: "selection", documentId, item: null });
+          await vi.waitFor(() =>
+            expect(currentAppDocument(key)).toBe(documentId === "bad" ? undefined : documentId),
+          );
+          expect(currentAppSelection(key)).toBeNull();
+          expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
+        }
+      }
     } finally {
       unbind?.();
       detach();
@@ -97,5 +113,80 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       setEditor(null);
     }
     expect(currentAppSelection("editor:" + id)).toBeNull();
+    expect(currentAppDocument("editor:" + id)).toBeUndefined();
+  },
+);
+
+it.each(["figcraft", "photocraft"])(
+  "delivers explicit mentions in %s without an always-on bot",
+  async (id) => {
+    const deliver = vi.fn(async () => true);
+    const stop = registerWorkspaceAppAssistantMentions({
+      environmentId: EnvironmentId.make("local"),
+      editorsOnly: true,
+      assistants: [],
+      editorRecipients: [
+        { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+      ],
+      deliver,
+    });
+    let port!: MessagePort;
+    const received: unknown[] = [];
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+        port.onmessage = ({ data }) => received.push(data);
+      },
+    } as unknown as Window;
+    const detach = attachEditorBridge(
+      guest,
+      id,
+      id,
+      location.protocol + "//" + id + ".artcraft.invalid/",
+    )!;
+    const mention = {
+      handle: "editor-pi",
+      prompt: "What color?",
+      source: "session:7:layer-2",
+      deliveryId: "post",
+    };
+    try {
+      setEditor(id);
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "assistants",
+          assistants: [{ name: "Local", handle: "editor-pi" }],
+        }),
+      );
+      if (id === "photocraft") {
+        port.postMessage({ type: "mention", mention, id: 1 });
+        await vi.waitFor(() =>
+          expect(received).toContainEqual({ type: "result", id: 1, ok: false }),
+        );
+        port.postMessage({
+          type: "selection",
+          documentId: "7",
+          item: {
+            id: "2",
+            documentId: "7",
+            title: "Violet",
+            kind: "layer",
+            metadata: { count: 1 },
+          },
+        });
+      }
+      port.postMessage({ type: "mention", mention, id: 2 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        id,
+        "editor:" + id,
+        expect.objectContaining({ editorProvider: "pi", prompt: "What color?" }),
+      );
+    } finally {
+      detach();
+      stop();
+      port.close();
+      setEditor(null);
+    }
   },
 );

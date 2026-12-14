@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  sourceModModel,
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
   deriveProviderEntriesByEnvironment,
@@ -650,4 +651,24 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
   });
+});
+
+it.each([
+  ["codex", "gpt-6.2-sol"],
+  ["codex", "gpt-6.1-sol"],
+  ["claudeAgent", "claude-sonnet-5-5"],
+] as const)("uses only the connected %s instance for mod drafts", (kind, model) => {
+  const first = provider({
+    provider: ProviderDriverKind.make(kind),
+    instanceId: "mine",
+    models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+  });
+  const second = { ...first, instanceId: ProviderInstanceId.make("other") };
+  const resolve = (snapshot: ServerProvider) =>
+    sourceModModel(deriveProviderInstanceEntries([second, snapshot]), first.instanceId);
+  expect(resolve(first)).toEqual({ instanceId: first.instanceId, model });
+  expect(() => resolve({ ...first, models: [] })).toThrow(model);
+  expect(() => resolve({ ...first, enabled: false })).toThrow(model);
+  expect(() => resolve({ ...first, auth: { status: "unknown" } })).toThrow(model);
+  expect(sourceModModel(deriveProviderInstanceEntries([first]), null)).toBeNull();
 });
