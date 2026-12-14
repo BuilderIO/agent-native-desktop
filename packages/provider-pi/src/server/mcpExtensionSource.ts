@@ -563,7 +563,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // Pi still applies --tools/--exclude-tools to this active loadout.
     // Local Ollama models can lose the workspace call in a large declaration
     // list. Keep Pi's normal discovery path when its own search is available.
-    const eager = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama");
+    // The catalog is tens of thousands of tokens: past a quarter of the model's
+    // window it crowds out the task, so small-context models keep discovery.
+    const window = ctx.model?.contextWindow;
+    const fitsContext = typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
+    const eager = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
+      (fitsContext || !hasToolSearch);
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
       ...(eager ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
