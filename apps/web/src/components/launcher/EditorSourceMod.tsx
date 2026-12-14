@@ -1,3 +1,4 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import {
   CheckIcon,
@@ -19,11 +20,18 @@ import { source, type SourceStatus } from "./sourceClient";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
 
+export type EditionSwitchPending = {
+  readonly kind: "failed" | "declined";
+  readonly toLocal: boolean;
+  readonly host: string;
+};
+
 type Props = {
   appId: string;
   name: string;
   version: string;
   visible: boolean;
+  pendingSwitch?: EditionSwitchPending | undefined;
   onEditionChange: () => void;
 };
 
@@ -93,7 +101,7 @@ export function EditorSourceMod(props: Props) {
   return <SourceSession key={props.appId + ":" + props.version} {...props} />;
 }
 
-function SourceSession({ appId, name, version, visible, onEditionChange }: Props) {
+function SourceSession({ appId, name, version, visible, pendingSwitch, onEditionChange }: Props) {
   const gt = useGT();
   const chat = useSourceChat();
   const state = useSyncExternalStore(
@@ -165,6 +173,7 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
     status?.saved ||
     status?.previewing ||
     status?.building ||
+    pendingSwitch ||
     reviewPatch !== null ||
     busy,
   );
@@ -274,7 +283,11 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
           note: patch ? "" : gt("No source changes found."),
         });
       },
-      gt("Could not read changes. Keep edits inside the editor web and crate source folders."),
+      editorSourceById(appId)?.kind === "node-vite"
+        ? gt("Could not read changes. Keep edits inside the allowed {name} source folders.", {
+            name,
+          })
+        : gt("Could not read changes. Keep edits inside the editor web and crate source folders."),
     );
   }
 
@@ -442,6 +455,36 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
         </div>
       ) : null}
 
+      {pendingSwitch ? (
+        <div
+          role={pendingSwitch.kind === "failed" ? "alert" : "status"}
+          className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs"
+        >
+          <p className="leading-relaxed text-muted-foreground">
+            {pendingSwitch.kind === "failed"
+              ? gt("Could not check the {name} edition status. Your live board was kept open.", {
+                  name,
+                })
+              : pendingSwitch.toLocal
+                ? gt(
+                    "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
+                    { name, host: pendingSwitch.host },
+                  )
+                : gt(
+                    "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
+                    { name, host: pendingSwitch.host },
+                  )}
+          </p>
+          <Button size="compact" variant="outline" onClick={onEditionChange}>
+            {pendingSwitch.kind === "failed"
+              ? gt("Retry switch")
+              : pendingSwitch.toLocal
+                ? gt("Switch to local edition")
+                : gt("Switch to website")}
+          </Button>
+        </div>
+      ) : null}
+
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -493,6 +536,39 @@ function SourceSession({ appId, name, version, visible, onEditionChange }: Props
                 {gt("Discard")}
               </Button>
             </div>
+            {pendingSwitch ? (
+              <div
+                role={pendingSwitch.kind === "failed" ? "alert" : "status"}
+                className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs"
+              >
+                <p className="leading-relaxed text-muted-foreground">
+                  {pendingSwitch.kind === "failed"
+                    ? gt(
+                        "Could not check the {name} edition status. Your live board was kept open.",
+                        {
+                          name,
+                        },
+                      )
+                    : pendingSwitch.toLocal
+                      ? gt(
+                          "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
+                          { name, host: pendingSwitch.host },
+                        )
+                      : gt(
+                          "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
+                          { name, host: pendingSwitch.host },
+                        )}
+                </p>
+                <Button size="compact" variant="outline" onClick={onEditionChange}>
+                  {pendingSwitch.kind === "failed"
+                    ? gt("Retry switch")
+                    : pendingSwitch.toLocal
+                      ? gt("Switch to local edition")
+                      : gt("Switch to website")}
+                </Button>
+              </div>
+            ) : null}
+
             {error ? (
               <Button size="compact" variant="outline" className="w-full" onClick={() => edit()}>
                 <MessageSquareIcon />
