@@ -533,3 +533,11 @@ it("exposes editor source status for supported editors and rejects unknown edito
   );
   await expect(app.handle({ action: "editorPreview", id: "figcraft" })).rejects.toThrow("Review");
 });
+
+it("advertises guest-preview-picker-v1 in hostCapabilities on status", async () => {
+  await using app = await fixture();
+  const status = await app.handle({ action: "status" });
+  expect(status).toMatchObject({
+    hostCapabilities: expect.arrayContaining(["guest-preview-picker-v1"]),
+  });
+});

@@ -221,6 +221,15 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/t3-guest-preview-preload.ts"],
+      plugins: [pageWorldFunction()],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/native/display-capture-preload.ts"],
     },
     {
