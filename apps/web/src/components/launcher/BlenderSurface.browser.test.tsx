@@ -10,7 +10,7 @@ const deliver = vi.hoisted(() => vi.fn(async () => true));
 const workspaceAppAssistantMentions = vi.hoisted(() => vi.fn());
 const subscribeWorkspaceAppAssistantMentions = vi.hoisted(() => vi.fn(() => () => {}));
 
-vi.mock("./sourceClient", () => ({ hasT3: true, source }));
+vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("@agent-native/shell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@agent-native/shell")>();
   return {

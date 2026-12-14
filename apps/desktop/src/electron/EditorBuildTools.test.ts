@@ -8,6 +8,7 @@ import { createEditorBuildTools } from "./EditorBuildTools.ts";
 
 const figcraft = editorSourceById("figcraft")!;
 const photocraft = editorSourceById("photocraft")!;
+const excalidraw = editorSourceById("excalidraw")!;
 
 async function writeExe(dir: string, name: string, script: string) {
   await NodeFSP.writeFile(NodePath.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -81,4 +82,36 @@ it("asks non-arm64 platforms to install missing tools on PATH instead of auto-do
   const confirm = vi.fn(async () => true);
   await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("on this platform");
   expect(confirm).not.toHaveBeenCalled();
+});
+
+it("probes Node 22 and Yarn 1.22.22 for node-vite editors and requests missing tools explicitly", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-node-"),
+  );
+  const bin = NodePath.join(root.path, "bin");
+  await NodeFSP.mkdir(bin, { recursive: true });
+  await writeExe(bin, "git", `echo "git version 2.45.0"`);
+  await writeExe(bin, "node", `echo "v22.24.0"`);
+  await writeExe(bin, "yarn", `echo "1.22.22"`);
+
+  const tools = createEditorBuildTools(
+    NodePath.join(root.path, "managed"),
+    { PATH: bin },
+    { autoInstall: true },
+  );
+  const confirm = vi.fn(async () => false);
+  await tools.ensure(excalidraw, false, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  expect((await tools.command(excalidraw, "node")).program).toBe(NodePath.join(bin, "node"));
+  expect((await tools.command(excalidraw, "yarn")).program).toBe(NodePath.join(bin, "yarn"));
+
+  // Wrong Yarn version triggers explicit setup confirmation for Yarn 1.22.22.
+  await writeExe(bin, "yarn", `echo "4.1.0"`);
+  await expect(tools.ensure(excalidraw, false, confirm)).rejects.toThrow("cancelled");
+  expect(confirm).toHaveBeenCalledWith(
+    expect.objectContaining({
+      appId: "excalidraw",
+      tools: ["Yarn 1.22.22"],
+    }),
+  );
 });

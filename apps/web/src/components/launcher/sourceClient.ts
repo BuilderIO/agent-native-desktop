@@ -121,6 +121,7 @@ type Reply = Partial<SourceStatus> & {
     draft?: boolean;
   }>;
   url?: string;
+  editionUrl?: string;
   css?: string;
   draftDigest?: string;
   styleDraft?: boolean;

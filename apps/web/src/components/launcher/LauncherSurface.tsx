@@ -3,6 +3,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
@@ -14,15 +15,16 @@ import {
   isAppTab,
   isLocalApp,
   isNativeApp,
+  setTabEdition,
   useLibrary,
 } from "./library";
 import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { EditorSourceMod } from "./EditorSourceMod";
+import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
-import { hasSource, subscribeToTabStop } from "./sourceClient";
+import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { EditorFrame } from "./FigcraftTabs";
 import { T3Editor } from "./T3Editor";
@@ -89,8 +91,81 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
   const [editions, setEditions] = useState<Record<string, number>>({});
-  const reloadEdition = (id: string) =>
+  const [pendingSwitches, setPendingSwitches] = useState<
+    Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
+  >({});
+  const reloadEdition = async (id: string) => {
+    const currentTab = tabs.find((entry) => entry.app.id === id);
+    if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
+      let reply: Awaited<ReturnType<typeof source>>;
+      try {
+        reply = await source({ action: "editorStatus", id });
+      } catch {
+        setPendingSwitches((prev) => ({
+          ...prev,
+          [id]: {
+            kind: "failed",
+            toLocal: !currentTab.url.includes(".artcraft.invalid"),
+            host: new URL(currentTab.app.url).host,
+            urlAtDecision: currentTab.url,
+          },
+        }));
+        return;
+      }
+      const nextUrl = reply.editionUrl ?? currentTab.app.url;
+      const nextVersion = reply.editionUrl
+        ? (reply.activeVersion ?? reply.version ?? currentTab.version)
+        : "web";
+      const originKey = (raw: string) => {
+        const parsed = new URL(raw);
+        return `${parsed.protocol}//${parsed.host}`;
+      };
+      const originChanging =
+        Boolean(currentTab.url) &&
+        Boolean(nextUrl) &&
+        originKey(currentTab.url) !== originKey(nextUrl);
+      if (originChanging) {
+        const toLocal = Boolean(reply.editionUrl);
+        const host = new URL(toLocal ? currentTab.url : nextUrl).host;
+        const prompt = toLocal
+          ? `${gt("Switch {name} to your local edition?", { name: currentTab.app.name })}\n${gt(
+              "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
+              { host },
+            )}`
+          : `${gt("Switch {name} back to the website?", { name: currentTab.app.name })}\n${gt(
+              "Export any unsaved local work first before leaving your local edition for {host}.",
+              { host },
+            )}`;
+        let approved = false;
+        try {
+          const dialog = requestConfirmDialog(prompt);
+          approved = dialog ? await dialog : window.confirm(prompt);
+        } catch {
+          approved = false;
+        }
+        if (!approved) {
+          setPendingSwitches((prev) => ({
+            ...prev,
+            [id]: {
+              kind: "declined",
+              toLocal,
+              host,
+              urlAtDecision: currentTab.url,
+            },
+          }));
+          return;
+        }
+      }
+      setPendingSwitches((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setTabEdition(id, nextUrl, nextVersion);
+    }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+  };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep open editor frames mounted when switching layouts in Labs.
   if (tabs.length === 0) return children;
@@ -182,14 +257,19 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     )}
                   </>
                 )}
-                {!photo && app.web && hasSource ? (
+                {!photo && (app.web || isSourceEditableEditor(app.id)) && hasSource ? (
                   isSourceEditableEditor(app.id) ? (
                     <EditorSourceMod
                       appId={app.id}
                       name={app.name}
                       version={version}
                       visible={show && active === app.id && drawer}
-                      onEditionChange={() => reloadEdition(app.id)}
+                      pendingSwitch={
+                        pendingSwitches[app.id]?.urlAtDecision === url
+                          ? pendingSwitches[app.id]
+                          : undefined
+                      }
+                      onEditionChange={() => void reloadEdition(app.id)}
                     />
                   ) : (
                     <EditorStyles

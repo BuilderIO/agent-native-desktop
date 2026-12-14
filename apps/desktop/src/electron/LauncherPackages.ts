@@ -837,10 +837,12 @@ export function createLauncherPackages(
     async serve(request: Request) {
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
-      const app = id && mounted.get(id);
-      if (!app || url.protocol !== scheme) return new Response(null, { status: 404 });
+      if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
       if (request.method !== "GET" && request.method !== "HEAD")
         return new Response(null, { status: 405 });
+      const app = mounted.get(id);
+      const edition = await hooks?.resolveEdition?.(id, app?.version ?? "");
+      if (!app && !edition) return new Response(null, { status: 404 });
       const name = Option.getOrNull(
         Option.liftThrowable(decodeURIComponent)(url.pathname.slice(1) || "index.html"),
       );
@@ -856,12 +858,11 @@ export function createLauncherPackages(
       const injectIndex = (html: string) => {
         const script =
           editorStylesScript(origin) +
-          editorThemeScript(url, app, origin) +
-          (figcraftTabsScript(url, app, origin) ?? "") +
-          photoImportScript(url, app, origin);
+          (app ? editorThemeScript(url, app, origin) : "") +
+          (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
+          (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
-      const edition = await hooks?.resolveEdition?.(id, app.version);
       if (edition) {
         let data = await readEditionFile(edition.dir, name);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
@@ -876,6 +877,7 @@ export function createLauncherPackages(
               : data;
         return new Response(content, { headers });
       }
+      if (!app) return new Response(null, { status: 404 });
       let entry = app.files.get(app.root + name);
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
