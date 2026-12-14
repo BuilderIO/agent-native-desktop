@@ -425,7 +425,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
     const managedSourceEdition =
-      !app.web && hasSource && isSourceEditableEditor(app.id) && action === "open"
+      !app.web && !appTab && hasSource && isSourceEditableEditor(app.id) && action === "open"
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     const result = guest

@@ -138,6 +138,16 @@ const yarnRelease = {
   ],
 } as const;
 
+const bunRelease = {
+  title: "Bun 1.4.5",
+  version: "1.4.5",
+  url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip",
+  bytes: 39_827_261,
+  hash: "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
+  entry: "bun-darwin-aarch64/bun",
+  executable: "e2984124f1514e1e6bbda20adedbf07a02c443c6a5828853a15c7c7abf78e19f",
+} as const;
+
 async function exists(path: string) {
   return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -204,6 +214,11 @@ function compatibleYarn(version: string, expected: string) {
   return version.trim() === expected;
 }
 
+function compatibleBun(version: string) {
+  const match = /^1\.(\d+)\.\d+$/.exec(version.trim());
+  return !!match && Number(match[1]) >= 3;
+}
+
 async function installNode22(root: string, destination: string) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-node-"));
   try {
@@ -249,6 +264,28 @@ async function installYarn(root: string, destination: string) {
       await NodeFSP.mkdir(NodePath.dirname(target), { mode: 0o700, recursive: true });
       await NodeFSP.rename(file, target);
     }
+    await NodeFSP.rm(destination, { recursive: true, force: true });
+    await NodeFSP.rename(out, destination);
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+  }
+}
+
+async function installBun(root: string, destination: string) {
+  const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-bun-"));
+  try {
+    const archive = NodePath.join(stage, "archive.zip");
+    await downloadVerified(bunRelease.url, bunRelease.bytes, bunRelease.hash, archive);
+    await execFile("/usr/bin/tar", ["-xf", archive, "-C", stage, bunRelease.entry], {
+      env: { PATH: "/usr/bin:/bin" },
+      timeout: 60_000,
+    });
+    const extracted = NodePath.join(stage, bunRelease.entry);
+    await verifyHash(extracted, bunRelease.executable);
+    await NodeFSP.chmod(extracted, 0o755);
+    const out = NodePath.join(stage, "out");
+    await NodeFSP.mkdir(out, { mode: 0o700, recursive: true });
+    await NodeFSP.rename(extracted, NodePath.join(out, "bun"));
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.rename(out, destination);
   } finally {
@@ -360,6 +397,8 @@ export function createEditorBuildTools(
     NodePath.join(root, `tool-node-${node22Release.version}-${node22Release.hash.slice(0, 12)}`);
   const yarnDir = () =>
     NodePath.join(root, `tool-yarn-${yarnRelease.version}-${yarnRelease.hash.slice(0, 12)}`);
+  const bunDir = () =>
+    NodePath.join(root, `tool-bun-${bunRelease.version}-${bunRelease.hash.slice(0, 12)}`);
 
   const canAutoInstall = () =>
     options.autoInstall ??
@@ -540,6 +579,28 @@ export function createEditorBuildTools(
     return undefined;
   }
 
+  async function findBun() {
+    const managed = NodePath.join(bunDir(), "bun");
+    if ((await exists(managed))?.isFile()) {
+      try {
+        await verifyHash(managed, bunRelease.executable);
+        if (compatibleBun(await probeExec(managed, ["--version"]))) return managed;
+      } catch {
+        // Damaged managed bun will be replaced after consent.
+      }
+    }
+    for (const bin of search) {
+      const file = NodePath.join(bin, "bun");
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        if (compatibleBun(await probeExec(file, ["--version"]))) return file;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
   async function ensure(
     spec: EditorSourceSpec,
     checkout: boolean,
@@ -588,6 +649,53 @@ export function createEditorBuildTools(
             return installNode22(root, node22Dir());
           case "yarn":
             return installYarn(root, yarnDir());
+        }
+      });
+      const results = await Promise.allSettled(tasks);
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+      return;
+    }
+
+    if (spec.kind === "bun-vite") {
+      const [git, node, bun] = await Promise.all([findGit(), findNode(spec.nodeMajor), findBun()]);
+      const missing: Array<"git" | "node" | "bun"> = [];
+      if (!git) missing.push("git");
+      if (!node) missing.push("node");
+      if (!bun) missing.push("bun");
+      if (!missing.length && !checkout) return;
+      if (missing.length && !canAutoInstall()) {
+        throw new Error(
+          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and Bun ${spec.bunVersion}) to edit ${spec.name} source on this platform.`,
+        );
+      }
+      const titles: Record<(typeof missing)[number], string> = {
+        git: gitRelease.title,
+        node: node22Release.title,
+        bun: bunRelease.title,
+      };
+      const sizes: Record<(typeof missing)[number], number> = {
+        git: gitRelease.bytes,
+        node: node22Release.bytes,
+        bun: bunRelease.bytes,
+      };
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: missing.map((name) => titles[name]),
+        downloadBytes: missing.reduce((total, name) => total + sizes[name], 0),
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      const tasks = missing.map((name) => {
+        switch (name) {
+          case "git":
+            return installGit(root, gitDir());
+          case "node":
+            return installNode22(root, node22Dir());
+          case "bun":
+            return installBun(root, bunDir());
         }
       });
       const results = await Promise.allSettled(tasks);
@@ -655,7 +763,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn",
+    program: "git" | "trunk" | "node" | "yarn" | "bun",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -675,8 +783,33 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (program === "node" || program === "yarn") {
-      if (spec.kind !== "node-vite") {
+    if (program === "node" || program === "yarn" || program === "bun") {
+      if (spec.kind === "bun-vite") {
+        if (program === "yarn") {
+          throw new Error(`${program} is not used for ${spec.name}.`);
+        }
+        const [node, bun] = await Promise.all([findNode(spec.nodeMajor), findBun()]);
+        if (!node || !bun) {
+          throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+        }
+        const path = [
+          NodePath.dirname(node),
+          NodePath.dirname(bun),
+          NodePath.dirname(git),
+          env.PATH,
+        ]
+          .filter(Boolean)
+          .join(NodePath.delimiter);
+        const sharedEnv: NodeJS.ProcessEnv = {
+          ...env,
+          PATH: path,
+          ...(NodePath.dirname(git) === gitDir()
+            ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+            : {}),
+        };
+        return { program: program === "bun" ? bun : node, env: sharedEnv };
+      }
+      if (spec.kind !== "node-vite" || program === "bun") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
       const [node, yarn] = await Promise.all([
