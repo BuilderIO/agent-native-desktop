@@ -186,8 +186,6 @@ vi.mock("./NewChatScreen", () => ({
 }));
 vi.mock("./hostedAppPane", () => ({
   followHostedApp: () => {},
-  hostedAppContextAllowed: () => false,
-  hostedMessage: async (_threadId: string, text: string) => text,
   hostedMessageText: (text: string) => text,
 }));
 vi.mock("./session", () => ({

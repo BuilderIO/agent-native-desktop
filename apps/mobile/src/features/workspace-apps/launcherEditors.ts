@@ -33,6 +33,14 @@ export function editorUrl(
 }
 
 // A public URL or hosted desktop package does not establish touch support.
+export const t3Web = {
+  id: "t3",
+  name: "T3 Code",
+  url: "https://app.t3.codes/",
+  icon: "code",
+  category: "Developer tools",
+} as const;
+
 export const editors = [
   {
     id: "excalidraw",

@@ -54,7 +54,7 @@ function AppTab({
   id,
   visible,
 }: {
-  id: "hyperframes" | "worldmonitor" | "plannotator";
+  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb";
   visible: boolean;
 }) {
   const [feedback, setFeedback] = useState<string>();

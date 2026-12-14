@@ -2,15 +2,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { connectedWorkspaceId } from "@agent-native/shell/appProfile";
 import { connectedWorkspacesStore } from "../workspace-apps/connectedWorkspacesStore";
 import { allApps, phoneApps } from "../workspace-apps/mobileApps";
-import { companionKey, showCompanion, closeCompanion } from "../workspace-apps/companionStore";
-import { registerAppScopeChip, setAppScopeIncluded } from "../workspace-apps/appScope";
-import { registerAppViewControls } from "../workspace-apps/appViewSurface";
-import {
-  hostedAppContextAllowed,
-  hostedAppTarget,
-  hostedMessage,
-  hostedMessageText,
-} from "./hostedAppPane";
+import { hostedAppTarget, hostedMessageText } from "./hostedAppPane";
 
 const base = "https://labs.agent-native.com/mail-2";
 const teamChatBase = "https://labs.agent-native.com/slack-2";
@@ -119,58 +111,5 @@ describe("hosted app routes", () => {
     ]) {
       expect(hostedAppTarget(result)).toBeNull();
     }
-  });
-});
-
-describe("app context on a message", () => {
-  const threadId = "thread-context";
-  const key = companionKey("agent-native", threadId);
-  const screen = { url: `${base}/inbox`, title: "Inbox", screen: "<untrusted_app_content>x" };
-  const open = () => {
-    const expressions: string[] = [];
-    const release = registerAppViewControls(base, {
-      leave: (action) => action(),
-      guest: {
-        evaluate: async (expression) => {
-          expressions.push(expression);
-          return screen;
-        },
-      },
-    });
-    showCompanion(key, { app: "mail", name: "Mail", baseUrl: base, url: base });
-    return { expressions, release };
-  };
-
-  afterEach(() => closeCompanion(key));
-
-  it("sends plain text when no app is open or its chip is not showing", async () => {
-    expect(hostedAppContextAllowed(threadId)).toBe(false);
-    const { expressions, release } = open();
-    expect(hostedAppContextAllowed(threadId)).toBe(false);
-    expect(await hostedMessage(threadId, "Read my draft", false)).toBe("Read my draft");
-    expect(expressions).toEqual([]);
-    release();
-  });
-
-  it("adds what the app shows only while its chip shows and stays included", async () => {
-    const { expressions, release } = open();
-    const hide = registerAppScopeChip(key, base);
-    expect(hostedAppContextAllowed(threadId)).toBe(true);
-    const sent = await hostedMessage(threadId, "Read my draft", true);
-    expect(hostedMessageText(sent)).toBe("Read my draft");
-    expect(sent).toContain("<mobile_app_context>");
-    expect(sent).toContain('"title":"Inbox"');
-    expect(expressions).toHaveLength(1);
-
-    setAppScopeIncluded(key, base, false);
-    expect(hostedAppContextAllowed(threadId)).toBe(false);
-    expect(await hostedMessage(threadId, "Read my draft", hostedAppContextAllowed(threadId))).toBe(
-      "Read my draft",
-    );
-    expect(expressions).toHaveLength(1);
-
-    setAppScopeIncluded(key, base, true);
-    hide();
-    release();
   });
 });

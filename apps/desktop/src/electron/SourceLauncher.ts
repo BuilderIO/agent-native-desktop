@@ -217,7 +217,6 @@ export function createSourceLauncher(
   },
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const worldMonitor = createAppTab({ id: "worldmonitor" });
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -227,6 +226,14 @@ export function createSourceLauncher(
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
   });
+  const tabs = new Map([
+    ["worldmonitor", createAppTab({ id: "worldmonitor" })],
+    ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
+  ]);
+  if (t3Supported) {
+    tabs.set("hyperframes", studio);
+    tabs.set("plannotator", review);
+  }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
@@ -520,8 +527,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
-    if (id === "worldmonitor" || ((id === "hyperframes" || id === "plannotator") && t3Supported)) {
-      const tab = id === "worldmonitor" ? worldMonitor : id === "plannotator" ? review : studio;
+    const tab = id && tabs.get(id);
+    if (tab) {
       if (action === "close") await tab.close();
       else if (action === "open" && owner) return tab.open(owner);
       else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
@@ -809,7 +816,7 @@ export function createSourceLauncher(
       disposed = true;
       unsubscribe();
       closeRequested = true;
-      await Promise.all([close(), studio.close(), review.close(), worldMonitor.close()]);
+      await Promise.all([close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
     },
   };
 }
