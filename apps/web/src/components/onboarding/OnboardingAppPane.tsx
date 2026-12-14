@@ -18,11 +18,13 @@ export function OnboardingAppPane({
   setupPath,
   environmentId,
   onBack,
+  backLabel,
   onAppNavigation,
 }: {
   readonly entry: ShellAppEntry;
   readonly setupPath?: string | undefined;
   readonly environmentId: EnvironmentId;
+  readonly backLabel?: string;
   readonly onBack: () => void;
   readonly onAppNavigation?: (pathname: string) => void;
 }) {
@@ -35,7 +37,7 @@ export function OnboardingAppPane({
       >
         <Button size="sm" variant="ghost-muted" onClick={onBack}>
           <ArrowLeftIcon className="size-3.5" />
-          <T>Back to setup</T>
+          {backLabel ?? <T>Back to setup</T>}
         </Button>
       </WorkspacePageHeader>
       <div className="relative min-h-0 flex-1">

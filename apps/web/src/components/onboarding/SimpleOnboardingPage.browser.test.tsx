@@ -1,4 +1,5 @@
 import "../../index.css";
+import { DISPATCH_ENTRY } from "./OnboardingAccountStep";
 
 import {
   coldStartUrl,
@@ -322,12 +323,17 @@ function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
   const readAgentNativeAccount = vi.fn(
     async (_env: EnvironmentId, _profile: string, _url: string) => account,
   );
+  const signOutAgentNativeAccount = vi.fn(async (): Promise<DesktopPreviewAccount> => ({
+    status: "signed-out",
+  }));
   return {
     onDone,
+    signOutAgentNativeAccount,
     readAgentNativeAccount,
     bridge: stubGlobal("desktopBridge", {
       preview: {
         readAgentNativeAccount,
+        signOutAgentNativeAccount,
         getPreviewConfig: async () => ({
           partition: "persist:t3code-preview-agent-native-app-test",
         }),
@@ -360,6 +366,27 @@ it("asks for the Agent-Native account after AI setup, and only gates the apps st
   await expect
     .element(screen.getByRole("heading", { name: "Connect your apps" }))
     .not.toBeInTheDocument();
+});
+
+it("returns a skipped account to Settings without starting first-run setup again", async () => {
+  const { onDone, bridge, signOutAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  const onExit = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} onExit={onExit} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Sign in or create account" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  expect(signOutAgentNativeAccount).not.toHaveBeenCalled();
+  expect(onExit).toHaveBeenCalledOnce();
+  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("opens account pickers without replacing the saved workspace view", async ({
@@ -454,7 +481,7 @@ it.each([
   );
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  const back = screen.getByRole("button", { name: "Back to setup" });
+  const back = screen.getByRole("button", { name: "Cancel sign-in" });
   await expect.element(back).toBeVisible();
   await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
   const guest = screen.container.querySelector("webview")!;
@@ -500,16 +527,64 @@ it("keeps the sign-in form open until a return to Dispatch confirms the account"
     });
   await navigate("/dispatch/apps");
   await navigate("/dispatch/sign-in");
-  await expect.element(screen.getByRole("button", { name: "Back to setup" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cancel sign-in" })).toBeVisible();
   readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
   await navigate("/dispatch/apps?from=sign-in");
   await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Connected" })).toBeVisible();
-  await screen.getByRole("button", { name: "Use a different account" }).click();
-  await expect.element(screen.getByRole("button", { name: "Back to setup" })).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("switches the Desktop email only after confirmation and verified logout, preserving the last Dispatch view", async ({
+  onTestFinished,
+}) => {
+  const entry = DISPATCH_ENTRY!;
+  const saved = coldStartUrl(entry);
+  onTestFinished(() => rememberWorkspaceAppPage(entry, saved));
+  const draft = entry.url + "/chat?thread=keep-this-draft";
+  rememberWorkspaceAppPage(entry, draft);
+  const { onDone, readAgentNativeAccount, signOutAgentNativeAccount, bridge } = renderWithAccount({
+    status: "signed-in",
+    email: "qa@example.com",
+  });
+  using _bridge = bridge;
+  const onExit = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} onExit={onExit} />
+    </AppAtomRegistryProvider>,
+  );
+  const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+  await click("Skip for now");
+  await click("Use a different account");
+  await click("Cancel");
+  expect(signOutAgentNativeAccount).not.toHaveBeenCalled();
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  await click("Use a different account");
+  await click("Sign out and continue");
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.container.querySelector("webview")).toBeNull();
+  expect(signOutAgentNativeAccount).toHaveBeenCalledExactlyOnceWith(
+    environmentId,
+    entry.profileId,
+    entry.url,
+  );
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-out" });
+  await click("Sign out and continue");
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("webview")?.getAttribute("src")).toBe(
+      "https://labs.agent-native.com/dispatch/sign-in?return=/dispatch/apps",
+    ),
+  );
+  const guest = screen.container.querySelector("webview")!;
   readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "other@example.com" });
-  await screen.getByRole("button", { name: "Back to setup" }).click();
+  await act(() => {
+    guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url: entry.url + "/apps" }));
+  });
   await expect.element(screen.getByText("Signed in as other@example.com.")).toBeVisible();
+  expect(coldStartUrl(entry)).toBe(draft);
+  await click("Settings");
+  expect(onExit).toHaveBeenCalledOnce();
   expect(onDone).not.toHaveBeenCalled();
 });
 
@@ -523,7 +598,7 @@ it("lets the user leave a sign-in pane manually and rechecks even when still sig
   );
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await screen.getByRole("button", { name: "Back to setup" }).click();
+  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
   await expect
     .element(screen.getByRole("button", { name: "Sign in or create account" }))
     .toBeVisible();
