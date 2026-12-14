@@ -47,6 +47,7 @@ type Command =
 const subscribers = new Set<() => void>();
 let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
+let pollFailures = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
   state = next;
@@ -74,10 +75,14 @@ async function request(action: Command, ids: readonly string[] = []) {
   const wasBusy = state.busy;
   if (action === "reviewedList" && !state.items.length && !state.loading)
     update({ ...state, loading: true });
-  if (action !== "reviewedList") update({ ...state, busy: true });
+  if (action !== "reviewedList") {
+    pollFailures = 0;
+    update({ ...state, busy: true });
+  }
   try {
     const { reviewedStatus } = await source({ action, ids });
     if (token !== sequence) return;
+    pollFailures = 0;
     if (!reviewedStatus) {
       if (state.loading) update({ ...state, loading: false });
       return;
@@ -97,13 +102,18 @@ async function request(action: Command, ids: readonly string[] = []) {
     }
   } catch (error) {
     if (token === sequence) {
+      const keepPolling = wasBusy && (action !== "reviewedList" || ++pollFailures < 5);
       update({
         ...state,
         loading: false,
-        busy: wasBusy && action !== "reviewedList",
+        busy: keepPolling,
         error: String(error),
       });
-      if (state.busy) timer = setTimeout(() => void refresh(), 600);
+      if (keepPolling) {
+        const delay =
+          action === "reviewedList" ? Math.min(600 * 2 ** (pollFailures - 1), 4800) : 600;
+        timer = setTimeout(() => void refresh(), delay);
+      }
     }
   }
 }
