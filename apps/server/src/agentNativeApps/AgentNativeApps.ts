@@ -270,7 +270,7 @@ export class AgentNativeApps extends Context.Service<
         }
       | undefined
     >;
-    readonly runtimeContext: (scope: string) => Effect.Effect<string>;
+    readonly runtimeContext: (scope: string, toolPrefix?: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
     readonly setCatalog: (input: AppCatalogSetInput) => Effect.Effect<void>;
@@ -927,13 +927,14 @@ const make = Effect.gen(function* () {
         });
       },
     ),
-    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
+    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, toolPrefix) {
       const apps = yield* registrations();
       const context = buildAppGuideContext(
         apps
           .filter((entry) => entry.connected)
           .map((entry) => ({ ...entry, context: paneContexts.get(installationKey(entry)) })),
         apps.filter((entry) => !entry.connected),
+        toolPrefix,
       );
       for (const { app, tools } of context.deliveredTools) {
         const installation = apps.find((entry) => entry.app === app);

@@ -983,6 +983,62 @@ it("serves an active source-built edition even when no stock release ZIP is moun
   }
 });
 
+it("localizes Excalidraw CDN font URLs and strips Simple Analytics at serve time without weakening CSP", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "pkg-excal-local-"),
+  );
+  const editionDir = NodePath.join(tmp.path, "edition-dist");
+  await NodeFSP.mkdir(NodePath.join(editionDir, "assets"), { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(editionDir, "fonts", "Assistant"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "fonts", "Assistant", "Assistant-Medium.woff2"),
+    "woff2-medium",
+  );
+  await NodeFSP.writeFile(NodePath.join(editionDir, "Assistant-Regular.woff2"), "woff2-regular");
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "index.html"),
+    '<!doctype html><head><script>window.EXCALIDRAW_ASSET_PATH=["https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/","/"];</script><link rel="preload" href="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Excalifont/Excalifont-Regular-a88b.woff2" as="font"/></head><body><div id="root">Excalidraw</div><script>var s=document.createElement("script");s.src="https://scripts.simpleanalyticscdn.com/latest.js";</script></body>',
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(editionDir, "assets", "index-test.css"),
+    '@font-face{font-family:Assistant;src:url(https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Assistant/Assistant-Medium.woff2) format("woff2"),url(./Assistant-Medium.woff2) format("woff2");font-weight:500}@font-face{font-family:Assistant;src:url(https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/Assistant/Assistant-Bold.woff2) format("woff2"),url(./Assistant-Bold.woff2) format("woff2");font-weight:700}',
+  );
+  const packages = createLauncherPackages(
+    NodePath.join(tmp.path, "packages"),
+    origin,
+    [],
+    () => 1000,
+    {
+      resolveEdition: async (id) =>
+        id === "excalidraw" ? { dir: editionDir, id: "edition-1" } : undefined,
+    },
+  );
+  try {
+    const scheme = new URL(origin).protocol;
+    const htmlRes = await packages.serve(new Request(`${scheme}//excalidraw.artcraft.invalid/`));
+    expect(htmlRes.status).toBe(200);
+    const csp = htmlRes.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("font-src 'self' data:");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'");
+    const html = await htmlRes.text();
+    expect(html).not.toContain("simpleanalyticscdn.com");
+    expect(html).not.toContain("excalidraw.nyc3.cdn.digitaloceanspaces.com");
+    expect(html).toContain('window.EXCALIDRAW_ASSET_PATH = ["./"]');
+    expect(html).toContain('href="./fonts/Excalifont/Excalifont-Regular-a88b.woff2"');
+
+    const cssRes = await packages.serve(
+      new Request(`${scheme}//excalidraw.artcraft.invalid/assets/index-test.css`),
+    );
+    expect(cssRes.status).toBe(200);
+    const css = await cssRes.text();
+    expect(css).not.toContain("excalidraw.nyc3.cdn.digitaloceanspaces.com");
+    expect(css).toContain('url(../fonts/Assistant/Assistant-Medium.woff2) format("woff2")');
+    expect(css).toContain('url(../Assistant-Regular.woff2) format("woff2")');
+  } finally {
+    packages.close();
+  }
+});
+
 it("falls back to the verified stock ZIP strictly for PdfCraft models/* assets while a managed edition is active", async () => {
   await using tmp = await tempCache();
   const stockArchive = zip({

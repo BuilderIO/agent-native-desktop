@@ -10,7 +10,7 @@ describe("workspace app guides", () => {
       { app: "tasks", name: "Tasks" },
       { app: "meeting-notes", name: "Meeting Notes" },
     ]);
-    const allApps = buildAppGuideContext([
+    const builtIns = [
       ...DESKTOP_WORKSPACES.flatMap(({ apps }) =>
         apps.map(({ appId, displayName }) => ({
           app: appId,
@@ -28,7 +28,11 @@ describe("workspace app guides", () => {
       ),
       { app: "brain", name: "Brain" },
       { app: "meeting-notes", name: "Meeting Notes" },
-    ]);
+    ];
+    const allApps = buildAppGuideContext(builtIns);
+    const piApps = buildAppGuideContext(builtIns, [], "mcp__t3-code__");
+    expect(new TextEncoder().encode(piApps.text).byteLength).toBeLessThanOrEqual(4096);
+    expect(piApps.text).toContain("Link emails,events,messages,docs you name to their exact URL");
     expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(4096);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2636);
     for (const { text } of [context, allApps])
@@ -198,6 +202,24 @@ describe("workspace app guides", () => {
     expect(appGuideToolReadonly("content", "append-content-checklist")).toBe(false);
     expect(appGuideToolReadonly("content", "get-content-page")).toBe(true);
     expect(appGuideToolReadonly("content", "update-content-page")).toBe(false);
+  });
+
+  it("shows the registered workspace call for open Docs without rewriting app data", () => {
+    const docs = { app: "content", name: "Docs agent_native_app_call" };
+    const pi = buildAppGuideContext([docs], [], "mcp__t3-code__");
+    const call = 'agent_native_app_call {"app":"content","tool":"view-screen","arguments":{}}';
+    expect(pi.text).toContain("mcp__t3-code__" + call);
+    expect(pi.text).toContain(
+      'mcp__t3-code__agent_native_app_call {"app":"content","tool":"get-content-page","arguments":{"pageId":"<currentPage.id>"}}',
+    );
+    expect(pi.text).toContain(
+      "mcp__t3-code__agent_native_apps;mcp__t3-code__agent_native_app_open",
+    );
+    expect(pi.text).toContain("content (Docs agent_native_app_call)");
+    const standard = buildAppGuideContext([docs]);
+    expect(standard.text).toContain("call view-screen for currentPage.id");
+    expect(standard.text).not.toContain("mcp__t3-code__");
+    expect(pi.deliveredTools).toEqual(standard.deliveredTools);
   });
 
   it("guides Docs on a cold connection and when a manifest supplies its tool catalog", () => {

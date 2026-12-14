@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
+import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
@@ -869,6 +870,9 @@ export function createEditorSourceEditions(
           const indexHtmlPath = NodePath.join(outDir, "index.html");
           if (!(await exists(indexHtmlPath))?.isFile()) {
             throw new Error(`${spec.name} build did not produce index.html.`);
+          }
+          if (spec.id === "excalidraw") {
+            await finalizeExcalidrawDist(workspace, outDir);
           }
           const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
           if (spec.kind === "rust-trunk") {
