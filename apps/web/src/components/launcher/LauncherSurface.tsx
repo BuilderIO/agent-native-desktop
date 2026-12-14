@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
+import { Button } from "../ui/button";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -30,7 +32,32 @@ const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
 }));
 
-function AppTab({ id, visible }: { id: "hyperframes" | "worldmonitor"; visible: boolean }) {
+function ReviewResult({ text }: { text: string }) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard<void>({});
+  return (
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-4 p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium">{gt("Local feedback")}</h2>
+        <Button size="sm" onClick={() => copyToClipboard(text)}>
+          {isCopied ? gt("Copied") : gt("Copy")}
+        </Button>
+      </div>
+      <pre className="min-h-0 flex-1 select-text overflow-y-auto font-sans text-sm whitespace-pre-wrap wrap-anywhere">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
+function AppTab({
+  id,
+  visible,
+}: {
+  id: "hyperframes" | "worldmonitor" | "plannotator";
+  visible: boolean;
+}) {
+  const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
     closeEditor(
@@ -40,15 +67,19 @@ function AppTab({ id, visible }: { id: "hyperframes" | "worldmonitor"; visible: 
         : gt("Could not open this app. Try again."),
     ),
   );
-  const slot = useLocalTab(visible, stopped, null, id);
+  const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
-      subscribeToTabStop((closed) => {
-        if (closed === id) stopped();
+      subscribeToTabStop((closed, result) => {
+        if (closed !== id) return;
+        if (id !== "plannotator" || result === undefined) stopped();
+        else if (result) setFeedback(result);
+        else closeEditor(id);
       }),
     [id, stopped],
   );
+  if (feedback) return <ReviewResult text={feedback} />;
   return <div ref={slot} className="size-full" />;
 }
 

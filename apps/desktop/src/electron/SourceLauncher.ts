@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { createAppTab } from "./AppTab.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -159,6 +160,7 @@ export const sourceRequest = Schema.Struct({
     "catalog",
     "bounds",
     "studioRemove",
+    "reviewRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -211,6 +213,7 @@ export function createSourceLauncher(
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const worldMonitor = createAppTab({ id: "worldmonitor" });
+  const review = createPlannotator(NodePath.join(root, "plannotator"));
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -485,8 +488,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
-    if (id === "worldmonitor" || (id === "hyperframes" && t3Supported)) {
-      const tab = id === "worldmonitor" ? worldMonitor : studio;
+    if (id === "worldmonitor" || ((id === "hyperframes" || id === "plannotator") && t3Supported)) {
+      const tab = id === "worldmonitor" ? worldMonitor : id === "plannotator" ? review : studio;
       if (action === "close") await tab.close();
       else if (action === "open" && owner) return tab.open(owner);
       else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
@@ -494,8 +497,8 @@ export function createSourceLauncher(
       return {};
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
-    if (action === "studioRemove") {
-      await studio.remove();
+    if (action === "studioRemove" || action === "reviewRemove") {
+      await (action === "studioRemove" ? studio : review).remove();
       return {};
     }
     if (action === "bounds") {
@@ -774,7 +777,7 @@ export function createSourceLauncher(
       disposed = true;
       unsubscribe();
       closeRequested = true;
-      await Promise.all([close(), studio.close(), worldMonitor.close()]);
+      await Promise.all([close(), studio.close(), review.close(), worldMonitor.close()]);
     },
   };
 }

@@ -62,6 +62,22 @@ const studioApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
 };
+const plannotator: ArtcraftApp = {
+  id: "plannotator",
+  name: "Plannotator",
+  get summary() {
+    return m(
+      msg(
+        "Review one local Markdown plan. Send returns notes here for copying. No agent is connected.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/backnotprop/plannotator",
+};
 const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
@@ -84,6 +100,7 @@ export const editors = [
   t3App,
   blenderApp,
   studioApp,
+  plannotator,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -110,11 +127,11 @@ export const designMods = [
   },
 ] as const;
 export function isAppTab(id: string) {
-  return id === "hyperframes" || id === "worldmonitor";
+  return id === "hyperframes" || id === "plannotator" || id === "worldmonitor";
 }
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor") return hasSource;
-  if (app.id === t3App.id || app.id === blenderApp.id || app.id === studioApp.id) return hasT3;
+  if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -595,6 +612,7 @@ export async function removeEditor(app: ArtcraftApp) {
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
+    else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
