@@ -10,11 +10,12 @@ import { Button } from "../ui/button";
 import { StoreGallery, galleryImages } from "./StoreGallery";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
+import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
-function isWorkspaceApp(app: ShellAppEntry) {
+export function isWorkspaceApp(app: ShellAppEntry) {
   return (
     app.workspaceId === LABS_WORKSPACE_ID &&
     app.catalogId &&
@@ -59,6 +60,7 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
+      <StoreCapability app={detail} placement="detail" />
       <AppDetailTabs
         name={detail.displayName}
         mods={
