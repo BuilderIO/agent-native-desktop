@@ -39,6 +39,7 @@ import {
   piRecordString as recordString,
 } from "./rpc.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
@@ -86,6 +87,7 @@ const PI_DEFAULT_MODEL: ServerProviderModel = {
 
 interface PiDiscovery extends PiDiscoveredCommands {
   readonly models: ReadonlyArray<ServerProviderModel>;
+  readonly defaultSupportsImages?: boolean | undefined;
   readonly authenticated: boolean;
   /** Pi's active model when Pi lists no model of its provider, so it cannot start a turn. */
   readonly unavailableActiveModel: { readonly provider: string; readonly id: string } | undefined;
@@ -96,9 +98,20 @@ interface PiDiscovery extends PiDiscoveredCommands {
 function piModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting> | undefined,
   discovered: ReadonlyArray<ServerProviderModel> = [],
+  defaultSupportsImages?: boolean,
 ): ReadonlyArray<ServerProviderModel> {
+  const defaultModel: ServerProviderModel =
+    typeof defaultSupportsImages === "boolean"
+      ? {
+          ...PI_DEFAULT_MODEL,
+          capabilities: createModelCapabilities({
+            optionDescriptors: [],
+            supportsImages: defaultSupportsImages,
+          }),
+        }
+      : PI_DEFAULT_MODEL;
   return providerModelsFromSettings(
-    [PI_DEFAULT_MODEL, ...discovered],
+    [defaultModel, ...discovered],
     customModels ?? [],
     EMPTY_PI_MODEL_CAPABILITIES,
   );
@@ -282,6 +295,15 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   const activeModel = recordField(stateData, "model");
   const activeProvider = recordString(activeModel, "provider");
   const activeModelId = recordString(activeModel, "id");
+  const activeSlug =
+    activeProvider !== undefined && activeModelId !== undefined
+      ? `${activeProvider}/${activeModelId}`
+      : undefined;
+  const defaultSupportsImages =
+    piModelCapabilities(activeModel, undefined).supportsImages ??
+    (activeSlug
+      ? discoveredModels.find((model) => model.slug === activeSlug)?.capabilities?.supportsImages
+      : undefined);
   return {
     models:
       textGenerationModelSlugs === undefined
@@ -291,6 +313,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
               ? model
               : { ...model, supportsTextGeneration: false },
           ),
+    ...(defaultSupportsImages !== undefined ? { defaultSupportsImages } : {}),
     slashCommands: withPiBuiltinSlashCommands(slashCommands),
     skills,
     authenticated: discoveredModels.length > 0,
@@ -638,7 +661,11 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   }
 
   const discovery = discoveryExit.value.value;
-  const models = piModelsFromSettings(piSettings.customModels, discovery.models);
+  const models = piModelsFromSettings(
+    piSettings.customModels,
+    discovery.models,
+    discovery.defaultSupportsImages,
+  );
   const message = !discovery.authenticated
     ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."
     : discovery.unavailableActiveModel === undefined

@@ -1483,6 +1483,8 @@ export function planComposerTurn(input: {
   readonly dispatchMode: ComposerDispatchMode;
   /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
+  /** Image sends that switch models mid-turn must queue so pixels never steer into the previous model. */
+  readonly queueBehindModelSwitch?: boolean | undefined;
 }) {
   const isFirstMessage =
     !input.sendQueuesBehindSetup && (!input.isServerThread || input.activeMessageCount === 0);
@@ -1499,7 +1501,11 @@ export function planComposerTurn(input: {
   const dispatchMode =
     input.freshContext && (input.dispatchMode === "steer" || input.dispatchMode === "restart")
       ? "queue"
-      : input.dispatchMode;
+      : input.queueBehindModelSwitch &&
+          input.phase === "running" &&
+          (input.dispatchMode === "auto" || input.dispatchMode === "steer")
+        ? "queue"
+        : input.dispatchMode;
   return {
     // In worktree mode, require an explicit base branch so we don't silently
     // fall back to local execution when branch selection is missing.

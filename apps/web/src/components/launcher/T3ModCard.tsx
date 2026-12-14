@@ -187,6 +187,12 @@ export function InstalledMod() {
   );
 }
 
+export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
+  if (!reviewed?.items.length) return;
+  const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+  return reviewed.items.find((row) => row.id === id);
+}
+
 export function T3ModCard({
   mod,
   kind = modArtwork(mod),
@@ -215,9 +221,7 @@ export function T3ModCard({
             : kind === "titles"
               ? gt("Tell matching threads apart by project.")
               : (descriptionFor(kind) ?? mod.instructions);
-  const item = reviewed?.items.find(
-    (row) => row.id === "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))),
-  );
+  const item = reviewedT3Item(mod, reviewed);
   const action = useReviewedAction(item, reviewed);
   const select =
     action && !item?.installed && !item?.canAdapt
@@ -230,7 +234,7 @@ export function T3ModCard({
   const crop = guestCrops.get(kind);
   if (image && crop) {
     return (
-      <>
+      <div className="flex h-full flex-col gap-2">
         <button
           type="button"
           disabled={!!item?.disabledReason}
@@ -269,7 +273,7 @@ export function T3ModCard({
           </span>
         </button>
         {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
-      </>
+      </div>
     );
   }
   return (

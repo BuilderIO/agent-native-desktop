@@ -21,10 +21,10 @@ import {
   useLibrary,
 } from "./library";
 import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
-import { ReviewedAction } from "./ReviewedAction";
+import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InboxPreview } from "./InboxPreview";
-import { orderedT3Mods, T3ModCard } from "./T3ModCard";
+import { orderedT3Mods, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
@@ -101,7 +101,7 @@ export function FeaturedMods() {
       </h2>
       <fieldset
         disabled={!!busy}
-        className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
+        className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
       >
         {picks.map(({ mod, kind }) => (
           <div key={mod.name + mod.patch} className="@container">
@@ -116,6 +116,11 @@ export function FeaturedMods() {
           </div>
         ))}
       </fieldset>
+      <ReviewedGroupUndo
+        controller={reviewed}
+        appId={t3App.id}
+        hasVisibleMember={() => picks.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)}
+      />
     </section>
   );
 }
@@ -127,7 +132,9 @@ function SourceList({
   state,
   query,
   active,
+  showGroupUndo = false,
 }: {
+  showGroupUndo?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
   query: string;
   active: string;
@@ -209,7 +216,7 @@ function SourceList({
           ) : (
             <fieldset
               disabled={!!busy || syncing}
-              className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
+              className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
             >
               {ordered.map(({ mod, kind }) => {
                 const props = {
@@ -230,6 +237,15 @@ function SourceList({
                 return <T3ModCard reviewed={reviewed} kind={kind} key={key} mod={mod} {...props} />;
               })}
             </fieldset>
+          )}
+          {showGroupUndo && (
+            <ReviewedGroupUndo
+              controller={reviewed}
+              appId={t3App.id}
+              hasVisibleMember={() =>
+                ordered.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)
+              }
+            />
           )}
           {catalog && catalog !== "error" && paged ? (
             <div className="flex justify-end gap-2">
@@ -285,6 +301,17 @@ function SourceList({
               </article>
             ))}
           </div>
+          {Array.from(
+            new Set(patches.filter(({ item }) => item?.canUndo).map(({ app }) => app)),
+            (app) => (
+              <ReviewedGroupUndo
+                key={app.id}
+                controller={reviewed}
+                appId={app.id}
+                appName={app.name}
+              />
+            ),
+          )}
         </section>
       ) : null}
     </>
@@ -479,7 +506,7 @@ export function BuiltInMods({
       <div className="space-y-9">
         {catalog.length ? workspace : null}
         {showSource ? (
-          <SourceList query={query} state={sourceState} active={active} />
+          <SourceList query={query} state={sourceState} active={active} showGroupUndo />
         ) : !catalog.length ? (
           <p role="status" className="text-sm text-muted-foreground">
             {gt("No results found.")}

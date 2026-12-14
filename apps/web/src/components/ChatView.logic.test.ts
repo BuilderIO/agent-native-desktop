@@ -1411,6 +1411,27 @@ describe("planComposerTurn", () => {
       turnDispatchMode: "queue",
       shouldQueueBehindActiveRun: true,
     });
+    // Switching models mid-turn with an image queues behind the running turn rather than steering.
+    expect(
+      planComposerTurn({
+        ...running,
+        dispatchMode: "auto",
+        queueBehindModelSwitch: true,
+      }),
+    ).toMatchObject({
+      turnDispatchMode: "queue",
+      shouldQueueBehindActiveRun: true,
+    });
+    expect(
+      planComposerTurn({
+        ...running,
+        dispatchMode: "steer",
+        queueBehindModelSwitch: true,
+      }),
+    ).toMatchObject({
+      turnDispatchMode: "queue",
+      shouldQueueBehindActiveRun: true,
+    });
   });
 });
 

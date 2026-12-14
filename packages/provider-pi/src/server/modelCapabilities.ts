@@ -40,9 +40,22 @@ export function piModelCapabilities(
     thinkingDescriptor(model, defaultThinkingLevel),
     serviceTierDescriptor(model),
   ].filter(Predicate.isNotUndefined);
-  return optionDescriptors.length === 0
-    ? EMPTY_PI_MODEL_CAPABILITIES
-    : createModelCapabilities({ optionDescriptors });
+  const supportsImages = supportsImagesFromModel(model);
+  if (optionDescriptors.length === 0 && supportsImages === undefined) {
+    return EMPTY_PI_MODEL_CAPABILITIES;
+  }
+  return createModelCapabilities({
+    optionDescriptors,
+    ...(supportsImages !== undefined ? { supportsImages } : {}),
+  });
+}
+
+function supportsImagesFromModel(model: unknown): boolean | undefined {
+  const input = recordField(model, "input");
+  if (!Array.isArray(input) || input.length === 0) return undefined;
+  const modalities = input.filter((item): item is string => typeof item === "string");
+  if (modalities.length === 0) return undefined;
+  return modalities.some((modality) => modality.toLowerCase() === "image");
 }
 
 function thinkingDescriptor(

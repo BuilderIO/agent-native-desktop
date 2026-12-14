@@ -1,3 +1,4 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -11,7 +12,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -37,13 +38,16 @@ type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
 export function LocalAppEditor({
   app,
   url,
+  visible = true,
   chatVisible,
 }: {
   app: LocalApp;
   url: string;
+  visible?: boolean;
   chatVisible: boolean;
 }) {
   const gt = useGT();
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
@@ -154,6 +158,34 @@ export function LocalAppEditor({
     );
   }
 
+  const activeUrl = preview || url;
+  const emptyReason = gt("Preview the app before capturing its screen.");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (!activeUrl) {
+      return registerAppCaptureTarget({
+        key: "editor:" + app.id,
+        appId: app.id,
+        appName: app.name,
+        kind: "unsupported",
+        token: `${app.id}:empty`,
+        unsupportedReason: emptyReason,
+      });
+    }
+    return registerAppCaptureTarget({
+      key: "editor:" + app.id,
+      appId: app.id,
+      appName: app.name,
+      kind: "editor-frame",
+      routeKind: "local",
+      url: activeUrl,
+      token: `${app.id}:${activeUrl}:${revision}`,
+      autoFallback: false,
+      getElement: () => frameRef.current,
+    });
+  }, [visible, app.id, app.name, activeUrl, revision, emptyReason]);
+
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
     return registerMenuAction(`launcher.localChat.${app.id}`, () => {
@@ -248,6 +280,7 @@ export function LocalAppEditor({
       ) : null}
       {preview || url ? (
         <iframe
+          ref={frameRef}
           key={revision}
           title={app.name}
           className="min-h-0 w-full flex-1 border-0"
