@@ -146,12 +146,64 @@ export const CustomAppSaveModResult = Schema.Union([
   Schema.TaggedStruct("Saved", { record: CustomAppRecord }),
 ]);
 export type CustomAppSaveModResult = typeof CustomAppSaveModResult.Type;
-export const CUSTOM_APP_MOD_MAX_BYTES = 512 * 1024;
+export const CUSTOM_APP_MOD_MAX_BYTES = 1024 * 1024;
 const ModContents = Schema.String.check(Schema.isMaxLength(CUSTOM_APP_MOD_MAX_BYTES));
+/** One thing a sender wrote or a scan found, kept short enough to show on a review screen. */
+const modLine = (max: number) =>
+  Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(max));
+const modList = Schema.Array(modLine(280)).check(Schema.isMaxLength(12));
+export const CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS = 150_000;
+export const CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT = 3;
+const ModScreenshot = Schema.String.check(
+  Schema.isPattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+  Schema.isMaxLength(CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS),
+);
+/** What the sender tells a recipient. Travels inside the package so the intent is never lost. */
+const modDescription = {
+  /** One line: what this mod does for the person using the app. */
+  intent: modLine(280),
+  context: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),
+  /** Self-declared and unverified; the recipient is told so. */
+  author: Schema.optionalKey(modLine(80)),
+  screenshots: Schema.optionalKey(
+    Schema.Array(ModScreenshot).check(Schema.isMaxLength(CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT)),
+  ),
+  /** Portable adaptation intent: lets an agent re-apply the mod when the app has moved on. */
+  goal: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
+  examples: Schema.optionalKey(modList),
+  preservedBehaviors: Schema.optionalKey(modList),
+  surfaces: Schema.optionalKey(modList),
+  changes: Schema.optionalKey(modList),
+  /** Descriptive only. Never executed. */
+  acceptanceChecks: Schema.optionalKey(modList),
+};
+export const CustomAppModDescription = Schema.Struct(modDescription);
+export type CustomAppModDescription = typeof CustomAppModDescription.Type;
+export const CustomAppModDetails = Schema.Struct({
+  ...modDescription,
+  sharedAt: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)),
+  /** The commit the sender's mod was made on top of. */
+  baseCommit: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))),
+});
+export type CustomAppModDetails = typeof CustomAppModDetails.Type;
+/** Where something sensitive sits, never what it is. */
+export const CustomAppModPrivacyFinding = Schema.Struct({
+  kind: Schema.String,
+  file: Schema.String,
+  line: Schema.Number,
+});
+export const CustomAppModPrivacy = Schema.Struct({
+  blocking: Schema.Array(CustomAppModPrivacyFinding),
+  warnings: Schema.Array(CustomAppModPrivacyFinding),
+});
+export type CustomAppModPrivacy = typeof CustomAppModPrivacy.Type;
 export const CustomAppTransferModInput = Schema.Union([
   Schema.TaggedStruct("Export", {
     appId: CustomAppId,
     commitSha: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+    details: CustomAppModDescription,
+    /** Consent: the revision of the Preview the sender just read. Without it nothing leaves. */
+    confirm: Schema.optionalKey(Schema.Struct({ revision: ModReviewRevision })),
   }),
   Schema.TaggedStruct("Import", {
     appId: CustomAppId,
@@ -165,10 +217,18 @@ const modPreview = {
   patch: ModContents,
   files: Schema.Array(Schema.String),
   version: ModReviewRevision,
+  details: Schema.optionalKey(CustomAppModDetails),
+  privacy: CustomAppModPrivacy,
 };
 export const CustomAppTransferModResult = Schema.Union([
+  Schema.TaggedStruct("Preview", { ...modPreview, revision: ModReviewRevision }),
   Schema.TaggedStruct("Exported", { ...modPreview, contents: ModContents }),
-  Schema.TaggedStruct("Review", { ...modPreview, revision: ModReviewRevision }),
+  Schema.TaggedStruct("Review", {
+    ...modPreview,
+    revision: ModReviewRevision,
+    /** Files where the mod no longer applies to this app. Installing is refused while present. */
+    conflict: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.TaggedStruct("Installed", { record: CustomAppRecord }),
 ]);
 export type CustomAppTransferModResult = typeof CustomAppTransferModResult.Type;
@@ -224,6 +284,9 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "unknown_mod",
     "wrong_app",
     "local_editing_disabled",
+    "already_installed",
+    "mod_conflict",
+    "privacy_blocked",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -255,6 +318,14 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
       case "local_editing_disabled":
         return "Enable Local app editing in Settings → Labs to change an app on this desktop.";
+      case "already_installed":
+        return "This mod is already installed. Remove it first to install it again.";
+      case "mod_conflict":
+        return "This mod no longer fits this version of the app. Nothing was changed. Ask the sender for a new version, or have your agent adapt it from the intent.";
+      case "privacy_blocked":
+        return this.detail
+          ? `This mod contains private data (${this.detail}), so it cannot be shared. Remove it and try again.`
+          : "This mod contains private data, so it cannot be shared. Remove it and try again.";
       case "wrong_app":
         return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":

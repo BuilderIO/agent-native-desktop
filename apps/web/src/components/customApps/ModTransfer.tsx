@@ -5,6 +5,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   CUSTOM_APP_MOD_MAX_BYTES,
+  CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS,
+  CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT,
+  type CustomAppModDescription,
+  type CustomAppModPrivacy,
   type CustomAppRecord,
   type CustomAppTransferModInput,
   type CustomAppTransferModResult,
@@ -12,11 +16,13 @@ import {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg, T, useGT, Var } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
-import { useContext, useEffect } from "react";
+import { ChevronDownIcon, CopyIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { useContext, useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -27,8 +33,10 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
 import { MenuItem } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -37,16 +45,55 @@ import { isPersonalMod } from "./customApp.logic";
 import { customAppsState, transferCustomAppMod } from "./customAppsState";
 
 const FILE_EXTENSION = ".anmod.json";
+const MAX_LIST_ITEMS = 12;
+const MAX_LINE_CHARS = 280;
+const SCREENSHOT_MAX_EDGE = 960;
 
 type Exported = Extract<CustomAppTransferModResult, { _tag: "Exported" }>;
+type ExportPreview = Extract<CustomAppTransferModResult, { _tag: "Preview" }>;
 type ImportReview = Extract<CustomAppTransferModResult, { _tag: "Review" }>;
 type Target = { environmentId: EnvironmentId; appId: string; appName: string; commitSha?: string };
+
+/** What the sender typed. Lists are one item per line until they are sent. */
+type Draft = {
+  intent: string;
+  context: string;
+  author: string;
+  goal: string;
+  examples: string;
+  preservedBehaviors: string;
+  surfaces: string;
+  changes: string;
+  acceptanceChecks: string;
+  screenshots: ReadonlyArray<string>;
+};
+const EMPTY_DRAFT: Draft = {
+  intent: "",
+  context: "",
+  author: "",
+  goal: "",
+  examples: "",
+  preservedBehaviors: "",
+  surfaces: "",
+  changes: "",
+  acceptanceChecks: "",
+  screenshots: [],
+};
+const LIST_FIELDS = [
+  "examples",
+  "preservedBehaviors",
+  "surfaces",
+  "changes",
+  "acceptanceChecks",
+] as const;
+
 type Step =
   | { _tag: "ChooseFile"; error?: string }
+  | { _tag: "Describe" }
   | { _tag: "Loading" }
   | { _tag: "Installing" }
-  | { _tag: "Failed"; message: string; reviewAgain?: string }
-  | Exported
+  | { _tag: "Failed"; message: string; reviewAgain?: string; exporting?: true }
+  | ExportPreview
   | (ImportReview & { contents: string });
 type Request = Target & { step: Step };
 
@@ -59,6 +106,39 @@ function isTargetReady(record: CustomAppRecord | undefined, commitSha: string | 
     (commitSha === undefined ||
       record.installedMods?.some((mod) => mod.commitSha === commitSha && isPersonalMod(mod)))
   );
+}
+
+/** Returns null when a list is longer than the package allows, so nothing is silently dropped. */
+function parseLines(text: string): string[] | null {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length > MAX_LIST_ITEMS || lines.some((line) => line.length > MAX_LINE_CHARS)
+    ? null
+    : lines;
+}
+
+function toDescription(draft: Draft): CustomAppModDescription | null {
+  const intent = draft.intent.trim();
+  if (intent.length === 0 || intent.length > MAX_LINE_CHARS) return null;
+  const context = draft.context.trim();
+  const author = draft.author.trim();
+  const goal = draft.goal.trim();
+  const lists: Partial<Record<(typeof LIST_FIELDS)[number], string[]>> = {};
+  for (const field of LIST_FIELDS) {
+    const lines = parseLines(draft[field]);
+    if (lines === null) return null;
+    if (lines.length > 0) lists[field] = lines;
+  }
+  return {
+    intent,
+    ...(context ? { context } : {}),
+    ...(author ? { author } : {}),
+    ...(goal ? { goal } : {}),
+    ...lists,
+    ...(draft.screenshots.length > 0 ? { screenshots: [...draft.screenshots] } : {}),
+  };
 }
 
 function transferFailure(error: unknown, input: CustomAppTransferModInput): Step {
@@ -74,6 +154,21 @@ function transferFailure(error: unknown, input: CustomAppTransferModInput): Step
       break;
     case "dirty":
       message = m(msg("Save or discard your local changes before transferring a mod."));
+      break;
+    case "already_installed":
+      message = m(msg("This mod is already installed. Remove it first to install it again."));
+      break;
+    case "mod_conflict":
+      message = m(
+        msg(
+          "This mod no longer fits this version of the app, so nothing was changed. Ask the sender for a new version, or have your agent adapt it.",
+        ),
+      );
+      break;
+    case "privacy_blocked":
+      message = m(
+        msg("This mod contains private data, so it cannot be shared. Remove it and try again."),
+      );
       break;
     case "mod_changed":
       if (input._tag === "Import") {
@@ -99,7 +194,11 @@ function transferFailure(error: unknown, input: CustomAppTransferModInput): Step
     default:
       message = error instanceof Error ? error.message : m(msg("Could not transfer the mod."));
   }
-  return { _tag: "Failed", message };
+  return {
+    _tag: "Failed",
+    message,
+    ...(input._tag === "Export" ? { exporting: true as const } : {}),
+  };
 }
 
 function useTransferFlow() {
@@ -154,8 +253,17 @@ function useTransferFlow() {
       });
     } else if (value._tag === "Review" && input._tag === "Import" && !installing) {
       replace(pending, { ...target, step: { ...value, contents: input.contents } });
-    } else if (value._tag === "Exported" && input._tag === "Export") {
+    } else if (value._tag === "Preview" && input._tag === "Export" && !input.confirm) {
       replace(pending, { ...target, step: value });
+    } else if (value._tag === "Exported" && input._tag === "Export" && input.confirm) {
+      if (replace(pending, null)) {
+        downloadMod(target.appId, value);
+        toastManager.add({
+          type: "success",
+          title: m(msg("Mod file downloaded")),
+          description: value.name,
+        });
+      }
     } else {
       replace(pending, {
         ...target,
@@ -168,7 +276,7 @@ function useTransferFlow() {
 
 export function ModTransferItem({ disabled, ...target }: Target & { disabled: boolean }) {
   const gt = useGT();
-  const { canAct, replace, send } = useTransferFlow();
+  const { canAct, replace } = useTransferFlow();
   const canTransfer = useAtomValue(transferCustomAppMod.permissionAtom(target.environmentId));
   return (
     <MenuItem
@@ -179,19 +287,14 @@ export function ModTransferItem({ disabled, ...target }: Target & { disabled: bo
           : gt("This connection does not have permission to change custom apps")
       }
       onClick={() => {
-        if (disabled) return;
-        if (target.commitSha !== undefined) {
-          void send(target, null, {
-            _tag: "Export",
-            appId: target.appId,
-            commitSha: target.commitSha,
-          });
-        } else if (canAct(target)) {
-          replace(null, { ...target, step: { _tag: "ChooseFile" } });
-        }
+        if (disabled || !canAct(target)) return;
+        replace(null, {
+          ...target,
+          step: target.commitSha === undefined ? { _tag: "ChooseFile" } : { _tag: "Describe" },
+        });
       }}
     >
-      {target.commitSha === undefined ? <T>Import mod…</T> : <T>Export mod…</T>}
+      {target.commitSha === undefined ? <T>Import mod…</T> : <T>Share mod…</T>}
     </MenuItem>
   );
 }
@@ -212,16 +315,20 @@ function ModTransferDialog({ request }: { request: Request }) {
   const state = useAtomValue(customAppsState({ environmentId, input: {} }));
   const ready = state._tag === "Success" && isTargetReady(state.value.apps[appId], commitSha);
   const installing = step._tag === "Installing";
-  const reviewed = step._tag === "Review" || step._tag === "Exported";
   const exporting = commitSha !== undefined;
   const reviewAgain = step._tag === "Failed" ? step.reviewAgain : undefined;
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [consented, setConsented] = useState(false);
+  const description = toDescription(draft);
+  const blocked = step._tag === "Preview" && step.privacy.blocking.length > 0;
+  const usable = ready && canTransfer;
 
   const chooseFile = async (file: File) => {
     if (!canAct(request)) return;
     if (!file.name.endsWith(FILE_EXTENSION) || file.size > CUSTOM_APP_MOD_MAX_BYTES) {
       replace(request, {
         ...request,
-        step: { _tag: "ChooseFile", error: gt("Choose an .anmod.json file up to 512 KiB.") },
+        step: { _tag: "ChooseFile", error: gt("Choose an .anmod.json file up to 1 MiB.") },
       });
       return;
     }
@@ -241,6 +348,12 @@ function ModTransferDialog({ request }: { request: Request }) {
     void send(loading, loading, { _tag: "Import", appId, contents });
   };
 
+  const preview = () => {
+    if (commitSha === undefined || description === null) return;
+    setConsented(false);
+    void send(request, request, { _tag: "Export", appId, commitSha, details: description });
+  };
+
   return (
     <Dialog
       open
@@ -248,12 +361,12 @@ function ModTransferDialog({ request }: { request: Request }) {
         if (!open && !installing) replace(request, null);
       }}
     >
-      <DialogPopup showCloseButton={!installing}>
+      <DialogPopup showCloseButton={!installing} className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{exporting ? <T>Export mod</T> : <T>Import mod</T>}</DialogTitle>
+          <DialogTitle>{exporting ? <T>Share mod</T> : <T>Import mod</T>}</DialogTitle>
           <DialogDescription>
             {exporting
-              ? gt("Export from {appName}", { appName })
+              ? gt("Share from {appName}", { appName })
               : gt("Import into {appName}", { appName })}
           </DialogDescription>
         </DialogHeader>
@@ -265,7 +378,7 @@ function ModTransferDialog({ request }: { request: Request }) {
                 type="file"
                 accept={FILE_EXTENSION}
                 aria-label={gt("Choose mod file")}
-                disabled={!ready || !canTransfer}
+                disabled={!usable}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
@@ -278,15 +391,24 @@ function ModTransferDialog({ request }: { request: Request }) {
                 </Alert>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  <T>Choose an .anmod.json file up to 512 KiB.</T>
+                  <T>Choose an .anmod.json file up to 1 MiB.</T>
                 </p>
               )}
             </>
           )}
+          {step._tag === "Describe" && (
+            <ModTransferDescribe draft={draft} onChange={setDraft} disabled={!usable} />
+          )}
           {(step._tag === "Loading" || installing) && (
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner size="sm" aria-hidden />
-              {installing ? <T>Installing mod…</T> : <T>Preparing mod review…</T>}
+              {installing ? (
+                <T>Installing mod…</T>
+              ) : exporting ? (
+                <T>Preparing mod…</T>
+              ) : (
+                <T>Preparing mod review…</T>
+              )}
             </p>
           )}
           {step._tag === "Failed" && (
@@ -294,7 +416,24 @@ function ModTransferDialog({ request }: { request: Request }) {
               <AlertDescription>{step.message}</AlertDescription>
             </Alert>
           )}
-          {reviewed && ready && canTransfer && <ModTransferReview review={step} />}
+          {(step._tag === "Preview" || step._tag === "Review") && usable && (
+            <ModTransferReview review={step} />
+          )}
+          {step._tag === "Preview" && usable && (
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
+              <Checkbox
+                checked={consented}
+                disabled={blocked}
+                onCheckedChange={(checked) => setConsented(checked === true)}
+              />
+              <span className="min-w-0">
+                <T>
+                  I reviewed everything above and want to create a file anyone can read. It leaves
+                  this computer only when I send it.
+                </T>
+              </span>
+            </label>
+          )}
           {!installing && !canTransfer && (
             <Alert variant="error">
               <AlertDescription>
@@ -320,9 +459,25 @@ function ModTransferDialog({ request }: { request: Request }) {
               <T>Cancel</T>
             </Button>
           )}
+          {(step._tag === "Preview" || (step._tag === "Failed" && step.exporting)) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConsented(false);
+                replace(request, { ...request, step: { _tag: "Describe" } });
+              }}
+            >
+              <T>Edit details</T>
+            </Button>
+          )}
+          {step._tag === "Describe" && (
+            <Button disabled={!usable || description === null} onClick={preview}>
+              <T>Preview</T>
+            </Button>
+          )}
           {step._tag === "Review" && (
             <Button
-              disabled={!ready || !canTransfer}
+              disabled={!usable || step.conflict !== undefined}
               onClick={() =>
                 void send(request, request, {
                   _tag: "Import",
@@ -335,19 +490,37 @@ function ModTransferDialog({ request }: { request: Request }) {
               <T>Install mod</T>
             </Button>
           )}
-          {step._tag === "Exported" && (
+          {step._tag === "Review" && step.conflict !== undefined && (
             <Button
-              disabled={!ready || !canTransfer}
+              variant="outline"
               onClick={() => {
-                if (canAct(request) && replace(request, null)) downloadMod(appId, step);
+                void navigator.clipboard?.writeText(agentBrief(step, appName));
+                toastManager.add({ type: "success", title: m(msg("Agent brief copied")) });
               }}
+            >
+              <CopyIcon />
+              <T>Copy agent brief</T>
+            </Button>
+          )}
+          {step._tag === "Preview" && commitSha !== undefined && (
+            <Button
+              disabled={!usable || !consented || blocked || description === null}
+              onClick={() =>
+                void send(request, request, {
+                  _tag: "Export",
+                  appId,
+                  commitSha,
+                  details: description ?? { intent: draft.intent },
+                  confirm: { revision: step.revision },
+                })
+              }
             >
               <T>Download mod</T>
             </Button>
           )}
           {reviewAgain !== undefined && (
             <Button
-              disabled={!ready || !canTransfer}
+              disabled={!usable}
               onClick={() =>
                 void send(request, request, { _tag: "Import", appId, contents: reviewAgain })
               }
@@ -361,8 +534,261 @@ function ModTransferDialog({ request }: { request: Request }) {
   );
 }
 
-function ModTransferReview({ review }: { review: ImportReview | Exported }) {
+function LabeledField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Label className="flex w-full flex-col items-stretch gap-1.5">
+      <span>{label}</span>
+      {children}
+      {hint && <span className="font-normal text-muted-foreground text-xs">{hint}</span>}
+    </Label>
+  );
+}
+
+function ModTransferDescribe({
+  draft,
+  onChange,
+  disabled,
+}: {
+  draft: Draft;
+  onChange: (draft: Draft) => void;
+  disabled: boolean;
+}) {
   const gt = useGT();
+  const [imageError, setImageError] = useState(false);
+  const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
+  const addScreenshots = async (files: ReadonlyArray<File>) => {
+    setImageError(false);
+    const added: string[] = [];
+    for (const file of files) {
+      if (draft.screenshots.length + added.length >= CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT) break;
+      const url = await shrinkImage(file);
+      if (url === null) setImageError(true);
+      else added.push(url);
+    }
+    if (added.length > 0) onChange({ ...draft, screenshots: [...draft.screenshots, ...added] });
+  };
+  const listField = (field: (typeof LIST_FIELDS)[number], label: string) => (
+    <LabeledField key={field} label={label}>
+      <Textarea
+        rows={2}
+        disabled={disabled}
+        value={draft[field]}
+        aria-invalid={parseLines(draft[field]) === null || undefined}
+        onChange={(event) => set({ [field]: event.currentTarget.value })}
+      />
+    </LabeledField>
+  );
+  return (
+    <div className="space-y-4">
+      <p className="text-muted-foreground text-sm">
+        <T>
+          Tell the person you share this with what it does. They see this before they install it.
+        </T>
+      </p>
+      <LabeledField label={gt("What does this mod do?")}>
+        <Input
+          autoFocus
+          disabled={disabled}
+          maxLength={MAX_LINE_CHARS}
+          placeholder={gt("Adds a dark toolbar to the inbox")}
+          value={draft.intent}
+          onChange={(event) => set({ intent: event.currentTarget.value })}
+        />
+      </LabeledField>
+      <LabeledField label={gt("More detail (optional)")}>
+        <Textarea
+          rows={3}
+          disabled={disabled}
+          value={draft.context}
+          onChange={(event) => set({ context: event.currentTarget.value })}
+        />
+      </LabeledField>
+      <LabeledField
+        label={gt("Your name (optional)")}
+        hint={gt("Shown to the recipient. It is not verified.")}
+      >
+        <Input
+          disabled={disabled}
+          maxLength={80}
+          value={draft.author}
+          onChange={(event) => set({ author: event.currentTarget.value })}
+        />
+      </LabeledField>
+      <div className="space-y-2">
+        <p className="font-medium text-sm">
+          <T>Screenshots (optional)</T>
+        </p>
+        {draft.screenshots.length > 0 && (
+          <ul className="flex flex-wrap gap-2">
+            {draft.screenshots.map((url, index) => (
+              <li key={url.slice(-48)} className="relative">
+                <img
+                  src={url}
+                  alt={gt("Screenshot {number}", { number: index + 1 })}
+                  className="h-20 rounded-md border object-cover"
+                />
+                <Button
+                  size="icon-xs"
+                  variant="secondary"
+                  className="absolute -top-1.5 -right-1.5 rounded-full"
+                  aria-label={gt("Remove screenshot {number}", { number: index + 1 })}
+                  onClick={() =>
+                    set({ screenshots: draft.screenshots.filter((_, at) => at !== index) })
+                  }
+                >
+                  <XIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {draft.screenshots.length < CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT && (
+          <Input
+            nativeInput
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp"
+            aria-label={gt("Add screenshots")}
+            disabled={disabled}
+            onChange={(event) => {
+              const files = [...(event.currentTarget.files ?? [])];
+              event.currentTarget.value = "";
+              void addScreenshots(files);
+            }}
+          />
+        )}
+        <p
+          className={
+            imageError ? "text-destructive-foreground text-xs" : "text-muted-foreground text-xs"
+          }
+        >
+          {imageError ? (
+            <T>That image could not be added. Use a PNG, JPEG or WebP picture.</T>
+          ) : (
+            <T>Up to 3 images. Anything on screen is shared, so hide personal details first.</T>
+          )}
+        </p>
+      </div>
+      <Collapsible>
+        <CollapsibleTrigger className="flex items-center gap-1.5 font-medium text-sm">
+          <ChevronDownIcon className="size-4 transition-transform in-data-panel-open:rotate-180" />
+          <T>Help an agent adapt this mod (optional)</T>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="space-y-4 pt-3">
+            <p className="text-muted-foreground text-xs">
+              <T>
+                If the app changes later, an agent can use this to re-apply your idea instead of the
+                exact code. Write one item per line.
+              </T>
+            </p>
+            <LabeledField label={gt("Goal")}>
+              <Textarea
+                rows={2}
+                disabled={disabled}
+                maxLength={2048}
+                value={draft.goal}
+                onChange={(event) => set({ goal: event.currentTarget.value })}
+              />
+            </LabeledField>
+            {listField("examples", gt("Examples"))}
+            {listField("preservedBehaviors", gt("Behaviors to keep"))}
+            {listField("surfaces", gt("Screens and components it touches"))}
+            {listField("changes", gt("What it changes"))}
+            {listField("acceptanceChecks", gt("How to tell it works"))}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </div>
+  );
+}
+
+function privacyLabel(kind: string) {
+  switch (kind) {
+    case "private-key":
+      return m(msg("Private key"));
+    case "secret-token":
+      return m(msg("Secret or access token"));
+    case "password-value":
+      return m(msg("Password"));
+    case "email-address":
+      return m(msg("Email address"));
+    case "personal-path":
+      return m(msg("Path on your computer"));
+    case "private-network-address":
+      return m(msg("Private network address"));
+    case "web-address":
+      return m(msg("Web address"));
+    case "env-file":
+      return m(msg("Environment file"));
+    default:
+      return kind;
+  }
+}
+
+function PrivacyFindings({ privacy }: { privacy: CustomAppModPrivacy }) {
+  const gt = useGT();
+  const list = (items: CustomAppModPrivacy["blocking"]) => (
+    <ul className="mt-1 space-y-0.5 font-mono text-xs">
+      {items.map((item) => (
+        <li key={`${item.kind}:${item.file}:${item.line}`} className="wrap-anywhere">
+          {privacyLabel(item.kind)} · {item.file}:{item.line}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div className="space-y-2" aria-label={gt("Privacy check")} role="group">
+      {privacy.blocking.length > 0 && (
+        <Alert variant="error">
+          <TriangleAlertIcon className="size-4" />
+          <AlertDescription>
+            <T>This mod contains private data and cannot be shared. Remove it, then try again.</T>
+            {list(privacy.blocking)}
+          </AlertDescription>
+        </Alert>
+      )}
+      {privacy.warnings.length > 0 && (
+        <Alert variant="warning">
+          <TriangleAlertIcon className="size-4" />
+          <AlertDescription>
+            <T>These may be personal. Check that you want everyone with the file to see them.</T>
+            {list(privacy.warnings)}
+          </AlertDescription>
+        </Alert>
+      )}
+      {privacy.blocking.length === 0 && privacy.warnings.length === 0 && (
+        <p className="text-muted-foreground text-xs">
+          <T>No secrets or personal details were found in the changes.</T>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ModTransferReview({ review }: { review: ExportPreview | ImportReview }) {
+  const gt = useGT();
+  const details = review.details;
+  const importing = review._tag === "Review";
+  const conflict = review._tag === "Review" ? review.conflict : undefined;
+  const adaptation: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = details
+    ? [
+        [gt("Goal"), details.goal ? [details.goal] : []],
+        [gt("Examples"), details.examples ?? []],
+        [gt("Behaviors to keep"), details.preservedBehaviors ?? []],
+        [gt("Screens and components it touches"), details.surfaces ?? []],
+        [gt("What it changes"), details.changes ?? []],
+        [gt("How to tell it works"), details.acceptanceChecks ?? []],
+      ]
+    : [];
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -376,16 +802,104 @@ function ModTransferReview({ review }: { review: ImportReview | Exported }) {
           </T>
         </p>
       </div>
+      {details ? (
+        <div className="space-y-2 rounded-md border bg-muted/40 px-3 py-2.5">
+          <p className="wrap-anywhere font-medium text-sm">{details.intent}</p>
+          {details.context && (
+            <p className="wrap-anywhere whitespace-pre-wrap text-muted-foreground text-xs">
+              {details.context}
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">
+            {details.author ? (
+              <T>
+                From <Var>{details.author}</Var> (not verified) ·{" "}
+                <Var>{new Date(details.sharedAt).toLocaleDateString()}</Var>
+              </T>
+            ) : (
+              <T>
+                Shared <Var>{new Date(details.sharedAt).toLocaleDateString()}</Var>
+              </T>
+            )}
+          </p>
+          {details.screenshots && details.screenshots.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {details.screenshots.map((url, index) => (
+                <li key={url.slice(-48)}>
+                  <img
+                    src={url}
+                    alt={gt("Screenshot {number}", { number: index + 1 })}
+                    className="h-24 rounded-md border object-cover"
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        importing && (
+          <p className="text-muted-foreground text-xs">
+            <T>The sender did not describe this mod. Read the changes before you install it.</T>
+          </p>
+        )
+      )}
+      {adaptation.some(([, items]) => items.length > 0) && (
+        <Collapsible>
+          <CollapsibleTrigger className="flex items-center gap-1.5 font-medium text-sm">
+            <ChevronDownIcon className="size-4 transition-transform in-data-panel-open:rotate-180" />
+            <T>Notes for an agent</T>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <dl className="space-y-2 pt-2 text-xs">
+              {adaptation
+                .filter(([, items]) => items.length > 0)
+                .map(([title, items]) => (
+                  <div key={title}>
+                    <dt className="font-medium">{title}</dt>
+                    <dd>
+                      <ul className="list-disc ps-4 text-muted-foreground">
+                        {items.map((item) => (
+                          <li key={item} className="wrap-anywhere">
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+      <PrivacyFindings privacy={review.privacy} />
+      {conflict !== undefined && (
+        <Alert variant="error">
+          <TriangleAlertIcon className="size-4" />
+          <AlertDescription>
+            <T>
+              This mod does not fit this version of the app, so it cannot be installed as is.
+              Nothing was changed. Ask the sender for a new version, or have your agent adapt it.
+            </T>
+            <ul className="mt-1 font-mono text-xs">
+              {conflict.map((path) => (
+                <li key={path} className="wrap-anywhere">
+                  {path}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
       <Alert variant="warning" role="note">
         <TriangleAlertIcon className="size-4" />
         <AlertDescription>
-          {review._tag === "Exported" ? (
-            <T>
-              This file includes source code. Share it only with people who have access to this
-              app’s source.
-            </T>
-          ) : (
+          {importing ? (
             <T>This package contains runnable code. Only install mods from people you trust.</T>
+          ) : (
+            <T>
+              This file includes source code and anyone who has it can read it. Share it only with
+              people you trust.
+            </T>
           )}
         </AlertDescription>
       </Alert>
@@ -418,6 +932,50 @@ function ModTransferReview({ review }: { review: ImportReview | Exported }) {
       </div>
     </>
   );
+}
+
+/** Plain text a person can paste into an agent chat to adapt a mod that no longer applies. */
+function agentBrief(review: ImportReview, appName: string) {
+  const d = review.details;
+  const list = (title: string, items: ReadonlyArray<string> | undefined) =>
+    items && items.length > 0 ? [`${title}:`, ...items.map((item) => `- ${item}`), ""] : [];
+  return [
+    `Adapt this mod to the current version of ${appName}. It did not apply as written, so nothing was installed.`,
+    "",
+    ...(d ? [`Intent: ${d.intent}`, ...(d.context ? [d.context] : []), ""] : []),
+    ...(d?.goal ? [`Goal: ${d.goal}`, ""] : []),
+    ...list("Examples", d?.examples),
+    ...list("Keep these behaviors", d?.preservedBehaviors),
+    ...list("Screens and components", d?.surfaces),
+    ...list("Changes", d?.changes),
+    ...list("Acceptance checks", d?.acceptanceChecks),
+    `Files that no longer match: ${(review.conflict ?? []).join(", ")}`,
+    "",
+    "Original patch (a guide to the intent, not to be applied blindly):",
+    review.patch,
+  ].join("\n");
+}
+
+/** Shrinks a picture to a size the package allows and re-encodes it so metadata is dropped. */
+async function shrinkImage(file: File): Promise<string | null> {
+  if (!/^image\/(?:png|jpeg|webp)$/.test(file.type)) return null;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (bitmap === null) return null;
+  const scale = Math.min(1, SCREENSHOT_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  for (const type of ["image/webp", "image/jpeg"]) {
+    for (const quality of [0.85, 0.7, 0.5, 0.35]) {
+      const url = canvas.toDataURL(type, quality);
+      if (url.startsWith(`data:${type};`) && url.length <= CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS) {
+        return url;
+      }
+    }
+  }
+  return null;
 }
 
 function downloadMod(appId: string, mod: Exported) {

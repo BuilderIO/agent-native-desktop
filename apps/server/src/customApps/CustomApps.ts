@@ -5,6 +5,7 @@ import {
   CustomAppId,
   CustomAppInstallModInput,
   CustomAppLocalPreviewRegistry,
+  CustomAppModDetails,
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
@@ -27,6 +28,12 @@ import {
   type InstalledMod,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import {
+  mergeModPrivacy,
+  scanModText,
+  scanPatchPrivacy,
+  type ModPrivacyReport,
+} from "@t3tools/shared/modPrivacy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -79,11 +86,50 @@ const PersonalMod = Schema.Struct({
   name: CustomAppPublishInput.fields.summary,
   patch: Schema.String,
   version: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  /** What the sender said and when. Not part of the version: intent never changes identity. */
+  details: Schema.optionalKey(CustomAppModDetails),
 });
 const decodePersonalMod = Schema.decodeEffect(Schema.fromJsonString(PersonalMod), {
   onExcessProperty: "error",
 });
 const encodePersonalMod = Schema.encodeEffect(Schema.fromJsonString(PersonalMod));
+const patchFiles = (patch: string) =>
+  [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gm)].map((match) => match[1]!);
+// A data URL is only trusted when its first bytes really are the image type it claims.
+const screenshotMagic: Record<string, (head: Buffer) => boolean> = {
+  png: (head) => head.subarray(0, 4).toString("hex") === "89504e47",
+  jpeg: (head) => head.subarray(0, 3).toString("hex") === "ffd8ff",
+  webp: (head) =>
+    head.subarray(0, 4).toString("latin1") === "RIFF" &&
+    head.subarray(8, 12).toString("latin1") === "WEBP",
+};
+const screenshotsAreImages = (screenshots: ReadonlyArray<string> | undefined) =>
+  (screenshots ?? []).every((url) => {
+    const match = /^data:image\/(png|jpeg|webp);base64,(.*)$/.exec(url);
+    return !!match && screenshotMagic[match[1]!]!(Buffer.from(match[2]!.slice(0, 64), "base64"));
+  });
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).toSorted(([a], [b]) => a.localeCompare(b)))
+      : item,
+  );
+const describedText = (details: Partial<CustomAppModDetails> | undefined) =>
+  [
+    details?.intent,
+    details?.context,
+    details?.author,
+    details?.goal,
+    ...(details?.examples ?? []),
+    ...(details?.preservedBehaviors ?? []),
+    ...(details?.surfaces ?? []),
+    ...(details?.changes ?? []),
+    ...(details?.acceptanceChecks ?? []),
+  ]
+    .filter((text): text is string => !!text)
+    .join("\n");
+const privacyOf = (patch: string, details: Partial<CustomAppModDetails> | undefined) =>
+  mergeModPrivacy(scanPatchPrivacy(patch), scanModText(describedText(details), "description"));
 // Review exactly the patch Git computes, including full pre- and post-image IDs.
 // No local diff drivers, rename heuristics or colour escapes in a portable file.
 const patchArgs = [
@@ -1034,6 +1080,23 @@ const make = Effect.gen(function* () {
         const name = mod.subject.slice(prefix.length);
         const { files, patch } = yield* describeChanges(appId, parents, commitSha);
         const version = yield* fingerprint(appId, mod.id, name, patch);
+        if (!screenshotsAreImages(request.details.screenshots)) return yield* invalid();
+        const details: CustomAppModDetails = {
+          ...request.details,
+          sharedAt: yield* timestamp,
+          baseCommit: parents,
+        };
+        const privacy = privacyOf(patch, details);
+        const revision = yield* fingerprint("export", version, canonicalJson(request.details));
+        const shown = { name, patch, files, version, details, privacy };
+        if (!request.confirm) return { _tag: "Preview" as const, ...shown, revision };
+        if (request.confirm.revision !== revision) return yield* changed();
+        if (privacy.blocking.length > 0)
+          return yield* new CustomAppError({
+            operation,
+            reason: "privacy_blocked",
+            detail: [...new Set(privacy.blocking.map((finding) => finding.kind))].join(", "),
+          });
         const contents = yield* encodePersonalMod({
           format: "workspace-mod-v1",
           appId,
@@ -1041,20 +1104,25 @@ const make = Effect.gen(function* () {
           name,
           patch,
           version,
+          details,
         }).pipe(Effect.mapError(invalid));
         if (bytes(contents).byteLength > CUSTOM_APP_MOD_MAX_BYTES) return yield* invalid();
-        return { _tag: "Exported" as const, contents, name, patch, files, version };
+        return { _tag: "Exported" as const, contents, ...shown };
       }
       const { contents, confirm } = request;
       if (bytes(contents).byteLength > CUSTOM_APP_MOD_MAX_BYTES) return yield* invalid();
       const pkg = yield* decodePersonalMod(contents).pipe(Effect.mapError(invalid));
       if (pkg.appId !== appId) return yield* new CustomAppError({ operation, reason: "wrong_app" });
-      const { id, name, version, patch } = pkg;
+      const { id, name, version, patch, details } = pkg;
       if (
         (yield* fingerprint(appId, id, name, patch)) !== version ||
-        mods.some((entry) => entry.id === id)
+        !screenshotsAreImages(details?.screenshots)
       )
         return yield* invalid();
+      if (mods.some((entry) => entry.id === id))
+        return yield* new CustomAppError({ operation, reason: "already_installed" });
+      const privacy = privacyOf(patch, details);
+      const shown = { name, version, privacy, ...(details ? { details } : {}) };
       const head = (yield* git(["rev-parse", "HEAD"], path, operation)).stdout.trim();
       const verifyTarget = Effect.fnUntraced(function* () {
         yield* checkBranch(appId, record.branch);
@@ -1082,14 +1150,39 @@ const make = Effect.gen(function* () {
         run("git", args, path, operation, [0], join(temp, "index"));
       yield* io(operation, fs.writeFileString(patchFile, patch));
       yield* stage(["read-tree", head]);
-      yield* stage(["apply", "--cached", "--whitespace=nowarn", "--", patchFile]).pipe(
-        Effect.mapError(changed),
+      // A mod that no longer fits is still shown, with its intent, so the person (or their
+      // agent) can see what it was for. It can never be installed from this state.
+      const conflicted = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
+        const revision = yield* fingerprint(path, appId, record.branch, head, "conflict", version);
+        if (confirm) return yield* new CustomAppError({ operation, reason: "mod_conflict" });
+        return {
+          _tag: "Review" as const,
+          ...shown,
+          patch,
+          files: patchFiles(patch),
+          revision,
+          conflict: files,
+        };
+      });
+      const applied = yield* run(
+        "git",
+        ["apply", "--cached", "--whitespace=nowarn", "--", patchFile],
+        path,
+        operation,
+        [0, 1, 128],
+        join(temp, "index"),
       );
+      if (applied.code !== 0) {
+        const failed = [...applied.stderr.matchAll(/^error: (?:patch failed: |)(.+?)(?::\d+|: )/gm)]
+          .map((match) => match[1]!)
+          .filter((file) => patchFiles(patch).includes(file));
+        return yield* conflicted(failed.length > 0 ? [...new Set(failed)] : patchFiles(patch));
+      }
       const tree = (yield* stage(["write-tree"])).stdout.trim();
       const preview = yield* describeChanges(appId, head, tree);
-      if (preview.patch !== patch) return yield* changed();
+      if (preview.patch !== patch) return yield* conflicted(patchFiles(patch));
       const revision = yield* fingerprint(path, appId, record.branch, head, tree, version);
-      if (!confirm) return { _tag: "Review" as const, name, version, ...preview, revision };
+      if (!confirm) return { _tag: "Review" as const, ...shown, ...preview, revision };
       if (revision !== confirm.revision) return yield* changed();
       // A failed hook must not apply the patch to the running app. Commit only
       // the reviewed index, then carry that change into a still-clean checkout.
@@ -1101,6 +1194,8 @@ const make = Effect.gen(function* () {
         buildCustomCommitMessage(appId, name, id),
         "--trailer",
         "Mod-Instance: " + instance,
+        // The author's own words stay in history, next to the change they explain.
+        ...(details ? ["--trailer", "Mod-Intent: " + details.intent.replace(/\s+/g, " ")] : []),
       ]);
       const committed = yield* git(["log", "-1", "--format=%T %P"], path, operation);
       if (committed.stdout.trim() !== tree + " " + head) return yield* changed();
