@@ -251,6 +251,19 @@ function subscribe(fn: () => void) {
 function snapshot() {
   return session;
 }
+export function activeEditorChat() {
+  return session.sideChat && session.panel === "chat" && !session.styleWorkspace
+    ? session.active
+    : null;
+}
+export function activeCraftChat() {
+  const id = session.sideChat && session.panel === "chat" ? session.active : null;
+  if (!id) return null;
+  const app = artcraftCatalog.find(
+    (entry) => entry.id === (id.startsWith("photo-copy-") ? "photocraft" : id),
+  );
+  return app ? { id, name: app.name, source: !!session.styleWorkspace } : null;
+}
 export function activeEditor() {
   return session.active;
 }

@@ -1,4 +1,9 @@
-import { ActionReceipt, AppUpdateSuggestion, WorkspaceAppPaneResult } from "@t3tools/contracts";
+import {
+  EditorSelectionEdit,
+  ActionReceipt,
+  AppUpdateSuggestion,
+  WorkspaceAppPaneResult,
+} from "@t3tools/contracts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -264,7 +269,20 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const EditSelectionTool = Tool.make("agent_native_edit_selection", {
+  ...shared,
+  description:
+    "Edit the single selected FigCraft object or PhotoCraft layer in the visible side chat, only when requested. Copy target from the attached selection metadata.editTarget. Set name, opacity (0 to 1), or FigCraft solid fill (#RRGGBB) in one native undo step. No other edits. Only report success on applied=true. Never guess the target or retry after a selection change. For app source changes use the separate mod workspace.",
+  parameters: EditorSelectionEdit,
+  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+})
+  .annotate(Tool.Title, "Edit selected layer")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
+  EditSelectionTool,
   AppsTool,
   AppToolsTool,
   ToolSearchTool,

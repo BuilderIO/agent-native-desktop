@@ -230,3 +230,34 @@ describe("appViewContextFromDrop", () => {
     }
   });
 });
+
+it("separates source work from canvas edits and never borrows another tab's selection", () => {
+  const editor = { id: "figcraft", name: "FigCraft", source: false };
+  const selectedItem = {
+    key: "editor:figcraft",
+    appId: "figcraft",
+    appName: "FigCraft",
+    id: "2",
+    title: "Rectangle",
+    documentId: "1",
+    kind: "rectangle",
+    metadata: { editTool: "agent_native_edit_selection", editTarget: "fixture" },
+  };
+  const payload = (value: typeof editor) =>
+    appViewContextForSend("make it purple", null, "test", new Set(), {
+      editor: value,
+      selectedItem,
+    })?.record.payload;
+  expect(payload(editor)).toMatchObject({
+    selection: expect.stringContaining("fixture"),
+    note: expect.stringContaining("applied=true"),
+  });
+  expect(payload({ ...editor, source: true })).toMatchObject({
+    selection: "",
+    note: expect.stringContaining("mod workspace"),
+  });
+  expect(payload({ id: "vectorcraft", name: "VectorCraft", source: false })).toMatchObject({
+    selection: "",
+    note: expect.stringContaining("No editable selection"),
+  });
+});

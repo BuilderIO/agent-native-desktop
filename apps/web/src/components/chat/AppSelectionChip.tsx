@@ -16,8 +16,13 @@ export function AppSelectionChip({
   workspaceKey: string | null;
   launcher: boolean;
 }) {
-  const { active, panel } = useLibrary();
-  const key = launcher && active && panel === "chat" ? "editor:" + active : workspaceKey;
+  const { active, panel, styleWorkspace } = useLibrary();
+  const key =
+    launcher && active && panel === "chat"
+      ? styleWorkspace
+        ? null
+        : "editor:" + active
+      : workspaceKey;
   const item = useSyncExternalStore(subscribeAppSelection, () =>
     key ? currentAppSelection(key) : null,
   );

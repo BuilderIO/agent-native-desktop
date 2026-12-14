@@ -383,7 +383,10 @@ describe("Pi MCP tool exposure", () => {
         modern: true,
         toolSearchAvailable,
         activatesOnRegistration: true,
-        extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+        extraTools: [
+          { name: "agent_native_app_call", description: "Call an app tool." },
+          { name: "agent_native_edit_selection", description: "Edit a selection." },
+        ],
       });
       const ctx = {
         model: { api: "openai-completions", provider: "ollama" },
@@ -391,6 +394,14 @@ describe("Pi MCP tool exposure", () => {
       };
       await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
       assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
+      const edit = "mcp__t3-code__agent_native_edit_selection";
+      assert.include(bridge.declaredTools(), edit);
+      const args = { target: "12345678-abcd-4000-8012-123456789012", fill: "#800080" };
+      await bridge.callModelTool(edit, args);
+      assert.deepInclude(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+        name: "agent_native_edit_selection",
+        arguments: args,
+      });
       assert.equal(bridge.getActiveTools().includes("tool_search"), toolSearchAvailable);
       assert.equal(
         bridge.declaredTools().includes("mcp__t3-code__preview_snapshot"),

@@ -12,3 +12,7 @@ export function selectedItemForSend(scope: string) {
   const item = mounted.get(scope);
   return item && currentAppSelection(item.key) === item ? item : null;
 }
+
+export function hasSelectionChip(item: SelectedItem) {
+  return Array.from(mounted.values()).includes(item);
+}
