@@ -79,6 +79,7 @@ import {
   workspaceAppAssistantMentions,
   workspaceAppChatTarget,
 } from "./workspaceAppChat";
+import { mailShortcutInGuest, type MailShortcut, type MailShortcutAction } from "./mailShortcut";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import {
   appFocusBlock,
@@ -825,6 +826,46 @@ function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
     if (pane.dataset.workspaceApp === shellAppKey(entry)) return pane.querySelector("webview");
   }
   return null;
+}
+
+export async function workspaceMailShortcut(
+  entry: ShellAppEntry,
+  action: MailShortcutAction,
+  expected?: string,
+): Promise<MailShortcut | null> {
+  const base = URL.parse(entry.url);
+  if (
+    entry.source !== "workspace-app" ||
+    entry.catalogId !== "mail-2" ||
+    entry.appId !== "mail" ||
+    !base ||
+    (base.origin !== LABS_ORIGIN &&
+      !(base.protocol === "http:" && base.hostname === "127.0.0.1")) ||
+    !/^\/mail-2\/?$/.test(base.pathname)
+  )
+    return null;
+  const guest = guestFor(entry);
+  if (!guest?.executeJavaScript || !guest.getURL || guest.closest('[aria-hidden="true"], [inert]'))
+    return null;
+  const url = URL.parse(guest.getURL());
+  if (url?.origin !== base.origin || !/^\/mail-2(?:\/|$)/.test(url.pathname)) return null;
+  const environment =
+    guest.closest<HTMLElement>("[data-workspace-app]")?.dataset.workspaceAppEnvironment;
+  const workspace = JSON.stringify([environment, shellAppKey(entry), entry.profileId]);
+  const args = JSON.stringify([base.origin, workspace, action, expected]);
+  const result = await guest.executeJavaScript(`(${mailShortcutInGuest.toString()})(...${args})`);
+  if (
+    guest !== guestFor(entry) ||
+    !result ||
+    typeof result !== "object" ||
+    !("scope" in result) ||
+    typeof result.scope !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.scope) ||
+    !("saved" in result) ||
+    typeof result.saved !== "boolean"
+  )
+    return null;
+  return { scope: result.scope, saved: result.saved };
 }
 
 const selectedGuest = () => guestFor(selected);
