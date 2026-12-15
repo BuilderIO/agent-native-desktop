@@ -1099,6 +1099,10 @@ export function createEditorSourceEditions(
                   HYPERFRAMES_SKIP_SKILLS: "1",
                   HYPERFRAMES_NO_TELEMETRY: "1",
                   DO_NOT_TRACK: "1",
+                  // The release build's channel picks its icons and update behavior.
+                  ...(spec.id === "opencode"
+                    ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
+                    : {}),
                 }
               : spec.kind === "pnpm-esbuild"
                 ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
@@ -1202,16 +1206,25 @@ export function createEditorSourceEditions(
             if (!viteBin) {
               throw new Error(`${spec.name} build dependencies are incomplete (missing Vite).`);
             }
+            // OpenCode's service worker plugin globs a fixed ./dist, so it builds there and the
+            // result moves into place. HyperFrames accepts --outDir directly.
+            const inPlace = spec.id === "opencode";
             await run(
               spec,
               webDir,
               "node",
-              [viteBin, "build", "--outDir", outDir, "--emptyOutDir"],
+              inPlace
+                ? [viteBin, "build", "--emptyOutDir"]
+                : [viteBin, "build", "--outDir", outDir, "--emptyOutDir"],
               {
                 env: buildEnv,
                 timeout: 300_000,
               },
             );
+            if (inPlace) {
+              await NodeFSP.rm(outDir, { recursive: true, force: true });
+              await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
+            }
           } else {
             await run(
               spec,

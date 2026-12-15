@@ -109,6 +109,18 @@ const plannotator: ArtcraftApp = {
   url: "",
   source: "https://github.com/backnotprop/plannotator",
 };
+const opencodeApp: ArtcraftApp = {
+  id: "opencode",
+  name: "OpenCode",
+  get summary() {
+    return m(msg("Connect your own AI provider and let OpenCode work on a local project."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/anomalyco/opencode",
+};
 const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
@@ -134,6 +146,7 @@ export const editors = [
   plannotator,
   posthogApp,
   skylineApp,
+  opencodeApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -160,7 +173,13 @@ export const designMods = [
   },
 ] as const;
 export function isAppTab(id: string) {
-  return id === "hyperframes" || id === "plannotator" || id === "worldmonitor" || id === "drawdb";
+  return (
+    id === "hyperframes" ||
+    id === "plannotator" ||
+    id === "opencode" ||
+    id === "worldmonitor" ||
+    id === "drawdb"
+  );
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
@@ -183,7 +202,8 @@ export function canGet(app: ArtcraftApp) {
     app.id === t3App.id ||
     app.id === blenderApp.id ||
     app.id === studioApp.id ||
-    app.id === plannotator.id
+    app.id === plannotator.id ||
+    app.id === opencodeApp.id
   )
     return hasT3;
   return canOpenSourceEdition(app);
@@ -928,6 +948,7 @@ export async function removeEditor(app: ArtcraftApp) {
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
+    else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;

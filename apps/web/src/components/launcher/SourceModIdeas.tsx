@@ -9,6 +9,7 @@ import {
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
+  ListChecksIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   RefreshCwIcon,
@@ -100,6 +101,14 @@ const ideas = new Map(
         ),
         icon: LayersIcon,
         instructions: editorPatchIntents.posthog,
+      },
+    ],
+    opencode: [
+      {
+        name: msg("Review progress"),
+        patchSummary: msg("Mark each changed file reviewed and jump to the next one."),
+        icon: ListChecksIcon,
+        instructions: editorPatchIntents.opencode,
       },
     ],
     squoosh: [

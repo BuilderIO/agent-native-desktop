@@ -12,6 +12,7 @@ const websites = new Map([
   ["drawdb", "https://www.drawdb.app/"],
   ["excalidraw", "https://excalidraw.com/"],
   ["hyperframes", "https://hyperframes.studio/"],
+  ["opencode", "https://opencode.ai/"],
   ["orca", "https://orca.dev/"],
   ["blender", "https://www.blender.org/"],
   ["solidcraft", "https://solidcraft.io/"],
