@@ -27,6 +27,14 @@ function setup(connectResults: AppConnectResult[], approved = true) {
   return { deps, sync: createWorkspaceAppSync(deps), advance: (ms: number) => (now += ms) };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 const pending = {
   status: "needs_approval",
   approvalUrl: "https://labs.agent-native.com/mail-2/_agent-native/mcp/connect?user_code=ABCD-1234",
@@ -41,6 +49,26 @@ describe("workspace app sync", () => {
     // Connected apps are not asked again on later loads.
     await sync(mail!);
     expect(deps.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not resume an approval or publish a catalog after the connection closes", async () => {
+    const { deps, sync } = setup([pending]);
+    const approval = deferred<boolean>();
+    const started = deferred<void>();
+    const catalog = deferred<unknown>();
+    deps.readCatalog.mockReturnValueOnce(catalog.promise);
+    deps.approve.mockImplementationOnce(() => {
+      started.resolve();
+      return approval.promise;
+    });
+    const work = sync(mail!);
+    await started.promise;
+    sync.dispose();
+    approval.resolve(true);
+    catalog.resolve([]);
+    await work;
+    expect(deps.connect).toHaveBeenCalledTimes(1);
+    expect(deps.applyCatalog).not.toHaveBeenCalled();
   });
 
   it("does not ask again when the pane could not approve, until the retry window passes", async () => {
@@ -115,9 +143,28 @@ describe("workspace app sync", () => {
       expect(fallback.deps.pushCatalog).toHaveBeenCalledTimes(1);
       // Disconnecting and reconnecting a workspace clears its refresh window so the catalog syncs again.
       expect(connected.deps.pushCatalog).toHaveBeenCalledTimes(2);
-      connected.sync.forgetWorkspace(origin, workspaceId);
+      connected.sync.forgetWorkspace(origin);
       await connected.sync(entry);
       expect(connected.deps.pushCatalog).toHaveBeenCalledTimes(3);
+
+      const stale = setup([]);
+      const oldCatalog = deferred<AppConnectResult>();
+      const oldApp = deferred<AppConnectResult>();
+      stale.deps.connect
+        .mockReturnValueOnce(oldCatalog.promise)
+        .mockReturnValueOnce(oldApp.promise);
+      const previous = stale.sync(entry);
+      stale.sync.forgetWorkspace(origin);
+      await stale.sync(entry);
+      oldCatalog.resolve({ status: "connected", catalog });
+      oldApp.resolve(pending);
+      await previous;
+      expect(stale.deps.approve).not.toHaveBeenCalled();
+      expect(stale.deps.connect).toHaveBeenCalledTimes(4);
+      expect(stale.deps.applyCatalog).toHaveBeenCalledExactlyOnceWith(
+        [{ path: "/forms-2", name: "Forms" }],
+        entry,
+      );
     } finally {
       setConnectedDesktopWorkspaces([]);
     }

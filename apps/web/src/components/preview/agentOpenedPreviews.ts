@@ -72,7 +72,7 @@ export function revealServerTabs(
     // An app's access approval is not the app. The desktop answers it with the session the person is
     // already signed in with; only when it cannot does the app's own approval page float.
     if (app !== undefined && url !== undefined && /\/mcp\/connect(?:[/?#]|$)/.test(url)) {
-      void authorizeWorkspaceAppDevice(app, url).then(
+      void authorizeWorkspaceAppDevice(app, url, threadRef.environmentId).then(
         (approved) => {
           if (!approved) floatOrFocus(session);
         },

@@ -22,50 +22,78 @@ export interface WorkspaceAppSyncDeps {
  * so no second approval click is asked. A failed attempt retries on a later load.
  */
 export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
-  const catalogAt = new Map<string, number>();
+  const workspaces = new Map<string, ReturnType<typeof createSync>>();
+  const sync = (entry: ShellAppEntry): Promise<void> => {
+    let origin: string;
+    try {
+      origin = new URL(entry.url).origin;
+    } catch {
+      return Promise.resolve();
+    }
+    if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return Promise.resolve();
+    let workspace = workspaces.get(origin);
+    if (!workspace) {
+      workspace = createSync(deps, origin);
+      workspaces.set(origin, workspace);
+    }
+    return workspace.run(entry);
+  };
+  return Object.assign(sync, {
+    forgetWorkspace(origin: string) {
+      workspaces.get(origin)?.stop();
+      workspaces.delete(origin);
+    },
+    dispose() {
+      for (const workspace of workspaces.values()) workspace.stop();
+      workspaces.clear();
+    },
+  });
+}
+
+// A reconnect, even at the same address, must not inherit pending work from the old session.
+function createSync(deps: WorkspaceAppSyncDeps, origin: string) {
+  let stopped = false;
+  let catalogAt: number | undefined;
+  let reading = false;
   const connected = new Set<string>();
   const attempts = new Map<string, number>();
   const running = new Set<string>();
-  const catalogReads = new Set<string>();
 
   const authorize = async (app: string, entry: ShellAppEntry) => {
-    let result = await deps.connect(app);
-    if (result.status === "needs_approval" && (await deps.approve(entry, result.approvalUrl)))
-      result = await deps.connect(app);
-    return result;
+    const result = await deps.connect(app);
+    if (stopped || result.status !== "needs_approval") return result;
+    const approved = await deps.approve(entry, result.approvalUrl);
+    return approved && !stopped ? deps.connect(app) : result;
   };
   const syncCatalog = async (entry: ShellAppEntry) => {
-    const origin = new URL(entry.url).origin;
     const now = deps.now();
-    if (catalogReads.has(origin)) return;
-    const previous = catalogAt.get(origin);
-    if (origin !== LABS_ORIGIN && previous !== undefined && now - previous < CATALOG_REFRESH_MS)
+    if (reading) return;
+    if (origin !== LABS_ORIGIN && catalogAt !== undefined && now - catalogAt < CATALOG_REFRESH_MS)
       return;
-    catalogAt.set(origin, now);
-    catalogReads.add(origin);
+    catalogAt = now;
+    reading = true;
     try {
-      const value =
+      const result =
         origin === LABS_ORIGIN
-          ? await deps.readCatalog(entry).catch(() => null)
-          : await authorize(`${entry.workspaceId}:dispatch`, entry).then((result) =>
-              result.status === "connected" && result.catalog?.length
-                ? result.catalog
-                : deps.readCatalog(entry).catch(() => null),
-            );
+          ? undefined
+          : await authorize(`${entry.workspaceId}:dispatch`, entry);
+      if (stopped) return;
+      const value =
+        result?.status === "connected" && result.catalog?.length
+          ? result.catalog
+          : await deps.readCatalog(entry).catch(() => null);
+      if (stopped) return;
       const rows = deps.applyCatalog(value, entry);
       if (rows) await deps.pushCatalog(rows, entry);
-      else catalogAt.delete(origin);
+      else catalogAt = undefined;
     } finally {
-      catalogReads.delete(origin);
+      reading = false;
     }
   };
 
   const connect = async (entry: ShellAppEntry) => {
     if (entry.appId === "dispatch") return;
-    const app =
-      new URL(entry.url).origin === LABS_ORIGIN
-        ? entry.appId
-        : `${entry.workspaceId}:${entry.appId}`;
+    const app = origin === LABS_ORIGIN ? entry.appId : `${entry.workspaceId}:${entry.appId}`;
     const last = attempts.get(app);
     if (connected.has(app) || running.has(app)) return;
     if (last !== undefined && deps.now() - last < CONNECT_RETRY_MS) return;
@@ -79,21 +107,11 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
     }
   };
 
-  const sync = (entry: ShellAppEntry): Promise<void> => {
-    try {
-      const origin = new URL(entry.url).origin;
-      if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return Promise.resolve();
-    } catch {
-      return Promise.resolve();
-    }
-    return Promise.allSettled([syncCatalog(entry), connect(entry)]).then(() => undefined);
-  };
-  return Object.assign(sync, {
-    forgetWorkspace(origin: string, workspaceId: string) {
-      catalogAt.delete(origin);
-      const prefix = `${workspaceId}:`;
-      for (const app of connected) if (app.startsWith(prefix)) connected.delete(app);
-      for (const app of attempts.keys()) if (app.startsWith(prefix)) attempts.delete(app);
+  return {
+    run: (entry: ShellAppEntry) =>
+      Promise.allSettled([syncCatalog(entry), connect(entry)]).then(() => undefined),
+    stop() {
+      stopped = true;
     },
-  });
+  };
 }

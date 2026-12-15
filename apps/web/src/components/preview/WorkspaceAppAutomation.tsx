@@ -193,7 +193,7 @@ export function WorkspaceAppAutomation({
           ? result.value
           : { status: "unavailable", reason: "request_failed" };
       },
-      approve: authorizeWorkspaceAppDevice,
+      approve: (entry, url) => authorizeWorkspaceAppDevice(entry, url, environmentId),
       now: () => Date.now(),
     });
     let lastConnectedWorkspaces = getConnectedWorkspaces();
@@ -203,7 +203,7 @@ export function WorkspaceAppAutomation({
       const nextOrigins = new Set(connected.map((workspace) => workspace.origin));
       for (const workspace of lastConnectedWorkspaces) {
         if (!nextOrigins.has(workspace.origin)) {
-          sync.forgetWorkspace(workspace.origin, workspace.workspaceId);
+          sync.forgetWorkspace(workspace.origin);
         }
       }
       lastConnectedWorkspaces = connected;
@@ -214,6 +214,7 @@ export function WorkspaceAppAutomation({
       disposed = true;
       unsubscribe();
       stopSync();
+      sync.dispose();
       stopPreferences();
     };
   }, [registry, environmentId]);
