@@ -33,6 +33,7 @@ import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import { saveGoogleIdentity } from "../preview/GoogleIdentity.ts";
+import { excalidrawGuestScript } from "../electron/ExcalidrawGuest.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import {
   getDesktopOrigin,
@@ -1056,6 +1057,21 @@ export const make = Effect.gen(function* () {
     const isPackageFrame = (url: string) =>
       launcherEnabled && /\.(?:artcraft|localapp)\.invalid$/.test(URL.parse(url)?.hostname ?? "");
     if (launcherEnabled) {
+      window.webContents.on("did-frame-finish-load", (_event, main, processId, routingId) => {
+        if (main) return;
+        const frame = Electron.webFrameMain.fromId(processId, routingId);
+        if (
+          !frame ||
+          frame.parent !== window.webContents.mainFrame ||
+          !isSameOriginRendererNavigation({ applicationUrl, navigationUrl: frame.parent.url })
+        )
+          return;
+        const script = excalidrawGuestScript(
+          getDesktopOrigin(environment.isDevelopment),
+          frame.url,
+        );
+        if (script) void frame.executeJavaScript(script).catch(() => undefined);
+      });
       window.webContents.on("will-frame-navigate", (event) => {
         const source = event.initiator?.url;
         if (

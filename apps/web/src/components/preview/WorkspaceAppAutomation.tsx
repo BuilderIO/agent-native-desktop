@@ -21,8 +21,9 @@ import {
   readWorkspaceAppPane,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
-import { editVisibleSelection } from "../launcher/editorBridge";
+import { createVisibleContent, editVisibleSelection } from "../launcher/editorBridge";
 import {
+  EditorContentRequest,
   EditorSelectionRequest,
   WorkspaceAppPaneInput,
   type EnvironmentId,
@@ -36,6 +37,7 @@ import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
+    EditorContentRequest,
     EditorSelectionRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
@@ -87,6 +89,15 @@ export function WorkspaceAppAutomation({
               cancelWorkspaceAppRouting();
             if (input.operation === "captureVisibleApp") {
               response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
+            } else if (input.operation === "createContent") {
+              response = {
+                applied: await createVisibleContent(
+                  input,
+                  request.threadId,
+                  environmentId,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
             } else if (input.operation === "editSelection") {
               response = {
                 applied: await editVisibleSelection(input, () => isVisible(request.threadId)),

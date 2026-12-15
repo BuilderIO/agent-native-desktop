@@ -330,6 +330,7 @@ describe("Pi MCP tool exposure", () => {
         "agent_native_app_tools",
         "agent_native_app_call",
         "agent_native_tool_search",
+        "agent_native_create_content",
         "agent_native_edit_selection",
         "custom_app_prepare",
       ];
@@ -450,6 +451,7 @@ describe("Pi MCP tool exposure", () => {
         extraTools: [
           { name: "agent_native_app_call", description: "Call an app tool." },
           { name: "agent_native_screenshot", description: "Capture the app." },
+          { name: "agent_native_create_content", description: "Create content." },
           { name: "agent_native_edit_selection", description: "Edit a selection." },
         ],
       });
@@ -460,6 +462,7 @@ describe("Pi MCP tool exposure", () => {
       await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
       assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
       assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_screenshot");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_create_content");
       const edit = "mcp__t3-code__agent_native_edit_selection";
       assert.include(bridge.declaredTools(), edit);
       const args = { target: "12345678-abcd-4000-8012-123456789012", fill: "#800080" };
