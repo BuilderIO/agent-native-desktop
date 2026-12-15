@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+// The shortcut dispatcher pulls in the whole server-state graph; these tests never dispatch menu actions.
+vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+
 const key = "agent-native:launcher-library:v1";
 
 afterEach(() => {
