@@ -161,7 +161,10 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
     statusLabel: launch ? null : gt("Unsent draft"),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName:
+      launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE
+        ? null
+        : props.projectDisplayName,
     isActive: props.isActive,
   });
   const discardLabel = launch ? gt("Close {name}", { name: preview }) : gt("Discard draft");

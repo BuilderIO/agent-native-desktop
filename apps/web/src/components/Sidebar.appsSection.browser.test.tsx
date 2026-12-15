@@ -58,7 +58,12 @@ function enableLauncher(stack: DisposableStack) {
   });
 }
 
-function renderSidebar(stack: DisposableStack, count: number, pinned: boolean) {
+function renderSidebar(
+  stack: DisposableStack,
+  count: number,
+  pinned: boolean,
+  title = project.title,
+) {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
     value: { preview: {} },
@@ -68,7 +73,7 @@ function renderSidebar(stack: DisposableStack, count: number, pinned: boolean) {
   stack.defer(() => useUiStateStore.getState().setChatsSectionCollapsed(false));
   useUiStateStore.getState().setAppsSectionCollapsed(false);
   useUiStateStore.getState().setChatsSectionCollapsed(false);
-  vi.mocked(useProjects).mockReturnValue([project]);
+  vi.mocked(useProjects).mockReturnValue([{ ...project, title }]);
   vi.mocked(useQuietThreadShells).mockReturnValue(
     Array.from({ length: count }, (_, index) =>
       makeThreadFixture({
@@ -164,30 +169,32 @@ describe("sidebar apps section", () => {
     const ref = { environmentId: project.environmentId, projectId: project.id };
     const fig = DraftId.make("design");
     const chat = DraftId.make("chat");
-    const docs = DraftId.make("docs");
+    const clips = DraftId.make("clips");
     const key = (id: DraftId) =>
       scopedThreadKey({
         environmentId: project.environmentId,
         threadId: store.getDraftSession(id)!.threadId,
       });
-    const app = workspaceAppEntries().find((entry) => entry.displayName === "Docs")!;
+    const app = workspaceAppEntries().find((entry) => entry.displayName === "Clips")!;
     store.setProjectDraftThreadId(ref, chat);
     store.setPrompt(chat, "Unsent note");
     store.setProjectDraftThreadId(ref, fig);
     showThreadTab(key(fig), "editor:figcraft", false, "FigCraft");
-    store.setLogicalProjectDraftThreadId("docs", ref, docs, { originApp: shellAppKey(app) });
-    showThreadTab(key(docs), `workspace:${shellAppKey(app)}`, false, app.displayName);
+    store.setLogicalProjectDraftThreadId("clips", ref, clips, { originApp: shellAppKey(app) });
+    showThreadTab(key(clips), `workspace:${shellAppKey(app)}`, false, app.displayName);
 
-    await using screen = await renderSidebar(stack, 1, false);
+    await using screen = await renderSidebar(stack, 1, false, "No project");
     const row = (id: DraftId) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="draft:${id}"]`)!;
-    await expect.element(screen.getByRole("button", { name: /^FigCraft,/ })).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
+      .toBeInTheDocument();
     expect(row(chat).querySelector(".lucide-square-pen")).not.toBeNull();
     expect(row(fig).querySelector(".lucide-square-pen")).toBeNull();
-    expect(row(fig).getAttribute("aria-label")).not.toContain("Unsent draft");
+    expect(row(clips).getAttribute("aria-label")).toBe("Clips");
     expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
-    expect(row(docs).querySelector(".lucide-square-pen")).toBeNull();
-    expect(row(docs).querySelectorAll("[data-app-icon]")).toHaveLength(1);
+    expect(row(clips).querySelector(".lucide-square-pen")).toBeNull();
+    expect(row(clips).querySelectorAll("[data-app-icon]")).toHaveLength(1);
     await act(() => showThreadTab(key(fig), "editor:photocraft", false));
     expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
     await act(() => hideThreadTabs(key(fig)));
