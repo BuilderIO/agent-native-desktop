@@ -1,12 +1,19 @@
 import { useGT } from "gt-react";
 import { useLibrary } from "./library";
 
-export function ModReopenNotice({ appId }: { appId: string }) {
+export function ModReopenNotice({
+  appId,
+  reopenRequired,
+}: {
+  appId: string;
+  reopenRequired?: boolean | undefined;
+}) {
   const gt = useGT();
   const { tabs } = useLibrary();
   const stale = tabs.find(
     (tab) =>
-      (tab.app.id === appId || (appId === "photocraft" && tab.photo)) && tab.pendingMods?.size,
+      (tab.app.id === appId || (appId === "photocraft" && tab.photo)) &&
+      (reopenRequired || tab.pendingMods?.size),
   );
   if (!stale) return null;
   return (

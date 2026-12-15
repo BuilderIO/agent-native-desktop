@@ -47,9 +47,10 @@ type Props =
         privateMod: boolean;
         review: boolean;
         busy: boolean;
+        reopenRequired: boolean;
         back: () => void;
       };
-      renderTools: (mods: ReviewedMods) => ReactNode;
+      renderTools: (mods: ReviewedMods, stayInTools: () => void) => ReactNode;
     };
 export function EditorModStore(props: Props) {
   const t3 = "t3" in props ? props.t3 : null;
@@ -182,7 +183,7 @@ export function EditorModStore(props: Props) {
         )}
       </header>
       <div className="px-4 not-empty:pt-3">
-        <ModReopenNotice appId={app.id} />
+        <ModReopenNotice appId={app.id} reopenRequired={t3?.reopenRequired} />
       </div>
       {available && reviewed.error && !custom && (
         <div
@@ -271,7 +272,7 @@ export function EditorModStore(props: Props) {
       )}
       <div hidden={!custom} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {"t3" in props ? (
-          custom && props.renderTools(reviewed)
+          custom && props.renderTools(reviewed, () => select("tools"))
         ) : (
           <div data-style-controls={app.id} />
         )}
