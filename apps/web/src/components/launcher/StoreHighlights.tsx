@@ -587,6 +587,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("It is an unofficial client that Telegram does not make, endorse or support."),
     ],
   ],
+  mailspring: [
+    [
+      msg("Mail on your computer"),
+      msg("Add accounts over IMAP and read conversations as threads."),
+      msg("Mail is synced and stored on this Mac by Mailspring's own sync engine."),
+    ],
+    [
+      msg("Keyboard-first mod"),
+      msg("Press Cmd+Shift+P to find any mail command and run it without the mouse."),
+      msg("Turn the mod off to return to stock Mailspring."),
+    ],
+    [
+      msg("Open source"),
+      msg("Agent Native builds the GPL-3.0 source on your Mac, so you can edit it and revert."),
+      msg("It is an unofficial build that Mailspring's authors do not make or endorse."),
+    ],
+  ],
   squoosh: [
     [
       msg("Image optimization"),

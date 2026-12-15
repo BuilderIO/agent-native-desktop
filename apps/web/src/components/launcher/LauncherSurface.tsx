@@ -41,6 +41,7 @@ import {
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
+import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -414,7 +415,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  app.id === "dbeaver" ? (
+                  app.id === "mailspring" ? (
+                    <MailspringSurface visible={show && !listing && active === app.id} />
+                  ) : app.id === "dbeaver" ? (
                     <DBeaverSurface visible={show && !listing && active === app.id} />
                   ) : (
                     <BlenderSurface visible={show && !listing && active === app.id} />

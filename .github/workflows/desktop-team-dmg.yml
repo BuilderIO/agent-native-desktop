@@ -306,6 +306,8 @@ jobs:
             diff -rq "agent-native/mods/$editor" "$mods"
             diff -rq "apps/desktop/prod-resources/editor-defaults/$editor" "$dist"
           done
+          test -s "$resources/editor-mods/mailspring/001-standalone.patch"
+          test -s "$resources/editor-mods/mailspring/keyboard-triage/package.json"
           node --test agent-native/brand/desktopOnboarding.test.ts
           node agent-native/brand/verifyDesktopOnboardingPlist.ts "$app/Contents/Info.plist" --deployed
           codesign -dvv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
