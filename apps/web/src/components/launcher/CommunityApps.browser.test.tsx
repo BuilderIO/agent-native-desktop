@@ -237,3 +237,24 @@ it("gets a catalog repository with the connected agent without asking for a URL"
     closeEditor("local:studio");
   }
 });
+
+it("offers the catalog repository from the Store detail without opening the hosted site", async () => {
+  const start = setup();
+  await using screen = await render(<Store />);
+  await screen
+    .getByRole("button", { name: /^drawDB / })
+    .first()
+    .click();
+  await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
+  await expect.element(page.getByText("drawdb-io/drawdb", { exact: true })).toBeVisible();
+  expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  try {
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "drawdb-io/drawdb" });
+  } finally {
+    closeEditor("local:studio");
+  }
+});

@@ -1,5 +1,5 @@
 import { CommunityMods } from "./CommunityMods";
-import { GitHubImport, CommunityApps } from "./CommunityApps";
+import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -34,6 +34,7 @@ import { StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canGet,
+  canImportEditor,
   canLaunch,
   canOpenSourceEdition,
   clearError,
@@ -145,7 +146,9 @@ function hasInstalledMod(app: ArtcraftApp, reviewed: ReviewedMods) {
   return reviewed.items.some((item) => item.appId === app.id && item.installed);
 }
 function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods) {
-  return installed || hasInstalledMod(app, reviewed) ? canLaunch(app) : canGet(app);
+  return installed || hasInstalledMod(app, reviewed)
+    ? canLaunch(app)
+    : canGet(app) || canImportEditor(app);
 }
 function AppAction({
   app,
@@ -158,6 +161,7 @@ function AppAction({
   const gt = useGT();
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
+  if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const action = open ? gt("Open") : gt("Get");
   return (
     <Button
@@ -410,11 +414,13 @@ function Detail({
   const hosted = isHosted(app);
   const edition = hostedEdition(app, tabs);
   const editionLabel =
-    edition === "local"
-      ? gt("Local app")
-      : edition === "unknown"
-        ? gt("Website or local app")
-        : gt("Hosted app");
+    !installed && canImportEditor(app)
+      ? gt("Import from GitHub")
+      : edition === "local"
+        ? gt("Local app")
+        : edition === "unknown"
+          ? gt("Website or local app")
+          : gt("Hosted app");
   async function remove() {
     if (
       await requestConfirmDialog(
@@ -461,7 +467,11 @@ function Detail({
           </Button>
         ) : null}
       </div>
-      <StoreCapability app={app} placement="detail" />
+      <StoreCapability
+        app={app}
+        placement="detail"
+        importing={!installed && canImportEditor(app)}
+      />
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
@@ -640,7 +650,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"stars" | "name">("stars");
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
-  const listed = editors.filter(canGet);
+  const listed = editors.filter(
+    (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
+  );
   const savedSites = editors.filter(
     (app) => !canGet(app) && library.installed[app.id] && canLaunch(app),
   );

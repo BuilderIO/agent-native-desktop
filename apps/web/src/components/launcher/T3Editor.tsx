@@ -32,7 +32,14 @@ import {
   type TeamEntry,
 } from "./sourceClient";
 import { modDetails } from "./modDetails";
-import { selectSourceMod, setEditor, t3App, toggleDrawer, useLibrary } from "./library";
+import {
+  didReloadT3,
+  selectSourceMod,
+  setEditor,
+  t3App,
+  toggleDrawer,
+  useLibrary,
+} from "./library";
 import { AppTile } from "./StoreArt";
 import {
   InstalledMod,
@@ -274,7 +281,9 @@ export function T3Editor({
           if (!(await checkDraft())) return;
           if (!(await requestConfirmDialog(gt("Restore the previous version of T3?")))) return;
         }
-        setStatus(await source(action === "discard" ? { action, reviewedPatch } : { action }));
+        const next = await source(action === "discard" ? { action, reviewedPatch } : { action });
+        setStatus(next);
+        if (action === "rollback" && !next.setupIssue && !next.updateError) didReloadT3();
         setReview(null);
         setPreviewPatch("");
         if (action === "save") {

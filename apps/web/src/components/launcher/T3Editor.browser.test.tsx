@@ -35,7 +35,6 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Window: mocks.onWindowChange,
   source: mocks.call,
 }));
-vi.mock("./SourceUpdate", () => ({ SourceUpdate: () => null }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 
@@ -165,6 +164,9 @@ function edition() {
       case "discard":
         state.patch = "";
         state.previewing = false;
+        break;
+      case "upgrade":
+        state.updatePending = false;
         break;
       case "rollback":
         state.savedPatch = "";
@@ -324,6 +326,87 @@ it("imports into review and passes a selected mod to the agent without applying 
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", starter.instructions);
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+const teamCalls = () =>
+  mocks.call.mock.calls.filter(([request]) => request.action.startsWith("team"));
+
+it("never contacts the team service while browsing mods or reviewing a local file", async () => {
+  edition();
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await expect.element(button("Get Compact rows")).toBeVisible();
+  await expect.element(button("Team mods")).toBeVisible();
+  expect(teamCalls()).toEqual([]);
+  await screen.getByText("Advanced").click();
+  await button("Import file").click();
+  await expect.element(screen.getByText("Imported mod")).toBeVisible();
+  expect(teamCalls()).toEqual([]);
+});
+
+it("asks the team service for its list only once the user opens Team", async () => {
+  edition();
+  using _drawer = setupDrawer();
+  await using _screen = await render(<Surface />);
+  await button("Team mods").click();
+  await expect.poll(() => teamCalls().length).toBe(1);
+  expect(teamCalls()[0]?.[0]).toMatchObject({ action: "teamList", id: "t3" });
+});
+
+it("shows the author's new version on return to the list after sharing, with no team call before that", async () => {
+  const state = edition();
+  state.savedPatch = "saved diff";
+  const bridge = mocks.call.getMockImplementation()!;
+  let shared = false;
+  const listing = { title: "Tidy threads", summary: "Fit more threads." };
+  mocks.call.mockImplementation(async (request) => {
+    if (request.action === "teamSubmit") {
+      shared = true;
+      return { team: { available: true, submitted: { revision: 2 } } };
+    }
+    if (request.action === "teamList") {
+      return {
+        team: {
+          available: true,
+          preview: false,
+          items: shared
+            ? [
+                {
+                  key: "k1",
+                  id: "id1",
+                  app: "t3",
+                  base: starter.base,
+                  revision: 2,
+                  visibleAt: "2026-12-14T20:00:00.000Z",
+                  updatedAt: "2026-12-14T20:00:00.000Z",
+                  author: { email: "a@example.test", name: "Sam" },
+                  isAuthor: true,
+                  listing,
+                  packageSummary: { name: "Tidy threads", files: [] },
+                },
+              ]
+            : [],
+        },
+      };
+    }
+    return bridge(request);
+  });
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await button("Share mod").click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Tidy threads");
+  await page.getByRole("textbox", { name: "What does this mod do?" }).fill("Fit more threads.");
+  await page.getByRole("textbox", { name: /Your name/ }).fill("Sam");
+  await screen.getByText(/I reviewed the changes/).click();
+  await button("Share with team").click();
+  // Opening the team form asks for consent again.
+  await screen.getByText(/I reviewed the changes/).click();
+  await button("Share with team").click();
+  await expect.element(screen.getByText("Shared version 2 with the team")).toBeVisible();
+  expect(teamCalls().map(([request]) => request.action)).toEqual(["teamSubmit"]);
+  await button("Back to mods").click();
+  await expect.element(screen.getByText("Sam - version 2")).toBeVisible();
+  expect(teamCalls().map(([request]) => request.action)).toEqual(["teamSubmit", "teamList"]);
 });
 
 it("checks a private import after a restart, and offers adaptation for other versions", async () => {
@@ -548,3 +631,31 @@ it("shows pending Store changes in the open guest drawer without closing the gue
     closeEditor(t3App.id);
   }
 });
+
+it.each(["rollback", "upgrade"] as const)(
+  "clears the T3 reopen notice only after a successful %s",
+  async (action) => {
+    vi.clearAllMocks();
+    const state = edition();
+    state.savedPatch = starter.patch;
+    state.updatePending = action === "upgrade";
+    state.fail = action;
+    await acquire(t3App, "open");
+    try {
+      await using screen = await render(<Surface />);
+      await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
+      const notice = screen.getByText(/Save your work, then close and reopen T3/);
+      await expect.element(notice).toBeVisible();
+      const change = button(action === "rollback" ? "Roll back" : "Update with mods");
+      await change.click();
+      await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action }));
+      await expect.element(change).toBeEnabled();
+      await expect.element(notice).toBeVisible();
+      state.fail = "";
+      await change.click();
+      await expect.element(notice).not.toBeInTheDocument();
+    } finally {
+      closeEditor(t3App.id);
+    }
+  },
+);

@@ -5,6 +5,7 @@ import * as NodeReadline from "node:readline";
 import { createBlenderApp } from "../../electron/BlenderApp.ts";
 import { discoverInstalledApps, type RoutableApp } from "./appRegistry.ts";
 import { createConsentStore, type ConsentScope, type HostId } from "./consentStore.ts";
+import { isEditionEditor, parseEditionResourceUri, readEditorEdition } from "./editorEdition.ts";
 
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
@@ -162,11 +163,16 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     {
       name: "app_get_context",
       description:
-        "Read live context (selection, objects, @agent 3D comments) from a connected installed app. Requires scoped read consent.",
+        "Read context from an installed app. Blender: live selection, objects and @agent 3D comments. Source-editable editors such as FigCraft and PhotoCraft: the saved edition only (id, version, changed files); live selection and actions are not available. Requires an app-specific read grant for editors.",
       inputSchema: {
         type: "object",
         properties: {
           appId: { type: "string" },
+          expectedEditionId: {
+            type: "string",
+            description:
+              "Editors only. Refuse with stale_target when the saved edition is no longer this id.",
+          },
         },
         required: ["appId"],
         additionalProperties: false,
@@ -210,7 +216,10 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
   ];
 
   async function requireConsent(appId: string, scope: ConsentScope) {
-    const allowed = await consent.check(options.hostId, appId, scope);
+    // Editors that expose their saved edition need their own grant; a wildcard grant is not enough.
+    const allowed = await consent.check(options.hostId, appId, scope, {
+      exactApp: isEditionEditor(appId),
+    });
     if (allowed) return null;
     const payload = {
       status: "needs_consent",
@@ -226,6 +235,21 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     };
   }
 
+  function unsupportedLiveControl(app: RoutableApp, tool: string) {
+    const payload = {
+      status: "unsupported_capability",
+      appId: app.id,
+      tool,
+      capability: "liveControl",
+      message: `${app.name} has no live bridge to this connector, so it cannot read the selection, run named actions or undo. Only the saved edition can be read.`,
+    };
+    return {
+      isError: true,
+      structuredContent: payload,
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+    };
+  }
+
   async function handleToolCall(name: string, args: Record<string, unknown>) {
     const discovered = await discoverInstalledApps(options.launcherRoot, {
       blenderSupported: options.blenderSupported,
@@ -234,7 +258,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     if (name === "list_installed_apps") {
       const grants = await consent.list(options.hostId);
       const apps = discovered.apps.map((app) => {
-        const grant = grants.find((g) => g.appId === app.id || g.appId === "*");
+        const grant = grants.find(
+          (g) => g.appId === app.id || (g.appId === "*" && !isEditionEditor(app.id)),
+        );
         return {
           ...app,
           consentedScopes: grant ? grant.scopes : [],
@@ -307,6 +333,35 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
         };
       }
+      if (app.capabilities.readEdition) {
+        const edition = await readEditorEdition(options.launcherRoot, appId);
+        const expected = args.expectedEditionId;
+        if (typeof expected === "string" && expected !== edition.editionId) {
+          const stale = {
+            status: "stale_target",
+            appId,
+            expectedEditionId: expected,
+            currentEditionId: edition.editionId,
+            message: `The saved ${app.name} edition changed. Read the context again before acting on it.`,
+          };
+          return {
+            isError: true,
+            structuredContent: stale,
+            content: [{ type: "text", text: JSON.stringify(stale) }],
+          };
+        }
+        const structuredEdition = {
+          status: "ok",
+          appId,
+          edition,
+          capabilities: app.capabilities,
+          unavailable: ["selection", "named_actions", "undo"],
+        };
+        return {
+          structuredContent: structuredEdition,
+          content: [{ type: "text", text: JSON.stringify(structuredEdition, null, 2) }],
+        };
+      }
       const structured = { status: "ok", appId, app };
       return {
         structuredContent: structured,
@@ -316,21 +371,11 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
 
     if (name === "app_run_action") {
       const action = typeof args.action === "string" ? args.action : "";
+      if (!app.capabilities.liveControl) return unsupportedLiveControl(app, name);
       const scope: ConsentScope =
         action === "get_context" || action === "render_preview" ? "read" : "modify";
       const denied = await requireConsent(appId, scope);
       if (denied) return denied;
-      if (appId !== "blender") {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Live action bridge is currently implemented for blender, not ${appId}.`,
-            },
-          ],
-        };
-      }
       const result = await blender.action(
         action,
         typeof args.params === "object" && args.params !== null
@@ -348,19 +393,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     }
 
     if (name === "app_revert") {
+      if (!app.capabilities.liveControl) return unsupportedLiveControl(app, name);
       const denied = await requireConsent(appId, "modify");
       if (denied) return denied;
-      if (appId !== "blender") {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Revert bridge is currently implemented for blender, not ${appId}.`,
-            },
-          ],
-        };
-      }
       const result = await blender.action("revert_changes");
       return {
         structuredContent: result,
@@ -428,16 +463,32 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       const { apps } = await discoverInstalledApps(options.launcherRoot, {
         blenderSupported: options.blenderSupported,
       });
+      // Edition resources carry app data, so only apps this host was granted read access to appear.
+      const editions = [];
+      for (const app of apps) {
+        if (!app.capabilities.readEdition) continue;
+        if (!(await consent.check(options.hostId, app.id, "read", { exactApp: true }))) continue;
+        const edition = await readEditorEdition(options.launcherRoot, app.id);
+        editions.push({
+          uri: edition.resourceUri,
+          name: `${app.name} saved edition`,
+          description: "Read-only summary of the Kept edition: id, version and changed files.",
+          mimeType: "application/json",
+        });
+      }
       return {
         jsonrpc: "2.0",
         id,
         result: {
-          resources: apps.map((app) => ({
-            uri: app.resourceUri,
-            name: `${app.name} (${app.hostSupport.mode})`,
-            description: app.hostSupport.note,
-            mimeType: MCP_APP_MIME_TYPE,
-          })),
+          resources: [
+            ...apps.map((app) => ({
+              uri: app.resourceUri,
+              name: `${app.name} (${app.hostSupport.mode})`,
+              description: app.hostSupport.note,
+              mimeType: MCP_APP_MIME_TYPE,
+            })),
+            ...editions,
+          ],
         },
       };
     }
@@ -447,6 +498,49 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       const { apps } = await discoverInstalledApps(options.launcherRoot, {
         blenderSupported: options.blenderSupported,
       });
+      const target = parseEditionResourceUri(uri);
+      if (target) {
+        const editorApp = apps.find((item) => item.id === target.appId);
+        if (!editorApp?.capabilities.readEdition) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32002, message: `Unknown resource: ${uri}` },
+          };
+        }
+        if (!(await consent.check(options.hostId, target.appId, "read", { exactApp: true }))) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32003,
+              message: `Scoped consent required: host "${options.hostId}" has no "read" grant for app "${target.appId}".`,
+              data: { status: "needs_consent", appId: target.appId, requiredScope: "read" },
+            },
+          };
+        }
+        const edition = await readEditorEdition(options.launcherRoot, target.appId);
+        if (edition.editionId !== target.editionId) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32002,
+              message: `Stale resource: the saved ${editorApp.name} edition is now ${edition.editionId}.`,
+              data: { status: "stale_target", currentUri: edition.resourceUri },
+            },
+          };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            contents: [
+              { uri, mimeType: "application/json", text: JSON.stringify(edition, null, 2) },
+            ],
+          },
+        };
+      }
       const app = apps.find((item) => item.resourceUri === uri);
       if (!app) {
         return {
