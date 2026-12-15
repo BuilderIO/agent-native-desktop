@@ -43,6 +43,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
 import { GitDesktopSurface } from "./GitDesktopSurface";
+import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
@@ -417,7 +418,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : isGitDesktopApp(app) ? (
                   <GitDesktopSurface visible={show && !listing && active === app.id} />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface visible={show && !listing && active === app.id} />
+                  app.id === "dbeaver" ? (
+                    <DBeaverSurface visible={show && !listing && active === app.id} />
+                  ) : (
+                    <BlenderSurface visible={show && !listing && active === app.id} />
+                  )
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}

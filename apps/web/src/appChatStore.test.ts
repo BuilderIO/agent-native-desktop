@@ -229,20 +229,18 @@ it("reopening the chat sidebar keeps Assistant, cross-app threads, general threa
   });
 });
 
-it("uses scratch on a first launcher chat but reopens a remembered app thread without a project", async () => {
+it("can reopen a remembered app thread without a project but cannot start one", async () => {
   const appKey = "launcher-design";
   const navigate = vi.fn(async () => {});
-  const startWithoutProject = vi.fn(async () => {});
   const input = {
     appKey,
     router: { navigate } as never,
     projectRef: null,
     currentChat: null,
     handleNewThread: vi.fn() as never,
-    startWithoutProject,
   };
   await reopenAppChat(input);
-  expect(startWithoutProject).toHaveBeenCalledOnce();
+  expect(input.handleNewThread).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
 
   const threadRef = {
@@ -255,6 +253,5 @@ it("uses scratch on a first launcher chat but reopens a remembered app thread wi
   });
   rememberAppChatForRoute(appKey, { kind: "server", threadRef });
   await reopenAppChat(input);
-  expect(startWithoutProject).toHaveBeenCalledOnce();
   expect(navigate).toHaveBeenCalledWith({ to: "/$environmentId/$threadId", params: threadRef });
 });

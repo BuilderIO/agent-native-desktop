@@ -1,0 +1,424 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  DBEAVER_ASSISTANT,
+  DBEAVER_RELEASE,
+  createDBeaverApp,
+  type DBeaverRunner,
+} from "./DBeaverApp.ts";
+
+const cleanupDirs: string[] = [];
+const jarBytes = Buffer.from("reviewed jar");
+
+async function makeTempDir() {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "dbeaver-app-test-"));
+  cleanupDirs.push(dir);
+  return dir;
+}
+
+async function createFakeBundle(appPath: string, version = DBEAVER_RELEASE.version) {
+  const eclipse = NodePath.join(appPath, "Contents", "Eclipse");
+  await NodeFSP.mkdir(NodePath.join(appPath, "Contents", "MacOS"), { recursive: true });
+  await NodeFSP.mkdir(
+    NodePath.join(eclipse, "configuration", "org.eclipse.equinox.simpleconfigurator"),
+    {
+      recursive: true,
+    },
+  );
+  await NodeFSP.writeFile(NodePath.join(appPath, "Contents", "MacOS", "dbeaver"), "#!/bin/sh\n", {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(appPath, "Contents", "Info.plist"),
+    `<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>${DBEAVER_RELEASE.bundleId}</string>
+  <key>CFBundleShortVersionString</key><string>${version}</string>
+</dict></plist>`,
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(eclipse, "configuration", "config.ini"),
+    "osgi.bundles.defaultStartLevel=4\n",
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(
+      eclipse,
+      "configuration",
+      "org.eclipse.equinox.simpleconfigurator",
+      "bundles.info",
+    ),
+    "#version=1\ncom.google.gson,2.15.0,plugins/com.google.gson_2.15.0.jar,4,false\n",
+  );
+}
+
+function makeRunner(overrides: Partial<DBeaverRunner> = {}): DBeaverRunner {
+  return {
+    execFile: async (file, args) => {
+      if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+        return {
+          stdout: "",
+          stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+        };
+      }
+      return { stdout: "", stderr: "" };
+    },
+    spawn: () => ({ pid: process.pid }),
+    fetchImpl: async () => new Response("not mocked", { status: 500 }),
+    systemSearchPaths: [],
+    readAssistantJar: async () => jarBytes,
+    readyTimeoutMs: 20,
+    ...overrides,
+  };
+}
+
+async function startBridge(
+  handler: (path: string, body: Record<string, unknown>) => Record<string, unknown>,
+) {
+  const received: Array<{ path: string; auth: string | undefined; body: Record<string, unknown> }> =
+    [];
+  const server = NodeHttp.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      received.push({ path: req.url ?? "", auth: req.headers.authorization, body });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(handler(req.url ?? "", body)));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected TCP address");
+  return {
+    port: address.port,
+    received,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+async function writeDescriptor(
+  root: string,
+  port: number,
+  modVersion: string = DBEAVER_ASSISTANT.version,
+) {
+  const runtime = NodePath.join(root, "profile", "runtime");
+  await NodeFSP.mkdir(runtime, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(runtime, "bridge.json"),
+    JSON.stringify({ pid: process.pid, port, token: "t".repeat(40), modVersion }),
+  );
+}
+
+afterEach(async () => {
+  while (cleanupDirs.length > 0) {
+    await NodeFSP.rm(cleanupDirs.pop()!, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+describe("DBeaverApp", () => {
+  it("pins the reviewed assistant jar to a sha256", () => {
+    expect(DBEAVER_ASSISTANT.jarSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(DBEAVER_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("is unsupported off Apple silicon and never installs or launches", async () => {
+    const root = await makeTempDir();
+    const app = createDBeaverApp(root, false, makeRunner());
+    expect((await app.status()).supported).toBe(false);
+    await expect(app.install()).rejects.toThrow(/Apple silicon/);
+    await expect(app.launch()).rejects.toThrow(/Apple silicon/);
+    await expect(app.action("claim_pending_mentions")).rejects.toThrow(/Apple silicon/);
+  });
+
+  it("finds a verified system app and refuses one with the wrong signer", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const verified = createDBeaverApp(
+      NodePath.join(root, "a"),
+      true,
+      makeRunner({ systemSearchPaths: [systemApp] }),
+    );
+    const status = await verified.status();
+    expect(status).toMatchObject({
+      installed: true,
+      source: "system",
+      verified: true,
+      teamId: DBEAVER_RELEASE.teamId,
+    });
+
+    const forged = createDBeaverApp(
+      NodePath.join(root, "b"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        execFile: async (file, args) =>
+          file === "/usr/bin/codesign" && args[0] === "-dv"
+            ? {
+                stdout: "",
+                stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=EVIL000000\n`,
+              }
+            : { stdout: "", stderr: "" },
+      }),
+    );
+    expect(await forged.status()).toMatchObject({ installed: false, verified: false });
+    await expect(forged.launch()).rejects.toThrow(/Install DBeaver/);
+  });
+
+  it("launches plain DBeaver with an isolated workspace and no assistant by default", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const spawned: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        spawn: (file, args, env) => {
+          spawned.push({ file, args, env });
+          return { pid: 1 };
+        },
+      }),
+    );
+    expect((await app.status()).assistantEnabled).toBe(false);
+    await app.launch();
+    const [launch] = spawned;
+    expect(launch?.file).toBe(NodePath.join(systemApp, "Contents", "MacOS", "dbeaver"));
+    const workspace = NodePath.join(root, "data", "profile", "workspace");
+    expect(launch?.args).toEqual([
+      "-data",
+      workspace,
+      "-configuration",
+      NodePath.join(root, "data", "profile", "configuration"),
+      "-nosplash",
+    ]);
+    expect(launch?.env.AGENT_NATIVE_DBEAVER_TOKEN).toBeUndefined();
+    expect(launch?.env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE).toBeUndefined();
+    const bundles = await NodeFSP.readFile(
+      NodePath.join(
+        root,
+        "data",
+        "profile",
+        "configuration",
+        "org.eclipse.equinox.simpleconfigurator",
+        "bundles.info",
+      ),
+      "utf8",
+    );
+    expect(bundles).not.toContain(DBEAVER_ASSISTANT.id);
+    // The signed bundle is never written to.
+    await expect(
+      NodeFSP.stat(
+        NodePath.join(
+          systemApp,
+          "Contents",
+          "Eclipse",
+          "configuration",
+          "org.eclipse.equinox.simpleconfigurator",
+          "extra",
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("refuses to load an assistant jar that does not match the reviewed hash", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => Buffer.from("tampered"),
+      }),
+    );
+    await app.setAssistant(true);
+    await expect(app.launch()).rejects.toThrow(/reviewed version/);
+  });
+
+  it("opts in per launch: token and bridge file in the environment, assistant jar in the configuration", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
+    const realJar = await NodeFSP.readFile(
+      NodePath.join(import.meta.dirname, "../../../../agent-native/mods/dbeaver/assistant.jar"),
+    );
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => realJar,
+        spawn: (_file, _args, env) => {
+          spawned.push({ env });
+          return { pid: 1 };
+        },
+      }),
+    );
+    await app.setAssistant(true);
+    await app.launch();
+    const env = spawned[0]?.env;
+    expect(env?.AGENT_NATIVE_DBEAVER_TOKEN).toMatch(/^[a-f0-9]{64}$/);
+    expect(env?.AGENT_NATIVE_DBEAVER_BRIDGE_FILE).toBe(
+      NodePath.join(root, "data", "profile", "runtime", "bridge.json"),
+    );
+    const bundles = await NodeFSP.readFile(
+      NodePath.join(
+        root,
+        "data",
+        "profile",
+        "configuration",
+        "org.eclipse.equinox.simpleconfigurator",
+        "bundles.info",
+      ),
+      "utf8",
+    );
+    expect(bundles).toContain(`${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},file:`);
+    expect(bundles).toContain("com.google.gson");
+  });
+
+  it("launches a kept source edition with its own Java runtime", async () => {
+    const root = await makeTempDir();
+    const edition = NodePath.join(root, "edition", "DBeaver.app");
+    await createFakeBundle(edition);
+    const spawned: Array<{ args: readonly string[] }> = [];
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        edition: async () => ({
+          appPath: edition,
+          vm: "/tools/jdk/Contents/Home/lib/libjli.dylib",
+        }),
+        spawn: (_file, args) => {
+          spawned.push({ args });
+          return { pid: 1 };
+        },
+      }),
+    );
+    expect(await app.status()).toMatchObject({
+      source: "edition",
+      installed: true,
+      verified: false,
+    });
+    await app.launch();
+    expect(spawned[0]?.args.slice(0, 2)).toEqual([
+      "-vm",
+      "/tools/jdk/Contents/Home/lib/libjli.dylib",
+    ]);
+    await expect(app.launch({ preview: true })).rejects.toThrow(/preview/);
+  });
+
+  it("reads status and forwards only allow-listed actions through the verified bridge", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const bridge = await startBridge((path, body) =>
+      path === "/health"
+        ? {
+            ok: true,
+            modVersion: DBEAVER_ASSISTANT.version,
+            pendingMentionCount: 1,
+            assistants: [],
+          }
+        : { ok: true, echoed: body.action },
+    );
+    try {
+      const data = NodePath.join(root, "data");
+      await writeDescriptor(data, bridge.port);
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({
+          systemSearchPaths: [systemApp],
+          fetchImpl: fetch,
+        }),
+      );
+      await app.setAssistant(true);
+      expect(await app.status()).toMatchObject({
+        running: true,
+        bridge: { pendingMentionCount: 1 },
+      });
+      expect(await app.action("claim_pending_mentions")).toMatchObject({
+        echoed: "claim_pending_mentions",
+      });
+      expect(bridge.received.at(-1)?.auth).toBe(`Bearer ${"t".repeat(40)}`);
+      await expect(app.action("run_sql")).rejects.toThrow(/not available/);
+      await expect(app.action("execute")).rejects.toThrow(/not available/);
+      expect(bridge.received.some((entry) => entry.body.action === "run_sql")).toBe(false);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("ignores a bridge from another assistant version", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const bridge = await startBridge(() => ({ ok: true, modVersion: "0.0.1" }));
+    try {
+      const data = NodePath.join(root, "data");
+      await writeDescriptor(data, bridge.port, "0.0.1");
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({ systemSearchPaths: [systemApp], fetchImpl: fetch }),
+      );
+      await app.setAssistant(true);
+      expect((await app.status()).running).toBe(false);
+      expect(bridge.received).toHaveLength(0);
+      await expect(app.action("claim_pending_mentions")).rejects.toThrow(/not connected/);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("installs from a hash-checked download and refuses a mismatched one", async () => {
+    const root = await makeTempDir();
+    const calls: string[] = [];
+    const bad = createDBeaverApp(
+      NodePath.join(root, "bad"),
+      true,
+      makeRunner({
+        execFile: async (file, args) => {
+          calls.push(`${file} ${args[0]}`);
+          return { stdout: "", stderr: "" };
+        },
+        fetchImpl: async () => new Response("not the release", { status: 200 }),
+      }),
+    );
+    await expect(bad.install()).rejects.toThrow(/SHA-256 mismatch/);
+    expect(calls.some((call) => call.includes("hdiutil"))).toBe(false);
+    expect((await bad.status()).installed).toBe(false);
+  });
+
+  it("remove keeps the user's workspace", async () => {
+    const root = await makeTempDir();
+    const data = NodePath.join(root, "data");
+    await createFakeBundle(NodePath.join(data, "DBeaver.app"));
+    await NodeFSP.mkdir(NodePath.join(data, "profile", "workspace", "General"), {
+      recursive: true,
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(data, "profile", "workspace", "General", "script.sql"),
+      "select 1;",
+    );
+    const app = createDBeaverApp(data, true, makeRunner());
+    expect((await app.status()).installed).toBe(true);
+    await app.remove();
+    expect((await app.status()).installed).toBe(false);
+    expect(
+      await NodeFSP.readFile(
+        NodePath.join(data, "profile", "workspace", "General", "script.sql"),
+        "utf8",
+      ),
+    ).toBe("select 1;");
+  });
+});
