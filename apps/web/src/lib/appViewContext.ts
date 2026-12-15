@@ -67,7 +67,7 @@ function appViewNote(
     editor && createTarget
       ? "For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. " +
         (editor.id === "excalidraw"
-          ? "For flowcharts, add shapes, text and arrows directly to the visible board. Do not substitute a scene file or the clipboard. "
+          ? "For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. "
           : editor.id === "figcraft"
             ? "For screens in this open canvas, send a single flat list starting with a named frame for each screen followed by its editable layers (local x and y inside that frame). Use distinct frame positions. Without frames this opens a new document. "
             : editor.id === "photocraft" || editor.id.startsWith("photo-copy-")
