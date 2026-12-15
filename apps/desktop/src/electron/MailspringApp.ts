@@ -19,7 +19,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
  * The engine binary is upstream's own prebuilt `mailsync` for that tag's Mailspring-Sync
  * commit. It refuses to run from a path that does not contain "mailspring".
  */
-const MAILSPRING_RELEASE: MailspringRelease = {
+export const MAILSPRING_RELEASE: MailspringRelease = {
   version: "1.26.2",
   repo: "https://github.com/Foundry376/Mailspring.git",
   commit: "4de23b01338843c07615238d12de1931ff54680c",
@@ -28,7 +28,7 @@ const MAILSPRING_RELEASE: MailspringRelease = {
   syncRepo: "https://github.com/Foundry376/Mailspring-Sync",
   syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
-  basePatchSha256: "d5245a28086026c298ce9c3f9591fb3608108c8f73c3d22ef497c61812b8adf0",
+  basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
 } as const;
 
 export interface MailspringRelease {

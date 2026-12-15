@@ -8,6 +8,7 @@ import * as NodeUtil from "node:util";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   createMailspringApp,
+  MAILSPRING_RELEASE,
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
@@ -142,6 +143,32 @@ async function makeRunner(mods: string, overrides: Partial<MailspringRunner> = {
   };
   return { runner, calls, spawned };
 }
+
+const REVIEWED_PATCH = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/mailspring/001-standalone.patch",
+);
+
+describe("the reviewed Mailspring patch", () => {
+  it("matches the checksum the launcher pins", async () => {
+    expect(sha(await NodeFSP.readFile(REVIEWED_PATCH))).toBe(MAILSPRING_RELEASE.basePatchSha256);
+  });
+
+  it("keeps test emails, login items, link handlers and crash uploads off", async () => {
+    const added = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .join("\n");
+    expect(added).toContain("smtp_verification = 'login'");
+    expect(added).toContain("never register this app as a login item");
+    expect(added).toContain("} else if (process.platform !== 'darwin') {");
+    const removed = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("-") && !line.startsWith("---"))
+      .join("\n");
+    expect(removed).toContain("this._startCrashReporter();");
+  });
+});
 
 describe("MailspringApp", () => {
   it("builds from the pinned commit, applies the reviewed patch and verifies the engine", async () => {
