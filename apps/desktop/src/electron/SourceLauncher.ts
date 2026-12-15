@@ -459,36 +459,40 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
-  async function load(path?: string, options: T3OpenOptions = {}) {
+  async function load(
+    path?: string,
+    options: T3OpenOptions = {},
+    onClientFailure?: (error: unknown) => Promise<void>,
+  ) {
     if (closeRequested) return;
     view ??= createT3View(appearance);
     loaded = false;
+    // A download or server failure happens before the client runs. Switching editions cannot fix it.
+    const url = await host.open(path, options).catch(async (error: unknown) => {
+      await host.stop();
+      throw error;
+    });
+    if (closeRequested) return;
     try {
-      const url = await host.open(path, options);
-      if (closeRequested) return;
       await view.load(url);
       loaded = true;
     } catch (error) {
       await host.stop();
+      if (onClientFailure) return onClientFailure(error);
       throw error;
     }
   }
   async function production(options: T3OpenOptions = {}) {
     const path = await editions.current();
     previewing = false;
-    try {
-      await load(path, options);
-    } catch (error) {
-      // A profile lock is independent of the saved client. Never roll it back.
-      if (error instanceof Error && "code" in error && error.code === "already-running")
-        throw error;
+    await load(path, options, async (error) => {
       if (!path || closeRequested || disposed) throw error;
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
       await refreshStandalone();
       await load(previous, { deferMacAgents: options.deferMacAgents === true });
       updateError = "Could not open the saved edition.";
-    }
+    });
   }
   async function details() {
     if (updating) return { updating, updatePending: true, previewing, hostCapabilities };

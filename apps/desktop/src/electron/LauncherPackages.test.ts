@@ -70,9 +70,21 @@ it("reclaims interrupted downloads before retry while leaving live transfers and
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce(new Response(data));
   try {
-    await expect(packages.ensure(app.id, "daily")).rejects.toThrow("offline");
+    const open = () => packages.ensure(app.id, "daily");
+    await Promise.all([
+      expect(open()).rejects.toThrow("offline"),
+      expect(open()).rejects.toThrow("offline"),
+      expect(
+        packages.ensure(app.id, "daily", {
+          signal: AbortSignal.abort(),
+          expectedVersion: null,
+          onProgress: () => {},
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" }),
+    ]);
+    expect(download).toHaveBeenCalledTimes(1);
     expect((await NodeFSP.readdir(directory)).sort()).toEqual([...keep].sort());
-    const { url } = await packages.ensure(app.id, "daily");
+    const { url } = await open();
     expect(await (await packages.serve(new Request(url))).text()).toBe("ready");
     expect(download).toHaveBeenCalledTimes(2);
     for (const file of keep) {
@@ -397,6 +409,38 @@ it("rejects unsafe archives and rechecks the digest of cached bytes before mount
     download.mockRejectedValueOnce(new Error("offline"));
     await expect(packages.ensure(app.id, "manual")).rejects.toThrow("offline");
     expect((await packages.serve(new Request(url))).status).toBe(404);
+  } finally {
+    packages.close();
+  }
+});
+
+it("checks a rejected cache once per release and still repairs a mismatched version offline", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "verified" });
+  const app = { id: "editor", web: pin(data, "1") };
+  const directory = NodePath.join(cache.path, app.id);
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, app.web.sha256 + ".zip"), data);
+  await NodeFSP.writeFile(
+    NodePath.join(directory, "installed.json"),
+    JSON.stringify({ ...app.web, checkedAt: 0 }),
+  );
+  const checked: string[] = [];
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    verifyArchive({ version }) {
+      checked.push(version);
+      if (version === "1") throw new Error("incompatible");
+    },
+  });
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  try {
+    await expect(packages.ensure(app.id, "manual")).rejects.toThrow("offline");
+    expect(checked).toEqual(["1"]);
+    app.web = pin(data, "2");
+    const result = await packages.ensure(app.id, "manual");
+    expect(result.version).toBe("2");
+    expect(checked).toEqual(["1", "1", "2"]);
+    expect(download).toHaveBeenCalledTimes(1);
   } finally {
     packages.close();
   }

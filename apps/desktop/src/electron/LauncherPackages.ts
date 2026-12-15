@@ -99,6 +99,7 @@ type InstalledMetadata = {
 type Frequency = "manual" | "daily" | "weekly" | "now";
 const day = 86_400_000;
 const intervals = { manual: Infinity, daily: day, weekly: 7 * day, now: 0 };
+const archiveBufferSize = 512 * 1024;
 const maxDownload = 256 * 1024 * 1024;
 const digest = /^[a-f0-9]{64}$/;
 
@@ -212,7 +213,10 @@ async function mount(
 ) {
   const hash = NodeCrypto.createHash("sha256");
   if ((await NodeFSP.stat(file)).size > maxDownload) throw new Error("Package too large");
-  await NodeStreamPromises.pipeline(NodeFS.createReadStream(file), hash);
+  await NodeStreamPromises.pipeline(
+    NodeFS.createReadStream(file, { highWaterMark: archiveBufferSize }),
+    hash,
+  );
   if (hash.digest("hex") !== sha256) throw new Error("Package SHA-256 mismatch");
 
   const zip = await Yauzl.openPromise(file, { strictFileNames: true, autoClose: false });
@@ -353,13 +357,14 @@ async function cached(
       };
     }
   }
-  const pinned = release
-    ? await fromDisk(directory, release.sha256, {
-        id,
-        version: release.version,
-        verifyArchive,
-      })
-    : undefined;
+  const pinned =
+    release && (metadata?.sha256 !== release.sha256 || metadata.version !== release.version)
+      ? await fromDisk(directory, release.sha256, {
+          id,
+          version: release.version,
+          verifyArchive,
+        })
+      : undefined;
   if (pinned && release) {
     const previous = validPrevious(release, metadata?.previous);
     const repaired: InstalledMetadata = {
@@ -454,7 +459,11 @@ async function download(
           yield chunk;
         }
       },
-      NodeFS.createWriteStream(temp, { flags: "wx", mode: 0o600 }),
+      NodeFS.createWriteStream(temp, {
+        flags: "wx",
+        mode: 0o600,
+        highWaterMark: archiveBufferSize,
+      }),
       { signal },
     );
     const archive = await mount(temp, release.sha256, {
@@ -524,7 +533,8 @@ export function createLauncherPackages(
     { editionId: string; generation: number; archive: Mounted; theme: boolean }
   >();
   let generation = 0;
-  const pending = new Map<string, Promise<unknown>>();
+  type Open = { frequency: Frequency; release: Release };
+  const pending = new Map<string, { task: Promise<unknown>; open: Open | undefined }>();
   const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
   const scheme = new URL(origin).protocol;
   const policy = [
@@ -544,18 +554,25 @@ export function createLauncherPackages(
     "sandbox allow-scripts allow-same-origin allow-downloads",
   ].join("; ");
 
-  async function enqueue<T>(id: string, work: () => Promise<T>) {
-    const task = (pending.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
-    pending.set(id, task);
+  async function enqueue<T>(id: string, work: () => Promise<T>, open?: Open) {
+    const previous = pending.get(id);
+    // Only adjacent ordinary opens share failures. A later Retry or a cancellable request runs independently.
+    const ready =
+      open && previous?.open?.frequency === open.frequency && previous.open.release === open.release
+        ? previous.task
+        : previous?.task.catch(() => {});
+    const task = (ready ?? Promise.resolve()).then(work);
+    pending.set(id, { task, open });
     try {
       return await task;
     } finally {
-      if (pending.get(id) === task) pending.delete(id);
+      if (pending.get(id)?.task === task) pending.delete(id);
     }
   }
 
   async function serialize<T>(
     id: string,
+    frequency: Frequency | undefined,
     work: (directory: string, release: Release) => Promise<T>,
   ) {
     const release = catalog.find((app) => app.id === id)?.web;
@@ -568,7 +585,8 @@ export function createLauncherPackages(
       throw new Error("Unknown launcher package");
     const directory = NodePath.join(base, id);
     try {
-      return await withLocalModWork(() => enqueue(id, () => work(directory, release)));
+      const open = frequency && { frequency, release };
+      return await withLocalModWork(() => enqueue(id, () => work(directory, release), open));
     } catch (error) {
       if (!(error instanceof Error) || !("path" in error) || !("code" in error)) throw error;
       switch (error.code) {
@@ -679,7 +697,7 @@ export function createLauncherPackages(
       });
     },
     ensure(id: string, frequency: Frequency, request?: LauncherRequest) {
-      return serialize(id, async (directory, release) => {
+      return serialize(id, request ? undefined : frequency, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
         request?.signal.throwIfAborted();
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
@@ -808,7 +826,7 @@ export function createLauncherPackages(
     },
 
     rollback(id: string) {
-      return serialize(id, async (directory, release) => {
+      return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
         await job?.done;
@@ -924,7 +942,7 @@ export function createLauncherPackages(
     },
 
     remove(id: string) {
-      return serialize(id, async (directory) => {
+      return serialize(id, undefined, async (directory) => {
         const job = staging.get(id);
         job?.controller.abort();
         await job?.done;

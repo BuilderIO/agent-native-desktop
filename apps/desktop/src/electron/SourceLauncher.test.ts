@@ -422,6 +422,19 @@ it("restores the working version if an upgrade builds but the guest cannot load"
   expect(desktop.load).toHaveBeenLastCalledWith("previous");
   expect(await app.handle({ action: "status" })).toHaveProperty("updateError", expect.any(String));
 });
+it("keeps a replayed edition and makes one attempt when the runtime download fails", async () => {
+  await using app = await fixture();
+  desktop.current.mockResolvedValueOnce("replayed").mockResolvedValueOnce("replayed");
+  desktop.open.mockRejectedValueOnce(new Error("T3 download failed (503)."));
+  await expect(app.handle({ action: "open" })).rejects.toThrow("503");
+  expect(desktop.open).toHaveBeenCalledOnce();
+  expect(desktop.load).not.toHaveBeenCalled();
+  expect(desktop.rollback).not.toHaveBeenCalled();
+  await app.handle({ action: "open" });
+  expect(desktop.open).toHaveBeenLastCalledWith("replayed", expect.anything());
+  expect(desktop.load).toHaveBeenCalledOnce();
+});
+
 it("leaves a kept edition in place when the profile is locked and forwards explicit retry", async () => {
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("saved").mockResolvedValueOnce("saved");
