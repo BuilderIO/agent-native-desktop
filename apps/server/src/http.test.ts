@@ -25,14 +25,20 @@ import {
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  DESKTOP_UPDATE_IDLE_PATH,
+  ORCHESTRATION_PROTOCOL_HEADER,
+} from "@t3tools/contracts";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
+import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
+import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -1017,4 +1023,67 @@ describe("downloadContentDisposition", () => {
       `attachment; filename="bad_name.pdf"; filename*=UTF-8''bad%EF%BF%BDname.pdf`,
     );
   });
+});
+
+describe("desktop update idle route", () => {
+  it.effect("grants, confirms and releases one pause", () =>
+    Effect.gen(function* () {
+      const cancelled: string[] = [];
+      let held: string | null = "lease";
+      const { handler } = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            ServerHttp.layerDesktopUpdateIdleRoute.pipe(
+              Layer.provideMerge(
+                Layer.mock(DesktopUpdateSafety.DesktopUpdateSafety, {
+                  prepare: Effect.succeed("lease"),
+                  confirm: (token) => Effect.succeed(token === held),
+                  cancel: (token) => Effect.sync(() => void cancelled.push(token)),
+                }),
+              ),
+              Layer.provideMerge(
+                Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+                  authenticateHttpRequest: () =>
+                    Effect.succeed({ scopes: [AuthOrchestrationOperateScope] } as never),
+                }),
+              ),
+              Layer.provideMerge(
+                Layer.effect(
+                  ServerConfig.ServerConfig,
+                  Effect.map(ServerConfig.ServerConfig, (config) => ({
+                    ...config,
+                    mode: "desktop" as const,
+                  })),
+                ).pipe(
+                  Layer.provide(
+                    ServerConfig.layerTest(process.cwd(), { prefix: "http-update-idle-test-" }),
+                  ),
+                ),
+              ),
+              Layer.provide(NodeServices.layer),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        ({ dispose }) => Effect.promise(() => dispose()),
+      );
+      const send = (method: string) =>
+        Effect.promise(async () => {
+          const response = await handler(
+            new Request(`http://127.0.0.1:3773${DESKTOP_UPDATE_IDLE_PATH}`, {
+              method,
+              headers: { "x-t3-update-token": "lease" },
+            }),
+          );
+          return response.status === 200 ? await response.json() : response.status;
+        });
+
+      expect(yield* send("POST")).toEqual({ token: "lease" });
+      expect(yield* send("PUT")).toEqual({ token: "lease" });
+      held = null;
+      expect(yield* send("PUT")).toEqual({ token: null });
+      expect(yield* send("DELETE")).toBe(204);
+      expect(cancelled).toEqual(["lease"]);
+    }),
+  );
 });

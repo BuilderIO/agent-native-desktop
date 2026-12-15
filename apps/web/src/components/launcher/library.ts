@@ -4,6 +4,7 @@ import { exploringWithoutAI } from "../../lib/appLauncher";
 import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
 import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
+import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -11,7 +12,6 @@ import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
-import { gitDesktopPreview } from "./gitDesktopClient";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -137,7 +137,7 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
-// Unofficial GitHub Desktop fork, built from pinned open source. Listed only in preview builds.
+// Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
   name: "Agent Native Git",
@@ -204,7 +204,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
-  ...(gitDesktopPreview ? [gitDesktopApp] : []),
+  gitDesktopApp,
   appflowyApp,
   mailspringApp,
   dbeaverApp,
@@ -593,12 +593,17 @@ export async function openLocalApp(app: LocalApp) {
         : "";
       if (requestedFrom !== selection) return patch({ busy: null });
       patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
-    } catch {
+    } catch (error) {
+      trackDesktopEvent("desktop.app.open_failed", {
+        appId: app.id,
+        appKind: "local",
+        errorCategory: classifyErrorCategory(error),
+      });
       patch({ busy: null, error: m(msg("Could not open this app. Try again.")) });
       return;
     }
   }
-  recordLaunch(app.id);
+  recordLaunch(app.id, "local");
   setEditor(app.id);
 }
 
@@ -607,6 +612,7 @@ export function updateLocalApp(app: LocalApp, url: string) {
 }
 
 export function forgetLocalApp(app: LocalApp) {
+  trackDesktopEvent("desktop.app.removed", { appId: app.id, appKind: "local" });
   const wasEditing = session.active === app.id && session.sideChat;
   closeEditor(app.id);
   const library = session.library;
@@ -620,8 +626,24 @@ export function forgetLocalApp(app: LocalApp) {
   return wasEditing;
 }
 
-export function recordLaunch(id: string) {
+function appKindFor(id: string): string {
+  if (id === t3App.id) return "t3";
+  if (isAppTab(id)) return "app_tab";
+  const catalogApp = artcraftCatalog.find((entry) => entry.id === id);
+  if (!catalogApp) return "local";
+  if (isNativeApp(catalogApp)) return "native";
+  if (canOpenSourceEdition(catalogApp)) return "source";
+  if (catalogApp.web) return "web";
+  return "other";
+}
+
+export function recordLaunch(id: string, sourceKind = "launcher") {
   markStoreStep("app-opened");
+  trackDesktopEvent("desktop.app.opened", {
+    appId: id,
+    appKind: appKindFor(id),
+    source: sourceKind,
+  });
   const library = session.library;
   patch({
     library: { ...library, recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16) },
@@ -629,12 +651,16 @@ export function recordLaunch(id: string) {
 }
 export function togglePin(id: string) {
   const library = session.library;
+  const pinned = !library.pins.includes(id);
+  trackDesktopEvent("desktop.app.pinned", {
+    appId: id,
+    appKind: appKindFor(id),
+    pinned,
+  });
   patch({
     library: {
       ...library,
-      pins: library.pins.includes(id)
-        ? library.pins.filter((v) => v !== id)
-        : [id, ...library.pins],
+      pins: pinned ? [id, ...library.pins] : library.pins.filter((v) => v !== id),
     },
   });
 }
@@ -651,6 +677,12 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
+  trackDesktopEvent("desktop.mod.toggled", {
+    appId: id,
+    modId: mod,
+    modKind: "app_mod",
+    action: enabled ? "enable" : "disable",
+  });
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }
 function rememberInstall(app: ArtcraftApp, result: Edition) {
@@ -796,6 +828,15 @@ export async function acquire(
   }
   if (action === "check" && (isAppTab(app.id) || packageTab(session.tabs, app.id))) return;
   const requestedFrom = selection;
+  const startedAt = Date.now();
+  const kind = appKindFor(app.id);
+  if (action === "get") {
+    trackDesktopEvent("desktop.app.install_started", {
+      appId: app.id,
+      appKind: kind,
+      ...(modId ? { modId } : {}),
+    });
+  }
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
@@ -819,9 +860,7 @@ export async function acquire(
     const nativeAppFlowy =
       app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
-      app.id === mailspringApp.id
-        ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
-        : null;
+      app.id === mailspringApp.id ? await source({ action: "mailspringStatus" }) : null;
     const nativeDBeaver =
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
@@ -830,6 +869,7 @@ export async function acquire(
     if (action === "get" && app.id === posthogApp.id) {
       const installed = await source({ action: "editorInstall", id: app.id });
       if (installed.setupIssue === "cancelled") {
+        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         patch({ busy: null });
         return;
       }
@@ -838,6 +878,7 @@ export async function acquire(
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
+        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         patch({ busy: null });
         return;
       }
@@ -887,6 +928,15 @@ export async function acquire(
     // Hold only presentation. The user's choice never waits for a mod build.
     if (beforeOpen && requestedFrom === selection) await beforeOpen();
     rememberInstall(app, result);
+    if (action === "get") {
+      trackDesktopEvent("desktop.app.installed", {
+        appId: app.id,
+        appKind: kind,
+        ...(result.version ? { version: result.version } : {}),
+        ...(modId ? { modId } : {}),
+        durationMs: Math.max(0, Date.now() - startedAt),
+      });
+    }
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
       await source({ action: "close", id: app.id });
@@ -898,10 +948,23 @@ export async function acquire(
       openTab(app, result);
     }
   } catch (error) {
+    trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {
+      appId: app.id,
+      appKind: kind,
+      action,
+      ...(modId ? { modId } : {}),
+      durationMs: Math.max(0, Date.now() - startedAt),
+      errorCategory: classifyErrorCategory(error),
+    });
     if (requestedFrom !== selection) return patch({ busy: null });
+    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
       busy: null,
-      error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
+      error:
+        app.id === t3App.id &&
+        /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
+          ? m(msg("Could not download {name}"), { name: app.name })
+          : reason,
       retry: () => void acquire(app, action, modId, true),
     });
   }

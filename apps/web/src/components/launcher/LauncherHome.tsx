@@ -490,7 +490,13 @@ function Detail({
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
-        agents={app.id === posthogApp.id ? <AppDetailAgents name={app.name} /> : undefined}
+        agents={
+          app.id === posthogApp.id ? (
+            <AppDetailAgents name={app.name} />
+          ) : isGitDesktopApp(app) ? (
+            <AppDetailAgents name={app.name} diff />
+          ) : undefined
+        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -534,7 +540,7 @@ function Detail({
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
                             })
-                          : app.id === posthogApp.id
+                          : app.id === posthogApp.id || (!app.url && canOpenSourceEdition(app))
                             ? gt("Built on this device")
                             : app.url
                               ? editionLabel
@@ -832,10 +838,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const selected = groups.find(({ id }) => id === collection);
   const featuredIds =
     !inStore || (!workspace.length && tab === "discover")
-      ? ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"]
+      ? ["excalidraw", "t3", "agent-native-git", "photocraft", "hyperframes", "figcraft"]
       : tab === "apps"
-        ? ["calendar-2", "excalidraw", "content-2", "t3"]
-        : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
+        ? ["calendar-2", "excalidraw", "agent-native-git", "content-2", "t3"]
+        : [
+            "mail-2",
+            "t3",
+            "agent-native-git",
+            "excalidraw",
+            "content-2",
+            "photocraft",
+            "hyperframes",
+            "figcraft",
+          ];
   const picks = featuredIds.flatMap((id) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??
@@ -858,6 +873,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     "content-2": gt("Write notes and build a team wiki."),
     excalidraw: gt("Sketch a diagram and share it with your team."),
     t3: gt("Run coding agents side by side in one workspace."),
+    "agent-native-git": gt("Ask an agent about any diff line, then review only what changed."),
     photocraft: gt("Retouch photos and edit layered PSD files."),
     hyperframes: gt("Preview motion graphics built with HTML."),
     figcraft: gt("Design screens with reusable components."),
@@ -962,7 +978,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   </Button>
                 ) : null}
                 {hasSource && inStore && (tab === "discover" || tab === "apps") ? (
-                  <GitHubImport />
+                  <GitHubImport showInstaller={setDetail} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
                   <div className="w-52 max-w-full">

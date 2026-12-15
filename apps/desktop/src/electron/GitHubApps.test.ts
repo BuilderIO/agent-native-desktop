@@ -68,6 +68,7 @@ const png = (size = 40) =>
   Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.alloc(size),
+    Buffer.from("0000000049454e44ae426082", "hex"),
   ]);
 
 it("parses only GitHub repositories", () => {
@@ -289,8 +290,7 @@ it("stages an update without advancing the kept revision and keeps edits and rol
   const { hub, local } = setup(root.path);
   const { id, workspace } = await hub.importRepo("acme/tool");
   expect(await hub.checkUpdates()).toEqual([]);
-  expect(await hub.keepUpdate(id)).toBe(false);
-  expect(await hub.cancelUpdate(id)).toBe(false);
+  await hub.discard(id);
 
   await local.save(id, await local.preview(id));
   await NodeFSP.writeFile(join(workspace, "public/index.html"), "one edited");
@@ -325,35 +325,107 @@ it("stages an update without advancing the kept revision and keeps edits and rol
   expect((await hub.prepareUpdate(id)).prompt).toBe(update.prompt);
   expect(await hub.checkUpdates()).toEqual([]);
 
-  expect(await hub.cancelUpdate(id)).toBe(true);
-  expect(await hub.metadata(id)).toEqual({
+  // A preview of the old draft does not mean the update was built.
+  await expect(hub.save(id, await local.preview(id))).rejects.toThrow("Build");
+  await hub.discard(id);
+  expect(await setup(root.path).hub.metadata(id)).toEqual({
     repo: "acme/tool",
     revision: repo.first,
     isPrivate: false,
+    update: second,
   });
   expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("a");
   await expect(NodeFSP.lstat(join(workspace, "source-previous"))).rejects.toThrow();
   await expect(NodeFSP.lstat(join(workspace, "update.diff"))).rejects.toThrow();
-  expect(await NodeFSP.readFile(join(workspace, "public/index.html"), "utf8")).toBe(
-    "draft in progress",
-  );
+  expect(await NodeFSP.readFile(join(workspace, "public/index.html"), "utf8")).toBe("one edited");
   expect(await hub.checkUpdates()).toEqual([
     { id, repo: "acme/tool", revision: repo.first, update: third },
   ]);
 
-  await hub.prepareUpdate(id);
-  expect(await hub.keepUpdate(id)).toBe(true);
-  expect(await hub.metadata(id)).toEqual({ repo: "acme/tool", revision: third, isPrivate: false });
+  const offline = setup(root.path, { remote: () => join(root.path, "missing.git") }).hub;
+  await expect(offline.prepareUpdate(id)).rejects.toThrow();
+  expect(await hub.metadata(id)).toEqual({
+    repo: "acme/tool",
+    revision: repo.first,
+    isPrivate: false,
+    retryUpdate: true,
+  });
+  expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("a");
+  await expect(NodeFSP.lstat(join(workspace, "update.diff"))).rejects.toThrow();
+  await hub.checkUpdates();
+  expect(await offline.checkUpdates()).toEqual([]);
+  expect(await setup(root.path).hub.metadata(id)).toMatchObject({ retryUpdate: true });
+  // A fresh user action follows the restored branch, never the failed advertisement.
+  const restored = await repo.commit({ "lib.txt": "restored", "feature.txt": "new feature" });
+  expect((await hub.prepareUpdate(id)).prompt).toContain(restored);
+  expect(await hub.metadata(id)).toMatchObject({ revision: repo.first, pending: restored });
+  const index = join(workspace, "public/index.html");
+  const source = join(workspace, "source/lib.txt");
+  await expect(hub.save(id, await local.preview(id))).rejects.toThrow("Build");
+  await NodeFSP.writeFile(index, "preview");
+  await local.preview(id);
+  await hub.discard(id);
+  const reopened = setup(root.path);
+  expect(await reopened.hub.metadata(id)).toEqual({
+    repo: "acme/tool",
+    revision: repo.first,
+    isPrivate: false,
+    update: restored,
+  });
+  expect(await NodeFSP.readFile(source, "utf8")).toBe("a");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("one edited");
+  expect((await reopened.hub.prepareUpdate(id)).prompt).toContain(restored);
+  await NodeFSP.writeFile(index, "rebuilt");
+  await NodeFSP.copyFile(
+    join(workspace, "source/feature.txt"),
+    join(workspace, "public/feature.txt"),
+  );
+  const preview = await local.preview(id);
+  // Interrupt the caller immediately after the real edition write. The new revision
+  // must already be committed, even without cleanup or any follow-up IPC.
+  const interrupted = createGitHubApps(reopened.projects, {
+    ...local,
+    save: async (...args) => {
+      await local.save(...args);
+      throw new Error("Interrupted");
+    },
+  });
+  await expect(interrupted.save(id, preview)).rejects.toThrow("Interrupted");
   await expect(NodeFSP.lstat(join(workspace, "source-previous"))).rejects.toThrow();
-  expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("c");
+  await expect(NodeFSP.lstat(join(workspace, "update.diff"))).rejects.toThrow();
+  await setup(root.path).hub.discard(id);
+  const saved = await local.open(id);
+  const feature = new Request(new URL("feature.txt", saved));
+  expect(await (await local.serve(new Request(saved))).text()).toBe("rebuilt");
+  expect(await (await local.serve(feature)).text()).toBe("new feature");
+  expect(await NodeFSP.readFile(join(workspace, "source/feature.txt"), "utf8")).toBe("new feature");
+  expect(await hub.metadata(id)).toEqual({
+    repo: "acme/tool",
+    revision: restored,
+    isPrivate: false,
+  });
+  expect(await NodeFSP.readFile(source, "utf8")).toBe("restored");
   expect(await hub.checkUpdates()).toEqual([]);
   await expect(hub.prepareUpdate(id)).rejects.toThrow("up to date");
 
   expect(await local.list()).toMatchObject([{ id, canRollback: true }]);
-  await local.discard(id);
-  expect(await NodeFSP.readFile(join(workspace, "public/index.html"), "utf8")).toBe("one edited");
-  await local.rollback(id);
-  expect(await NodeFSP.readFile(join(workspace, "public/index.html"), "utf8")).toBe("one");
+  await NodeFSP.writeFile(index, "dirty");
+  await expect(offline.rollback(id)).rejects.toThrow("Discard");
+  expect(await NodeFSP.readFile(source, "utf8")).toBe("restored");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("dirty");
+  await offline.discard(id);
+  await offline.rollback(id);
+  const cold = setup(root.path);
+  expect(await (await cold.local.serve(new Request(saved))).text()).toBe("one edited");
+  expect((await cold.local.serve(feature)).status).toBe(404);
+  await expect(NodeFSP.lstat(join(workspace, "source/feature.txt"))).rejects.toThrow();
+  expect(await NodeFSP.readFile(source, "utf8")).toBe("a");
+  expect(await cold.hub.metadata(id)).toMatchObject({ revision: repo.first, update: restored });
+  expect((await cold.hub.prepareUpdate(id)).prompt).toContain(restored);
+  expect(await NodeFSP.readFile(source, "utf8")).toBe("restored");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("one edited");
+  await cold.hub.discard(id);
+  await expect(NodeFSP.lstat(join(workspace, "source-previous"))).rejects.toThrow();
 });
 
 it("restores source when canceling even if the agent changed it", async () => {
@@ -365,7 +437,7 @@ it("restores source when canceling even if the agent changed it", async () => {
   await hub.prepareUpdate(id);
   await NodeFSP.writeFile(join(workspace, "source/lib.txt"), "tampered");
   await NodeFSP.writeFile(join(workspace, "source-previous/lib.txt"), "tampered");
-  expect(await hub.cancelUpdate(id)).toBe(true);
+  await hub.discard(id);
   expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("a");
 });
 
@@ -375,7 +447,7 @@ it("asks the agent to install the real repo build with approval and never a look
   const { hub } = setup(root.path);
   const { prompt } = await hub.importRepo("acme/tool");
   expect(prompt).toContain("real code");
-  expect(prompt).toContain("approval-required runtime");
+  expect(prompt).toContain("approved it in this conversation");
   expect(prompt).toContain("Run nothing from the repository");
   expect(prompt).toContain("Never rewrite, approximate or recreate");
   expect(prompt).toContain("do not make a lookalike");
@@ -383,7 +455,7 @@ it("asks the agent to install the real repo build with approval and never a look
   expect(prompt).not.toContain("Rebuild the behavior yourself");
   await repo.commit({ "package.json": '{"n":1}' });
   const update = await hub.checkUpdates().then(([item]) => hub.prepareUpdate(item!.id));
-  for (const phrase of ["approval-required runtime", "do not make a lookalike", "lookalike"])
+  for (const phrase of ["approved it in this conversation", "do not make a lookalike", "lookalike"])
     expect(update.prompt).toContain(phrase);
 });
 

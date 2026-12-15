@@ -444,6 +444,65 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
     }),
   );
 
+  it.effect("keeps regular Mail usable after interrupted or failed agent setup and save", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const current = () => Effect.map(apps.status("mail-2"), (s) => s.apps["mail-2"]?.mode);
+        fixture.install.gate = yield* Deferred.make<void>();
+        const preparing = yield* apps
+          .prepare("mail-2", undefined, "background")
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(fixture.install.started);
+        expect(yield* current()).toBe("prod");
+        yield* Fiber.interrupt(preparing);
+        expect(yield* current()).toBe("prod");
+        yield* Deferred.succeed(fixture.install.gate, undefined);
+        fixture.local.fail = "build";
+        yield* apps.prepare("mail-2", undefined, "background").pipe(Effect.flip);
+        expect(yield* current()).toBe("prod");
+        expect(fixture.starts).toHaveLength(0);
+        fixture.local.fail = "";
+        yield* apps.prepare("mail-2", undefined, "background");
+        fixture.local.dirty = true;
+        fixture.local.fail = "commit";
+        yield* apps.publish("mail-2", "Show two inboxes").pipe(Effect.flip);
+        expect(yield* current()).toBe("prod");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("keeps regular Mail selected during agent edits until an explicit preview", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const prepared = yield* apps.prepare("mail-2", undefined, "background");
+        expect(prepared.record).toMatchObject({
+          mode: "prod",
+          localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+        });
+        fixture.local.dirty = true;
+        const saved = yield* apps.publish("mail-2", "Show two inboxes");
+        expect(saved.mode).toBe("prod");
+        expect((yield* apps.select("mail-2", "custom")).mode).toBe("custom");
+        expect((yield* apps.prepare("mail-2", undefined, "background")).record.mode).toBe("custom");
+        yield* apps.select("mail-2", "prod");
+        fixture.local.dirty = true;
+        const lateSave = yield* apps.publish("mail-2", "Finish the change after switching back");
+        expect(lateSave.mode).toBe("prod");
+        const isolated = yield* apps.prepare("mail-2", "local-server", "background");
+        expect(isolated.record).toMatchObject({ mode: "prod", previewMode: "local-server" });
+        const regular = yield* apps.prepare("mail-2", undefined, "background");
+        expect(regular.record.mode).toBe("prod");
+        expect(regular.record.previewMode).toBeUndefined();
+        expect(fixture.starts.at(-1)?.mode).toBe("labs");
+        expect((yield* apps.prepare("mail-2")).record.mode).toBe("custom");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect(
     "prepares once, commits locally without pushing, stops to prod, and cleans up preview registry",
     () =>

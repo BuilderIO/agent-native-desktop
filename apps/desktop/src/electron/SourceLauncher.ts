@@ -62,10 +62,12 @@ import {
   createPreviewTeamService,
   TeamModError,
   type TeamListing,
+  type TeamEntry,
   type TeamModService,
 } from "./TeamModClient.ts";
 import {
   extractPatchFiles,
+  sourceModKey,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -157,6 +159,11 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
       m(
         msg(
           "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
+        ),
+      ),
+      m(
+        msg(
+          "If Node.js 22 or 24 is not installed, it also downloads a checked copy of Node.js 22 (about 50 MB).",
         ),
       ),
       m(msg("It does not sign in to GitHub or share any credentials.")),
@@ -505,7 +512,7 @@ export function createSourceLauncher(
     root: NodePath.join(gitRoot, "source"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
-    unavailable: gitDesktopUnavailable(t3Supported, defaultGitDesktopRunner.enabled),
+    unavailable: gitDesktopUnavailable(t3Supported),
   }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
@@ -566,14 +573,38 @@ export function createSourceLauncher(
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
+  const warned = new Set<string>();
+  function reportFallback(name: string) {
+    if (warned.has(name)) return;
+    warned.add(name);
+    void Promise.all([import("electron"), import("../i18n/messages.ts")])
+      .then(([{ dialog }, { m }]) =>
+        dialog?.showMessageBox({
+          type: "warning",
+          message: m(msg("Could not load the selected build of {name}."), { name }),
+          detail: m(
+            msg(
+              "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+            ),
+          ),
+        }),
+      )
+      .catch(() => {
+        // The shell can close before the native warning is presented.
+      })
+      .finally(() => warned.delete(name));
+  }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    onFallback: reportFallback,
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
+    onFallback: () => reportFallback("HyperFrames"),
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
+    onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
   const tabs = new Map([
@@ -594,15 +625,32 @@ export function createSourceLauncher(
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   const syncStandalone = async () => {
     if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
-    await writeT3StandaloneConfig(standaloneRoot, { clientDir: await editions.current() });
+    const clientDir = await editions.current();
+    await buildT3Standalone({
+      appPath: standaloneAppPath(),
+      root: standaloneRoot,
+      electronApp: hostElectronApp(),
+      runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
+      editionsRoot: NodePath.join(root, "t3-source"),
+      native: { clientDir },
+    });
+    await writeT3StandaloneConfig(standaloneRoot, { clientDir });
   };
   const refreshStandalone = async () => {
-    if (!standaloneRoot || !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json")))
+    if (
+      !t3Supported ||
+      !standaloneRoot ||
+      !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json"))
+    )
       return;
-    await syncStandalone().catch(() => {
-      updateError = "Could not sync your Mac app. Open it again from Agent Native.";
+    try {
+      if (!(await isT3Standalone(standaloneAppPath()))) return;
+      await syncStandalone();
+    } catch {
+      updateError =
+        "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
       reportReplay("failed");
-    });
+    }
   };
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
     if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
@@ -632,7 +680,7 @@ export function createSourceLauncher(
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
   let loaded: { clientDir: string | undefined } | undefined;
-  let busy = false;
+  let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
@@ -822,7 +870,9 @@ export function createSourceLauncher(
       // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
       const localOnly = async () => !disposed && !signal.aborted;
       if (appId === "t3") {
-        if (busy || updating || previewing) throw new Error("Finish the current T3 change first.");
+        // Opening reads the published edition. A first Get may prepare the next one in parallel.
+        if ((busy && busy !== "open") || updating || previewing)
+          throw new Error("Finish the current T3 change first.");
         await editions.ensureTools(localOnly);
         signal.throwIfAborted();
         await editions.prepare();
@@ -866,10 +916,15 @@ export function createSourceLauncher(
   }
   // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
   // always continue through the same manual review a private import does.
-  // An explicit directory preview must stay local even when the launcher has a Labs environment.
+  // Boot strips unsupported fixture settings. Never fall back to Labs in an isolated profile
+  // or when only part of the directory preview was configured.
+  const localTeamOnly =
+    process.env.AGENT_NATIVE_ISOLATED === "1" ||
+    process.env.AGENT_NATIVE_TEAM_MODS_DIR !== undefined ||
+    process.env.AGENT_NATIVE_TEAM_MODS_AS !== undefined;
   const previewTeam = createPreviewTeamService(process.env);
   const teamFor = (environmentId: string | undefined) => ({
-    service: previewTeam ?? teamServiceFor?.(environmentId),
+    service: localTeamOnly ? previewTeam : teamServiceFor?.(environmentId),
     preview: !!previewTeam,
   });
   async function submitTeam(
@@ -883,9 +938,10 @@ export function createSourceLauncher(
     // the author's own active entry with this name so an update supersedes it. Otherwise mint a
     // unique id, so a new mod never collides with a teammate's.
 
+    const scope = { app, base: pkg.base };
     const own = pkg.id
       ? undefined
-      : (await service.list({ app, base: pkg.base })).find(
+      : (await service.list(scope)).find(
           (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
         );
     const lineage =
@@ -898,12 +954,30 @@ export function createSourceLauncher(
           .replace(/^-+|-+$/g, "")
           .slice(0, 40) || "mod"
       }-${NodeCrypto.randomBytes(3).toString("hex")}`;
+    if (disposed) throw new Error("Launcher closed.");
     const submitted = await service.submit({
       package: { ...pkg, id: lineage },
       listing,
     });
+    if (disposed) throw new Error("Launcher closed.");
+    if (submitted.key !== sourceModKey(pkg) || submitted.id !== lineage)
+      throw new TeamModError("invalid", ["Submission does not match the reviewed mod."]);
+    // A delayed acknowledgement can arrive after another session replaced or withdrew the mod.
+    const current = (await service.list(scope)).find((entry) => entry.key === submitted.key);
+    if (disposed) throw new Error("Launcher closed.");
+    if (
+      !current?.isAuthor ||
+      current.id !== lineage ||
+      current.revision !== submitted.revision ||
+      current.visibleAt !== submitted.visibleAt
+    )
+      throw new TeamModError("not-found");
     return { team: { available: true as const, preview, submitted } };
   }
+  const teamUpdate = (entry: TeamEntry) => ({
+    lineage: `${entry.author.email}\n${entry.id}`,
+    supersedesKey: entry.supersedesKey,
+  });
   async function handleTeam(
     action: "teamList" | "teamSubmit" | "teamInstall" | "teamWithdraw",
     input: {
@@ -968,11 +1042,9 @@ export function createSourceLauncher(
     if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
     const { package: pkg, entry } = await service.get(key);
     let item = requireMod(pkg);
-    if (entry.supersedesKey) {
-      const patch = await editions.teamUpdatePatch(item.patch, entry.supersedesKey);
-      if (patch !== item.patch)
-        item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
-    }
+    const patch = await editions.teamUpdatePatch(item.patch, teamUpdate(entry));
+    if (patch !== item.patch)
+      item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
@@ -1246,7 +1318,8 @@ export function createSourceLauncher(
       return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
     }
     if (action === "desktopShortcut") {
-      const standalone = t3Supported && (await isT3Standalone(standaloneAppPath()));
+      const standalone =
+        t3Supported && (await isT3Standalone(standaloneAppPath(), undefined, "include-legacy"));
       if (enabled === true) await addT3DesktopShortcut(standalone);
       else if (enabled === false) await removeT3DesktopShortcut(standalone);
       return { enabled: await hasT3DesktopShortcut(standalone) };
@@ -1474,7 +1547,11 @@ export function createSourceLauncher(
         return {
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
-          receipt: await modReview.status(proposal),
+          // The draft is local. A review status that cannot be read must not hide it.
+          ...(await modReview.status(proposal).then(
+            (receipt) => ({ receipt }),
+            (error: Error) => ({ receiptError: error.message }),
+          )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review the mod before submitting.");
@@ -1559,15 +1636,13 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await apps.save(id, reviewedUrl);
-          await github.keepUpdate(id);
+          await github.save(id, reviewedUrl);
           break;
         case "localDiscard":
-          await apps.discard(id);
-          await github.cancelUpdate(id);
+          await github.discard(id);
           break;
         case "localRollback":
-          await apps.rollback(id);
+          await github.rollback(id);
           break;
         case "localRemove":
           await apps.remove(id);
@@ -1760,22 +1835,27 @@ export function createSourceLauncher(
           if (!service) throw new Error("Team mods are not available.");
           const editorBase = await editorEditions.base(id);
           const key = teamKey ?? "";
-          const current = await service.list({
-            app: id as SourceModAppId,
-            base: editorBase.base,
-          });
-          if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+          const requireCurrent = async () => {
+            const current = await service.list({
+              app: id as SourceModAppId,
+              base: editorBase.base,
+            });
+            if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+          };
+          await requireCurrent();
           const { package: pkg, entry } = await service.get(key);
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
+          // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
+          await requireCurrent();
           const patch = await editorEditions.stageImported(
             id,
             pkg.patch,
             pkg.base,
-            entry.supersedesKey,
+            teamUpdate(entry),
           );
           return { item: pkg, patch, source: "team" as const };
         }
@@ -1836,7 +1916,7 @@ export function createSourceLauncher(
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
-    busy = true;
+    busy = action;
     async function setup(): Promise<"cancelled" | "failed" | undefined> {
       let cancelled = false;
       try {
@@ -1868,16 +1948,8 @@ export function createSourceLauncher(
           if (!standaloneRoot || !t3Supported || previewing || installer.active("t3"))
             throw new Error("Finish setting up T3 first.");
           const appPath = standaloneAppPath();
-          if (!(await isT3Standalone(appPath))) {
-            if (action !== "standaloneInstall") throw new Error("Install the Mac app first.");
-            await buildT3Standalone({
-              appPath,
-              root: standaloneRoot,
-              electronApp: hostElectronApp(),
-              runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
-              editionsRoot: NodePath.join(root, "t3-source"),
-            });
-          }
+          if (action === "standaloneOpen" && !(await isT3Standalone(appPath)))
+            throw new Error("Install the Mac app first.");
           await syncStandalone();
           if (action === "standaloneOpen") {
             const { shell } = await import("electron");
@@ -2040,7 +2112,7 @@ export function createSourceLauncher(
         pendingWindow = undefined;
         const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
-        busy = false;
+        busy = undefined;
         if (!cancelled && request?.()) {
           if (view && loaded) view.popOut();
           else if (action !== "open") openWindow(request);
@@ -2127,6 +2199,7 @@ export function createSourceLauncher(
         const active = await editorEditions.activeDist(id);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
+            reportFallback(id);
             return undefined;
           }
           return {

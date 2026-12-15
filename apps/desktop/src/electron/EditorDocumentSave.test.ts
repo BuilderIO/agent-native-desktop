@@ -483,5 +483,19 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
   send(screens);
   const raw = api.takeContent("false:0:2:1:1");
   if (id === "photocraft") expect(raw).toBeUndefined();
-  else expect(JSON.parse(raw!)).toMatchObject(screens);
+  else {
+    expect(JSON.parse(raw!)).toMatchObject(screens);
+    const snapshot = "false:0:2:1:2";
+    api.finishContent(true, snapshot);
+    const canvasMessage = () => postMessage.mock.calls.at(-1)?.[0];
+    const created = canvasMessage();
+    expect(created).toMatchObject({ type: "canvas", sameSnapshot: false });
+    api.takeContent(""); // A modal revokes access while retaining the same artwork.
+    expect(canvasMessage()).toMatchObject({ target: null, sameSnapshot: true });
+    api.takeContent(snapshot);
+    expect(canvasMessage().target).not.toBe(created.target);
+    expect(canvasMessage().sameSnapshot).toBe(true);
+    api.takeContent("false:0:2:1:3"); // Undo changes the document snapshot.
+    expect(canvasMessage().sameSnapshot).toBe(false);
+  }
 });

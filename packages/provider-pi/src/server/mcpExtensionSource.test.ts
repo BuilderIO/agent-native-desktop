@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { PI_T3_MCP_EXTENSION_SOURCE, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
@@ -403,6 +404,142 @@ describe("Pi MCP tool exposure", () => {
     },
   );
 
+  it("distinguishes read, write, missing-file, and non-ASCII path approvals in managed source workspaces", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "pi-source-controls-"),
+    );
+    const cwd = NodePath.join(tmp.path, "workspace");
+    await NodeFSP.mkdir(NodePath.join(cwd, "src", "café"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(cwd, "src", "données"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(cwd, "src", "app.ts"), "export const x = 1;\n");
+    await NodeFSP.writeFile(
+      NodePath.join(cwd, "src", "café", "日本語.ts"),
+      "export const unicode = 'こんにちは';\n",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(cwd, "src", "données", "résumé.ts"),
+      "export const accent = 'résumé';\n",
+    );
+    await NodeFSP.symlink(tmp.path, NodePath.join(cwd, "link"), "junction");
+    await NodeFSP.symlink(
+      NodePath.join(tmp.path, "never-created"),
+      NodePath.join(cwd, "broken-link"),
+    );
+
+    const openGate = async (runtimeMode: "approval-required" | "auto-accept-edits") => {
+      const bridge = await loadMcpBridge({
+        sourceWorkspace: "editor",
+        localTools: ["ls", "grep"].map((name) => ({
+          name,
+          sourceInfo: { path: "builtin:" + name },
+        })),
+        modern: true,
+        activatesOnRegistration: true,
+        runtimeMode,
+      });
+      return bridge.handlers.get("tool_call") as unknown as (
+        event: { toolName: string; input: unknown },
+        ctx: { cwd: string; ui: { confirm: (title: string) => Promise<boolean> } },
+      ) => Promise<{ block: true; reason: string } | undefined>;
+    };
+
+    const approvalGate = await openGate("approval-required");
+    const prompts: string[] = [];
+    const ctx = (answer: boolean) => ({
+      cwd,
+      ui: {
+        confirm: async (title: string) => {
+          prompts.push(title);
+          return answer;
+        },
+      },
+    });
+
+    // In-checkout reads, non-ASCII paths, and plain missing paths never prompt.
+    const allowedPaths = [
+      undefined,
+      "",
+      ".",
+      "src",
+      "src/app.ts",
+      "src/café",
+      "src/café/日本語.ts",
+      "src/does-not-exist.ts",
+      "missing/nested/file.ts",
+      "src/café/missing-日本語.ts",
+      NodePath.join(cwd, "src", "missing.ts"),
+      ...(HostProcess.Platform.defaultValue() === "darwin"
+        ? ["src/donne\u0301es", "src/donne\u0301es/missing.ts"]
+        : []),
+    ];
+    for (const path of allowedPaths) {
+      const input = path === undefined ? {} : { path };
+      assert.isUndefined(await approvalGate({ toolName: "read", input }, ctx(false)), String(path));
+      assert.isUndefined(await approvalGate({ toolName: "ls", input }, ctx(false)), String(path));
+      assert.isUndefined(await approvalGate({ toolName: "grep", input }, ctx(false)), String(path));
+    }
+    assert.deepEqual(prompts, []);
+
+    // Escaping, dangling-symlink, special-prefix, non-dir, and Unicode-space paths still prompt.
+    const gatedPaths = [
+      "..",
+      "../missing.ts",
+      "link",
+      "link/missing.ts",
+      "link/../src/missing.ts",
+      `${cwd}/link/../src/missing.ts`,
+      "broken-link",
+      "broken-link/child",
+      "~",
+      "~/missing.ts",
+      "@/src",
+      "file:///tmp/missing",
+      "src/app.ts/child",
+      "src/foo\u00A0bar.ts",
+      "src/foo\u202Fbar.ts",
+      "src/foo\tbar.ts",
+    ];
+    for (const toolName of ["ls", "grep"]) {
+      for (const path of gatedPaths) {
+        prompts.length = 0;
+        const result = await approvalGate({ toolName, input: { path } }, ctx(false));
+        assert.isTrue(result?.block, `${toolName} should block ${JSON.stringify(path)}`);
+        assert.deepEqual(prompts, [`Allow ${toolName}?`]);
+      }
+    }
+
+    // Writes and shell commands require approval in approval-required mode; approving permits them.
+    for (const toolName of ["edit", "write", "bash"]) {
+      prompts.length = 0;
+      const declined = await approvalGate({ toolName, input: { path: "src/app.ts" } }, ctx(false));
+      assert.isTrue(declined?.block);
+      assert.deepEqual(prompts, [`Allow ${toolName}?`]);
+
+      prompts.length = 0;
+      const approved = await approvalGate({ toolName, input: { path: "src/app.ts" } }, ctx(true));
+      assert.isUndefined(approved);
+      assert.deepEqual(prompts, [`Allow ${toolName}?`]);
+    }
+
+    // auto-accept-edits skips edit/write approvals while still gating bash and escaped searches.
+    const autoEditGate = await openGate("auto-accept-edits");
+    prompts.length = 0;
+    for (const toolName of ["read", "ls", "grep", "edit", "write"]) {
+      assert.isUndefined(
+        await autoEditGate({ toolName, input: { path: "src/app.ts" } }, ctx(false)),
+      );
+    }
+    assert.deepEqual(prompts, []);
+    assert.isTrue(
+      (await autoEditGate({ toolName: "bash", input: { command: "ls" } }, ctx(false)))?.block,
+    );
+    assert.isTrue(
+      (await autoEditGate({ toolName: "grep", input: { path: "link/missing.ts" } }, ctx(false)))
+        ?.block,
+    );
+    assert.deepEqual(prompts, ["Allow bash?", "Allow grep?"]);
+  });
+
   it("leaves disabled and replaced source search tools inactive", async () => {
     const bridge = await loadMcpBridge({
       sourceWorkspace: "editor",
@@ -500,6 +637,19 @@ describe("Pi MCP tool exposure", () => {
         name: "agent_native_edit_selection",
         arguments: args,
       });
+      // The side chat's app-view note uses the unprefixed name.
+      const create = "agent_native_create_content";
+      const batch = {
+        target: args.target,
+        elements: [
+          { type: "frame", name: "Home", x: 0, y: 0, width: 390, height: 844, color: "#ffffff" },
+        ],
+      };
+      await bridge.callModelTool(create, batch);
+      assert.deepInclude(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+        name: create,
+        arguments: batch,
+      });
       assert.equal(bridge.getActiveTools().includes("tool_search"), toolSearchAvailable);
       assert.equal(
         bridge.declaredTools().includes("mcp__t3-code__preview_snapshot"),
@@ -507,6 +657,25 @@ describe("Pi MCP tool exposure", () => {
       );
     },
   );
+
+  it("does not redirect a local, inactive or replaced creation tool", async () => {
+    const name = "agent_native_create_content";
+    const full = "mcp__t3-code__" + name;
+    for (const scenario of ["local", "inactive", "replaced"]) {
+      const bridge = await loadMcpBridge({
+        modern: true,
+        activatesOnRegistration: true,
+        extraTools: [{ name, description: "Create content." }],
+        localTools: scenario === "local" ? [{ name, sourceInfo: { path: "/extension.ts" } }] : [],
+      });
+      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
+      assert.include(bridge.getActiveTools(), full);
+      if (scenario === "inactive") bridge.restoreActiveTools(["read"]);
+      if (scenario === "replaced") bridge.setBridgeSourcePath("/extension.ts");
+      await bridge.callModelTool(name, {});
+      assert.isFalse(bridge.requests.some((request) => request.method === "tools/call"));
+    }
+  });
 
   it("keeps the T3 catalog deferred on completion models whose context cannot hold it", async () => {
     const bridge = await loadMcpBridge({

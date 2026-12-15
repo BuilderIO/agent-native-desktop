@@ -9,7 +9,11 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
-import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
+import {
+  receiveCodexAuthCallback,
+  hasActiveCodexAuthCallback,
+  CodexAuthCallbackError,
+} from "./CodexAuthCallback.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
@@ -195,6 +199,10 @@ export const make = Effect.gen(function* () {
         void runPromise(
           Effect.gen(function* () {
             yield* electronApp.whenReady;
+            if (hasActiveCodexAuthCallback(request.authorizationUrl)) {
+              yield* shell.openExternal(request.authorizationUrl);
+              return;
+            }
             yield* Effect.tryPromise({
               try: (signal) =>
                 receiveCodexAuthCallback(

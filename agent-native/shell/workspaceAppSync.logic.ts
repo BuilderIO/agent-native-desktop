@@ -13,6 +13,10 @@ export interface WorkspaceAppSyncDeps {
   readonly connect: (app: string) => Promise<AppConnectResult>;
   /** Approves the app's device page with the person's signed-in session in the pane. */
   readonly approve: (entry: ShellAppEntry, approvalUrl: string) => Promise<boolean>;
+  /** Opaque non-PII account key from the pane, null when explicitly signed out, or undefined when unreachable. */
+  readonly readAccount?: (entry: ShellAppEntry) => Promise<string | null | undefined>;
+  /** Called before re-authorizing when a workspace's observed account is recorded, switches, or signs out. */
+  readonly onAccountChange?: (origin: string, account: string | null) => Promise<void> | void;
   readonly now: () => number;
 }
 
@@ -23,14 +27,48 @@ export interface WorkspaceAppSyncDeps {
  */
 export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
   const workspaces = new Map<string, ReturnType<typeof createSync>>();
-  const sync = (entry: ShellAppEntry): Promise<void> => {
+  const knownAccounts = new Map<string, string | null>();
+  const generations = new Map<string, number>();
+  let disposed = false;
+  const resetRunner = (origin: string) => {
+    generations.set(origin, (generations.get(origin) ?? 0) + 1);
+    workspaces.get(origin)?.stop();
+    workspaces.delete(origin);
+  };
+  const sync = async (entry: ShellAppEntry): Promise<void> => {
+    if (disposed) return;
     let origin: string;
     try {
       origin = new URL(entry.url).origin;
     } catch {
-      return Promise.resolve();
+      return;
     }
-    if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return Promise.resolve();
+    if (origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(origin)) return;
+    const generation = generations.get(origin) ?? 0;
+    if (deps.readAccount) {
+      const observed = await deps.readAccount(entry).catch(() => undefined);
+      if (disposed || (generations.get(origin) ?? 0) !== generation) return;
+      if (observed !== undefined) {
+        const previous = knownAccounts.get(origin);
+        const switched =
+          observed === null
+            ? previous !== null
+            : previous !== undefined && previous !== null && previous !== observed;
+        const newlyKnown = previous !== observed;
+        if (switched) {
+          knownAccounts.set(origin, observed);
+          resetRunner(origin);
+          await deps.onAccountChange?.(origin, observed);
+          if (disposed || observed === null) return;
+        } else if (newlyKnown) {
+          knownAccounts.set(origin, observed);
+          await deps.onAccountChange?.(origin, observed);
+          if (disposed || observed === null) return;
+        } else if (observed === null) {
+          return;
+        }
+      }
+    }
     let workspace = workspaces.get(origin);
     if (!workspace) {
       workspace = createSync(deps, origin);
@@ -39,13 +77,16 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
     return workspace.run(entry);
   };
   return Object.assign(sync, {
-    forgetWorkspace(origin: string) {
-      workspaces.get(origin)?.stop();
-      workspaces.delete(origin);
+    forgetWorkspace(origin: string, clearAccount = false) {
+      resetRunner(origin);
+      if (clearAccount) knownAccounts.delete(origin);
     },
     dispose() {
+      disposed = true;
       for (const workspace of workspaces.values()) workspace.stop();
       workspaces.clear();
+      knownAccounts.clear();
+      generations.clear();
     },
   });
 }

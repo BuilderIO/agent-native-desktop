@@ -1,13 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Tests exercise the real native loopback listener without an OpenAI account.
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
+import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { receiveProviderAuthCallback } from "../ipc/methods/providerAuth.ts";
+import {
+  cancelProviderAuthCallback,
+  receiveProviderAuthCallback,
+} from "../ipc/methods/providerAuth.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
@@ -58,8 +64,12 @@ function callback(authorizationUrl: string) {
   return url.toString();
 }
 
+async function fetchCallback(authorizationUrl: string) {
+  return fetch(callback(authorizationUrl));
+}
+
 async function returnFromBrowser(authorizationUrl: string) {
-  const response = await fetch(callback(authorizationUrl));
+  const response = await fetchCallback(authorizationUrl);
   return response.ok;
 }
 
@@ -203,5 +213,170 @@ effectIt.effect.each(["did-navigate", "render-process-gone", "destroyed", "did-n
         receiveCodexAuthCallback(authorizationUrl, () => returnFromBrowser(authorizationUrl)),
       );
       expect(retry).toBe(callback(authorizationUrl));
+    }),
+);
+
+effectIt.effect(
+  "reports a busy callback port without opening the browser or revealing the window, then succeeds once freed",
+  () =>
+    Effect.gen(function* () {
+      const port = yield* Effect.promise(freePort);
+      const blocker = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeHttp.Server>((resolve, reject) => {
+              const server = NodeHttp.createServer();
+              server.once("error", reject);
+              server.listen(port, "127.0.0.1", () => resolve(server));
+            }),
+        ),
+        (server) =>
+          Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+      );
+      const authorizationUrl = request(port, "p".repeat(43));
+      const sender = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 2,
+        isDestroyed: () => false,
+      });
+      const openExternal = vi.fn(() => Effect.succeed(true));
+      const reveal = vi.fn(() => Effect.void);
+
+      const outcome = yield* receiveProviderAuthCallback.handler(authorizationUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal,
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Effect.exit,
+      );
+
+      expect(Exit.isFailure(outcome)).toBe(true);
+      if (Exit.isFailure(outcome)) {
+        const failure = Option.getOrUndefined(Cause.findErrorOption(outcome.cause));
+        expect(failure?.message).toContain("port is in use");
+      }
+      expect(openExternal).not.toHaveBeenCalled();
+      expect(reveal).not.toHaveBeenCalled();
+      expect(sender.eventNames()).toEqual([]);
+
+      yield* Effect.promise(() => new Promise<void>((resolve) => blocker.close(() => resolve())));
+      const recovered = yield* receiveProviderAuthCallback
+        .handler(authorizationUrl, { sender })
+        .pipe(
+          Effect.provideService(ElectronShell.ElectronShell, {
+            openExternal: () => Effect.promise(() => returnFromBrowser(authorizationUrl)),
+          } as unknown as ElectronShell.ElectronShell["Service"]),
+          Effect.provideService(ElectronWindow.ElectronWindow, {
+            currentMainOrFirst: Effect.succeedSome({}),
+            reveal,
+          } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        );
+      expect(recovered).toBe(callback(authorizationUrl));
+      expect(reveal).toHaveBeenCalledTimes(1);
+    }),
+);
+
+effectIt.effect(
+  "releases the port before cancel returns so an immediate retry rejects stale returns and accepts the fresh code",
+  () =>
+    Effect.gen(function* () {
+      const port = yield* Effect.promise(freePort);
+      const firstUrl = request(port, "1".repeat(43));
+      const secondUrl = request(port, "2".repeat(43));
+      const openedFirst = yield* Deferred.make<void>();
+      const openedSecond = yield* Deferred.make<void>();
+      const sender = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 3,
+        isDestroyed: () => false,
+      });
+      const reveal = vi.fn(() => Effect.void);
+
+      const first = yield* receiveProviderAuthCallback.handler(firstUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal: () => Deferred.succeed(openedFirst, undefined).pipe(Effect.as(true)),
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(openedFirst);
+
+      // Cancel via IPC, then immediately start a fresh retry on the same port without waiting on the first fiber.
+      yield* cancelProviderAuthCallback.handler(firstUrl);
+      const second = yield* receiveProviderAuthCallback.handler(secondUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal: () => Deferred.succeed(openedSecond, undefined).pipe(Effect.as(true)),
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(openedSecond);
+
+      const staleResponse = yield* Effect.promise(() => fetchCallback(firstUrl));
+      expect(staleResponse.status).toBe(400);
+
+      const freshResponse = yield* Effect.promise(() => fetchCallback(secondUrl));
+      expect(freshResponse.status).toBe(200);
+      expect(freshResponse.headers.get("cache-control")).toBe("no-store");
+
+      const firstResult = yield* Fiber.join(first);
+      const secondResult = yield* Fiber.join(second);
+      expect(firstResult._tag).toBe("Failure");
+      expect(secondResult._tag).toBe("Success");
+      if (secondResult._tag === "Success") {
+        expect(secondResult.value).toBe(callback(secondUrl));
+      }
+      expect(reveal).toHaveBeenCalledTimes(1);
+    }),
+);
+
+effectIt.effect(
+  "allows an immediate same-state retry after cancelProviderAuthCallback without awaiting the abandoned receive",
+  () =>
+    Effect.gen(function* () {
+      const authorizationUrl = request(yield* Effect.promise(freePort), "r".repeat(43));
+      const openedFirst = yield* Deferred.make<void>();
+      const sender = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 4,
+        isDestroyed: () => false,
+      });
+      const reveal = vi.fn(() => Effect.void);
+
+      const first = yield* receiveProviderAuthCallback.handler(authorizationUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal: () => Deferred.succeed(openedFirst, undefined).pipe(Effect.as(true)),
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(openedFirst);
+
+      yield* cancelProviderAuthCallback.handler(authorizationUrl);
+      const retry = yield* receiveProviderAuthCallback.handler(authorizationUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal: () => Effect.promise(() => returnFromBrowser(authorizationUrl)),
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+      );
+
+      expect(retry).toBe(callback(authorizationUrl));
+      expect((yield* Fiber.join(first))._tag).toBe("Failure");
+      expect(reveal).toHaveBeenCalledTimes(1);
     }),
 );

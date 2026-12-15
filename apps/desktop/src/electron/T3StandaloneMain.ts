@@ -45,7 +45,10 @@ async function verifyFile(file, expected) {
 async function customClient() {
   let value;
   try {
-    value = JSON.parse(await fs.promises.readFile(path.join(baked.root, "standalone.json"), "utf8")).clientDir;
+    const config = JSON.parse(await fs.promises.readFile(path.join(baked.root, "standalone.json"), "utf8"));
+    value = config.clientDir;
+    // Only a published selection with no client requests stock (including Undo).
+    if (value === undefined) return config.version === 1 ? null : undefined;
   } catch {
     return undefined;
   }
@@ -115,19 +118,33 @@ async function startServer() {
   const runtime = baked.runtimeDir;
   await Promise.all([profile, workspace, temp].map((dir) => fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })));
   await verifyFile(path.join(runtime, "t3"), baked.executableHash);
-  const client = await customClient();
-  if (!client) await verifyFile(path.join(runtime, "client", "index.html"), baked.clientHash);
   await configureMacAgents();
-  let directory = runtime;
-  let cleanup = async () => {};
-  if (client) {
-    // t3 resolves client/ beside its executable. Keep the verified runtime unchanged and point client/ at the edition.
-    directory = await fs.promises.mkdtemp(path.join(temp, "client-"));
-    cleanup = () => fs.promises.rm(directory, { recursive: true, force: true });
+  // T3 serves client/ beside its executable. Keep a private link even for stock
+  // so Undo and a later install can reuse the live server and its browser origin.
+  const directory = await fs.promises.mkdtemp(path.join(temp, "client-"));
+  const cleanup = () => fs.promises.rm(directory, { recursive: true, force: true });
+  let client;
+  async function selectClient() {
+    const selected = await customClient();
+    if (client && selected === undefined) return false;
+    const next = selected ?? path.join(runtime, "client");
+    if (next === client) return false;
+    if (!selected) await verifyFile(path.join(next, "index.html"), baked.clientHash);
+    const staged = path.join(directory, "next-" + crypto.randomUUID());
+    await fs.promises.symlink(next, staged, "dir");
+    await fs.promises.rename(staged, path.join(directory, "client"));
+    client = next;
+    return true;
+  }
+  try {
     await fs.promises.link(path.join(runtime, "t3"), path.join(directory, "t3"));
-    for (const name of ["node_modules", "resource-monitor", "client"]) {
-      await fs.promises.symlink(name === "client" ? client : path.join(runtime, name), path.join(directory, name), "dir");
+    for (const name of ["node_modules", "resource-monitor"]) {
+      await fs.promises.symlink(path.join(runtime, name), path.join(directory, name), "dir");
     }
+    await selectClient();
+  } catch (error) {
+    await cleanup();
+    throw error;
   }
   const port = await loopbackPort();
   // Keep the server and chat data isolated even when providers use Mac settings.
@@ -182,7 +199,7 @@ async function startServer() {
     await cleanup();
   };
   try {
-    return { url: await pairing, port, ended, stop };
+    return { url: await pairing, port, ended, stop, selectClient };
   } catch (error) {
     await stop();
     throw error;
@@ -319,26 +336,39 @@ async function begin() {
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
+  // macOS can deliver both events for one open. Serialize them after pairing
+  // and reload only a changed edition. T3 flushes its composer in beforeunload.
+  let opening = app.whenReady().then(begin);
+  function reopen() {
+    opening = opening.then(async () => {
+      if (!server || quitting) return;
+      const changed = await server.selectClient();
+      if (quitting) return;
+      if (!window) {
+        await openWindow().webContents.loadURL("http://" + host + ":" + server.port);
+      } else if (changed) {
+        window.webContents.reloadIgnoringCache();
+      }
+    }).catch(() => {
+      if (!quitting) dialog.showErrorBox(baked.name, "Could not open the saved T3 edition. Try again.");
+    });
+    return opening;
+  }
   app.on("second-instance", () => {
     if (window) {
       if (window.isMinimized()) window.restore();
       window.focus();
     }
+    return reopen();
   });
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => app.quit());
   app.on("window-all-closed", () => app.quit());
-  app.on("activate", () => {
-    if (server && !window) {
-      // The paired session cookie outlives the window, so the one-time token is not needed again.
-      void openWindow().webContents.loadURL("http://" + host + ":" + server.port);
-    }
-  });
+  app.on("activate", reopen);
   app.on("before-quit", (event) => {
     if (!server || quitting) return;
     event.preventDefault();
     quitting = true;
     void server.stop().finally(() => app.exit(0));
   });
-  app.whenReady().then(begin);
 }
 `;

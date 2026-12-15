@@ -9549,6 +9549,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       ) OR EXISTS (
         SELECT 1 FROM orchestration_v2_projection_turn_items
         WHERE type IN ('secret_request', 'link_request') AND status = 'waiting'
+      ) OR EXISTS (
+        -- A scheduled task is dispatching. It may not have reached a thread lock yet.
+        SELECT 1 FROM scheduled_tasks WHERE last_run_status = 'running'
+      ) OR EXISTS (
+        -- Work a provider process still runs after its turn, which settling also waits on
+        -- (backgroundWorkHoldsCompletion). Plain commands and monitors, such as a dev server, do not.
+        SELECT 1 FROM orchestration_v2_projection_provider_threads provider_thread,
+          json_each(
+            CASE WHEN json_valid(provider_thread.payload_json)
+              THEN provider_thread.payload_json ELSE '{}' END,
+            '$.pendingBackgroundTasks'
+          ) task
+        WHERE json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
+          OR json_extract(task.value, '$.awaited') = 1
+      ) OR EXISTS (
+        -- A native subagent can outlive its parent run, has no run of its own and is not on
+        -- that roster. Session release and startup recovery end the ones a lost process
+        -- leaves. App-owned tasks count through their child runs.
+        SELECT 1 FROM orchestration_v2_projection_subagents
+        WHERE origin = 'provider_native' AND status IN ('pending', 'running', 'waiting')
       ) AS busy
     `.pipe(
       Effect.map((rows) => rows[0]?.busy !== 0),

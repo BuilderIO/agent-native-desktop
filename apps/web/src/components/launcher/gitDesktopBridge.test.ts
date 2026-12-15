@@ -15,6 +15,15 @@ import {
   type GitShellApis,
 } from "./gitDesktopBridge";
 import type { GitDesktopRequest, GitDesktopSelection, GitDesktopStatus } from "./gitDesktopClient";
+import { confirmGitReview, dropGitShare, shareGitRequest } from "./gitReviewShare";
+
+vi.mock("./gitReviewShare", () => ({
+  shareGitRequest: vi.fn(),
+  confirmGitReview: vi.fn(),
+  dropGitShare: vi.fn(),
+  clearGitShares: vi.fn(),
+  reconcileGitShares: vi.fn(),
+}));
 
 const ENV_ID = "env-test" as EnvironmentId;
 
@@ -259,6 +268,107 @@ describe("deliverGitRequest", () => {
     });
   });
 
+  it("shares the diff before the chat starts and withdraws it when delivery fails", async () => {
+    vi.mocked(dropGitShare).mockClear();
+    const order: string[] = [];
+    vi.mocked(shareGitRequest).mockImplementation(() => void order.push("share"));
+    const act = vi.fn(async () => ({ headSha: "a".repeat(40), treeSha: "b".repeat(40) }));
+    const signal = new AbortController().signal;
+    await deliverGitRequest(askRequest, {
+      signal,
+      environmentId: ENV_ID,
+      shellApis: shell(
+        vi.fn(async () => {
+          order.push("deliver");
+          return true;
+        }),
+      ),
+      act,
+    });
+    expect(order).toEqual(["share", "deliver"]);
+    expect(shareGitRequest).toHaveBeenCalledWith("git:req-ask", askRequest, null);
+    expect(dropGitShare).not.toHaveBeenCalled();
+
+    // A review has no revision of its own, so revision and working tree are read first.
+    await deliverGitRequest(reviewRequest, {
+      agentHandle: "claude",
+      signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => false)),
+      act,
+    });
+    expect(act).toHaveBeenCalledWith("get_head", { tree: true });
+    expect(shareGitRequest).toHaveBeenLastCalledWith("git:req-review", reviewRequest, {
+      headSha: "a".repeat(40),
+      treeSha: "b".repeat(40),
+    });
+    expect(dropGitShare).toHaveBeenCalledWith("git:req-review");
+  });
+
+  it("withdraws the share when delivery throws, so no half-started chat can read it", async () => {
+    vi.mocked(dropGitShare).mockClear();
+    await expect(
+      deliverGitRequest(askRequest, {
+        signal: new AbortController().signal,
+        environmentId: ENV_ID,
+        shellApis: shell(
+          vi.fn(async () => {
+            throw new Error("server unreachable");
+          }),
+        ),
+        act: vi.fn(async () => ({})),
+      }),
+    ).resolves.toMatchObject({ delivered: false });
+    expect(dropGitShare).toHaveBeenCalledWith("git:req-ask");
+  });
+
+  it("points the chat at the read tool in the part of the message that is never cut off", () => {
+    const prompt = buildGitPrompt(askRequest) ?? "";
+    expect(prompt.indexOf("agent_native_git_context")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("agent_native_git_context")).toBeLessThan(prompt.indexOf("<context"));
+  });
+
+  it("marks a review pass only after the assistant received the diff", async () => {
+    const pass = { headSha: "a".repeat(40), treeSha: "b".repeat(40), at: 5 };
+    const act = vi.fn(async (name: string) => (name === "get_context" ? { lastPass: pass } : {}));
+    vi.mocked(confirmGitReview).mockClear();
+    await deliverGitRequest(reviewRequest, {
+      agentHandle: "claude",
+      signal: new AbortController().signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => true)),
+      act,
+    });
+    expect(act).toHaveBeenCalledWith("mark_reviewed", { requestId: "req-review" });
+    // The recorded pass is the snapshot the share must match.
+    expect(confirmGitReview).toHaveBeenCalledWith("git:req-review", pass);
+
+    // A pass that could not be recorded cannot vouch for the share.
+    vi.mocked(confirmGitReview).mockClear();
+    await deliverGitRequest(reviewRequest, {
+      agentHandle: "claude",
+      signal: new AbortController().signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => true)),
+      act: vi.fn(async (name: string) => {
+        if (name === "mark_reviewed") throw new Error("bridge gone");
+        return {};
+      }),
+    });
+    expect(confirmGitReview).toHaveBeenCalledWith("git:req-review", null);
+
+    act.mockClear();
+    const failed = await deliverGitRequest(reviewRequest, {
+      agentHandle: "claude",
+      signal: new AbortController().signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => false)),
+      act,
+    });
+    expect(failed.delivered).toBe(false);
+    expect(act).not.toHaveBeenCalledWith("mark_reviewed", expect.anything());
+  });
+
   it("routes a local provider by its provider instance", async () => {
     const provider = "codex-local" as ProviderInstanceId;
     const deliver = vi.fn(async () => true);
@@ -379,6 +489,7 @@ describe("deliverGitRequest", () => {
   });
 
   it("ignores a reply that arrives after the request was aborted", async () => {
+    vi.mocked(dropGitShare).mockClear();
     const act = vi.fn(async () => ({}));
     const controller = new AbortController();
     await deliverGitRequest(askRequest, {
@@ -393,6 +504,7 @@ describe("deliverGitRequest", () => {
       ),
       act,
     });
+    expect(dropGitShare).toHaveBeenCalledWith("git:req-ask");
     expect(act).not.toHaveBeenCalledWith("add_findings", expect.anything());
     expect(act).not.toHaveBeenCalledWith(
       "report_request",
@@ -431,7 +543,7 @@ describe("deliverGitRequest", () => {
       agentHandle: "claude",
     });
     expect(failed.delivered).toBe(false);
-    expect(act).not.toHaveBeenCalled();
+    expect(act.mock.calls).toEqual([["get_head", { tree: true }]]);
   });
 });
 

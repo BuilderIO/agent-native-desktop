@@ -120,15 +120,12 @@ export function AppGet({
                 </div>
                 {cost !== undefined && (
                   <p className="text-xs text-muted-foreground">
-                    {gt(
-                      "Adding your first mod downloads tools and builds {app} locally. Allow {size} GB of free space.",
-                      { app: app.name, size: cost },
-                    )}
+                    {gt("First setup needs about {size} GB of free space.", { size: cost })}
                   </p>
                 )}
                 {reviewed.error && (
                   <p role="alert" className="text-sm text-destructive">
-                    {reviewed.error}
+                    {gt("The install did not finish.")}
                   </p>
                 )}
               </div>

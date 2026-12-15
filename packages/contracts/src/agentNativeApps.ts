@@ -315,14 +315,18 @@ export const AppCatalogRow = Schema.Struct({
   name: Schema.String.check(Schema.isMaxLength(60)),
   icon: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
 });
+/** Opaque non-PII account fingerprint for a workspace session, or null when explicitly signed out. */
+export const AppCatalogAccount = Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)));
 export const AppCatalogSetInput = Schema.Struct({
   apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+  account: Schema.optional(AppCatalogAccount),
   workspaces: Schema.optional(
     Schema.Array(
       Schema.Struct({
         origin: Schema.String.check(Schema.isMaxLength(2048)),
         workspaceId: Schema.String.check(Schema.isMaxLength(20)),
         displayName: Schema.String.check(Schema.isMaxLength(60)),
+        account: Schema.optional(AppCatalogAccount),
         apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
       }),
     ).check(Schema.isMaxLength(50)),
@@ -410,6 +414,31 @@ export const EditorSelectionRequest = Schema.Struct({
 
 const CanvasPosition = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4095 }));
 const CanvasSpan = Schema.Int.check(Schema.isBetween({ minimum: -4095, maximum: 4096 }));
+// Rejections quote these so a model can copy a shape that passes. The tests decode them.
+const ink = "#1e1e1e";
+const DRAWING_EXAMPLE = JSON.stringify([
+  { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: ink },
+  { type: "text", x: 60, y: 23, width: 80, height: 24, color: ink, text: "Start" },
+  { type: "arrow", x: 100, y: 70, width: 0, height: 60, color: ink },
+  { type: "rectangle", x: 0, y: 130, width: 200, height: 70, color: ink },
+  { type: "text", x: 60, y: 153, width: 80, height: 24, color: ink, text: "Next" },
+]);
+const SCREEN_EXAMPLE = JSON.stringify([
+  { type: "frame", name: "Home", x: 0, y: 0, width: 390, height: 844, color: "#ffffff" },
+  { type: "text", x: 24, y: 24, width: 200, height: 32, color: ink, text: "Welcome" },
+]);
+const DRAWING_HINT = `For an Excalidraw drawing, remove every frame and use your own labels and steps, for example: ${DRAWING_EXAMPLE}`;
+const SCREEN_HINT = `For a FigCraft screen, put a named frame first and its layers after it, for example: ${SCREEN_EXAMPLE}`;
+const LABEL_EXAMPLE = JSON.stringify({
+  type: "text",
+  x: 112,
+  y: 88,
+  width: 40,
+  height: 24,
+  color: ink,
+  text: "yes",
+});
+
 const CanvasElement = Schema.Struct({
   type: Schema.Literals(["rectangle", "ellipse", "text", "arrow", "frame"]),
   name: EditorSelectionEdit.fields.name,
@@ -420,52 +449,52 @@ const CanvasElement = Schema.Struct({
   color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
   text: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
 }).check(
-  Schema.makeFilter(
-    (item) =>
-      (item.type === "arrow"
-        ? (item.width !== 0 || item.height !== 0) &&
-          item.x + item.width >= 0 &&
-          item.y + item.height >= 0
-        : item.width > 0 && item.height > 0) &&
-      item.x + item.width <= 4096 &&
-      item.y + item.height <= 4096 &&
-      (item.type === "frame" ? !!item.name?.trim() : item.name === undefined) &&
-      (item.type === "text"
-        ? !!item.text?.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.text.replaceAll("\n", ""))
-        : item.text === undefined),
-    {
-      expected:
-        "Fit within 4096 × 4096. Only frames require a name. Only text elements take nonblank text.",
-    },
-  ),
+  Schema.makeFilter((item) => {
+    if (item.type === "arrow") {
+      if (item.width === 0 && item.height === 0) return "An arrow needs a nonzero width or height.";
+      if (item.x + item.width < 0 || item.y + item.height < 0)
+        return "An arrow must end inside the 4096 × 4096 canvas.";
+    } else if (item.width <= 0 || item.height <= 0)
+      return "Only arrows may have a zero or negative width or height.";
+    if (item.x + item.width > 4096 || item.y + item.height > 4096) return "Fit within 4096 × 4096.";
+    if (item.type === "frame") {
+      if (!item.name?.trim()) return "A frame needs a name.";
+    } else if (item.name !== undefined) return "Only frames take a name.";
+    if (item.type !== "text")
+      return item.text === undefined
+        ? undefined
+        : `Remove text from the ${item.type}. To label it, add a separate element, for example: ${LABEL_EXAMPLE}`;
+    return !!item.text?.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.text.replaceAll("\n", ""))
+      ? undefined
+      : "A text element needs nonblank text without control characters.";
+  }),
 );
 export const EditorContent = Schema.Struct({
   target: Schema.String.check(Schema.isUUID(4)),
   elements: Schema.Array(CanvasElement).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(64),
-    Schema.makeFilter(
-      (items) => {
-        let frame: typeof CanvasElement.Type | undefined;
-        for (const item of items) {
-          if (item.type === "frame") {
-            if (!frame && item !== items[0]) return false;
-            frame = item;
-          } else if (
-            frame &&
-            (item.type === "arrow" ||
-              item.x + item.width > frame.width ||
-              item.y + item.height > frame.height)
-          )
-            return false;
-        }
-        return true;
-      },
-      {
-        expected:
-          "Start a screen batch with a named frame. Fit each rectangle, ellipse or text layer inside its preceding frame.",
-      },
-    ),
+    Schema.makeFilter((items) => {
+      // Name the way out: models repeat a rejected batch when the message does not.
+      if (
+        items.some((item) => item.type === "frame") &&
+        items.some((item) => item.type === "arrow")
+      )
+        return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
+      let frame: typeof CanvasElement.Type | undefined;
+      for (const item of items) {
+        if (item.type === "frame") {
+          if (!frame && item !== items[0])
+            return `Move the frame to the start of the batch. ${SCREEN_HINT} ${DRAWING_HINT}`;
+          frame = item;
+        } else if (
+          frame &&
+          (item.x + item.width > frame.width || item.y + item.height > frame.height)
+        )
+          return `Fit each layer inside its frame, using frame-local coordinates. ${SCREEN_HINT} ${DRAWING_HINT}`;
+      }
+      return undefined;
+    }),
   ),
 });
 export const EditorContentRequest = Schema.Struct({
@@ -473,3 +502,28 @@ export const EditorContentRequest = Schema.Struct({
   operation: Schema.Literal("createContent"),
   confirm: Schema.Boolean,
 });
+
+/** Asks the desktop for the one Git diff a person shared with this discussion; names no repository. */
+export const GitContextRequest = Schema.Struct({
+  operation: Schema.Literal("gitContext"),
+  conversationId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,200}$/)),
+});
+export type GitContextRequest = typeof GitContextRequest.Type;
+
+export const GitContextText = Schema.String.check(Schema.isMaxLength(64_000));
+export const GitContextResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("shared"),
+    kind: Schema.Literals(["hunk", "line", "review"]),
+    repository: Schema.String.check(Schema.isMaxLength(200)),
+    branch: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+    headSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+    commitSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+    file: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+    lines: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    truncated: Schema.Boolean,
+    text: GitContextText,
+  }),
+  Schema.Struct({ status: Schema.Literal("revoked") }),
+]);
+export type GitContextResult = typeof GitContextResult.Type;

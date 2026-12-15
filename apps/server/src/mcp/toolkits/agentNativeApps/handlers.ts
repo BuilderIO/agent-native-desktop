@@ -3,6 +3,7 @@ import {
   EditorChartReadResult,
   type EditorContentRequest,
   type EditorSelectionRequest,
+  GitContextResult,
   AppUpdateSuggestion,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
@@ -41,6 +42,7 @@ import {
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { gitReviewConversation, releaseGitReviewThread } from "../../GitReviewThreads.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { loadCaller } from "../../threadAccess.ts";
@@ -939,6 +941,36 @@ export const layerScreenshot = McpToolAccess.toLayer(AppScreenshotToolkit, {
   ),
 });
 
+const decodeGitContext = Schema.decodeUnknownOption(GitContextResult);
+
+/** Asks the desktop for the diff shared with this discussion; the thread alone picks the share. */
+export const readGitContext = Effect.fn("AgentNativeAppsToolkit.readGitContext")(function* () {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const thread = invocation.thread;
+  const conversationId =
+    thread && thread.subagent !== true ? gitReviewConversation(thread.threadId) : undefined;
+  if (!thread || conversationId === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "No Git diff is shared with this thread.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const reply = yield* broker
+    .invoke<unknown>({
+      scope: { ...invocation, thread },
+      operation: "workspaceApp",
+      input: { operation: "gitContext", conversationId },
+      timeoutMs: 10000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Agent Native Git", url: "desktop" })));
+  const decoded = decodeGitContext(reply);
+  if (Option.isSome(decoded) && decoded.value.status === "shared") return decoded.value;
+  // The share ended or the answer was malformed: stop offering the tool to this thread.
+  releaseGitReviewThread(thread.threadId);
+  return { status: "revoked" as const };
+});
+
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
     | Omit<typeof EditorSelectionRequest.Type, "confirm">
@@ -983,6 +1015,7 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
+  agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied = yield* editCanvas({ ...input, operation: "createContent" });
@@ -1041,7 +1074,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           );
           if (matches.length > 0) {
             for (const tool of matches)
-              if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
+              if (hasToolDetails(tool))
+                state.apps.markRead(scope, state.entry, tool.name, state.connection);
             return { status: "connected" as const, tools: matches };
           }
           // The app found nothing: say so and hand back its closest candidates, never an empty list.
@@ -1072,7 +1106,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const wanted = new Set(tools);
         const found = described.tools.filter((tool) => wanted.has(tool.name));
         const scope = yield* callerScope;
-        for (const tool of found) state.apps.markRead(scope, state.entry, tool.name);
+        for (const tool of found)
+          state.apps.markRead(scope, state.entry, tool.name, state.connection);
         const unknownTools = tools.filter((name) => !found.some((tool) => tool.name === name));
         return {
           status: "connected" as const,
@@ -1090,21 +1125,41 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const scope = yield* callerScope;
+      type ToolSearchEntryResult = {
+        readonly entry: AgentNativeApps.AgentNativeAppEntry;
+        readonly connection: AgentNativeAppConnection | undefined;
+        readonly matches: ReadonlyArray<{ readonly app: string } & SearchTool>;
+        readonly candidates: ReadonlyArray<{ readonly app: string } & SearchTool>;
+        readonly unavailable: string | undefined;
+        readonly approval: string | undefined;
+        readonly denied: string | undefined;
+      };
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
         const caller = yield* actionCaller(entry);
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
-          return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
+          return {
+            entry,
+            connection: undefined,
+            matches: [],
+            candidates: [],
+            unavailable: undefined,
+            approval: entry.name,
+            denied: undefined,
+          } satisfies ToolSearchEntryResult;
         const matches = yield* searchTools(entry, connection.value, query, caller);
         if (matches.length > 0)
           return {
+            entry,
+            connection: connection.value,
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
             candidates: [],
             unavailable: undefined,
             approval: undefined,
-          };
+            denied: undefined,
+          } satisfies ToolSearchEntryResult;
         // Preserve the app's own tool ordering. These are suggestions, not a second ranking.
         const described = yield* apps.describe(entry, connection.value);
         const candidates = described.tools.slice(0, 5).map((tool) => ({
@@ -1113,7 +1168,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ...(tool.description === undefined ? {} : { description: tool.description }),
           ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
         }));
-        return { matches: [], candidates, unavailable: undefined, approval: undefined };
+        return {
+          entry,
+          connection: connection.value,
+          matches: [],
+          candidates,
+          unavailable: undefined,
+          approval: undefined,
+          denied: undefined,
+        } satisfies ToolSearchEntryResult;
       });
       // An unavailable credential store is not the same thing as a disconnected app.
       const checks = yield* Effect.forEach(
@@ -1133,12 +1196,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         { concurrency: "unbounded" },
       );
       const entries = checks.filter((check) => check.connected).map((check) => check.entry);
-      const results = yield* Effect.forEach(
+      const rawResults: ReadonlyArray<ToolSearchEntryResult> = yield* Effect.forEach(
         entries,
         (entry) =>
           searchOne(entry).pipe(
             Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
-            Effect.orElseSucceed((error) => ({
+            Effect.orElseSucceed((error): ToolSearchEntryResult => ({
+              entry,
+              connection: undefined,
               matches: [],
               candidates: [],
               unavailable:
@@ -1151,12 +1216,42 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ),
         { concurrency: "unbounded" },
       );
+      // Drop results from an app whose connection changed while slower apps were still searching.
+      const results: ReadonlyArray<ToolSearchEntryResult> = yield* Effect.forEach(
+        rawResults,
+        (result): Effect.Effect<ToolSearchEntryResult> =>
+          result.connection === undefined ||
+          (result.matches.length === 0 && result.candidates.length === 0)
+            ? Effect.succeed(result)
+            : apps.storedConnection(result.entry).pipe(
+                Effect.orElseSucceed(Option.none),
+                Effect.map((current): ToolSearchEntryResult =>
+                  Option.isSome(current) &&
+                  Equal.equals(current.value.headers, result.connection?.headers)
+                    ? result
+                    : {
+                        ...result,
+                        connection: undefined,
+                        matches: [],
+                        candidates: [],
+                        unavailable: result.entry.name,
+                      },
+                ),
+              ),
+        { concurrency: "unbounded" },
+      );
       const flat = results.flatMap((result) => result.matches);
       const selected = flat.length > 0 ? flat : results.flatMap((result) => result.candidates);
+      const connectionByApp = new Map(
+        results.flatMap((result) =>
+          result.connection ? [[result.entry.app, result.connection] as const] : [],
+        ),
+      );
       // Do not unlock a write tool whose details were omitted or whose suggestion was discarded.
       for (const tool of selected) {
         const entry = entries.find((candidate) => candidate.app === tool.app);
-        if (entry !== undefined && hasToolDetails(tool)) apps.markRead(scope, entry, tool.name);
+        if (entry !== undefined && hasToolDetails(tool))
+          apps.markRead(scope, entry, tool.name, connectionByApp.get(entry.app));
       }
       const unavailable = [
         ...checks.flatMap((check) => (check.unavailable ? [check.unavailable] : [])),
@@ -1213,7 +1308,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const guideDelivered =
         guideReadonly === undefined
           ? undefined
-          : state.apps.markRead(yield* callerScope, state.entry, tool);
+          : state.apps.markRead(yield* callerScope, state.entry, tool, state.connection);
       const definition = guideDelivered
         ? {
             name: tool,
@@ -1232,7 +1327,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         definition !== undefined &&
         definition.annotations?.readOnlyHint !== true &&
         !PANE_TAB_TOOLS.has(tool) &&
-        !(guideDelivered ?? state.apps.markRead(yield* callerScope, state.entry, tool))
+        !(
+          guideDelivered ??
+          state.apps.markRead(yield* callerScope, state.entry, tool, state.connection)
+        )
       )
         return {
           status: "error" as const,
@@ -1575,7 +1673,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ),
         );
         if (pane && !("status" in pane) && pane.context !== undefined)
-          yield* state.apps.rememberPaneContext(state.entry, pane.context);
+          yield* state.apps.rememberPaneContext(state.entry, pane.context, state.connection);
       } else if (!result.isError && !keepUserPane && policy !== "keep") {
         const manifestPath =
           manifestActionPath(manifest, tool, args ?? {}) ??

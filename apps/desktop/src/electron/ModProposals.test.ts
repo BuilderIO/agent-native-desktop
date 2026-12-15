@@ -50,6 +50,22 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...real, execFile };
 });
 
+// Set to end a Keep at the saved-version commit, as quitting the app there would.
+const quit = vi.hoisted(() => ({ at: undefined as "before" | "after" | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    async rename(from: string, to: string) {
+      const at = to.endsWith("editions.json") ? quit.at : undefined;
+      if (at) quit.at = undefined;
+      if (at === "before") throw new Error("quit");
+      await real.rename(from, to);
+      if (at === "after") throw new Error("quit");
+    },
+  };
+});
+
 const guestVersion = t3Guest.version;
 
 async function git(cwd: string, args: string[]) {
@@ -346,6 +362,96 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   expect(await read()).toBeUndefined();
 });
 
+it("can still share a change when the app quits while keeping it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await NodeFSP.writeFile(web(workspace), webText("Session A change"));
+  await first.preview("figcraft", await first.diff("figcraft"));
+  quit.at = "after";
+  await expect(first.save("figcraft")).rejects.toThrow("quit");
+
+  const later = harness.makeManager();
+  await later.prepare("figcraft");
+  // The change is saved, so there is nothing left to preview and keep a second time.
+  await expect(later.preview("figcraft", await later.diff("figcraft"))).rejects.toThrow(
+    "No source changes found",
+  );
+  const [entry] = await history(workspace);
+  expect(entry?.kind).toBe("edit");
+  expect(entry?.patch).toContain("Session A change");
+  await write(entry!.patch, [entry!]);
+  await expect(read()).resolves.toMatchObject({ listing: { title: "Dark footer" } });
+});
+
+it.each(["before", "after"] as const)(
+  "keeps authorship when keeping an installed mod is cut off %s the save",
+  async (at) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+    const { harness, first, workspace } = await session(tmp.path);
+    await keep(first, web(workspace), webText("Their change"));
+    const [theirs] = await history(workspace);
+
+    const profile = NodePath.join(tmp.path, "profile-b");
+    const recipient = harness.makeManager(profile);
+    await recipient.ensureTools("figcraft", async () => true);
+    const clean = await recipient.prepare("figcraft");
+    const staged = await recipient.stageImported("figcraft", theirs!.patch, harness.revision);
+    await recipient.preview("figcraft", staged);
+    quit.at = at;
+    await expect(recipient.save("figcraft")).rejects.toThrow("quit");
+
+    const later = harness.makeManager(profile);
+    await later.prepare("figcraft");
+    if (at === "before") {
+      await later.preview("figcraft", await later.diff("figcraft"));
+      await later.save("figcraft");
+    }
+    await keep(later, menus(clean), footer("My own footer"));
+
+    const entries = await history(clean);
+    expect(entries.find((entry) => entry.patch.includes("My own footer"))?.kind).toBe("edit");
+    const installed = entries.filter((entry) => entry.patch.includes("Their change"));
+    expect(installed.length).toBeGreaterThan(0);
+    expect(installed.every((entry) => entry.kind === "reviewed")).toBe(true);
+  },
+);
+
+it("reviews the same draft again after a check is killed while git holds its lock", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Session A change"));
+  const [a] = await history(workspace);
+  await write(a!.patch, [a!]);
+  const draft = () =>
+    Promise.all(
+      ["mod.json", "listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+        NodeFSP.readFile(NodePath.join(workspace, ".agent-native-proposal", name)),
+      ),
+    );
+  const reviewed = await read();
+  const written = await draft();
+
+  const shim = NodePath.join(tmp.path, "bin", "git");
+  const passthrough = await NodeFSP.readFile(shim, "utf8");
+  await NodeFSP.writeFile(
+    shim,
+    passthrough.replace(
+      "\n",
+      '\nif [ -n "$GIT_INDEX_FILE" ]; then : > "$GIT_INDEX_FILE.lock"; kill -KILL $$; fi\n',
+    ),
+  );
+  await expect(read()).rejects.toThrow();
+  await NodeFSP.writeFile(shim, passthrough);
+  expect(await NodeFSP.readdir(NodePath.join(workspace, ".git"))).toEqual(
+    expect.arrayContaining([expect.stringMatching(/\.index\.lock$/)]),
+  );
+
+  // A restarted app reviews on its own, even while a second review is open.
+  await harness.makeManager().prepare("figcraft");
+  expect(await Promise.all([read(), read()])).toEqual([reviewed, reviewed]);
+  expect(await draft()).toEqual(written);
+});
+
 it("applies the accepted proposal to a clean install without the other change", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
   const { harness, first, workspace, propose: write, read } = await session(tmp.path);
@@ -593,11 +699,33 @@ async function t3Fixture(root: string) {
   await NodeFSP.writeFile(NodePath.join(web$, "src/index.css"), "body {}\n");
   await NodeFSP.writeFile(NodePath.join(web$, "src/theme.css"), ".card {}\n");
   await NodeFSP.writeFile(NodePath.join(bin, "vp"), builder, { mode: 0o755 });
+  const target = NodePath.join(web$, "node_modules/vite-plus/bin");
+  await NodeFSP.mkdir(target, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(target, "../package.json"), '{"bin":{"vp":"./bin/vp"}}');
+  await NodeFSP.writeFile(NodePath.join(target, "vp"), builder);
   run(origin, "init", "--quiet");
   run(origin, "add", "--force", "apps");
   run(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
   return run(origin, "rev-parse", "HEAD");
 }
+
+it("can still share a T3 change when the app quits while keeping it", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-t3 "));
+  const pin = await t3Fixture(root.path);
+  const first = createSourceEditions(root.path, pin);
+  await first.ensureTools(async () => true);
+  const workspace = await first.prepare();
+  await NodeFSP.writeFile(NodePath.join(workspace, "apps/web/src/theme.css"), ".card { top: 0 }\n");
+  await first.preview(await first.diff());
+  quit.at = "after";
+  await expect(first.save()).rejects.toThrow("quit");
+
+  await createSourceEditions(root.path, pin).prepare();
+  const [entry] = await history(workspace);
+  expect(entry?.kind).toBe("edit");
+  await propose(workspace, pin, guestVersion, "t3", entry!.patch, [entry!]);
+  await expect(readModProposal(workspace, "t3", pin)).resolves.toBeDefined();
+});
 
 it("isolates a saved T3 change across sessions and rejects it once stale", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-t3 "));

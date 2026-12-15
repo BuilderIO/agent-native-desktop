@@ -50,6 +50,21 @@ export function extractClaudeAuthUrl(output: string): string | null {
   }
 }
 
+/**
+ * `claude auth login` only takes the `code#state` text from its sign-in page. Anything else,
+ * including the localhost or sign-in address, gets an error line and leaves it waiting.
+ */
+function pastedCodeProblem(pasted: string): string | null {
+  if (/^https?:\/\//iu.test(pasted)) {
+    return "That's a web address, not the sign-in code. Open the sign-in page again and paste the code it shows.";
+  }
+  const [code, state] = pasted.split("#");
+  if (!code || !state) {
+    return "That isn't the full code. Copy all of it, including the # in the middle, and paste it again.";
+  }
+  return null;
+}
+
 interface ActiveFlow {
   readonly flowId: string;
   readonly child: ClaudeAuthChildProcess;
@@ -215,7 +230,7 @@ export const makeClaudeAuthController = Effect.fn("makeClaudeAuthController")(fu
         instanceId: input.instanceId,
         phase: "failed",
         flowId,
-        authorizationUrl: publishedUrl,
+        authorizationUrl: null,
         expiresAt: null,
         message: "Claude sign-in timed out. Try again.",
         interaction: null,
@@ -267,7 +282,7 @@ export const makeClaudeAuthController = Effect.fn("makeClaudeAuthController")(fu
           instanceId: input.instanceId,
           phase: "failed",
           flowId,
-          authorizationUrl: publishedUrl,
+          authorizationUrl: null,
           expiresAt: null,
           message: "Claude sign-in did not finish. Try again.",
           interaction: null,
@@ -304,6 +319,15 @@ export const makeClaudeAuthController = Effect.fn("makeClaudeAuthController")(fu
         instanceId: input.instanceId,
         operation: "complete",
         detail: "This Claude sign-in cannot accept a pasted code. Try signing in again.",
+      });
+    }
+    // Checked before writing so the flow stays "waiting" and the code box stays on screen.
+    const problem = pastedCodeProblem(trimmed);
+    if (problem !== null) {
+      return yield* new ProviderSetupError({
+        instanceId: input.instanceId,
+        operation: "validate",
+        detail: problem,
       });
     }
     current.child.stdin.write(`${trimmed}\n`);

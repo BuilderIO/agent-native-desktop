@@ -60,6 +60,18 @@ describe("durable shell layout", () => {
     expect(layout.getItem("agent-native:workspace-app-mode")).toBeNull();
   });
 
+  it("does not reopen a canceled Desktop signup when Dispatch is opened after restart", () => {
+    const dispatch = "https://labs.agent-native.com/dispatch";
+    const resume = dispatch + "/connect-agent?step=resume";
+    expect(savedAppPage(resume, dispatch)).toBeNull();
+    expect(savedAppPage(dispatch + "/connect-agent?step=connect", dispatch)).toBe(
+      dispatch + "/connect-agent?step=connect",
+    );
+    const custom = "https://workspace.example.test/dispatch";
+    const page = custom + "/connect-agent?step=resume";
+    expect(savedAppPage(page, custom)).toBe(page);
+  });
+
   it("lets Mail resolve the current mailbox before opening an account-bound page again", () => {
     const base = "https://labs.example.test/mail-2";
     for (const path of [

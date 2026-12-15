@@ -38,9 +38,14 @@ function runner(overrides: Partial<GitDesktopRunner> = {}): GitDesktopRunner {
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("{}", { status: 200 }),
     patchesDir: () => patchesDir,
-    enabled: true,
+    managedNode: async () => "/managed/node/bin",
     ...overrides,
   };
+}
+
+// Exercise the supported launcher path on every CI host.
+function appleSiliconApp(root: string, runtime: GitDesktopRunner) {
+  return createGitDesktopApp(root, runtime, true);
 }
 
 async function writeDescriptor(root: string, pid = process.pid, port = 4321) {
@@ -82,15 +87,16 @@ describe("pinned patches", () => {
 });
 
 describe("status and gating", () => {
-  it("is unavailable off Apple silicon, and until the preview is on", async () => {
+  it("needs no flag on Apple silicon and says why it is unavailable elsewhere", async () => {
     const root = await tempDir();
-    expect((await createGitDesktopApp(root, runner(), false).status()).supported).toBe(false);
-    const off = createGitDesktopApp(root, runner({ enabled: false }));
+    const on = await appleSiliconApp(root, runner()).status();
+    expect(on).toMatchObject({ supported: true, unavailable: null });
+    const off = createGitDesktopApp(root, runner(), false);
     const status = await off.status();
     expect(status).toMatchObject({ supported: false, installed: false, running: false });
-    expect(status.unavailable).toMatch(/preview/i);
-    await expect(off.install()).rejects.toThrow(/preview/i);
-    await expect(off.launch()).rejects.toThrow(/preview/i);
+    expect(status.unavailable).toMatch(/Apple silicon/);
+    await expect(off.install()).rejects.toThrow(/Apple silicon/);
+    await expect(off.launch()).rejects.toThrow(/Apple silicon/);
   });
 
   it("reports a running bridge and never keeps a token for a dead process", async () => {
@@ -111,7 +117,7 @@ describe("status and gating", () => {
       }),
     );
     const requests: { url: string; auth: string | null }[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         fetchImpl: async (input, init) => {
@@ -159,7 +165,7 @@ describe("a build older than the shipped patches", () => {
     const root = await tempDir();
     await installedWith(root, "0123456789abcdef");
     const spawned: string[] = [];
-    const app = createGitDesktopApp(root, runner({ spawn: (file) => (spawned.push(file), {}) }));
+    const app = appleSiliconApp(root, runner({ spawn: (file) => (spawned.push(file), {}) }));
     expect(await app.status()).toMatchObject({ installed: true, outdated: true });
     await expect(app.launch()).rejects.toThrow(/built before this update/);
     expect(spawned).toEqual([]);
@@ -169,7 +175,7 @@ describe("a build older than the shipped patches", () => {
     const root = await tempDir();
     const digest = patchDigest(await readVerifiedPatches(patchesDir));
     await installedWith(root, digest);
-    expect((await createGitDesktopApp(root, runner()).status()).outdated).toBe(false);
+    expect((await appleSiliconApp(root, runner()).status()).outdated).toBe(false);
   });
 });
 
@@ -178,7 +184,7 @@ describe("actions", () => {
     const root = await tempDir();
     await writeDescriptor(root);
     const calls: { method: string; path: string; body: unknown }[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         fetchImpl: async (input, init) => {
@@ -217,11 +223,114 @@ describe("actions", () => {
     expect(calls).toHaveLength(before);
   });
 
+  it("reads only the open repository's HEAD, with a clean environment, and nothing else", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const sha = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+    const ran: { file: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] =
+      [];
+    let reply = "";
+    const app = appleSiliconApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (file, args, options) => {
+          ran.push({ file, args, cwd: options.cwd, env: options.env });
+          return { stdout: reply };
+        },
+      }),
+    );
+    process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
+    reply = `${sha}\n`;
+    expect(await app.action("get_head", { repoPath: "/etc", file: "x" })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: null,
+    });
+    // The path comes from the app's open repository, never from the caller.
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toMatchObject({
+      file: "git",
+      args: ["rev-parse", "--verify", "HEAD"],
+      cwd: "/work/repo",
+    });
+    expect(ran[0]?.env.AGENT_NATIVE_TEST_SECRET).toBeUndefined();
+    delete process.env.AGENT_NATIVE_TEST_SECRET;
+    reply = "fatal: not a git repository";
+    expect(await app.action("get_head")).toEqual({
+      repoPath: "/work/repo",
+      headSha: null,
+      treeSha: null,
+    });
+    // The connector offers outside clients only the actions it lists; the launcher's own read is not one.
+    expect(isGitDesktopAction("get_head")).toBe(false);
+  });
+
+  it("reads the working tree through a private index, never the person's staging area", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const sha = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+    const tree = "7e1d9c1c3d5a0b8f9e2a4c6d8f0b1a3c5e7f9a2b";
+    const ran: { args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] = [];
+    const app = appleSiliconApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (_file, args, options) => {
+          ran.push({ args, cwd: options.cwd, env: options.env });
+          if (args[0] === "write-tree") return { stdout: `${tree}\n` };
+          return { stdout: args[0] === "rev-parse" ? `${sha}\n` : "" };
+        },
+      }),
+    );
+    expect(await app.action("get_head", { tree: true })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: tree,
+    });
+    expect(ran.map((call) => call.args[0])).toEqual([
+      "rev-parse",
+      "read-tree",
+      "add",
+      "write-tree",
+    ]);
+    const index = ran[1]?.env.GIT_INDEX_FILE ?? "";
+    expect(index).toMatch(/agent-native-index-[^/]+\/index$/);
+    for (const call of ran.slice(1)) {
+      expect(call.cwd).toBe("/work/repo");
+      expect(call.env.GIT_INDEX_FILE).toBe(index);
+    }
+    expect(ran[0]?.env.GIT_INDEX_FILE).toBeUndefined();
+    // The private index is removed afterwards.
+    await expect(NodeFSP.stat(NodePath.dirname(index))).rejects.toThrow();
+
+    // A failing tree read reports no tree rather than a stale one.
+    ran.length = 0;
+    const broken = appleSiliconApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (_file, args) => {
+          if (args[0] === "add") throw new Error("boom");
+          return { stdout: `${sha}\n` };
+        },
+      }),
+    );
+    expect(await broken.action("get_head", { tree: true })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: null,
+    });
+  });
+
   it("lets only the launcher publish the roster and report where a question stands", async () => {
     const root = await tempDir();
     await writeDescriptor(root);
     const calls: { path: string; body: unknown }[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         fetchImpl: async (input, init) => {
@@ -263,7 +372,7 @@ describe("actions", () => {
 
   it("asks for the app to be open when no bridge is running", async () => {
     const root = await tempDir();
-    await expect(createGitDesktopApp(root, runner()).action("get_context")).rejects.toThrow(
+    await expect(appleSiliconApp(root, runner()).action("get_context")).rejects.toThrow(
       /Open Agent Native Git first/,
     );
   });
@@ -275,7 +384,7 @@ describe("install", () => {
     process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
     const commands: string[] = [];
     const envs: NodeJS.ProcessEnv[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (file, args, options) => {
@@ -328,9 +437,56 @@ describe("install", () => {
     expect((await NodeFSP.readdir(root)).sort()).toEqual(["app", "state.json"]);
   });
 
+  it("skips Node versions the fork cannot build on and downloads a pinned one instead", async () => {
+    const root = await tempDir();
+    const pathsUsed: string[] = [];
+    const app = appleSiliconApp(
+      root,
+      runner({
+        run: async (file, args, options) => {
+          if (args[0] === "--version") return { stdout: "v26.13.0\n" };
+          if (args[0] === "rev-parse") return { stdout: `${"b".repeat(40)}\n` };
+          pathsUsed.push(options.env.PATH ?? "");
+          return { stdout: "" };
+        },
+      }),
+    );
+    // Source editions resolve Node without an install progress callback.
+    await expect(app.findNode()).resolves.toBe("/managed/node/bin");
+    await expect(app.install()).rejects.toThrow(/not the pinned revision/);
+    expect(pathsUsed.length).toBeGreaterThan(0);
+    for (const path of pathsUsed) expect(path.startsWith("/managed/node/bin:")).toBe(true);
+  });
+
+  it("prefers the newest supported Node it finds", async () => {
+    const root = await tempDir();
+    const dirs: string[] = [];
+    const app = appleSiliconApp(
+      root,
+      runner({
+        run: async (file, args, options) => {
+          if (args[0] === "--version") {
+            return {
+              stdout: file.startsWith("/opt/homebrew/opt/node@22/")
+                ? "v22.23.4\n"
+                : file.startsWith("/opt/homebrew/opt/node@24/")
+                  ? "v24.14.0\n"
+                  : "v20.1.0\n",
+            };
+          }
+          if (args[0] === "rev-parse") return { stdout: `${"b".repeat(40)}\n` };
+          dirs.push(options.env.PATH ?? "");
+          return { stdout: "" };
+        },
+      }),
+    );
+    await expect(app.install()).rejects.toThrow(/not the pinned revision/);
+    expect(dirs[0]?.startsWith("/opt/homebrew/opt/node@24/bin:")).toBe(true);
+  });
+
   it("stops if the fetched source is not the pinned revision", async () => {
     const root = await tempDir();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (_file, args) =>
@@ -387,7 +543,7 @@ describe("launching an edition", () => {
     await installed(root);
     const kept = await edition(root, "kept");
     const log = spawnLog();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({ spawn: log.spawn, edition: async () => ({ appPath: kept.appPath }) }),
     );
@@ -405,7 +561,7 @@ describe("launching an edition", () => {
     const store = await installed(root);
     const trial = await edition(root, "trial");
     const log = spawnLog();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({ spawn: log.spawn, previewEdition: async () => ({ appPath: trial.appPath }) }),
     );
@@ -423,7 +579,7 @@ describe("launching an edition", () => {
   it("asks for a preview to be built first", async () => {
     const root = await tempDir();
     await installed(root);
-    const app = createGitDesktopApp(root, runner());
+    const app = appleSiliconApp(root, runner());
     await expect(app.launch({ preview: true })).rejects.toThrow(/Build a preview first/);
   });
 
@@ -433,7 +589,7 @@ describe("launching an edition", () => {
     const kept = await edition(root, "kept");
     const log = spawnLog();
     const running = async (command: string) =>
-      createGitDesktopApp(
+      appleSiliconApp(
         root,
         runner({
           spawn: log.spawn,

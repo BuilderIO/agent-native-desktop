@@ -14,7 +14,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import {
-  mailspringInstall,
   mailspringLaunch,
   mailspringRevealSource,
   mailspringRevertSource,
@@ -211,15 +210,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
               <RefreshCwIcon className={busy === "refresh" ? "animate-spin" : ""} />
               <T>Refresh</T>
             </Button>
-            {!state?.installed ? (
-              <Button
-                size="sm"
-                disabled={busy !== null || state?.supported === false}
-                onClick={() => void run("install", mailspringInstall)}
-              >
-                {busy === "install" ? <T>Building Mailspring…</T> : <T>Get Mailspring</T>}
-              </Button>
-            ) : (
+            {state?.installed ? (
               <Button
                 size="sm"
                 disabled={busy !== null}
@@ -234,7 +225,9 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
                   <T>Open Mailspring</T>
                 )}
               </Button>
-            )}
+            ) : state ? (
+              <Badge variant="outline">{gt("Not installed")}</Badge>
+            ) : null}
           </div>
         </header>
 

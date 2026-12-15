@@ -387,7 +387,7 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
 });
 
 describe("Agent Native Git source gating", () => {
-  it("runs nothing while the preview is off or the Mac is unsupported", async () => {
+  it("runs nothing on an unsupported Mac", async () => {
     const f = await upstream();
     const calls: string[] = [];
     const source = createGitDesktopSource({
@@ -396,8 +396,7 @@ describe("Agent Native Git source gating", () => {
       patchesDir: () => f.patches,
       spec: f.spec,
       git: "git",
-      unavailable:
-        "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it.",
+      unavailable: "Agent Native Git is available on Apple silicon Macs for now.",
       exec: {
         run: async (file, args) => {
           calls.push([file, ...args].join(" "));
@@ -405,7 +404,7 @@ describe("Agent Native Git source gating", () => {
         },
       },
     });
-    const refused = /preview/;
+    const refused = /Apple silicon/;
     await expect(source.prepare(async () => true)).rejects.toThrow(refused);
     await expect(source.setMod("review-progress", true)).rejects.toThrow(refused);
     await expect(source.diff()).rejects.toThrow(refused);

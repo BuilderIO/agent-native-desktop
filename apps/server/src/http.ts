@@ -417,7 +417,7 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   }),
 );
 
-const desktopUpdateIdleRoute = (method: "POST" | "DELETE") =>
+const desktopUpdateIdleRoute = (method: "POST" | "PUT" | "DELETE") =>
   Layer.unwrap(
     Effect.gen(function* () {
       const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
@@ -429,12 +429,18 @@ const desktopUpdateIdleRoute = (method: "POST" | "DELETE") =>
           const config = yield* ServerConfig.ServerConfig;
           if (config.mode !== "desktop") return HttpServerResponse.empty({ status: 404 });
 
+          if (method === "POST") {
+            return HttpServerResponse.jsonUnsafe({ token: yield* safety.prepare });
+          }
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const lease = request.headers["x-t3-update-token"] ?? "";
           if (method === "DELETE") {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            yield* safety.cancel(request.headers["x-t3-update-token"] ?? "");
+            yield* safety.cancel(lease);
             return HttpServerResponse.empty({ status: 204 });
           }
-          return HttpServerResponse.jsonUnsafe({ token: yield* safety.prepare });
+          return HttpServerResponse.jsonUnsafe({
+            token: (yield* safety.confirm(lease)) ? lease : null,
+          });
         }).pipe(
           Effect.catchTags({
             EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
@@ -446,8 +452,9 @@ const desktopUpdateIdleRoute = (method: "POST" | "DELETE") =>
     }),
   );
 
-export const layerDesktopUpdateIdleRoute = Layer.merge(
+export const layerDesktopUpdateIdleRoute = Layer.mergeAll(
   desktopUpdateIdleRoute("POST"),
+  desktopUpdateIdleRoute("PUT"),
   desktopUpdateIdleRoute("DELETE"),
 );
 

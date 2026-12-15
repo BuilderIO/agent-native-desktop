@@ -35,18 +35,29 @@ import * as TurnGrants from "./TurnGrants.ts";
 class SyntheticApp {
   /** A new epoch is a new account: it has its own token and its own tools. */
   epoch = 1;
+  /** Identifies which synthetic workspace answered a call. */
+  workspaceLabel = "notes";
+  /** When true, older epochs' Bearer tokens stay valid (HTTP 200) instead of returning 401. */
+  keepOldTokensValid = false;
+  /** When true, every request fails as unreachable (simulates offline reopen on the same port). */
+  offline = false;
   /** Holds the next tools/list answer until released, so a listing can be in flight. */
   listingGate: Promise<void> = Promise.resolve();
   callGate: Promise<void> = Promise.resolve();
+  deviceStartGate: Promise<void> = Promise.resolve();
+  devicePollGate: Promise<void> = Promise.resolve();
   callStatus = 200;
   calls = 0;
   writable = false;
   deviceStarts = 0;
+  devicePolls = 0;
+  readonly seenTokens: Array<string> = [];
   readonly listings: Array<string> = [];
   readonly approved = new Set<string>();
+  readonly pollStatusByDevice = new Map<string, string>();
   private readonly waiters: Array<() => void> = [];
-  token = () => `token-${this.epoch}`;
-  toolName = () => `epoch-${this.epoch}-only`;
+  token = (epoch = this.epoch) => `token-${epoch}`;
+  toolName = (epoch = this.epoch) => `epoch-${epoch}-only`;
   changed = () => this.waiters.splice(0).forEach((check) => check());
   until = (done: () => boolean) =>
     new Promise<void>((resolve) => {
@@ -59,6 +70,10 @@ const startApp = (app: SyntheticApp) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const server = NodeHttp.createServer((req, res) => {
+        if (app.offline) {
+          req.socket.destroy();
+          return;
+        }
         void (async () => {
           const chunks: Array<Buffer> = [];
           for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -70,29 +85,49 @@ const startApp = (app: SyntheticApp) =>
           const origin = `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`;
           const route = new URL(req.url ?? "/", origin).pathname;
           if (route === "/notes/mcp/connect/device/start") {
+            const startedEpoch = app.epoch;
             app.deviceStarts++;
             app.changed();
+            await app.deviceStartGate;
             return reply(200, {
-              device_code: `device-${app.epoch}`,
+              device_code: `device-${startedEpoch}`,
               verification_uri_complete: `${origin}/notes/mcp/connect`,
               interval: 1,
               expires_in: 600,
             });
           }
-          if (route === "/notes/mcp/connect/device/poll")
+          if (route === "/notes/mcp/connect/device/poll") {
+            app.devicePolls++;
+            app.changed();
+            await app.devicePollGate;
+            const deviceCode = String(body.device_code ?? "");
+            const override = app.pollStatusByDevice.get(deviceCode);
+            if (override) return reply(200, { status: override });
+            const matchedEpoch = /^device-(\d+)$/.exec(deviceCode)?.[1];
+            const tokenEpoch =
+              app.keepOldTokensValid && matchedEpoch ? Number(matchedEpoch) : app.epoch;
             return reply(
               200,
-              app.approved.has(body.device_code)
-                ? { status: "approved", token: app.token() }
+              app.approved.has(deviceCode)
+                ? { status: "approved", token: app.token(tokenEpoch) }
                 : { status: "pending" },
             );
+          }
           if (route === "/notes/mcp/connect") {
             app.approved.add(`device-${app.epoch}`);
             return reply(200, {});
           }
-          if (req.headers.authorization !== `Bearer ${app.token()}`) return reply(401, {});
+          const authHeader = req.headers.authorization ?? "";
+          const authMatch = /^Bearer token-(\d+)$/.exec(authHeader);
+          const requestEpoch = authMatch ? Number(authMatch[1]) : undefined;
+          const authorized =
+            requestEpoch !== undefined &&
+            (requestEpoch === app.epoch ||
+              (app.keepOldTokensValid && requestEpoch >= 1 && requestEpoch <= app.epoch));
+          if (!authorized) return reply(401, {});
           if (body.method === "tools/call") {
             app.calls++;
+            app.seenTokens.push(authHeader);
             app.changed();
             const status = app.callStatus;
             await app.callGate;
@@ -100,8 +135,16 @@ const startApp = (app: SyntheticApp) =>
               jsonrpc: "2.0",
               id: body.id,
               result: {
-                content: [{ type: "text", text: "notes result" }],
-                structuredContent: { scope: "notes" },
+                content: [
+                  {
+                    type: "text",
+                    text: `${app.workspaceLabel} result (epoch ${requestEpoch})`,
+                  },
+                ],
+                structuredContent: {
+                  scope: app.workspaceLabel,
+                  epoch: requestEpoch,
+                },
               },
             });
           }
@@ -109,8 +152,8 @@ const startApp = (app: SyntheticApp) =>
             return reply(200, { jsonrpc: "2.0", id: body.id, result: {} });
           const tools = [
             {
-              name: app.toolName(),
-              description: app.toolName(),
+              name: app.toolName(requestEpoch),
+              description: app.toolName(requestEpoch),
               annotations: { readOnlyHint: true },
             },
             ...(app.writable
@@ -123,7 +166,7 @@ const startApp = (app: SyntheticApp) =>
                 ]
               : []),
           ];
-          app.listings.push(app.toolName());
+          app.listings.push(app.toolName(requestEpoch));
           app.changed();
           await app.listingGate;
           return reply(200, { jsonrpc: "2.0", id: body.id, result: { tools } });
@@ -451,4 +494,583 @@ it.live.each(["reconnect", "account change"])("renews approvals after %s", (chan
       expect(app.calls).toBe(1);
     }),
   ),
+);
+
+/** Two synthetic workspaces that each expose a same-named `notes` app on independent loopback ports. */
+const withTwoSyntheticWorkspaces = <A, E>(
+  program: (context: {
+    readonly alpha: SyntheticApp;
+    readonly beta: SyntheticApp;
+    readonly alphaOrigin: string;
+    readonly betaOrigin: string;
+    readonly alphaId: string;
+    readonly betaId: string;
+    readonly alphaKey: string;
+    readonly betaKey: string;
+    readonly apps: AgentNativeApps.AgentNativeApps["Service"];
+    readonly setCatalog: (options?: {
+      readonly alphaAccount?: string | null | undefined;
+      readonly betaAccount?: string | null | undefined;
+      readonly includeAlpha?: boolean;
+      readonly includeBeta?: boolean;
+      readonly labsAccount?: string | null | undefined;
+    }) => Effect.Effect<void>;
+    readonly tool: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Effect.Effect<
+      McpSchema.CallToolResult,
+      McpSchema.InternalError | McpSchema.InvalidParams | McpSchema.McpErrorBase,
+      McpServer.McpServer
+    >;
+    readonly signedIn: (key: string) => boolean;
+  }) => Effect.Effect<A, E, McpServer.McpServer>,
+) =>
+  Effect.gen(function* () {
+    secrets.clear();
+    const alpha = new SyntheticApp();
+    alpha.workspaceLabel = "alpha-notes";
+    const beta = new SyntheticApp();
+    beta.workspaceLabel = "beta-notes";
+    const { origin: alphaOrigin } = yield* startApp(alpha);
+    const { origin: betaOrigin } = yield* startApp(beta);
+    const apps = yield* AgentNativeApps.AgentNativeApps;
+    const alphaId = connectedWorkspaceId(alphaOrigin);
+    const betaId = connectedWorkspaceId(betaOrigin);
+    const alphaKey = `${alphaId}:notes`;
+    const betaKey = `${betaId}:notes`;
+    const setCatalog = (
+      options: {
+        readonly alphaAccount?: string | null | undefined;
+        readonly betaAccount?: string | null | undefined;
+        readonly includeAlpha?: boolean;
+        readonly includeBeta?: boolean;
+        readonly labsAccount?: string | null | undefined;
+      } = {},
+    ) =>
+      apps.setCatalog({
+        apps: [],
+        ...(options.labsAccount === undefined ? {} : { account: options.labsAccount }),
+        workspaces: [
+          ...(options.includeAlpha === false
+            ? []
+            : [
+                {
+                  origin: alphaOrigin,
+                  workspaceId: alphaId,
+                  displayName: "Alpha Synthetic",
+                  ...(options.alphaAccount === undefined ? {} : { account: options.alphaAccount }),
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+              ]),
+          ...(options.includeBeta === false
+            ? []
+            : [
+                {
+                  origin: betaOrigin,
+                  workspaceId: betaId,
+                  displayName: "Beta Synthetic",
+                  ...(options.betaAccount === undefined ? {} : { account: options.betaAccount }),
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+              ]),
+        ],
+      });
+    yield* setCatalog({ alphaAccount: "acct-alpha-1", betaAccount: "acct-beta-1" });
+    const seedToken = (key: string, origin: string, token: string) =>
+      secrets.set(
+        secretName(key),
+        new TextEncoder().encode(
+          JSON.stringify({
+            mcpUrl: `${origin}/notes/mcp`,
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ),
+      );
+    seedToken(alphaKey, alphaOrigin, alpha.token());
+    seedToken(betaKey, betaOrigin, beta.token());
+    const tool = (name: string, args: Record<string, unknown>) =>
+      McpServer.McpServer.pipe(
+        Effect.flatMap((server) => server.callTool({ name, arguments: args })),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+      );
+    return yield* program({
+      alpha,
+      beta,
+      alphaOrigin,
+      betaOrigin,
+      alphaId,
+      betaId,
+      alphaKey,
+      betaKey,
+      apps,
+      setCatalog,
+      tool,
+      signedIn: (key: string) => secrets.has(secretName(key)),
+    });
+  }).pipe(Effect.provide(harness), Effect.scoped);
+
+it.live(
+  "routes two synthetic workspaces with a same-named app without ambiguity or cross-talk",
+  () =>
+    withTwoSyntheticWorkspaces(({ alpha, beta, alphaKey, betaKey, apps, tool }) =>
+      Effect.gen(function* () {
+        // Bare same-named app is rejected as ambiguous instead of guessing either workspace.
+        expect((yield* tool("agent_native_app_tools", { app: "notes" })).isError).toBe(true);
+        expect(
+          (yield* tool("agent_native_app_call", { app: "notes", tool: "epoch-1-only" })).isError,
+        ).toBe(true);
+
+        // Qualified routing reaches only the addressed workspace.
+        expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
+          "epoch-1-only",
+        ]);
+        expect(listedTools(yield* tool("agent_native_app_tools", { app: betaKey }))).toEqual([
+          "epoch-1-only",
+        ]);
+        const alphaCall = yield* tool("agent_native_app_call", {
+          app: alphaKey,
+          tool: "epoch-1-only",
+        });
+        const betaCall = yield* tool("agent_native_app_call", {
+          app: betaKey,
+          tool: "epoch-1-only",
+        });
+        expect(alphaCall.structuredContent).toMatchObject({
+          status: "ok",
+          structured: { scope: "alpha-notes", epoch: 1 },
+        });
+        expect(betaCall.structuredContent).toMatchObject({
+          status: "ok",
+          structured: { scope: "beta-notes", epoch: 1 },
+        });
+        expect(alpha.calls).toBe(1);
+        expect(beta.calls).toBe(1);
+
+        // Intent routing distinguishes workspaces when named and never guesses on bare "notes".
+        expect(
+          yield* apps.routeIntent({
+            threadId: ThreadId.make("thread-loopback"),
+            message: "list notes in Alpha Synthetic",
+          }),
+        ).toMatchObject({ status: "ok", app: alphaKey });
+        expect(
+          yield* apps.routeIntent({
+            threadId: ThreadId.make("thread-loopback"),
+            message: "list notes in Beta Synthetic",
+          }),
+        ).toMatchObject({ status: "ok", app: betaKey });
+        expect(
+          yield* apps.routeIntent({
+            threadId: ThreadId.make("thread-loopback"),
+            message: "list notes",
+          }),
+        ).toMatchObject({ status: "not_configured" });
+      }),
+    ),
+);
+
+it.live(
+  "switches signed workspace account while the old token stays valid (HTTP 200), drops stale approvals/context, and leaves the sibling workspace untouched",
+  () =>
+    withTwoSyntheticWorkspaces(
+      ({ alpha, beta, alphaKey, betaKey, apps, setCatalog, tool, signedIn }) =>
+        Effect.gen(function* () {
+          alpha.keepOldTokensValid = true;
+          alpha.writable = true;
+          beta.keepOldTokensValid = true;
+
+          // Warm both workspaces under their initial accounts.
+          expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
+            "epoch-1-only",
+            "create-note",
+          ]);
+          expect(listedTools(yield* tool("agent_native_app_tools", { app: betaKey }))).toEqual([
+            "epoch-1-only",
+          ]);
+          const alphaEntry = apps.find(alphaKey)!;
+          yield* apps.rememberPaneContext(alphaEntry, { accountEmail: "alpha1@synthetic.test" });
+          expect(yield* apps.runtimeContext("thread-loopback")).toContain("alpha1@synthetic.test");
+
+          // Create a pending write approval under Alpha account 1.
+          const writeArgs = { app: alphaKey, tool: "create-note", arguments: { title: "secret" } };
+          expect((yield* tool("agent_native_app_call", writeArgs)).structuredContent).toMatchObject(
+            {
+              status: "error",
+            },
+          );
+          expect((yield* tool("agent_native_app_call", writeArgs)).structuredContent).toMatchObject(
+            {
+              status: "needs_approval",
+            },
+          );
+          const threadId = ThreadId.make("thread-loopback");
+          const environment = "environment-loopback";
+          const [oldApproval] = yield* apps.listActionApprovals({ threadId }, environment);
+          expect(oldApproval).toBeDefined();
+
+          // Start a delayed HTTP 200 read under Alpha account 1 before the account switch.
+          let releaseOldCall!: () => void;
+          alpha.callGate = new Promise<void>((resolve) => (releaseOldCall = resolve));
+          const delayedOldRead = yield* Effect.forkChild(
+            tool("agent_native_app_call", { app: alphaKey, tool: "epoch-1-only" }),
+          );
+          yield* Effect.promise(() => alpha.until(() => alpha.calls === 1));
+
+          // Switch Alpha's signed-in account to epoch 2 WITHOUT disconnecting Alpha, while token-1 STILL returns HTTP 200.
+          alpha.epoch = 2;
+          yield* setCatalog({ alphaAccount: "acct-alpha-2", betaAccount: "acct-beta-1" });
+
+          // Alpha drops old credential, old write approvals, and old pane context; Beta stays connected.
+          expect(signedIn(alphaKey)).toBe(false);
+          expect(signedIn(betaKey)).toBe(true);
+          expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
+          expect(yield* apps.runtimeContext("thread-loopback")).not.toContain(
+            "alpha1@synthetic.test",
+          );
+          expect(
+            (yield* apps
+              .decideActionApproval(
+                {
+                  threadId,
+                  id: oldApproval!.id,
+                  app: alphaKey,
+                  tool: "create-note",
+                  arguments: { title: "secret" },
+                  decision: "approve",
+                },
+                environment,
+              )
+              .pipe(Effect.flip)).reason,
+          ).toBe("not_found");
+
+          // Releasing the delayed HTTP 200 from Account 1 after the switch must fail and never leak stale data.
+          alpha.callGate = Promise.resolve();
+          releaseOldCall();
+          expect((yield* Fiber.join(delayedOldRead)).isError).toBe(true);
+
+          // Next Alpha listing and call re-authorize as Account 2 (Bearer token-2) and see epoch-2 tools.
+          expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
+            "epoch-2-only",
+            "create-note",
+          ]);
+          expect(signedIn(alphaKey)).toBe(true);
+          const newRead = yield* tool("agent_native_app_call", {
+            app: alphaKey,
+            tool: "epoch-2-only",
+          });
+          expect(newRead.structuredContent).toMatchObject({
+            status: "ok",
+            structured: { scope: "alpha-notes", epoch: 2 },
+          });
+          expect(alpha.seenTokens).toEqual(["Bearer token-1", "Bearer token-2"]);
+
+          // Beta was never disconnected, re-listed, or re-authorized.
+          expect(beta.deviceStarts).toBe(0);
+          expect(beta.listings).toHaveLength(1);
+          expect(
+            (yield* tool("agent_native_app_call", { app: betaKey, tool: "epoch-1-only" }))
+              .structuredContent,
+          ).toMatchObject({
+            status: "ok",
+            structured: { scope: "beta-notes", epoch: 1 },
+          });
+        }),
+    ),
+);
+
+it.live(
+  "discards delayed device/start and device/poll approvals arriving after a signed account switch",
+  () =>
+    withTwoSyntheticWorkspaces(({ alpha, alphaKey, apps, setCatalog, signedIn }) =>
+      Effect.gen(function* () {
+        alpha.keepOldTokensValid = true;
+        secrets.delete(secretName(alphaKey));
+
+        // 1) Delayed device/start straddling an account switch must not seed pending or approve old token.
+        let releaseStart!: () => void;
+        alpha.deviceStartGate = new Promise<void>((resolve) => (releaseStart = resolve));
+        const entry = apps.find(alphaKey)!;
+        const staleStart = yield* Effect.forkChild(apps.connect(entry, () => Effect.succeed(true)));
+        yield* Effect.promise(() => alpha.until(() => alpha.deviceStarts === 1));
+
+        alpha.epoch = 2;
+        yield* setCatalog({ alphaAccount: "acct-alpha-2", betaAccount: "acct-beta-1" });
+        alpha.approved.add("device-1");
+        alpha.deviceStartGate = Promise.resolve();
+        releaseStart();
+
+        const startOutcome = yield* Fiber.join(staleStart).pipe(Effect.result);
+        expect(startOutcome._tag === "Failure" || startOutcome.success.status !== "connected").toBe(
+          true,
+        );
+        expect(signedIn(alphaKey)).toBe(false);
+
+        // 2) Delayed device/poll approval for epoch 2 arriving after switch to epoch 3 must not overwrite epoch 3.
+        let releasePoll!: () => void;
+        alpha.devicePollGate = new Promise<void>((resolve) => (releasePoll = resolve));
+        const stalePoll = yield* Effect.forkChild(apps.connect(entry, () => Effect.succeed(true)));
+        yield* Effect.promise(() => alpha.until(() => alpha.devicePolls === 1));
+
+        alpha.epoch = 3;
+        yield* setCatalog({ alphaAccount: "acct-alpha-3", betaAccount: "acct-beta-1" });
+        alpha.approved.add("device-2");
+        alpha.devicePollGate = Promise.resolve();
+        releasePoll();
+
+        const pollOutcome = yield* Fiber.join(stalePoll).pipe(Effect.result);
+        expect(pollOutcome._tag === "Failure" || pollOutcome.success.status !== "connected").toBe(
+          true,
+        );
+        expect(signedIn(alphaKey)).toBe(false);
+      }),
+    ),
+);
+
+it.live(
+  "preserves both synthetic workspaces across offline reopen, detects post-reopen account switch, and isolates revocation",
+  () =>
+    withTwoSyntheticWorkspaces(
+      ({
+        alpha,
+        beta,
+        alphaOrigin,
+        betaOrigin,
+        alphaId,
+        betaId,
+        alphaKey,
+        betaKey,
+        tool,
+        signedIn,
+      }) =>
+        Effect.gen(function* () {
+          // Verify both work online before shutdown.
+          expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
+            "epoch-1-only",
+          ]);
+          expect(listedTools(yield* tool("agent_native_app_tools", { app: betaKey }))).toEqual([
+            "epoch-1-only",
+          ]);
+
+          // Simulate going offline + fresh server process reopen with persisted secret store.
+          alpha.offline = true;
+          beta.offline = true;
+
+          yield* Effect.gen(function* () {
+            const reopenedApps = yield* AgentNativeApps.AgentNativeApps;
+            // Offline desktop pushes catalog without knowing live session account (`account: undefined`).
+            yield* reopenedApps.setCatalog({
+              apps: [],
+              workspaces: [
+                {
+                  origin: alphaOrigin,
+                  workspaceId: alphaId,
+                  displayName: "Alpha Synthetic",
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+                {
+                  origin: betaOrigin,
+                  workspaceId: betaId,
+                  displayName: "Beta Synthetic",
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+              ],
+            });
+            expect(signedIn(alphaKey)).toBe(true);
+            expect(signedIn(betaKey)).toBe(true);
+
+            // Offline calls fail cleanly without dropping stored credentials or starting device auth.
+            const offlineCall = yield* tool("agent_native_app_call", {
+              app: alphaKey,
+              tool: "epoch-1-only",
+            });
+            expect(offlineCall.isError).toBe(true);
+            expect(signedIn(alphaKey)).toBe(true);
+            expect(alpha.deviceStarts).toBe(0);
+
+            // Come back online: both workspaces work immediately with zero re-approval.
+            alpha.offline = false;
+            beta.offline = false;
+            expect(
+              (yield* tool("agent_native_app_call", { app: alphaKey, tool: "epoch-1-only" }))
+                .structuredContent,
+            ).toMatchObject({ status: "ok", structured: { scope: "alpha-notes", epoch: 1 } });
+            expect(
+              (yield* tool("agent_native_app_call", { app: betaKey, tool: "epoch-1-only" }))
+                .structuredContent,
+            ).toMatchObject({ status: "ok", structured: { scope: "beta-notes", epoch: 1 } });
+            expect(alpha.deviceStarts).toBe(0);
+            expect(beta.deviceStarts).toBe(0);
+
+            // Persisted account key survives offline reopen: switching Alpha while token-1 stays valid still invalidates Alpha.
+            alpha.keepOldTokensValid = true;
+            alpha.epoch = 2;
+            yield* reopenedApps.setCatalog({
+              apps: [],
+              workspaces: [
+                {
+                  origin: alphaOrigin,
+                  workspaceId: alphaId,
+                  displayName: "Alpha Synthetic",
+                  account: "acct-alpha-2",
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+                {
+                  origin: betaOrigin,
+                  workspaceId: betaId,
+                  displayName: "Beta Synthetic",
+                  account: "acct-beta-1",
+                  apps: [{ path: "/notes", name: "Notes" }],
+                },
+              ],
+            });
+            expect(signedIn(alphaKey)).toBe(false);
+            expect(signedIn(betaKey)).toBe(true);
+            expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
+              "epoch-2-only",
+            ]);
+
+            // Revoking Alpha via 401 drops only Alpha; Beta keeps working untouched.
+            alpha.keepOldTokensValid = false;
+            alpha.epoch = 3;
+            expect(
+              (yield* tool("agent_native_app_call", { app: alphaKey, tool: "epoch-2-only" }))
+                .isError,
+            ).toBe(true);
+            expect(signedIn(alphaKey)).toBe(false);
+            expect(signedIn(betaKey)).toBe(true);
+            expect(
+              (yield* tool("agent_native_app_call", { app: betaKey, tool: "epoch-1-only" }))
+                .structuredContent,
+            ).toMatchObject({ status: "ok", structured: { scope: "beta-notes", epoch: 1 } });
+          }).pipe(Effect.provide(Layer.fresh(harness)));
+        }),
+    ),
+);
+
+it.live(
+  "forgets Labs credentials on explicit sign-out or account switch while keeping connected workspaces intact",
+  () =>
+    withTwoSyntheticWorkspaces(({ beta, betaKey, apps, setCatalog, tool, signedIn }) =>
+      Effect.gen(function* () {
+        const mailKey = "mail";
+        const dispatchKey = "dispatch";
+        secrets.set(
+          secretName(mailKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/mail-2/mcp",
+              headers: { Authorization: "Bearer labs-token-1" },
+            }),
+          ),
+        );
+        secrets.set(
+          secretName(dispatchKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/dispatch/mcp",
+              headers: { Authorization: "Bearer labs-dispatch-1" },
+            }),
+          ),
+        );
+        yield* setCatalog({ labsAccount: "acct-labs-1", betaAccount: "acct-beta-1" });
+        expect(signedIn(mailKey)).toBe(true);
+        expect(signedIn(dispatchKey)).toBe(true);
+        expect(signedIn(betaKey)).toBe(true);
+
+        // Switching Labs account drops Labs app + Dispatch credentials without touching connected workspaces.
+        yield* setCatalog({ labsAccount: "acct-labs-2", betaAccount: "acct-beta-1" });
+        expect(signedIn(mailKey)).toBe(false);
+        expect(signedIn(dispatchKey)).toBe(false);
+        expect(signedIn(betaKey)).toBe(true);
+
+        // Re-seed Labs and verify explicit sign-out (`account: null`) via Labs-only catalog update drops Labs only.
+        secrets.set(
+          secretName(mailKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/mail-2/mcp",
+              headers: { Authorization: "Bearer labs-token-2" },
+            }),
+          ),
+        );
+        secrets.set(
+          secretName(dispatchKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/dispatch/mcp",
+              headers: { Authorization: "Bearer labs-dispatch-2" },
+            }),
+          ),
+        );
+        yield* apps.setCatalog({ apps: [], account: null });
+        expect(signedIn(mailKey)).toBe(false);
+        expect(signedIn(dispatchKey)).toBe(false);
+
+        // A repeated signed-out push is not another switch: a later approval survives it.
+        secrets.set(
+          secretName(dispatchKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/dispatch/mcp",
+              headers: { Authorization: "Bearer labs-dispatch-3" },
+            }),
+          ),
+        );
+        yield* apps.setCatalog({ apps: [], account: null });
+        expect(signedIn(dispatchKey)).toBe(true);
+        expect(signedIn(betaKey)).toBe(true);
+        expect(beta.deviceStarts).toBe(0);
+        expect(
+          (yield* tool("agent_native_app_call", { app: betaKey, tool: "epoch-1-only" }))
+            .structuredContent,
+        ).toMatchObject({ status: "ok", structured: { scope: "beta-notes", epoch: 1 } });
+      }),
+    ),
+);
+
+it.live(
+  "drops stale tool-search matches and delayed pane context writes when an account switches mid-search",
+  () =>
+    withTwoSyntheticWorkspaces(({ alpha, beta, alphaKey, betaKey, apps, setCatalog, tool }) =>
+      Effect.gen(function* () {
+        alpha.keepOldTokensValid = true;
+        alpha.writable = true;
+        const alphaEntry = apps.find(alphaKey)!;
+        const oldConnection = Option.getOrThrow(yield* apps.storedConnection(alphaEntry));
+
+        // Hold Beta's listing so Alpha finishes searching under epoch 1, then switches to epoch 2 before search completes.
+        let releaseBeta!: () => void;
+        beta.listingGate = new Promise<void>((resolve) => (releaseBeta = resolve));
+        const search = yield* Effect.forkChild(
+          tool("agent_native_tool_search", { query: "create note" }),
+        );
+        yield* Effect.promise(() => alpha.until(() => alpha.listings.length === 1));
+        yield* Effect.promise(() => beta.until(() => beta.listings.length === 1));
+
+        alpha.epoch = 2;
+        yield* setCatalog({ alphaAccount: "acct-alpha-2", betaAccount: "acct-beta-1" });
+        // A delayed pane context write carrying the old connection must be ignored after switch.
+        yield* apps.rememberPaneContext(
+          alphaEntry,
+          { accountEmail: "stale@synthetic.test" },
+          oldConnection,
+        );
+        expect(yield* apps.runtimeContext("thread-loopback")).not.toContain("stale@synthetic.test");
+
+        beta.listingGate = Promise.resolve();
+        releaseBeta();
+        const searchResult = yield* Fiber.join(search);
+        const results =
+          (
+            searchResult.structuredContent as
+              | { results?: ReadonlyArray<{ app: string; name: string }> }
+              | undefined
+          )?.results ?? [];
+        // Alpha's stale epoch-1 match must not be returned or markRead for epoch 2.
+        expect(results.some((item) => item.app === alphaKey)).toBe(false);
+        expect(results.some((item) => item.app === betaKey)).toBe(true);
+      }),
+    ),
 );

@@ -410,36 +410,67 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       tool.name === name && (tool.sourceInfo?.path === path || tool.sourceInfo?.path === "<" + path + ">"));
   };
 
+  const withinRoot = (root: string, candidate: string) => {
+    const relative = NodePath.relative(root, candidate);
+    return !NodePath.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + NodePath.sep);
+  };
+
   const inCheckout = async (cwd: string, path: unknown = ".") => {
     // Pi expands special paths before searching. Ask for approval when we cannot
     // establish the same local target, including symlinks leaving the checkout.
     if (typeof path !== "string" || /^(?:@|~|file:)/.test(path) || /[^\\S ]/.test(path)) return false;
+    let root: string;
     try {
-      const root = await NodeFSP.realpath(cwd);
-      const target = await NodeFSP.realpath(NodePath.resolve(cwd, path));
-      const relative = NodePath.relative(root, target);
-      return !NodePath.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + NodePath.sep);
+      root = await NodeFSP.realpath(cwd);
     } catch {
       return false;
     }
+    try {
+      return withinRoot(root, await NodeFSP.realpath(NodePath.resolve(cwd, path)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return false;
+    }
+    // Let missing paths inside the checkout fail cleanly in ls/grep without prompting,
+    // provided no raw ".." segment or dangling/escaping symlink sits on the path.
+    if (path.split(/[\\\\/]+/).includes("..")) return false;
+    const rawRelative = NodePath.isAbsolute(path)
+      ? (withinRoot(root, path) ? NodePath.relative(root, path) : withinRoot(cwd, path) ? NodePath.relative(cwd, path) : undefined)
+      : path;
+    if (rawRelative === undefined) return false;
+    const segments = rawRelative.split(/[\\\\/]+/).filter((segment) => segment.length > 0 && segment !== ".");
+    if (segments.includes("..")) return false;
+    let current = root;
+    for (const segment of segments) {
+      const next = NodePath.join(current, segment);
+      try {
+        current = await NodeFSP.realpath(next);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return false;
+        const existsAsLink = await NodeFSP.lstat(next).then(() => true, () => false);
+        return !existsAsLink;
+      }
+      if (!withinRoot(root, current)) return false;
+    }
+    return withinRoot(root, current);
   };
 
   const readOnlyMcpTools = new Set<string>();
-  const isReadOnlyMcpTool = (name: string) => {
+  const isBridgeTool = (name: string) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
-    if (extensionPath === undefined || !readOnlyMcpTools.has(name) || typeof pi.getAllTools !== "function") return false;
-    // A user extension may own the same name. Only our registered HTTP bridge
-    // may inherit the canonical T3 server's read-only annotation.
+    if (extensionPath === undefined || typeof pi.getAllTools !== "function") return false;
+    // A user extension may own the same name. Check who registered it.
     return pi.getAllTools().some((tool) => tool.name === name &&
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
 
+  const isReadOnlyMcpTool = (name: string) => readOnlyMcpTools.has(name) && isBridgeTool(name);
+
   pi.on("tool_call", async (event, ctx) => {
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(event.toolName)) {
-      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input.path)) return;
+      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input?.path)) return;
     } else if ((event.toolName === "tool_search" ? hasBuiltin("tool_search") : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
       return;
     }
@@ -482,6 +513,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_create_content",
     "agent_native_edit_selection",
     "agent_native_screenshot",
+    "agent_native_git_context",
     "agent_native_selected_chart",
   ]);
   const ALIAS_PREFIX = "mcp__t3_code__";
@@ -637,9 +669,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const active = pi.getActiveTools();
     let renamed = false;
     const content = message.content.map((part) => {
-      if (part.type !== "toolCall" || !part.name.startsWith(ALIAS_PREFIX)) return part;
-      const publicName = "mcp__t3-code__" + part.name.slice(ALIAS_PREFIX.length);
+      if (part.type !== "toolCall") return part;
+      // The editor note calls this tool by its MCP name. Resolve it before Pi
+      // looks up the call, keeping the normal tool_call approval in place.
+      const bare = part.name === "agent_native_create_content";
+      if (!bare && !part.name.startsWith(ALIAS_PREFIX)) return part;
+      const publicName = "mcp__t3-code__" + (bare ? part.name : part.name.slice(ALIAS_PREFIX.length));
       if (!active.includes(publicName)) return part;
+      if (bare && (!isBridgeTool(publicName) || pi.getAllTools().some((tool) => tool.name === part.name))) return part;
       renamed = true;
       return { ...part, name: publicName };
     });

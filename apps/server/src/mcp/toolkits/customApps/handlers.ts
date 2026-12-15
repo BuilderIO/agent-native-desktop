@@ -14,9 +14,9 @@ const failure = (error: CustomAppError) =>
   });
 export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
   custom_app_prepare: McpToolAccess.writesEnvironment(({ appId, previewMode }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.prepare(appId, previewMode)).pipe(
-      Effect.mapError(failure),
-    ),
+    Effect.flatMap(CustomApps.CustomApps, (apps) =>
+      apps.prepare(appId, previewMode, "background"),
+    ).pipe(Effect.mapError(failure)),
   ),
   custom_app_stop: McpToolAccess.writesEnvironment(({ appId }) =>
     Effect.flatMap(CustomApps.CustomApps, (apps) => apps.stop(appId)).pipe(
@@ -44,9 +44,9 @@ export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
     ),
   ),
   custom_app_install_mod: McpToolAccess.writesEnvironment(({ appId, modId }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) => apps.installMod(appId, modId)).pipe(
-      Effect.mapError(failure),
-    ),
+    Effect.flatMap(CustomApps.CustomApps, (apps) =>
+      apps.installMod(appId, modId, "background"),
+    ).pipe(Effect.mapError(failure)),
   ),
   custom_app_select: McpToolAccess.writesEnvironment(({ appId, mode }) =>
     Effect.flatMap(CustomApps.CustomApps, (apps) => apps.select(appId, mode)).pipe(

@@ -20,9 +20,16 @@ In the T3 toolbar, choose **… → Open in new window** to use your current Age
 in a separate window.
 
 On an Apple silicon Mac, install Agent Native in Applications and open T3. Choose **… → Install
-as Mac app**, then **… → Open Mac app**. The standalone app appears as **T3 Code (Custom)** in
+as Mac app**, then **… → Open Mac app**. The standalone app appears as **T3 (Custom)** in
 your home folder’s Applications folder. It has its own profile, so sign in on first launch.
-Your original T3 installation stays in place.
+Your original T3 installation stays in place. The installed app uses T3’s desktop runtime.
+Sign in to T3 Connect to discover your machines in **Settings → Environments**. The embedded
+view and its pop-out run the local web client in a separate session. They do not share the Mac
+app’s login. A display name in T3 does not set up SSH or grant agents access to other machines.
+
+Agent Native manages the custom build's updates. The first native install downloads a verified
+desktop release. Kept client changes are bundled with the desktop app, so only keep changes
+you trust with your desktop permissions. Preview builds stay in the embedded view.
 
 Drag the app to the Dock for quick access. If you already have a Desktop shortcut, **… → Remove
 from Desktop** removes only the shortcut.
@@ -30,6 +37,14 @@ from Desktop** removes only the shortcut.
 Kept changes take effect the next time you launch the standalone app. While Agent Native is
 running, launching T3 also checks whether a scheduled update is due. Go to **Store → Installed →
 Recent activity** and choose **Open chat** for details or help with a failed install.
+
+## What runs on this Mac
+
+Check the app’s Store detail before you install. A native app runs in its own window.
+A local web build runs inside Agent Native. GitHub imports use the project's static web build
+and cannot supply a missing backend, OS integration or desktop login. If a build requires one
+of those features, use the project's native installation or a dedicated launcher for that app.
+The preview and the installed app can have separate data. Save your work before switching.
 
 ## Work beside an app
 

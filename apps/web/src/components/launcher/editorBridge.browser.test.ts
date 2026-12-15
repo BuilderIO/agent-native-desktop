@@ -653,7 +653,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       });
       const token = initial?.createTarget;
       if (app === "excalidraw") {
-        expect(initial).toMatchObject({ note: expect.stringContaining("arrows directly") });
+        expect(initial).toMatchObject({ note: expect.stringContaining("run each arrow") });
       } else {
         expect(
           await createVisibleContent(
@@ -707,6 +707,38 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(payload()).not.toHaveProperty("createTarget");
       setEditor(id, true);
       expect(sent).toEqual([]);
+      // A failed launch that deleted its bootstrap thread gets a new ID. Keep
+      // the target only for that restored draft on the same unchanged canvas.
+      const draft = editorForSend("thread", "local");
+      const restore = draft?.restoreCreateTarget;
+      if (!restore) throw new Error("Missing editor");
+      const failed = appViewContextForSend(prompt, null, "test", new Set(), { editor: draft })!;
+      const undoDelivery = failed.markDelivered();
+      undoDelivery();
+      const restored = (failed.record.payload as { createTarget: string }).createTarget;
+      restore("replacement", [failed.record]);
+      expect(await apply(restored)).toBe(false);
+      expect(await apply(restored, true, "replacement", "remote")).toBe(false);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(true);
+      expect(await apply(restored, true, "replacement")).toBe(true);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(await apply(restored, false, "replacement")).toBe(false);
+      expect(sent.splice(0)).toEqual([
+        expect.objectContaining({ type: "createContent", target, elements }),
+      ]);
+      const newer = payload()?.createTarget;
+      restore("replacement", [failed.record]);
+      expect(await apply(newer, false, "replacement")).toBe(false);
+      // Never transfer an approval already in progress, even if it later succeeds.
+      const pending = prepare()!;
+      pending.markDelivered();
+      const approving = (pending.record.payload as { createTarget: string }).createTarget;
+      vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+        restore("replacement", [pending.record]);
+        return true;
+      });
+      expect(await apply(approving, true)).toBe(false);
+      expect(await apply(approving, false, "replacement")).toBe(false);
       const earlier = editorForSend("thread", "local");
       const delayed = prepare()!;
       const original = prepare()!;
@@ -749,6 +781,57 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         );
       expect(await apply(fresh)).toBe(false);
       expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
+      if (app === "figcraft") {
+        // FigCraft publishes the resulting canvas after the successful edit result.
+        // Use the next selection message on the same port as a delivery barrier.
+        const publishCanvas = async (revision: string, sameSnapshot = false) => {
+          port!.postMessage({
+            type: "canvas",
+            target: target.slice(0, -1) + revision,
+            sameSnapshot,
+          });
+          port!.postMessage({
+            type: "selection",
+            item: { id: revision, documentId: "1", title: "Home", kind: "layer", metadata: {} },
+          });
+          await vi.waitFor(() => expect(currentAppSelection("editor:figcraft")?.id).toBe(revision));
+        };
+        await publishCanvas("3");
+        const beforeHide = payload()?.createTarget;
+        port!.postMessage({ type: "canvas", target: null, sameSnapshot: true });
+        await publishCanvas("4", true);
+        expect(await apply(beforeHide)).toBe(false);
+        const correction = payload()?.createTarget;
+        vi.mocked(requestConfirmDialog).mockClear().mockResolvedValue(true);
+        expect(await apply(correction, true)).toBe(false);
+        expect(requestConfirmDialog).not.toHaveBeenCalled();
+        expect(await apply(correction)).toBe(false);
+        expect(sent).toHaveLength(1);
+        // The rejected replay leaves this send available for the missing frames.
+        const missing = [
+          { ...frames[0]!, type: "frame", name: "Saved" },
+          { ...frames[1]!, type: "text", text: "Saved" },
+        ] as const;
+        const addMissing = (token: unknown) =>
+          createVisibleContent(
+            {
+              operation: "createContent",
+              target: String(token),
+              confirm: true,
+              elements: structuredClone(missing),
+            },
+            "thread",
+            "local",
+            visible,
+          );
+        expect(await addMissing(correction)).toBe(true);
+        await publishCanvas("5");
+        expect(await addMissing(payload()?.createTarget)).toBe(false);
+        await publishCanvas("6"); // Undo.
+        expect(await addMissing(correction)).toBe(false);
+        expect(await addMissing(payload()?.createTarget)).toBe(true);
+        expect(sent).toHaveLength(3);
+      }
     } finally {
       vi.mocked(requestConfirmDialog).mockReset();
       detach();

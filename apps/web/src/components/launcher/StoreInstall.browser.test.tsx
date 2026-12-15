@@ -14,6 +14,7 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
+import { galleryImages } from "./StoreGallery";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -58,8 +59,14 @@ it("retries the same editor after a failed first download without installing ext
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+    const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
+    await get.click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    await expect.element(get).toBeDisabled();
+    // A second entry point must share the pending Get, even before the first download fails.
+    await acquire(app, "get");
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(app.id, "weekly");
+    expect(activeEditor()).toBeNull();
     const list = screen.getByRole("main").element();
     list.scrollTop = list.scrollHeight;
     expect(list.scrollTop).toBeGreaterThan(200);
@@ -165,6 +172,52 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
+it("features Agent Native Git third, with its own icon, original art and an accurate badge", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const cards = [...screen.container.querySelectorAll("article [data-art]")];
+  const card = cards[2]!;
+  expect(card.getAttribute("data-art")).toBe("agent-native-git");
+  const art = card.querySelector("img")!;
+  await art.decode();
+  expect(art.naturalWidth).toBeGreaterThan(0);
+  // The illustration is not a screenshot, so the detail page must not caption it as one.
+  expect(galleryImages("agent-native-git")).toBeUndefined();
+  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe("Local review");
+  expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
+    "Ask an agent about any diff line, then review only what changed.",
+  );
+
+  await screen
+    .getByRole("button", { name: /^Agent Native Git/ })
+    .first()
+    .click();
+  await expect
+    .element(screen.getByRole("heading", { name: "About Agent Native Git" }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("group", { name: "Screenshots" })).not.toBeInTheDocument();
+  const about = screen.container.querySelector("main section")!;
+  expect([...about.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
+    "Ask about any change",
+    "Review since last pass",
+    "Built and kept on this Mac",
+  ]);
+  expect(about.querySelectorAll("ul")).toHaveLength(3);
+  expect(about.textContent).toContain("Nothing is posted to GitHub");
+  expect(about.textContent).toContain("Apple silicon");
+  await expect.element(screen.getByText(/No GitHub account needed/)).toBeVisible();
+  const icons = [...screen.container.querySelectorAll("img")].filter((image) =>
+    image.src.includes("agent-native-git"),
+  );
+  expect(icons.length).toBeGreaterThan(0);
+  await Promise.all(icons.map((image) => image.decode()));
+});
+
 it("gets Excalidraw by preparing its source, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
@@ -189,6 +242,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
       "t3",
+      "agent-native-git",
       "photocraft",
       "hyperframes",
       "figcraft",
@@ -197,6 +251,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
       "Reviewed mods",
       "Reviewed mods",
+      "Local review",
       "Mods in Preview",
       "Preview",
       "Mods in Preview",
@@ -573,10 +628,10 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps the limits for each Store listing visible on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Reviewed mods/, /prompt edits and sharing are in Preview/],
-    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods apply to a local copy/],
+    ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
+    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
     ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
-    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods apply to a local copy/],
+    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
     ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
     ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
   ] as const) {
@@ -949,6 +1004,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
     await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {

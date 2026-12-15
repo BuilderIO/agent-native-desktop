@@ -92,3 +92,4 @@ export * from "./workspaceAppPath.ts";
 
 export * from "./customApps.ts";
 export * from "./desktopHandoff.ts";
+export * from "./telemetry.ts";

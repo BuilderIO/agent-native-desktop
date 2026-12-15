@@ -3,8 +3,14 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ModelSelection, RuntimeRequestId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  OrchestrationMessageContext,
+  RuntimeRequestId,
+} from "@t3tools/contracts";
 
+import { readThreadShell } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../../state/environments";
@@ -71,7 +77,7 @@ export const modJobGateway: ModJobGateway = {
             projectId: found.projectId as never,
             title,
             modelSelection: found.model,
-            runtimeMode: "approval-required",
+            runtimeMode: appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
             interactionMode: "default",
             branch: null,
             worktreePath: null,
@@ -83,7 +89,7 @@ export const modJobGateway: ModJobGateway = {
     );
     return { environmentId: found.environmentId, threadId };
   },
-  async sendTurn(thread, text) {
+  async sendTurn(thread, text, context?: OrchestrationMessageContext) {
     const pending = ref(thread);
     settle(
       await runAtomCommand(
@@ -93,8 +99,18 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
-            message: { messageId: newMessageId(), role: "user", text, attachments: [] },
-            runtimeMode: "approval-required",
+            message: {
+              messageId: newMessageId(),
+              role: "user",
+              text,
+              attachments: [],
+              ...(context ? { context } : {}),
+            },
+            runtimeMode:
+              readThreadShell({
+                environmentId: pending.environmentId,
+                threadId: pending.input.threadId,
+              })?.runtimeMode ?? appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
             interactionMode: "default",
             createdAt: new Date().toISOString(),
           },

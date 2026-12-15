@@ -10,8 +10,9 @@ import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
-import { validate, type SourceMod } from "./SourceModStore.ts";
+import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
+import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
   buildMac: vi.fn(async () => ({})),
@@ -61,6 +62,18 @@ vi.mock("electron", () => ({
   shell: { openPath: desktop.openPath },
   BrowserWindow: { fromWebContents: vi.fn() },
 }));
+// Lets one test serve a synthetic proposal from disk without a managed source checkout.
+const proposalOnDisk = vi.hoisted(() => ({
+  read: undefined as undefined | ((workspace: string) => Promise<unknown>),
+}));
+vi.mock("./ModProposals.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./ModProposals.ts")>();
+  return {
+    ...real,
+    readModProposal: (...args: Parameters<typeof real.readModProposal>) =>
+      proposalOnDisk.read ? proposalOnDisk.read(args[0]) : real.readModProposal(...args),
+  };
+});
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
@@ -794,7 +807,9 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("kept");
   await app.handle({ action: "standaloneInstall" });
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledWith(
+    expect.objectContaining({ native: { clientDir: "kept" } }),
+  );
   expect(desktop.syncMac).toHaveBeenCalledWith("/fixture/app-data", {
     clientDir: "kept",
   });
@@ -803,7 +818,7 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   desktop.macExists.mockResolvedValueOnce(true);
   await app.handle({ action: "standaloneOpen" });
   expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 (Custom).app");
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledTimes(2);
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
 
@@ -861,6 +876,89 @@ it.each([
     ]);
   },
 );
+
+it("deduplicates a reviewed Get during first open and retries a failed download without setup", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const opening = Promise.withResolvers<string>();
+  desktop.open.mockReturnValueOnce(opening.promise);
+  const download = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(download.promise);
+  const launch = app.handle({ action: "open" });
+  try {
+    await vi.waitFor(() => expect(desktop.open).toHaveBeenCalledOnce());
+    const get = () => app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await get();
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await expect(get()).resolves.toMatchObject({
+      reviewedStatus: {
+        busy: true,
+        items: expect.arrayContaining([expect.objectContaining({ id, phase: "preparing" })]),
+      },
+    });
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    download.reject(new Error("Source download failed (503)."));
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          canRetry: true,
+          items: expect.arrayContaining([
+            expect.objectContaining({ id, phase: "failed", operation: "install" }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    await app.handle({ action: "reviewedRetry", ids: [id] }, owner);
+    await vi.waitFor(() => expect(desktop.applyReviewed).toHaveBeenCalledOnce());
+    expect(desktop.prepare).toHaveBeenCalledTimes(2);
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  } finally {
+    download.resolve("managed");
+    opening.resolve("stock");
+    await launch;
+  }
+  expect(desktop.open).toHaveBeenCalledOnce();
+});
+
+it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const hold = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(hold.promise);
+  const edit = app.handle({ action: "prepare" });
+  try {
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              id,
+              phase: "failed",
+              error: "Finish the current T3 change first.",
+            }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+  } finally {
+    hold.resolve("managed");
+    await edit;
+  }
+});
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   await using app = await fixture();
@@ -951,8 +1049,123 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
   }
 });
 
+it.each(["AGENT_NATIVE_ISOLATED", "AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TEAM_MODS_AS"])(
+  "never resolves live Team with only %s set",
+  async (key) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "team-proof-"),
+    );
+    const resolveTeam = vi.fn(() => undefined);
+    vi.stubEnv(key, "1");
+    try {
+      const launcher = createSourceLauncher(
+        root.path,
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        resolveTeam,
+      );
+      try {
+        const request = { id: "figcraft", teamEnv: "primary" };
+        await expect(launcher.handle({ action: "teamList", ...request })).resolves.toMatchObject({
+          team: { available: false },
+        });
+        await expect(
+          launcher.handle({ action: "editorStageTeam", ...request, teamKey: "a".repeat(64) }),
+        ).rejects.toThrow("not available");
+        expect(resolveTeam).not.toHaveBeenCalled();
+      } finally {
+        await launcher.dispose();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+function launchWithDirectoryTeam(root: string, service: TeamModService) {
+  // The launcher snapshots these flags at construction. Exercise the injected directory
+  // service even when the test runner itself was started in an isolated profile.
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", undefined);
+  try {
+    return createSourceLauncher(
+      root,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => service,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+it.each([
+  ["withdrawn", "not-found"],
+  ["replaced", "not-found"],
+  ["closed", "Launcher closed."],
+  ["wrong key", "invalid"],
+  ["wrong revision", "not-found"],
+  ["lost connection", "offline"],
+])("rejects a late Team publish reply when %s", async (change, failure) => {
+  const { createSourceModStore } = await import("./SourceModStore.ts");
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "team-publish-"),
+  );
+  const service = createDirectoryTeamService({
+    root: NodePath.join(dir.path, "team"),
+    identity: { email: "publisher@example.test", name: "Publisher" },
+  });
+  const mod = createSourceModStore().list()[0]!;
+  const listing = { title: mod.name, summary: "Local changes." };
+  desktop.shareDiff.mockResolvedValue(mod.patch);
+  const list = vi.fn(service.list);
+  const submit = vi.fn(async (input: Parameters<typeof service.submit>[0]) => {
+    const sent = await service.submit(input);
+    // The write committed, but another publisher session acts before this one sees its reply.
+    if (change === "withdrawn") await service.withdraw(sent.key);
+    if (change === "replaced") {
+      await service.submit({
+        ...input,
+        package: {
+          ...input.package,
+          patch: mod.patch.replaceAll("Sidebar.tsx", "NewSidebar.tsx"),
+        },
+      });
+    }
+    if (change === "closed") await launcher.dispose();
+    if (change === "lost connection") list.mockRejectedValueOnce(new Error("offline"));
+    if (change === "wrong key") return { ...sent, key: "f".repeat(64) };
+    if (change === "wrong revision") return { ...sent, revision: sent.revision + 1 };
+    return sent;
+  });
+  const launcher = launchWithDirectoryTeam(dir.path, { ...service, list, submit });
+  try {
+    await expect(
+      launcher.handle({ action: "teamSubmit", teamEnv: "primary", mod, listing }),
+    ).rejects.toThrow(failure);
+    if (change === "lost connection") {
+      await expect(
+        launcher.handle({ action: "teamList", teamEnv: "primary" }),
+      ).resolves.toMatchObject({
+        team: { items: [{ isAuthor: true, revision: 1 }] },
+      });
+    }
+    expect(submit).toHaveBeenCalledTimes(1);
+  } finally {
+    if (change !== "closed") await launcher.dispose();
+  }
+});
+
 it("installs only the current team revision through the private review path and never marks it reviewed", async () => {
-  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const { createSourceModStore } = await import("./SourceModStore.ts");
   const starter = createSourceModStore().list()[0]!;
   const pkg = (patch: string) => ({
@@ -970,16 +1183,7 @@ it("installs only the current team revision through the private review path and 
     createDirectoryTeamService({ root: dir.path, identity: { email, name: email } });
   const launch = async (email: string) => {
     const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
-    const launcher = createSourceLauncher(
-      root.path,
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      () => services(email),
-    );
+    const launcher = launchWithDirectoryTeam(root.path, services(email));
     return {
       handle: launcher.handle,
       dispose: async () => (await launcher.dispose(), root.remove()),
@@ -1043,7 +1247,10 @@ it("installs only the current team revision through the private review path and 
       b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
     ).resolves.toMatchObject({ item: { patch: v2.patch } });
 
-    expect(desktop.teamUpdatePatch).toHaveBeenCalledWith(v2.patch, firstKey);
+    expect(desktop.teamUpdatePatch).toHaveBeenLastCalledWith(v2.patch, {
+      lineage: expect.stringContaining("a@example.test\n"),
+      supersedesKey: firstKey,
+    });
 
     // Withdrawing the current key removes it for B at once.
     await a.handle({ action: "teamWithdraw", teamEnv: "env", teamKey: secondKey });
@@ -1486,6 +1693,104 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
   }
 });
 
+it("reviews a release after a skipped one, and never one withdrawn during setup", async () => {
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-skip-"));
+  const { editorOpts, teamDir } = await squooshTestSource(tmp);
+  const launch = (name: string) => {
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", `${name}@example.test`);
+    try {
+      return createSourceLauncher(
+        NodePath.join(tmp.path, name),
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+  const author = launch("author");
+  const recipient = launch("recipient");
+  const late = launch("late");
+  const directory = createDirectoryTeamService({
+    root: teamDir,
+    identity: { email: "author@example.test", name: "Author" },
+  });
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const label = (value: string) => `export const LABEL = "${value}";\n`;
+  try {
+    const { workspace } = (await author.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    const publish = async (value: string) => {
+      await NodeFSP.writeFile(NodePath.join(workspace, file), label(value));
+      const { patch } = (await author.handle({ action: "editorReview", id: "squoosh" })) as {
+        patch: string;
+      };
+      await author.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+      await author.handle({ action: "editorSave", id: "squoosh" });
+      const { share } = (await author.handle({ action: "editorShare", id: "squoosh" })) as {
+        share: { patch: string; base: string };
+      };
+      const submitted = await directory.submit({
+        package: {
+          version: 1,
+          app: "squoosh",
+          base: share.base,
+          id: "label",
+          name: "Label",
+          instructions: "Rename the label.",
+          patch: share.patch,
+        },
+        listing: { title: "Label", summary: "Renames the label." },
+      });
+      return submitted.key;
+    };
+    const stage = (launcher: typeof recipient, teamKey: string) =>
+      launcher.handle({ action: "editorStageTeam", id: "squoosh", teamKey }) as Promise<{
+        patch: string;
+      }>;
+    const keep = async (teamKey: string) => {
+      const { patch } = await stage(recipient, teamKey);
+      await recipient.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+      await recipient.handle({ action: "editorSave", id: "squoosh" });
+      return patch;
+    };
+
+    await keep(await publish("V1"));
+    await publish("V2");
+    const third = await publish("V3");
+    const review = await keep(third);
+    expect(review).toContain(`-${label("V1")}`);
+    expect(review).toContain(`+${label("V3")}`);
+
+    // First-time setup waits on the person. The author can withdraw while it does.
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      await directory.withdraw(third);
+      return { response: 0 };
+    });
+    await expect(stage(late, third)).rejects.toThrow("not-found");
+    const { workspace: untouched } = (await late.handle({
+      action: "editorPrepare",
+      id: "squoosh",
+    })) as { workspace: string };
+    expect(await NodeFSP.readFile(NodePath.join(untouched, file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+  } finally {
+    await author.dispose();
+    await recipient.dispose();
+    await late.dispose();
+    await tmp.remove();
+  }
+});
+
 it("protects an in-flight launcher import and releases on cancel or rejection", async () => {
   await using app = await fixture();
   const dialog = Promise.withResolvers<{ canceled: boolean; filePaths: string[] }>();
@@ -1499,6 +1804,108 @@ it("protects an in-flight launcher import and releases on cancel or rejection", 
   desktop.showOpenDialog.mockRejectedValueOnce(new Error("cancelled"));
   await expect(app.handle({ action: "localImport" })).rejects.toThrow("cancelled");
   expect(localModWorkActive()).toBe(false);
+});
+
+it("keeps a private mod draft through an offline Refresh and reconnect", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "offline-"));
+  const workspace = NodePath.join(dir.path, "workspace");
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  await NodeFSP.mkdir(folder, { recursive: true });
+  const listing = NodePath.join(folder, "listing.json");
+  const write = (summary: string) =>
+    NodeFSP.writeFile(listing, JSON.stringify({ title: "Synthetic mod", summary }));
+  await write("First synthetic summary.");
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), "one");
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "two");
+  proposalOnDisk.read = async () => ({
+    mod: createSourceModStore().list()[0]!,
+    listing: {
+      ...JSON.parse(await NodeFSP.readFile(listing, "utf8")),
+      tags: [],
+      screenshots: await Promise.all(
+        ["tile-1.png", "tile-2.png"].map(
+          async (name) =>
+            `data:image/png;base64,${await NodeFSP.readFile(NodePath.join(folder, name), "base64")}`,
+        ),
+      ),
+      extras: { icon: "x" },
+    },
+  });
+  const bytes = () =>
+    Promise.all(
+      ["listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+        NodeFSP.readFile(NodePath.join(folder, name), "base64"),
+      ),
+    );
+
+  let online = true;
+  const calls: string[] = [];
+  const launcher = createSourceLauncher(
+    dir.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    async ({ method }) => {
+      calls.push(`${method} ${online ? "online" : "offline"}`);
+      if (!online) throw new Error("net::ERR_INTERNET_DISCONNECTED");
+      return { status: 200, json: { id: "one", status: "pending" } };
+    },
+  );
+  const owner = { isDestroyed: () => false } as Parameters<typeof launcher.handle>[1];
+  const open = () => launcher.handle({ action: "modProposal", id: "t3", workspace });
+  const submit = (reviewedDigest: string) =>
+    launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
+  try {
+    const first = (await open()) as { proposalDigest: string };
+    expect(calls).toEqual([]);
+    await submit(first.proposalDigest);
+    expect(calls).toEqual(["POST online"]);
+    const submitted = await bytes();
+
+    // Offline Refresh of the submitted draft. Soft, so the unsent edit is exercised either way.
+    online = false;
+    const offline = await open().then(
+      (value) => value as Record<string, unknown>,
+      (error: Error) => ({ rejected: error.message }),
+    );
+    expect.soft(offline).toMatchObject({
+      modDraft: { listing: { summary: "First synthetic summary." } },
+      proposalDigest: first.proposalDigest,
+      receiptError: "net::ERR_INTERNET_DISCONNECTED",
+    });
+    expect.soft(offline).not.toHaveProperty("receipt");
+    expect(await bytes()).toEqual(submitted);
+
+    // An unsent edit has no receipt, so offline it needs no request at all.
+    await write("Edited while offline.");
+    const edited = await bytes();
+    const before = calls.length;
+    const draft = (await open()) as { proposalDigest: string; receipt?: unknown };
+    expect(draft).toMatchObject({ modDraft: { listing: { summary: "Edited while offline." } } });
+    expect(draft.receipt).toBeUndefined();
+    expect(calls).toHaveLength(before);
+    await expect(submit(draft.proposalDigest)).rejects.toThrow("ERR_INTERNET_DISCONNECTED");
+    await expect(open()).resolves.toMatchObject({ proposalDigest: draft.proposalDigest });
+    expect(await bytes()).toEqual(edited);
+
+    // Reconnect: looking again sends nothing new, and the submitted draft reads its receipt.
+    online = true;
+    const after = calls.length;
+    await expect(open()).resolves.toMatchObject({ proposalDigest: draft.proposalDigest });
+    expect(calls).toHaveLength(after);
+    await write("First synthetic summary.");
+    await expect(open()).resolves.toMatchObject({
+      proposalDigest: first.proposalDigest,
+      receipt: { id: "one", status: "pending" },
+    });
+    expect(calls.slice(after)).toEqual(["GET online"]);
+    expect(calls.filter((call) => call === "POST online")).toHaveLength(1);
+  } finally {
+    proposalOnDisk.read = undefined;
+    await launcher.dispose();
+  }
 });
 
 it("rechecks a public T3 revision after setup and before staging the reviewed patch", async () => {

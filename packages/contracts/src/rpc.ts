@@ -2,6 +2,7 @@ import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
 import { customAppsRpcs } from "./customAppsRpc.ts";
 import { DESKTOP_HANDOFF_WS_METHODS } from "./desktopHandoff.ts";
 import { desktopHandoffRpcs } from "./desktopHandoffRpc.ts";
+import { TelemetryTrackInput, TelemetryTrackResult } from "./telemetry.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   ActionReceiptUndoError,
@@ -593,6 +594,7 @@ export const WS_METHODS = {
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
 
   providerUploadFeedback: "provider.uploadFeedback",
+  telemetryTrack: "telemetry.track",
   providerMcpSignInStart: "provider.mcpSignIn.start",
   providerMcpSignInComplete: "provider.mcpSignIn.complete",
   providerAuthStart: "provider.auth.start",
@@ -1982,6 +1984,12 @@ const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, 
   error: Schema.Union([ProviderUploadFeedbackError, EnvironmentAuthorizationError]),
 });
 
+const WsTelemetryTrackRpc = Rpc.make(WS_METHODS.telemetryTrack, {
+  payload: TelemetryTrackInput,
+  success: TelemetryTrackResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsProviderMcpSignInStartRpc = Rpc.make(WS_METHODS.providerMcpSignInStart, {
   payload: ProviderMcpSignInStartInput,
   success: ProviderMcpSignInStartResult,
@@ -3013,6 +3021,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
   WsProviderUploadFeedbackRpc,
+  WsTelemetryTrackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
   WsSubscribeVcsStatusRpc,

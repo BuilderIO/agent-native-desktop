@@ -173,7 +173,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       fresh?: boolean;
       /** Associate the initial tab before the new route renders, without revealing chat. */
       onFreshDraft?: (threadId: ThreadId) => void;
-      /** Keep a fresh draft on the local project and require approval before any edits. */
+      /** Keep a fresh draft on the local project. */
       localSource?: boolean;
       sourceMod?: boolean;
       modContext?: UnknownContextRecord;
@@ -529,7 +529,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
         worktreePath: options?.worktreePath ?? null,
         envMode: initialEnvMode,
         startFromOrigin: options?.startFromOrigin ?? startFromOriginFor(initialEnvMode),
-        runtimeMode: options?.localSource ? "approval-required" : defaultRuntimeMode,
+        runtimeMode: defaultRuntimeMode,
         ...(options?.localSource
           ? { environmentSelection: "manual" as const, loadBalancedEnvironmentId: null }
           : {}),
@@ -538,7 +538,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       });
       applyStickyState(draftId);
       if (options?.localSource)
-        useComposerDraftStore.getState().setRuntimeMode(draftId, "approval-required");
+        useComposerDraftStore.getState().setRuntimeMode(draftId, defaultRuntimeMode);
       const modelSelectionOverride = modSelection ?? resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, {

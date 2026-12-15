@@ -1,7 +1,9 @@
+import type { EditorContext } from "~/lib/appViewContext";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
+import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
@@ -36,6 +38,9 @@ type Editor = {
   send: (input: SelectionEdit | Creation) => Promise<boolean>;
   environment: string | null;
   canvas?: string | undefined;
+  lastFrames?:
+    | { threadId: string; elements: Creation["elements"]; awaitingCanvas: boolean }
+    | undefined;
   grant?:
     | {
         target: string;
@@ -50,7 +55,10 @@ const editors = new Map<string, Editor>();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
 // send to this mounted frame, thread and document before attachment uploads.
-export function editorForSend(threadId: string | undefined, environment: string) {
+export function editorForSend(
+  threadId: string | undefined,
+  environment: string,
+): EditorContext | null {
   const editor = activeCraftChat();
   if (!editor || editor.source || !threadId) return editor;
   const bridge = editors.get(editor.id);
@@ -66,6 +74,27 @@ export function editorForSend(threadId: string | undefined, environment: string)
     Date.now() < expires;
   return {
     ...editor,
+    // A refused first send can delete the thread. The restored composer keeps its
+    // original app-view record, so it won't prepare another target on retry.
+    restoreCreateTarget(replacementThreadId, records) {
+      const live = bridge.grant;
+      if (
+        !live ||
+        live.threadId !== threadId ||
+        live.capture !== capture ||
+        bridge.canvas !== canvas
+      )
+        return;
+      const restored = records.some(
+        ({ payload }) =>
+          typeof payload === "object" &&
+          payload !== null &&
+          "createTarget" in payload &&
+          payload.createTarget === live.target,
+      );
+      if (!restored) return;
+      bridge.grant = live.confirming ? undefined : { ...live, threadId: replacementThreadId };
+    },
     prepareCreateTarget() {
       if (!current()) return;
       const target = randomUUID();
@@ -116,6 +145,14 @@ export async function createVisibleContent(
     grant.expires > Date.now() &&
     grant.capture === visibleEditorFrame(grant.capture.key);
   if (grant.confirming || !live()) return false;
+  // A correction gets a fresh target. Reject an exact replay before review,
+  // leaving that target available for the missing screens.
+  if (
+    frames.length &&
+    bridge.lastFrames?.threadId === threadId &&
+    Equal.equals(bridge.lastFrames.elements, input.elements)
+  )
+    return false;
   if (input.confirm) {
     grant.confirming = true;
     const expires = Date.now() + 50000;
@@ -140,7 +177,11 @@ export async function createVisibleContent(
     }
   }
   bridge.grant = undefined;
-  return bridge.send({ ...input, target: canvas });
+  const applied = await bridge.send({ ...input, target: canvas });
+  if (applied && frames.length && bridge.canvas === canvas) {
+    bridge.lastFrames = { threadId, elements: input.elements, awaitingCanvas: true };
+  }
+  return applied;
 }
 
 // A mention on a chart lets the chat it opens read that chart back, only while the same chart
@@ -428,6 +469,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
           ? data.target
           : undefined;
+      // FigCraft sends editResult followed by the new canvas on the same port.
+      // Visibility and modal changes also revoke grants, but only a different
+      // snapshot (including Undo) should allow repeating the batch.
+      if (bridge.lastFrames?.awaitingCanvas) {
+        bridge.lastFrames.awaitingCanvas = false;
+      } else if (data.sameSnapshot !== true) {
+        bridge.lastFrames = undefined;
+      }
     }
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
       inFlight.finish(data.ok === true);

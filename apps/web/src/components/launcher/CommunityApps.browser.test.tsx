@@ -8,7 +8,7 @@ import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
-import { GitHubGet, AppListingPane } from "./CommunityApps";
+import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
 import { LauncherHome } from "./LauncherHome";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { closeEditor, removeEditor, t3App, useLibrary } from "./library";
@@ -118,8 +118,51 @@ it("imports a public URL with the selected connected agent after checking the ho
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
-          runtimeMode: "approval-required",
+          runtimeMode: "auto",
           message: expect.objectContaining({ text: "Build the local app." }),
+        }),
+      }),
+    );
+  } finally {
+    closeEditor("local:studio");
+  }
+});
+it("retries an unavailable GitHub update after reopening the saved app", async () => {
+  const start = setup();
+  let available = false;
+  source.mockImplementation(async ({ action }) => {
+    if (action === "githubStatus")
+      return {
+        github: {
+          repo: listing.repo,
+          revision: listing.revision,
+          isPrivate: false,
+          retryUpdate: true,
+        },
+      };
+    if (action === "githubUpdate") {
+      if (!available) throw new Error("Repository unavailable");
+      return { workspace: "/local/studio", prompt: "Review the restored revision." };
+    }
+    return {};
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppPublishing id="studio" disabled={false} onPublish={vi.fn()} />
+    </GTProvider>,
+  );
+  try {
+    await screen.getByRole("button", { name: "Retry update" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
+    expect(start).not.toHaveBeenCalled();
+    available = true;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          message: expect.objectContaining({ text: "Review the restored revision." }),
         }),
       }),
     );
@@ -159,6 +202,44 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await submit.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
+});
+
+it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
+  const draft = {
+    modDraft: {
+      mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+      listing: {
+        title: "Focus mode",
+        summary: "Keep the current panel in view.",
+        screenshots: listing.tiles,
+        extras: { icon: "🎯" },
+      },
+    },
+    proposalDigest: "a".repeat(64),
+  };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ ...draft, receiptError: "Could not reach mod review." })
+    .mockResolvedValueOnce({ ...draft, receipt: { id: "one", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
+  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
+  // The disclosure stays readable: what is private, and what would be shared.
+  await expect
+    .element(page.getByText("Review is private. Publishing requires a public GitHub repository."))
+    .toBeVisible();
+  await page.getByText("What will be shared").click();
+  expect(document.querySelector("details[open] pre")?.textContent).toContain(
+    "+ Show selected panel",
+  );
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
 });
 
 it("requires review of the selected change and shows a blocked submission", async () => {
@@ -612,4 +693,17 @@ it("keeps the offline retry button in view when another request fails", async ()
   expect(button.element()).toBe(trigger);
   expect(main.scrollTop).toBe(position);
   expect(trigger.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
+});
+
+it("routes a known desktop repository to the supported installer instead of cloning a web approximation", async () => {
+  const start = setup();
+  await using screen = await render(<Store />);
+  await screen.getByRole("button", { name: "Import from GitHub" }).click();
+  await page
+    .getByRole("textbox", { name: "GitHub repository URL" })
+    .fill("https://github.com/Blender/blender.git");
+  await page.getByRole("button", { name: "View Blender in Store" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Blender", exact: true })).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
 });

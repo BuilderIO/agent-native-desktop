@@ -19,7 +19,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { setEditor, startLocalApp } from "./library";
+import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
@@ -60,11 +60,20 @@ function Listing({ app }: { app: AppListing }) {
   );
 }
 
+type ShowInstaller = (app: (typeof editors)[number]) => void;
 type CatalogRepo = { repo: string; name: string };
 type Task =
   | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
   | { action: "communityGenerate" | "githubUpdate"; id: string };
-function AgentSetup({ task, close }: { task: Task; close: () => void }) {
+function AgentSetup({
+  task,
+  close,
+  showInstaller,
+}: {
+  task: Task;
+  close: () => void;
+  showInstaller?: ShowInstaller | undefined;
+}) {
   const gt = useGT();
   const host = useAdaptationHost(null);
   const nav = useNavigate();
@@ -90,6 +99,20 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
     (/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i.test(repo) &&
       !repo.endsWith("/.") &&
       !repo.endsWith("/.."));
+  // Only a plain repository import can use a managed installer. Never change a pinned community revision.
+  const managed =
+    showInstaller && task.action === "githubImport" && !app && !catalog && valid
+      ? editors.find(
+          (entry) =>
+            entry.source?.toLowerCase() === "https://github.com/" + repo.toLowerCase() &&
+            canGet(entry),
+        )
+      : undefined;
+  function chooseInstaller() {
+    if (!managed || !showInstaller || busy) return;
+    close();
+    showInstaller(managed);
+  }
   const title =
     task.action === "githubUpdate"
       ? gt("Update from GitHub")
@@ -99,6 +122,7 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
           ? gt("Get {name}", { name: catalog.name })
           : gt("Import from GitHub");
   async function run() {
+    if (managed) return chooseInstaller();
     if (!selected || busy || !valid) return;
     setBusy(true);
     setError("");
@@ -154,7 +178,7 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
                   "Your agent will prepare a description, icon, two images and a setup recipe for review.",
                 )
               : gt(
-                  "Your agent will read the source and prepare a local web build. Review it before saving.",
+                  "Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.",
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -184,7 +208,13 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
               </p>
             </div>
           ) : null}
-          {options.length > 0 ? (
+          {managed ? (
+            <p className="text-sm">
+              {gt("Use the dedicated {name} installer to get its supported runtime and updates.", {
+                name: managed.name,
+              })}
+            </p>
+          ) : options.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               {gt("Connected agent")}
               <Select
@@ -217,13 +247,19 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
           <Button variant="ghost" disabled={busy} onClick={close}>
             {gt("Cancel")}
           </Button>
-          {options.length ? (
+          {managed ? (
+            <Button disabled={busy} onClick={chooseInstaller}>
+              {gt("View {name} in Store", { name: managed.name })}
+            </Button>
+          ) : options.length ? (
             <Button disabled={!valid || busy || !selected} onClick={() => void run()}>
               {busy
                 ? gt("Preparing…")
                 : task.action === "githubImport"
                   ? gt("Import")
-                  : gt("Continue")}
+                  : task.action === "githubUpdate" && error
+                    ? gt("Retry")
+                    : gt("Continue")}
             </Button>
           ) : (
             <Button onClick={() => void nav({ to: "/settings/providers" })}>
@@ -248,10 +284,12 @@ export function GitHubGet({
   return <GitHubImport app={app} catalog={{ repo, name }} />;
 }
 export function GitHubImport({
+  showInstaller,
   app,
   catalog,
 }: {
   app?: CommunityListing | undefined;
+  showInstaller?: ShowInstaller;
   catalog?: CatalogRepo;
 }) {
   const gt = useGT();
@@ -274,6 +312,7 @@ export function GitHubImport({
       </Button>
       {open && (
         <AgentSetup
+          showInstaller={showInstaller}
           task={{
             action: "githubImport",
             ...(app ? { app } : {}),
@@ -366,6 +405,7 @@ export function AppPublishing({
   const [status, setStatus] = useState<Awaited<ReturnType<typeof source>>["github"]>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh upstream metadata when the editor regains focus.
   useEffect(() => {
+    if (open) return;
     let live = true;
     const refresh = () =>
       void source({ action: "githubStatus", id }).then(
@@ -380,12 +420,12 @@ export function AppPublishing({
       live = false;
       window.removeEventListener("focus", refresh);
     };
-  }, [id]);
+  }, [id, open]);
   return (
     <>
-      {(status?.update || status?.pending) && (
+      {(status?.update || status?.pending || status?.retryUpdate) && (
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => setOpen("update")}>
-          {gt("Update from GitHub")}
+          {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
         </Button>
       )}
       {!status?.isPrivate && (

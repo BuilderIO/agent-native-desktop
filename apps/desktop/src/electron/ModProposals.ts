@@ -222,11 +222,14 @@ export function createModHistory(dir: string, identity: { app: string; version: 
     async unstage() {
       await NodeFSP.rm(NodePath.join(dir, "staged"), { force: true });
     },
-    async take(): Promise<ModHistoryEntry["kind"]> {
+    // Names the version being kept without consuming the marker, so quitting during a Keep
+    // neither turns an installed mod into the user's own change nor marks their next one as installed.
+    async keeping(edition: string, saved: string | undefined): Promise<ModHistoryEntry["kind"]> {
       const marker = NodePath.join(dir, "staged");
-      const staged = !!(await missing(NodeFSP.lstat(marker)));
-      await NodeFSP.rm(marker, { force: true });
-      return staged ? "reviewed" : "edit";
+      const value = await missing(NodeFSP.readFile(marker, "utf8"));
+      if (value === undefined || value === saved) return "edit";
+      await NodeFSP.writeFile(marker, edition).catch(() => undefined);
+      return "reviewed";
     },
     async record(input: {
       kind: ModHistoryEntry["kind"];
@@ -612,7 +615,8 @@ export async function readModProposal(
   // Clean apply: against stock plus this app's bundled patches, then against what is installed now.
   const gitDir = NodePath.join(real, ".git");
   if (!(await NodeFSP.lstat(gitDir)).isDirectory()) throw new Error("Invalid source workspace.");
-  const index = NodePath.join(gitDir, "proposal.index");
+  // A private name per check: overlapping reviews cannot share it, and a killed git's lock is ignored.
+  const index = NodePath.join(gitDir, `proposal-${NodeCrypto.randomUUID()}.index`);
   const git = (args: string[], input?: string) =>
     host.git(real, ["-c", "core.hooksPath=/dev/null", ...args], {
       ...(input === undefined ? {} : { input }),

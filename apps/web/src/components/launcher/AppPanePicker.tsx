@@ -153,6 +153,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   return (
     <section
       aria-label={gt("Open an app")}
+      aria-keyshortcuts="Escape"
       data-testid="app-pane-picker"
       className="flex h-full min-h-0 w-full min-w-0 flex-col items-center overflow-y-auto bg-background px-4 py-10 scrollbar-gutter-both"
       onKeyDown={(event) => {

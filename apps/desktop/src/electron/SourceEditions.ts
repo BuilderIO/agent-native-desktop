@@ -10,6 +10,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { sourceModKey } from "./SourceModPackage.ts";
+import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import { validPatch } from "./SourceModStore.ts";
 import {
   createModHistory,
@@ -144,8 +145,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   const refresh = (workspace: string) =>
     syncModAgentFiles(workspace, history, guide).catch(() => undefined);
   // The newest saved change is kept so a later chat can isolate it. History never blocks a save.
-  async function remember(edition: Edition, base: string, forced?: "reviewed") {
-    const kind = forced ?? (await history.take().catch(() => "edit" as const));
+  async function remember(edition: Edition, base: string, kind: "edit" | "reviewed") {
     const patch = await NodeFSP.readFile(delta(edition), "utf8").catch(() => "");
     await history.record({ kind, base, patch }).catch(() => undefined);
   }
@@ -283,6 +283,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
+    // pnpm's executable shim can survive deletion of the package it launches.
+    async function buildReady() {
+      const shim = await exists(vp);
+      if (!shim?.isFile() || (shim.mode & 0o111) === 0) return false;
+      const pkg = NodePath.join(web, "node_modules/vite-plus");
+      const command = await NodeFSP.readFile(NodePath.join(pkg, "package.json"), "utf8")
+        .then((text): unknown => JSON.parse(text)?.bin?.vp)
+        .catch(() => undefined);
+      if (typeof command !== "string") return false;
+      const entry = NodePath.resolve(pkg, command);
+      return entry.startsWith(pkg + NodePath.sep) && !!(await exists(entry))?.isFile();
+    }
     const git = (args: string[], input?: string) =>
       run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input);
     async function checkCheckout() {
@@ -326,7 +338,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       // pnpm can create its shims before an interrupted install finishes.
       const pending = await exists(incomplete);
       if (pending && !pending.isFile()) throw new Error("Invalid T3 install marker.");
-      if (!installed || pending) {
+      if (pending || !(await buildReady())) {
         if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
         const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
         try {
@@ -342,7 +354,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             NodePath.join(install, "store"),
             "--reporter=append-only",
           ]);
-          if (!(await exists(vp))?.isFile()) throw new Error("T3 setup did not finish.");
+          if (!(await buildReady())) throw new Error("T3 setup did not finish.");
           await NodeFSP.unlink(incomplete);
         } finally {
           await NodeFSP.rm(install, { recursive: true, force: true });
@@ -483,7 +495,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return {
       workspace,
-      prepared: async () => !!(await exists(vp))?.isFile() && !(await exists(incomplete)),
+      prepared: async () => (await buildReady()) && !(await exists(incomplete)),
       install,
       assertClean,
       hasStagedChanges,
@@ -658,13 +670,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   async function keep(state: State, shown: Edition) {
     const active = checkout(state.active);
+    // Recorded before the version is committed: a kept change is never missing from history.
+    const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+    await remember(shown, state.active.revision, kind);
     await publish(state, {
       active: state.active,
       saved: shown,
       previous: state.saved,
       skipAutomatic: state.skipAutomatic,
     });
-    await remember(shown, state.active.revision);
+    await history.unstage().catch(() => undefined);
     await refresh(active.workspace);
   }
   async function rollback(failedUpgrade?: string) {
@@ -726,12 +741,17 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return installed;
   }
-  async function teamUpdatePatch(input: string, supersedesKey: string) {
-    const verified = await verifiedSaved();
+  async function teamUpdatePatch(input: string, team: TeamUpdate) {
+    const revisions = createTeamRevisions(NodePath.join(root, "team-revisions.json"));
+    const next = sourceModKey({ app: "t3", base: pin, patch: input });
+    await revisions.add(team, next);
+    // A first revision replaces nothing, so it never needs to read the checkout.
+    const verified = team.supersedesKey ? await verifiedSaved() : undefined;
     if (!verified) return input;
     const { repo, saved } = verified;
     const patch = await NodeFSP.readFile(changes(saved), "utf8");
-    if (sourceModKey({ app: "t3", base: pin, patch }) !== supersedesKey) return input;
+    const kept = sourceModKey({ app: "t3", base: pin, patch });
+    if (!(await revisions.canReplace(team, kept, next))) return input;
     // Build the replacement against stock in the temporary index. Only Apply may touch the draft.
     const before = await repo.tree();
     await repo.indexed(["read-tree", pin]);

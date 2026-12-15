@@ -1,5 +1,6 @@
 import * as NodeModule from "node:module";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
@@ -11,6 +12,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -420,6 +422,88 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(harness.layer));
   });
+
+  it.effect("keeps the backends running when work is waiting on the update pause", () => {
+    let waiting = true;
+    let stops = 0;
+    const harness = makeHarness({
+      installRecord: JSON.stringify({ fromVersion: "1.2.3", targetVersion: "1.2.4" }),
+      idleSeconds: 600,
+      checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      pauseBackends: Effect.succeed(true),
+      confirmPause: Effect.sync(() => !waiting),
+      stopBackend: Effect.sync(() => void stops++),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.5" });
+        yield* flushCallbacks;
+        yield* TestClock.adjust("1 minute");
+        assert.equal(stops, 0);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.equal(harness.updateRestartMarkers.size, 0);
+        assert.deepEqual(
+          [...harness.installRecords.values()].map((record) => JSON.parse(record).targetVersion),
+          ["1.2.4"],
+        );
+        assert.equal((yield* updates.getState).status, "downloaded");
+        waiting = false;
+        yield* TestClock.adjust("1 minute");
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("keeps a rejected release paused across quit and relaunch until retried", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-relaunch-" });
+        let pauses = 0;
+        // One process lifetime: closing its scope is the quit.
+        const launch = (version: string, run: "reject" | "relaunched" | "newer") => {
+          const harness = makeHarness({
+            home,
+            idleSeconds: 600,
+            checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+            pauseBackends: Effect.sync(() => {
+              pauses++;
+              return true;
+            }),
+          });
+          return Effect.scoped(
+            Effect.gen(function* () {
+              const updates = yield* DesktopUpdates.DesktopUpdates;
+              yield* updates.configure;
+              harness.emit("update-downloaded", { version });
+              yield* flushCallbacks;
+              yield* TestClock.adjust("1 minute");
+              if (run === "reject") {
+                assert.equal(harness.quitAndInstalls(), 1);
+                harness.emit("error", new Error("installer refused"));
+                yield* flushCallbacks;
+              } else if (run === "relaunched") {
+                assert.equal((yield* updates.getState).notAppliedVersion, version);
+                const before = pauses;
+                yield* TestClock.adjust("26 hours");
+                assert.equal(pauses, before);
+                assert.equal(harness.quitAndInstalls(), 0);
+                assert.isTrue((yield* updates.install).accepted);
+                assert.equal(harness.quitAndInstalls(), 1);
+              } else {
+                assert.equal(harness.quitAndInstalls(), 1);
+              }
+            }),
+          ).pipe(Effect.provide(harness.layer));
+        };
+        yield* launch("1.2.4", "reject");
+        yield* launch("1.2.4", "relaunched");
+        yield* launch("1.2.5", "newer");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   describe("local mod work", () => {
     const reviewedItem = {

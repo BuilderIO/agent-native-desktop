@@ -29,13 +29,15 @@ export type ReviewedMods = {
 };
 
 import { useSyncExternalStore } from "react";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
+import { m as message } from "~/i18n/messages";
 import { noteModChanges } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
-import { modJobStore } from "./modJobs";
+import { modJobStore, type ModJob } from "./modJobs";
+import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 
 export type ReviewedStatus = Pick<
   ReviewedMods,
@@ -48,6 +50,39 @@ type Command =
   | "reviewedUndo"
   | "reviewedRetry"
   | "reviewedCancel";
+// A desktop restart drops installer tasks. Only offer a new install for the same
+// reviewed ID, and only until a live task or a committed result supersedes it.
+const interrupted = new Set<string>();
+for (const job of modJobStore.list().toReversed()) {
+  for (const item of job.items) {
+    if (
+      (job.status === "running" || job.status === "failed") &&
+      item.phase !== "installed" &&
+      item.phase !== "cancelled"
+    )
+      interrupted.add(item.id);
+    else interrupted.delete(item.id);
+  }
+}
+function recover(status: ReviewedStatus): ReviewedStatus {
+  if (!interrupted.size) return status;
+  let canRetry = status.canRetry;
+  const items = status.items.map((item): ReviewedMod => {
+    if (!interrupted.has(item.id)) return item;
+    if (item.installed || item.phase !== "idle" || item.disabledReason || item.canAdapt) {
+      interrupted.delete(item.id);
+      return item;
+    }
+    canRetry = true;
+    return {
+      ...item,
+      phase: "failed",
+      operation: "install",
+      error: message(msg("The install did not finish.")),
+    };
+  });
+  return { ...status, items, canRetry };
+}
 const subscribers = new Set<() => void>();
 let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
@@ -73,10 +108,41 @@ function subscribe(notify: () => void) {
     }
   };
 }
+const trackedFinishedJobs = new Set<string>();
+
+function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[]) {
+  const wasRunning = new Set(before.filter((job) => job.status === "running").map((job) => job.id));
+  for (const job of after) {
+    if (job.status === "running" || !wasRunning.has(job.id) || trackedFinishedJobs.has(job.id)) {
+      continue;
+    }
+    trackedFinishedJobs.add(job.id);
+    const durationMs = Math.max(0, job.updatedAt - job.createdAt);
+    for (const item of job.items) {
+      const outcome =
+        item.phase === "installed"
+          ? "succeeded"
+          : item.phase === "failed" || item.phase === "cancelled"
+            ? item.phase
+            : job.status;
+      trackDesktopEvent("desktop.mod.install_finished", {
+        modId: item.id,
+        appId: item.appId,
+        modKind: "reviewed",
+        jobKind: job.kind,
+        modCount: job.items.length,
+        outcome,
+        ...(item.failure ? { errorCategory: item.failure } : {}),
+        durationMs,
+      });
+    }
+  }
+}
+
 async function request(action: Command, ids: readonly string[] = []) {
   if (!hasSource) return;
   if (
-    action === "reviewedInstall" &&
+    (action === "reviewedInstall" || action === "reviewedRetry") &&
     ids.length &&
     ids.every((id) => state.items.some((item) => item.id === id && item.submitting))
   )
@@ -94,11 +160,45 @@ async function request(action: Command, ids: readonly string[] = []) {
       : action === "reviewedRetry"
         ? modJobStore.resume(ids)
         : undefined;
-  if (job) void attachModJobChat(modJobStore, job.id, modJobGateway);
+  if (job) {
+    // A retry reuses the failed job ID, but its new attempt has its own outcome.
+    if (action === "reviewedRetry") trackedFinishedJobs.delete(job.id);
+    void attachModJobChat(modJobStore, job.id, modJobGateway);
+    for (const item of job.items) {
+      trackDesktopEvent("desktop.mod.install_started", {
+        modId: item.id,
+        appId: item.appId,
+        modKind: "reviewed",
+        jobKind: job.kind,
+        modCount: job.items.length,
+        action: action === "reviewedRetry" ? "retry" : "install",
+      });
+    }
+  } else if (
+    action === "reviewedRemove" ||
+    action === "reviewedUndo" ||
+    action === "reviewedCancel"
+  ) {
+    const targetId = ids[0];
+    const matched = targetId
+      ? previousItems.find((item) => item.id === targetId || item.appId === targetId)
+      : undefined;
+    trackDesktopEvent("desktop.mod.action", {
+      ...(matched
+        ? { modId: matched.id, appId: matched.appId }
+        : targetId
+          ? { modId: targetId }
+          : {}),
+      modKind: "reviewed",
+      action:
+        action === "reviewedRemove" ? "remove" : action === "reviewedUndo" ? "undo" : "cancel",
+    });
+  }
+  const restart = action === "reviewedRetry" && ids.length === 1 && interrupted.has(ids[0]!);
   if (action !== "reviewedList") {
     pollFailures = 0;
     const items =
-      action === "reviewedInstall"
+      action === "reviewedInstall" || action === "reviewedRetry"
         ? previousItems.map((item) =>
             ids.includes(item.id) ? { ...item, submitting: true } : item,
           )
@@ -106,7 +206,7 @@ async function request(action: Command, ids: readonly string[] = []) {
     update({ ...state, items, busy: true });
   }
   try {
-    const { reviewedStatus } = await source({ action, ids });
+    const { reviewedStatus } = await source({ action: restart ? "reviewedInstall" : action, ids });
     if (token !== sequence) return;
     pollFailures = 0;
     if (!reviewedStatus) {
@@ -121,8 +221,11 @@ async function request(action: Command, ids: readonly string[] = []) {
         ),
       );
     }
-    update(reviewedStatus);
-    modJobStore.observe(reviewedStatus);
+    const next = recover(reviewedStatus);
+    update(next);
+    const jobsBefore = modJobStore.list();
+    modJobStore.observe(next);
+    trackFinishedModJobs(jobsBefore, modJobStore.list());
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
       window.dispatchEvent(new Event("launcher-mods-changed"));
@@ -130,7 +233,17 @@ async function request(action: Command, ids: readonly string[] = []) {
   } catch (error) {
     if (token !== sequence) return;
     if (job) {
+      const jobsBefore = modJobStore.list();
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
+      trackFinishedModJobs(jobsBefore, modJobStore.list());
+    } else if (action !== "reviewedList") {
+      trackDesktopEvent("desktop.mod.action", {
+        ...(ids[0] ? { modId: ids[0] } : {}),
+        modKind: "reviewed",
+        action,
+        outcome: "failed",
+        errorCategory: classifyErrorCategory(error),
+      });
     }
     const keepPolling = wasBusy && (action !== "reviewedList" || ++pollFailures < 5);
     update({

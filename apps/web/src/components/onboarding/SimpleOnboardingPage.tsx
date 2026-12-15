@@ -1,4 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -11,9 +12,11 @@ import {
   type EnvironmentId,
   type ProviderAuthState,
   type ProviderInstanceConfig,
+  ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -56,6 +59,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
 import {
+  formatDesktopCallbackError,
   readCodexSetupMode,
   settleAuthorizationPage,
   settleProviderInstall,
@@ -71,6 +75,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
+const isProviderSetupError = Schema.is(ProviderSetupError);
 
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
@@ -201,6 +206,16 @@ export function SimpleOnboardingPage({
   );
   const [stage, setStage] = useState<OnboardingStage>("plan");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
+  const trackedStartRef = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
+  useEffect(() => {
+    if (!trackedStartRef.current) {
+      trackedStartRef.current = true;
+      trackDesktopEvent("onboarding.started", { stage, directToStore }, environmentId);
+    }
+    trackDesktopEvent("onboarding.stage_viewed", { stage, directToStore }, environmentId);
+  }, [stage, directToStore, environmentId]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
     () => new Set(),
@@ -233,6 +248,11 @@ export function SimpleOnboardingPage({
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
+    if (plan !== undefined) {
+      trackDesktopEvent("onboarding.plan_connected", { plan, directToStore }, environmentId);
+    } else {
+      trackDesktopEvent("onboarding.skipped", { stage: "plan", directToStore }, environmentId);
+    }
     if (directToStore) {
       if (finishing) return;
       setFinishing(true);
@@ -245,6 +265,15 @@ export function SimpleOnboardingPage({
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
+    trackDesktopEvent(
+      "onboarding.plan_selected",
+      {
+        plan: summary.id,
+        alreadyConnected: summary.status === "connected",
+        directToStore,
+      },
+      environmentId,
+    );
     if (summary.status === "connected") {
       advanceAfterPlan(summary.id);
       return;
@@ -801,7 +830,9 @@ function CliPlanConnectStep({
 
   const installation = installQuery.data;
   const [startedAuth, setStartedAuth] = useState<ProviderAuthState | null>(null);
-  const auth = currentOnboardingAuth(startedAuth, authQuery.data);
+  const [seenAuth, setSeenAuth] = useState<ProviderAuthState | null>(null);
+  const auth = currentOnboardingAuth(startedAuth, authQuery.data, seenAuth);
+  if (auth !== startedAuth && auth !== seenAuth) setSeenAuth(auth);
   const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
@@ -816,7 +847,7 @@ function CliPlanConnectStep({
   const operationRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
   const managedSwitchRequested = useRef(false);
-  const receivingCallbackRef = useRef<string | null>(null);
+  const receivingCallbackRef = useRef<{ url: string; cancel: () => void } | null>(null);
 
   const beginOperation = () => {
     operationRef.current?.abort();
@@ -841,29 +872,46 @@ function CliPlanConnectStep({
   const openSignIn = async (url: string, flowId: string | null, useClientCallback: boolean) => {
     const signal = operationRef.current?.signal;
     setError(null);
-    try {
-      const receive = window.desktopBridge?.receiveProviderAuthCallback;
-      if (receive && useClientCallback && flowId) {
-        if (receivingCallbackRef.current === url) {
-          await ensureLocalApi().shell.openExternal(url);
-          return;
-        }
-        receivingCallbackRef.current = url;
-        const callbackUrl = await receive(url);
-        if (receivingCallbackRef.current !== url) return;
-        receivingCallbackRef.current = null;
-        const completed = await runCommand(
-          () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
-          gt("Sign-in did not finish. Please try again."),
-        );
-        if (completed) setStep("finishing");
-      } else {
+    const receive = window.desktopBridge?.receiveProviderAuthCallback;
+    const previous = receivingCallbackRef.current;
+    if (!receive || !useClientCallback || !flowId || previous?.url === url) {
+      try {
         await ensureLocalApi().shell.openExternal(url);
+      } catch {
+        if (signal?.aborted) return;
+        if (receivingCallbackRef.current === previous) {
+          setError(gt("Could not open the sign-in page. Please try opening it again."));
+        }
       }
-    } catch {
-      if (signal?.aborted) return;
-      if (receivingCallbackRef.current === url) receivingCallbackRef.current = null;
-      setError(gt("Could not open the sign-in page. Please try opening it again."));
+      return;
+    }
+    receivingCallbackRef.current?.cancel();
+    const listener = {
+      url,
+      cancel: () => {
+        if (receivingCallbackRef.current === listener) receivingCallbackRef.current = null;
+        void window.desktopBridge?.cancelProviderAuthCallback(url).catch(() => undefined);
+      },
+    };
+    receivingCallbackRef.current = listener;
+    try {
+      const callbackUrl = await receive(url);
+      if (receivingCallbackRef.current !== listener || signal?.aborted) return;
+      receivingCallbackRef.current = null;
+      const completed = await runCommand(
+        () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
+        gt("Sign-in did not finish. Please try again."),
+      );
+      if (completed) setStep("finishing");
+    } catch (callbackError) {
+      if (receivingCallbackRef.current !== listener || signal?.aborted) return;
+      receivingCallbackRef.current = null;
+      setError(
+        formatDesktopCallbackError(
+          callbackError,
+          gt("Could not open the sign-in page. Please try opening it again."),
+        ),
+      );
     }
   };
 
@@ -1017,20 +1065,25 @@ function CliPlanConnectStep({
     }
   }, [auth?.phase, environmentId, instanceId, refreshProviders, summary.status]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the desktop bridge provider auth callback when the URL changes or clears
+  useEffect(() => {
+    if (!clientCallback || !authUrl) return;
+    return () => {
+      if (receivingCallbackRef.current?.url === authUrl) receivingCallbackRef.current.cancel();
+    };
+  }, [clientCallback, authUrl]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks and local abort controllers on unmount
   useEffect(() => {
     return () => {
       operationRef.current?.abort();
-      if (receivingCallbackRef.current) {
-        const pendingUrl = receivingCallbackRef.current;
-        receivingCallbackRef.current = null;
-        void window.desktopBridge?.cancelProviderAuthCallback(pendingUrl).catch(() => undefined);
-      }
+      receivingCallbackRef.current?.cancel();
     };
   }, []);
 
   const handleCancel = () => {
     operationRef.current?.abort();
+    receivingCallbackRef.current?.cancel();
     if (
       auth?.flowId &&
       (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
@@ -1042,20 +1095,30 @@ function CliPlanConnectStep({
 
   const handleManualSubmit = async () => {
     if (!auth?.flowId || !manualInput.trim() || submittingManual) return;
+    const signal = operationRef.current?.signal;
     setSubmittingManual(true);
-    const completed = await runCommand(
-      () =>
-        completeAuth({
-          environmentId,
-          input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
-        }),
-      gt("Sign-in did not finish. Please try again."),
-    );
+    setError(null);
+    const result = await completeAuth({
+      environmentId,
+      input: { instanceId, flowId: auth.flowId, callbackUrl: manualInput.trim() },
+    });
     setSubmittingManual(false);
-    if (completed) {
+    if (signal?.aborted) return;
+    if (result._tag === "Success") {
+      receivingCallbackRef.current?.cancel();
       setManualInput("");
       setStep("finishing");
+      return;
     }
+    if (isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    // The server never used this paste and is still waiting, so keep the code box up.
+    if (isProviderSetupError(failure) && failure.operation === "validate") {
+      setError(failure.detail);
+      return;
+    }
+    setError(gt("Sign-in did not finish. Please try again."));
+    setStep("error");
   };
 
   if (summary.status === "connected") {
@@ -1133,13 +1196,7 @@ function CliPlanConnectStep({
               size="lg"
               className="w-full"
               onClick={() => {
-                if (receivingCallbackRef.current) {
-                  const pendingUrl = receivingCallbackRef.current;
-                  receivingCallbackRef.current = null;
-                  void window.desktopBridge
-                    ?.cancelProviderAuthCallback(pendingUrl)
-                    .catch(() => undefined);
-                }
+                receivingCallbackRef.current?.cancel();
                 authQuery.refresh();
                 installQuery.refresh();
                 if (codexNeedsManagedSwitch || canQuerySetup) {

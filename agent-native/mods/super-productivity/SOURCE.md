@@ -16,7 +16,7 @@ licensed under the MIT License as well.
 - Base patch: `001-local.patch`
 - Reviewed mods (under `reviewed/`):
   - `Daily Focus 3` (`6b023e11b87c2e5087950ac203eea941e4d79ade.patch`): pins up to 3 Today tasks with a collapsible queue while keeping urgent and deadline items visible.
-  - `All Tasks` (`2eaf04e802a362279d19a6d2bc4533fbe96edb4f646f71af852818ccb7317783.patch`): adds a unified master view across Inbox, projects and backlog with filter chips and search.
+  - `All Tasks` (`968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692.patch`): adds a unified master view across Inbox, projects and backlog with filter chips and search.
   - `Overdue Fresh Start` (`8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf.patch`): adds explicit selection and one-click rescheduling with Undo for soft-planned overdue tasks while leaving hard deadlines, scheduled times, reminders and repeat rules untouched.
 
 Agent Native does not redistribute a prebuilt Super Productivity binary. Get
