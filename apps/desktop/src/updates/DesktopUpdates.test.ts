@@ -372,6 +372,7 @@ describe("DesktopUpdates", () => {
       (stage) => {
         let busy = false;
         let first = true;
+        const releaseRestart = Deferred.makeUnsafe<void>();
         const release = trackLocalModWork(() => busy);
         const begin = Effect.sync(() => {
           if (first) {
@@ -384,7 +385,9 @@ describe("DesktopUpdates", () => {
           checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
           pauseBackends: stage === "pause" ? begin.pipe(Effect.as(true)) : Effect.succeed(true),
           ...(stage === "marker" ? { beforeWriteInstallRecord: begin } : {}),
-          ...(stage === "stop" ? { stopBackend: begin } : {}),
+          ...(stage === "stop"
+            ? { stopBackend: begin, startBackend: Deferred.await(releaseRestart) }
+            : {}),
         });
         return Effect.scoped(
           Effect.gen(function* () {
@@ -398,8 +401,12 @@ describe("DesktopUpdates", () => {
             assert.equal(harness.updateRestartMarkers.size, 0);
             assert.equal(harness.installRecords.size, 0);
             assert.equal((yield* updates.getState).status, "downloaded");
-            if (stage === "stop") assert.include(harness.installSteps, "startBackend");
-            else assert.notInclude(harness.installSteps, "closeSshTunnels");
+            if (stage === "stop") {
+              assert.include(harness.installSteps, "startBackend");
+              yield* TestClock.adjust("20 seconds");
+              assert.isTrue(yield* updates.isActionActive);
+              yield* Deferred.succeed(releaseRestart, undefined);
+            } else assert.notInclude(harness.installSteps, "closeSshTunnels");
             busy = false;
             yield* TestClock.adjust("1 minute");
             assert.equal(harness.quitAndInstalls(), 1);
@@ -1330,7 +1337,7 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("drops the update restart marker when an install is interrupted", () =>
+  it.effect("restores running backends and clears markers when an install is interrupted", () =>
     Effect.gen(function* () {
       const stopping = yield* Deferred.make<void>();
       const harness = makeHarness({
@@ -1340,16 +1347,21 @@ describe("DesktopUpdates", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const updates = yield* DesktopUpdates.DesktopUpdates;
+          const pool = yield* DesktopBackendPool.DesktopBackendPool;
+          const primary = yield* pool.primary;
           yield* updates.configure;
           harness.emit("update-downloaded", { version: "1.2.4" });
           yield* flushCallbacks;
 
           const installFiber = yield* updates.install.pipe(Effect.forkScoped);
           yield* Deferred.await(stopping);
+          assert.isFalse((yield* primary.snapshot).desiredRunning);
           assert.equal(harness.updateRestartMarkers.size, 1);
           assert.isDefined(harness.updateInProgressMarker());
 
           yield* Fiber.interrupt(installFiber);
+          assert.isTrue((yield* primary.snapshot).desiredRunning);
+          assert.isFalse(yield* updates.isActionActive);
           assert.equal(harness.updateRestartMarkers.size, 0);
           assert.isUndefined(harness.updateInProgressMarker());
         }),
