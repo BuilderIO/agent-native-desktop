@@ -119,8 +119,8 @@ function ModRow({
               </T>
             ) : state?.agentsEnabled ? (
               <T>
-                Agent Native's agents connect when Mailspring is open. They can search and read but
-                never send, move or delete.
+                Agent Native's agents connect once Mailspring is open and has an account. They can
+                search and read but never send, move or delete.
               </T>
             ) : state?.running ? (
               <T>Close Mailspring to turn this on, then open it again.</T>

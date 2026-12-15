@@ -6915,7 +6915,7 @@
   "d00e06000ad694a2": "Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to return to stock Mailspring.",
   "46cd7ef93ac8cb6f": "Local agents",
   "134d885184e624b2": "Conectado. Os agentes do Agent Native podem pesquisar e ler seus e-mails enquanto o Mailspring estiver aberto. Desative para desconectar na hora.",
-  "0f4607c30f4ec565": "Os agentes do Agent Native se conectam quando o Mailspring está aberto. Eles podem pesquisar e ler, mas nunca enviar, mover ou excluir.",
+  "819dc8fd22d200f2": "Os agentes do Agent Native se conectam quando o Mailspring está aberto e tem uma conta. Eles podem pesquisar e ler, mas nunca enviar, mover ou excluir.",
   "c7238e22356db2f8": "Feche o Mailspring para ativar isto e abra-o novamente.",
   "36a7f3ec304c2b57": "Permita que os agentes do Agent Native neste Mac leiam seus e-mails pelo servidor MCP local do próprio Mailspring. Eles podem pesquisar e ler, mas nunca enviar, mover ou excluir.",
   "0b4b80779eadb359": "Mailspring mods",

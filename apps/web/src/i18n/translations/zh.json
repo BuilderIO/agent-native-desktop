@@ -6922,7 +6922,7 @@
   "d00e06000ad694a2": "Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to return to stock Mailspring.",
   "46cd7ef93ac8cb6f": "Local agents",
   "134d885184e624b2": "已连接。Mailspring 打开期间，Agent Native 的智能体可以搜索并阅读你的邮件。关闭后会立即断开。",
-  "0f4607c30f4ec565": "Mailspring 打开后，Agent Native 的智能体会自动连接。它们可以搜索和阅读，但绝不会发送、移动或删除。",
+  "819dc8fd22d200f2": "Mailspring 打开且已添加账户后，Agent Native 的智能体会自动连接。它们可以搜索和阅读，但绝不会发送、移动或删除。",
   "c7238e22356db2f8": "请先关闭 Mailspring 再开启此项，然后重新打开它。",
   "36a7f3ec304c2b57": "允许这台 Mac 上 Agent Native 的智能体通过 Mailspring 自带的本地 MCP 服务器阅读你的邮件。它们可以搜索和阅读，但绝不会发送、移动或删除。",
   "0b4b80779eadb359": "Mailspring mods",
