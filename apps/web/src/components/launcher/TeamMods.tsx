@@ -285,7 +285,7 @@ export function TeamBrowse({
             <button
               type="button"
               aria-expanded={expanded}
-              className="flex items-center gap-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex items-center gap-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => setExpanded((value) => !value)}
             >
               <ChevronRightIcon className={expanded ? "size-4 rotate-90" : "size-4"} />

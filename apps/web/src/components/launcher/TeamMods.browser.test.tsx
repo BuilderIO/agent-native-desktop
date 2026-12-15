@@ -1,6 +1,6 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import type { TeamEntry } from "./sourceClient";
 import { TeamBrowse } from "./TeamMods";
@@ -11,9 +11,10 @@ vi.mock("./sourceClient", () => ({ hasSource: true, source: mocks.source }));
 const png =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-beforeEach(() => {
+function freshSource() {
   mocks.source.mockReset();
-});
+  return { [Symbol.dispose]() {} };
+}
 
 const teamToggle = (screen: { getByRole: (role: "button", o: { name: string }) => any }) =>
   screen.getByRole("button", { name: "Team mods" });
@@ -55,6 +56,7 @@ function view(items: TeamEntry[], onInstall = vi.fn(async () => {}), refreshKey 
 }
 
 it("shows a teammate's saved listing as written, with no withdraw for non-authors", async () => {
+  using _source = freshSource();
   const install = vi.fn(async () => {});
   await using screen = await render(view([entry()], install));
   await teamToggle(screen).click();
@@ -74,6 +76,7 @@ it("shows a teammate's saved listing as written, with no withdraw for non-author
 });
 
 it("lets only the author withdraw and then drops the listing", async () => {
+  using _source = freshSource();
   const mine = entry({ isAuthor: true });
   await using screen = await render(view([mine]));
   await teamToggle(screen).click();
@@ -91,6 +94,7 @@ it("lets only the author withdraw and then drops the listing", async () => {
 });
 
 it("makes no team request until the user opens Team, then asks for the scoped list", async () => {
+  using _source = freshSource();
   await using screen = await render(view([entry()]));
   await expect.element(teamToggle(screen)).toBeVisible();
   expect(screen.container.textContent).not.toContain("Compact rows");
@@ -103,6 +107,7 @@ it("makes no team request until the user opens Team, then asks for the scoped li
 });
 
 it("opens and refreshes the list after the author shares a mod", async () => {
+  using _source = freshSource();
   await using screen = await render(view([]));
   expect(mocks.source).not.toHaveBeenCalled();
   await screen.rerender(
@@ -117,6 +122,7 @@ it("opens and refreshes the list after the author shares a mod", async () => {
 });
 
 it("says so when the team service is unavailable, only after Team is opened", async () => {
+  using _source = freshSource();
   mocks.source.mockResolvedValue({ team: { available: false } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -139,6 +145,7 @@ function scoped(base: string, onInstall = vi.fn(async () => {})) {
 }
 
 it("never shows or acts on the previous scope's mods while a new scope loads", async () => {
+  using _source = freshSource();
   const install = vi.fn(async () => {});
   let release: (value: unknown) => void = () => {};
   mocks.source.mockImplementation(async (request: { teamBase?: string }) =>
@@ -168,6 +175,7 @@ it("never shows or acts on the previous scope's mods while a new scope loads", a
 });
 
 it("drops the previous scope's mods when the new scope's request fails, and keeps same-scope mods on a failed refresh", async () => {
+  using _source = freshSource();
   let fail = false;
   mocks.source.mockImplementation(async (request: { teamBase?: string }) => {
     if (fail && request.teamBase === "rev-2") throw new Error("unavailable");
@@ -188,6 +196,7 @@ it("drops the previous scope's mods when the new scope's request fails, and keep
 });
 
 it("opens straight away when a share already happened before it mounted", async () => {
+  using _source = freshSource();
   mocks.source.mockResolvedValue({ team: { available: true, preview: false, items: [entry()] } });
   await using screen = await render(
     view(
