@@ -22,7 +22,7 @@ The Mods tab can set up an editable copy of the same pinned source on this Mac, 
 
 ### Review progress
 
-An optional, separately reviewed mod. Turn it on in the Mods tab and it shows up as a diff to build like any edit. It adds a row above the changed files with **Mark reviewed** and **Next unreviewed**, and a check beside each reviewed file. A file goes back to unreviewed, with a dot, as soon as its change differs from what you reviewed, whoever edited it. Marks are stored in the app, never in the repository, and nothing is written to it.
+An optional, separately reviewed mod. Turn it on in the Mods tab and it shows up as a diff to build like any edit. It adds a row above the changed files with the count, **Mark** (or **Unmark**) and **Next** (the next file that is not reviewed), and a check beside each reviewed file. A file goes back to unreviewed, with a dot, as soon as its change differs from what you reviewed, whoever edited it. Marks are stored in the app, never in the repository, and nothing is written to it.
 
 ## What is turned off
 
