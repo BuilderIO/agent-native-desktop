@@ -54,7 +54,7 @@ import {
   useLauncherThreads,
   type LauncherTabKey,
 } from "~/launcherThreadTabs";
-import { isLauncherHome, readLauncherPreview, useLauncherPreview } from "~/lib/appLauncher";
+import { readLauncherPreview, useLauncherPreview } from "~/lib/appLauncher";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
@@ -267,7 +267,9 @@ function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
-    if (launcher && shownTarget) return;
+    // The launcher owns a draft per Recent, including while its scratch project is opening.
+    // Toggling the pane must never start a second draft or jump to another Recent.
+    if (launcher) return;
     const currentChat =
       shownTarget === null
         ? null
@@ -280,13 +282,6 @@ function ChatRouteLayout() {
       router,
       projectRef: appChatProjectRef,
       handleNewThread,
-      // The launcher starts without a draft. Resolve a remembered chat before opening scratch.
-      startWithoutProject: async () => {
-        if (!isLauncherHome(router.state.location)) return;
-        const environment = scratch.scratchEnvironmentId(null);
-        if (environment)
-          await scratch.startScratchThread(environment, { fresh: true, originApp: appKey });
-      },
     });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
@@ -374,54 +369,6 @@ function ChatRouteLayout() {
   const selectedName =
     workspaceApp?.displayName ?? tabs.find((tab) => tab.app.id === active)?.app.name;
   const chatVisible = workspaceApp ? appMode === "panel" : panel === "chat";
-  const scratchEnvironment = scratch.scratchEnvironmentId(null);
-  const createAppThread = useEffectEvent(
-    async (tab: LauncherTabKey, name: string, signal: AbortSignal) => {
-      if (!scratchEnvironment) return;
-      const project = await scratch.openScratchProject(scratchEnvironment);
-      if (!project || signal.aborted || !isLauncherHome(router.state.location)) return;
-      await handleNewThread(
-        { environmentId: project.environmentId, projectId: project.id },
-        {
-          fresh: true,
-          originApp: selectedAppKey,
-          onFreshDraft: (threadId) =>
-            showThreadTab(
-              scopedThreadKey({ environmentId: project.environmentId, threadId }),
-              tab,
-              false,
-              name,
-            ),
-        },
-      );
-    },
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a successful full-page launch creates one draft, never on a cancelled Get or a tab switch
-  useEffect(() => {
-    if (
-      !launcher ||
-      modalOpen ||
-      shownTarget ||
-      !selectedTab ||
-      !selectedName ||
-      sideChat ||
-      !scratchEnvironment ||
-      !isLauncherHome(router.state.location)
-    )
-      return;
-    const cancel = new AbortController();
-    void createAppThread(selectedTab, selectedName, cancel.signal);
-    return () => cancel.abort();
-  }, [
-    launcher,
-    modalOpen,
-    shownTarget,
-    selectedTab,
-    selectedName,
-    sideChat,
-    scratchEnvironment,
-    router,
-  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- record the committed guest only for its current route, including picker and keyboard opens
   useLayoutEffect(() => {
     if (
