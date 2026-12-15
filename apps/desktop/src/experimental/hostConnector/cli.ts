@@ -22,6 +22,8 @@ export function parseHostConnectorArgs(argv: readonly string[]) {
     ) ?? NodePath.join(NodeOS.homedir(), ".agent-native-experimental", "launcher");
   return {
     hostId: (argValue(argv, "--host", "claude-desktop") ?? "claude-desktop") as HostId,
+    desktop: argv.includes("--desktop"),
+    figcraftView: argv.includes("--experimental-figcraft-view"),
     transport: argValue(argv, "--transport", "stdio") ?? "stdio",
     launcherRoot,
     consentFilePath:
@@ -35,7 +37,21 @@ export function parseHostConnectorArgs(argv: readonly string[]) {
 
 async function main() {
   const parsed = parseHostConnectorArgs(process.argv);
+  if (
+    parsed.desktop &&
+    (parsed.transport !== "stdio" ||
+      parsed.hostId !== "claude-desktop" ||
+      !argValue(process.argv, "--launcher-root") ||
+      !NodePath.isAbsolute(parsed.launcherRoot) ||
+      parsed.traceFile !== undefined ||
+      parsed.consentFilePath !== NodePath.join(parsed.launcherRoot, "host-consent.json"))
+  )
+    throw new Error(
+      "Desktop mode requires Claude Desktop, stdio and an explicit launcher root with its own consent file.",
+    );
   const core = createHostConnectorCore({
+    desktop: parsed.desktop,
+    figcraftView: parsed.figcraftView,
     hostId: parsed.hostId,
     launcherRoot: parsed.launcherRoot,
     consentFilePath: parsed.consentFilePath,
@@ -54,7 +70,9 @@ async function main() {
 
   if (parsed.printManifests) {
     const specs = buildHostConnectorManifests({
-      cliScriptPath: process.argv[1] ?? "cli.ts",
+      cliScriptPath: NodePath.resolve(process.argv[1] ?? "cli.ts"),
+      desktop: parsed.desktop,
+      figcraftView: parsed.figcraftView,
       launcherRoot: parsed.launcherRoot,
       consentFilePath: parsed.consentFilePath,
       httpEndpointUrl: "http://127.0.0.1:41937/mcp",

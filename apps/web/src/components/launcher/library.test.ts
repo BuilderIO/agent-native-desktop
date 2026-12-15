@@ -533,3 +533,85 @@ it("keeps one pane visible: hiding the app pane shows the chat and locks chat cl
   library.toggleEditorChat();
   expect(library.activeEditorChat()).toBeNull();
 });
+
+it("binds an external theme edit and its undo to the exact visible launcher tab and edition", async () => {
+  const { saved } = setup();
+  vi.stubGlobal("window", { location: { protocol: "t3code:" } });
+  let receive!: (
+    input: import("@agent-native/shell/launcherControl").LauncherControl,
+  ) => import("@agent-native/shell/launcherControl").LauncherResult;
+  vi.stubGlobal("launcherPackages", {
+    onControl: (listener: typeof receive) => {
+      receive = listener;
+    },
+  });
+  const library = await import("./library");
+  let visible = true;
+  library.subscribeLauncherControl(() => visible);
+  const app = library.editors.find((entry) => entry.id === "figcraft")!;
+  const base = {
+    appId: app.id,
+    version: app.web!.version,
+    editionId: "edition-abc123",
+    environmentId: "test",
+    generation: 1,
+    expires: Number.MAX_SAFE_INTEGER,
+  };
+  expect(receive({ ...base, action: "open", checkedAt: 1 })).toEqual({ status: "opened" });
+  const inspect = () => {
+    const current = receive({ ...base, action: "inspect" });
+    if (current.status !== "ok") throw new Error("Missing active editor");
+    return current;
+  };
+  expect(receive({ ...base, action: "open", checkedAt: 1, generation: 0 }).status).toBe(
+    "stale_target",
+  );
+  const first = inspect();
+  const edit = { ...base, action: "matchTheme" as const, enabled: false, target: first.target };
+  visible = false;
+  expect(receive(edit).status).toBe("stale_target");
+  visible = true;
+  expect(receive({ ...edit, expires: 0 }).status).toBe("stale_target");
+  using store = vi.spyOn(localStorage, "setItem");
+  const failSave = () =>
+    store.mockImplementationOnce(() => {
+      throw new Error("Storage full");
+    });
+  failSave();
+  expect(receive(edit)).toEqual({ status: "save_failed" });
+  expect(receive(edit).status).toBe("stale_target");
+  expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
+  library.togglePin(app.id);
+  expect(saved().installed.figcraft.mods).toEqual([]);
+  edit.target = inspect().target;
+  store.mockImplementationOnce(() => {});
+  expect(receive(edit)).toEqual({ status: "save_failed" });
+  expect(inspect().matchTheme).toBe(true);
+  edit.target = inspect().target;
+  expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
+  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(receive(edit).status).toBe("stale_target");
+  const after = inspect();
+  expect(after.matchTheme).toBe(false);
+  const undo = { ...base, action: "undo" as const, target: after.target };
+  failSave();
+  expect(receive(undo)).toEqual({ status: "save_failed" });
+  expect(receive(undo).status).toBe("stale_target");
+  expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
+  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  undo.target = inspect().target;
+  expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
+  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(receive(undo).status).toBe("stale_target");
+  for (const change of [
+    { generation: 2 },
+    { environmentId: "other" },
+    { editionId: "edition-new123" },
+  ])
+    expect(receive({ ...edit, target: inspect().target, ...change }).status).toBe("stale_target");
+  const old = inspect().target;
+  library.setEditor(null);
+  library.setEditor("figcraft");
+  expect(receive({ ...edit, target: old }).status).toBe("stale_target");
+  expect(saved().installed.figcraft.mods).toEqual([]);
+});

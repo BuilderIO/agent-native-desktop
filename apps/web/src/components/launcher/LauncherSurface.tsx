@@ -1,3 +1,5 @@
+import type { LauncherControl } from "@agent-native/shell/launcherControl";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
@@ -26,6 +28,7 @@ import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
+  subscribeLauncherControl,
   supportsCanvasRecipes,
   canMatchTheme,
   isAppTab,
@@ -352,6 +355,16 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   const show = enabled && !!tab && !appPaneHidden && (home || sideChat);
+  const allowControl = useStableCallback(
+    (command: LauncherControl) =>
+      enabled &&
+      !listing &&
+      document.visibilityState === "visible" &&
+      readPrimaryEnvironmentId() === command.environmentId &&
+      (command.action === "open" ? home : show && active === command.appId),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher may receive Desktop commands.
+  useLayoutEffect(() => subscribeLauncherControl(allowControl), [allowControl]);
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
       {enabled && <ModNotifications />}
