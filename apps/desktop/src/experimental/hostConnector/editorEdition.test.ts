@@ -10,6 +10,8 @@ import * as NodeUtil from "node:util";
 import { expect, it } from "vite-plus/test";
 import { createEditorSourceEditions } from "../../electron/EditorSourceEditions.ts";
 import { createConsentStore } from "./consentStore.ts";
+import { createDesktopHandler } from "./desktopCommands.ts";
+import { listenDesktop } from "./desktopSocket.ts";
 import { summarizePatch } from "./editorEdition.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -135,12 +137,16 @@ function startStdioClient(args: readonly string[]) {
     env: { PATH: process.env.PATH, HOME: NodeOS.tmpdir() },
   });
   const pending = new Map<number, (message: Record<string, any>) => void>();
+  const progress: string[] = [];
   NodeReadline.createInterface({ input: child.stdout }).on("line", (line) => {
     const message = JSON.parse(line) as Record<string, any>;
+    if (message.method === "notifications/progress") progress.push(message.params.message);
     pending.get(message.id)?.(message);
+    pending.delete(message.id);
   });
   let nextId = 1;
   return {
+    progress,
     request(method: string, params: Record<string, unknown> = {}) {
       const id = nextId++;
       return new Promise<Record<string, any>>((resolve) => {
@@ -356,4 +362,117 @@ it("reports stock when no edition has been Kept", async () => {
     client.close();
   }
   await expect(NodeFSP.stat(NodePath.join(launcherRoot, "editor-source"))).rejects.toThrow();
+});
+
+it("routes one external stdio connector to the scoped Desktop authority and rechecks approval", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "desktop-command-"),
+  );
+  const root = NodePath.join(tmp.path, "launcher");
+  const appId = "figcraft";
+  const hostId = "claude-desktop";
+  const consent = createConsentStore(NodePath.join(root, "host-consent.json"));
+  const { editions } = await keepSyntheticEdition(root, tmp.path);
+  const editionId = (await editions.activeDist(appId))!.id;
+  let version: string | undefined;
+  let active = editionId;
+  let approval: () => Promise<boolean> = async () => false;
+  let installs = 0;
+  let edits = 0;
+  const handler = createDesktopHandler({
+    root,
+    runtime: {
+      t3Supported: false,
+      packages: {
+        status: async () => ({ ...(version ? { version } : {}), canRollback: false }),
+        version: () => version,
+        servedEditor: () => ({ editionId, generation: 1 }),
+        ensure: async (id, frequency, request) => {
+          expect([id, frequency, request?.expectedVersion]).toEqual([appId, "manual", null]);
+          request?.onProgress("Verifying");
+          installs++;
+          version = "0.20.0";
+          return { url: "t3code://figcraft.artcraft.invalid/", version, checkedAt: 123 };
+        },
+        rollback: async () => {
+          throw new Error("Unexpected rollback");
+        },
+      },
+      source: {
+        handle: async () => ({ saved: true }),
+        editorEdition: async () => ({ id: active }),
+      },
+    },
+    approve: () => approval(),
+    renderer: async (request) => {
+      if (request.action !== "inspect") edits++;
+      return { status: "ok", target: "current", matchTheme: true, canUndo: false };
+    },
+  });
+  const close = await listenDesktop(root, handler);
+  const client = startStdioClient(["--desktop", "--launcher-root", root]);
+  const tool = async (name: string, args: Record<string, unknown>) =>
+    (await client.tool(name, args)).result.structuredContent;
+  const download = () => tool("desktop_app", { appId, operation: "download" });
+  const grant = () => consent.grant({ hostId, appId, scopes: ["read", "modify"] });
+  try {
+    const list = await client.request("tools/list");
+    expect(list.result.tools.map((item: { name: string }) => item.name)).toContain(
+      "desktop_catalog",
+    );
+    expect((await tool("desktop_catalog", {})).apps).toContainEqual(
+      expect.objectContaining({ id: appId }),
+    );
+    await consent.grant({ hostId, appId: "*", scopes: ["read", "modify"] });
+    await consent.grant({ hostId: "codex", appId, scopes: ["read", "modify"] });
+    expect((await download()).status).toBe("needs_consent");
+    await grant();
+    expect((await download()).status).toBe("declined");
+    expect(installs).toBe(0);
+    approval = async () => {
+      await consent.revoke(hostId, appId);
+      return true;
+    };
+    expect((await download()).status).toBe("needs_consent");
+    expect(installs).toBe(0);
+    await grant();
+    approval = async () => true;
+    const result = await client.request("tools/call", {
+      name: "desktop_app",
+      arguments: { appId, operation: "download" },
+      _meta: { progressToken: 0 },
+    });
+    expect(result.result.structuredContent).toMatchObject({ status: "ok", version: "0.20.0" });
+    expect(client.progress).toEqual(["Waiting for approval on this Mac", "Verifying"]);
+    expect(installs).toBe(1);
+    expect((await tool("open_app", { appId })).requiredScope).toBe("launch");
+    expect(await tool("app_get_context", { appId, expectedEditionId: editionId })).toMatchObject({
+      verified: true,
+      edition: { kind: "saved", editionId },
+    });
+    expect((await tool("app_list_tools", { appId })).tools).toHaveLength(2);
+    const edit = {
+      appId,
+      tool: "set_launcher_theme",
+      arguments: { enabled: false },
+      target: "current",
+    };
+    expect((await tool("app_call_tool", { ...edit, tool: "evaluate" })).status).toBe(
+      "unsupported_capability",
+    );
+    expect(
+      (await tool("app_call_tool", { ...edit, arguments: { enabled: false, path: "/tmp" } }))
+        .status,
+    ).toBe("unsupported_capability");
+    expect((await tool("app_call_tool", { ...edit, target: "other" })).status).toBe("stale_target");
+    approval = async () => {
+      active = "previous";
+      return true;
+    };
+    expect((await tool("app_call_tool", edit)).status).toBe("stale_target");
+    expect(edits).toBe(0);
+  } finally {
+    client.close();
+    await close();
+  }
 });

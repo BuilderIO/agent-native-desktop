@@ -5,6 +5,7 @@ import * as NodeReadline from "node:readline";
 import { createBlenderApp } from "../../electron/BlenderApp.ts";
 import { discoverInstalledApps, type RoutableApp } from "./appRegistry.ts";
 import { createConsentStore, type ConsentScope, type HostId } from "./consentStore.ts";
+import { callDesktop } from "./desktopSocket.ts";
 import { isEditionEditor, parseEditionResourceUri, readEditorEdition } from "./editorEdition.ts";
 
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
@@ -16,6 +17,7 @@ export interface HostConnectorOptions {
   readonly launcherRoot: string;
   readonly consentFilePath: string;
   readonly blenderSupported?: boolean;
+  readonly desktop?: boolean;
   readonly onHandshake?: (info: {
     readonly clientInfo?: Record<string, unknown> | undefined;
     readonly protocolVersion?: string | undefined;
@@ -118,7 +120,88 @@ function renderMcpAppHtml(app: RoutableApp, hostId: HostId): string {
 </html>`;
 }
 
+const appId = { type: "string", description: "Exact package id from desktop_catalog." };
+const expectedEditionId = { type: "string", description: "Reject a different editor edition." };
+function desktopTool(
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[],
+  readOnlyHint = true,
+) {
+  return {
+    name,
+    description,
+    inputSchema: { type: "object", properties, required, additionalProperties: false },
+    annotations: { readOnlyHint, destructiveHint: false },
+  };
+}
+const desktopTools = [
+  desktopTool(
+    "desktop_catalog",
+    "List the pinned web packages available from this local Desktop launcher.",
+    {},
+    [],
+  ),
+  desktopTool(
+    "list_installed_apps",
+    "List installed packages with explicit read access for this host.",
+    {},
+    [],
+  ),
+  desktopTool(
+    "desktop_app",
+    "Check package and source mod status. Download an absent package or update an unmounted package with local approval.",
+    { appId, operation: { type: "string", enum: ["status", "download", "update"] } },
+    ["appId", "operation"],
+    false,
+  ),
+  desktopTool(
+    "open_app",
+    "Open an installed package from the visible Desktop launcher home after local approval.",
+    { appId, expectedEditionId },
+    ["appId"],
+    false,
+  ),
+  desktopTool(
+    "app_get_context",
+    "Read package status and the verified saved edition summary. Inspect verified before acting.",
+    { appId, expectedEditionId },
+    ["appId"],
+  ),
+  desktopTool(
+    "app_list_tools",
+    "Discover available launcher tools for the active editor. Empty when no supported tab is visible.",
+    { appId },
+    ["appId"],
+  ),
+  desktopTool(
+    "app_call_tool",
+    "Call a tool listed for this app. Read get_launcher_theme for the current target. Pass its target for a change or undo. Changing Match launcher theme requires local approval.",
+    {
+      appId,
+      tool: { type: "string" },
+      target: { type: "string" },
+      arguments: {
+        type: "object",
+        properties: { enabled: { type: "boolean" } },
+        required: ["enabled"],
+        additionalProperties: false,
+      },
+    },
+    ["appId", "tool"],
+    false,
+  ),
+];
+
 export function createHostConnectorCore(options: HostConnectorOptions) {
+  if (
+    options.desktop &&
+    (options.hostId !== "claude-desktop" ||
+      options.consentFilePath !== NodePath.join(options.launcherRoot, "host-consent.json"))
+  )
+    throw new Error("Invalid Desktop authority.");
+  const active = new Map<string | number, AbortController>();
   const consent = createConsentStore(options.consentFilePath);
   const blender = createBlenderApp(
     NodePath.join(options.launcherRoot, "blender"),
@@ -409,9 +492,17 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     };
   }
 
-  async function handleMessage(message: JsonRpcRequest): Promise<Record<string, unknown> | null> {
+  async function handleMessage(
+    message: JsonRpcRequest,
+    notify?: (message: unknown) => void,
+  ): Promise<Record<string, unknown> | null> {
     const { id, method, params } = message;
     if (!method) return null;
+    if (method === "notifications/cancelled") {
+      const target = params?.requestId;
+      if (typeof target === "number" || typeof target === "string") active.get(target)?.abort();
+      return null;
+    }
     if (method === "notifications/initialized" || method.startsWith("notifications/")) {
       return null;
     }
@@ -456,7 +547,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     }
 
     if (method === "tools/list") {
-      return { jsonrpc: "2.0", id, result: { tools } };
+      return { jsonrpc: "2.0", id, result: { tools: options.desktop ? desktopTools : tools } };
     }
 
     if (method === "resources/list") {
@@ -481,7 +572,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
         id,
         result: {
           resources: [
-            ...apps.map((app) => ({
+            ...(options.desktop ? [] : apps).map((app) => ({
               uri: app.resourceUri,
               name: `${app.name} (${app.hostSupport.mode})`,
               description: app.hostSupport.note,
@@ -541,7 +632,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           },
         };
       }
-      const app = apps.find((item) => item.resourceUri === uri);
+      const app = options.desktop ? undefined : apps.find((item) => item.resourceUri === uri);
       if (!app) {
         return {
           jsonrpc: "2.0",
@@ -570,6 +661,56 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
         typeof params?.arguments === "object" && params.arguments !== null
           ? (params.arguments as Record<string, unknown>)
           : {};
+      if (options.desktop) {
+        if (typeof id !== "number" && typeof id !== "string") return null;
+        if (
+          active.has(id) ||
+          Array.isArray(args) ||
+          Object.hasOwn(args, "name") ||
+          !desktopTools.some((tool) => tool.name === name)
+        )
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32602, message: "Invalid Desktop request" },
+          };
+        const controller = new AbortController();
+        active.set(id, controller);
+        const token = (params?._meta as { progressToken?: unknown } | undefined)?.progressToken;
+        let progress = 0;
+        try {
+          const structuredContent = await callDesktop(
+            options.launcherRoot,
+            { ...args, name },
+            controller.signal,
+            (message) => {
+              if (
+                !controller.signal.aborted &&
+                (typeof token === "string" || typeof token === "number")
+              )
+                notify?.({
+                  jsonrpc: "2.0",
+                  method: "notifications/progress",
+                  params: { progressToken: token, progress: ++progress, message },
+                });
+            },
+          );
+          if (controller.signal.aborted) return null;
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: !["ok", "opened", "already_installed", "up_to_date"].includes(
+                structuredContent.status,
+              ),
+              structuredContent,
+              content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+            },
+          };
+        } finally {
+          active.delete(id);
+        }
+      }
       try {
         const result = await handleToolCall(name, args);
         return { jsonrpc: "2.0", id, result };
@@ -602,13 +743,18 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     handleMessage,
     serveStdio(input: NodeJS.ReadableStream, output: { write(chunk: string): unknown }) {
       const rl = NodeReadline.createInterface({ input, crlfDelay: Infinity });
+      rl.on("close", () => {
+        for (const controller of active.values()) controller.abort();
+      });
       rl.on("line", (line) => {
         const trimmed = line.trim();
         if (!trimmed) return;
         void (async () => {
           try {
             const parsed = JSON.parse(trimmed) as JsonRpcRequest;
-            const reply = await handleMessage(parsed);
+            const reply = await handleMessage(parsed, (notification) =>
+              output.write(JSON.stringify(notification) + "\n"),
+            );
             if (reply) output.write(`${JSON.stringify(reply)}\n`);
           } catch {
             output.write(
@@ -624,6 +770,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       return rl;
     },
     async startHttp(port = 0) {
+      if (options.desktop) throw new Error("Desktop commands require stdio.");
       const server = NodeHttp.createServer((req, res) => {
         if (req.url !== "/mcp") {
           res.writeHead(404, { "Content-Type": "application/json" });

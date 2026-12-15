@@ -11,6 +11,7 @@ export interface HostConnectorSpec {
 
 export function buildHostConnectorManifests(options: {
   readonly cliScriptPath: string;
+  readonly desktop?: boolean;
   readonly launcherRoot: string;
   readonly consentFilePath: string;
   readonly httpEndpointUrl: string;
@@ -22,6 +23,38 @@ export function buildHostConnectorManifests(options: {
     "--consent-file",
     options.consentFilePath,
   ];
+  if (options.desktop)
+    return [
+      {
+        hostId: "claude-desktop",
+        displayName: "Claude Desktop (experimental local Desktop commands)",
+        transport: "stdio",
+        mcpAppsSupport: "tool-only-fallback",
+        nativeLaunchSupport: true,
+        configPathHint: "~/Library/Application Support/Claude/claude_desktop_config.json",
+        snippet: JSON.stringify(
+          {
+            mcpServers: {
+              "agent-native-apps": {
+                command: "node",
+                args: [
+                  ...baseArgs,
+                  "--desktop",
+                  "--host",
+                  "claude-desktop",
+                  "--transport",
+                  "stdio",
+                ],
+              },
+            },
+          },
+          null,
+          2,
+        ),
+        proofNotes:
+          "Requires the macOS launcher and AGENT_NATIVE_DESKTOP_MCP=claude-desktop on the running Desktop process. Use its launcher-packages directory and exact host-consent.json grants. No grants or host settings are written.",
+      },
+    ];
   return [
     {
       hostId: "claude-desktop",

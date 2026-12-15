@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { listenDesktop } from "./desktopSocket.ts";
 import { parseHostConnectorArgs } from "./cli.ts";
 import { buildHostConnectorManifests } from "./hostManifests.ts";
 import {
@@ -204,4 +205,45 @@ describe("Experimental unified host MCP Apps connector", () => {
       await httpServer.close();
     }
   });
+});
+
+it("keeps local Desktop requests off HTTP, isolated by profile and cancelled on disconnect", async () => {
+  const profile = await makeTempDir();
+  const make = (launcherRoot: string) =>
+    createHostConnectorCore({
+      desktop: true,
+      hostId: "claude-desktop",
+      launcherRoot,
+      consentFilePath: NodePath.join(launcherRoot, "host-consent.json"),
+    });
+  const core = make(profile);
+  await expect(core.startHttp()).rejects.toThrow("stdio");
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const close = await listenDesktop(profile, async (_, signal) => {
+    signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+    started.resolve();
+    await stopped.promise;
+    return { status: "cancelled" };
+  });
+  const request = {
+    id: 10,
+    method: "tools/call",
+    params: { name: "desktop_catalog", arguments: {} },
+  };
+  try {
+    expect(await make(await makeTempDir()).handleMessage(request)).toMatchObject({
+      result: { isError: true, structuredContent: { status: "desktop_unavailable" } },
+    });
+    expect(
+      await core.handleMessage({ ...request, params: { name: "app_run_action" } }),
+    ).toHaveProperty("error");
+    const pending = core.handleMessage(request);
+    await started.promise;
+    await core.handleMessage({ method: "notifications/cancelled", params: { requestId: 10 } });
+    await stopped.promise;
+    expect(await pending).toBeNull();
+  } finally {
+    await close();
+  }
 });

@@ -1111,3 +1111,79 @@ it("falls back to the verified stock ZIP strictly for PdfCraft models/* assets w
     packages.close();
   }
 });
+
+it("cancels a connector download before publication and refuses changes to the approved package", async () => {
+  await using tmp = await tempCache();
+  const data = zip({ "index.html": "test" });
+  const packages = createLauncherPackages(tmp.path, origin, [
+    { id: "editor", web: pin(data, "1") },
+  ]);
+  const controller = new AbortController();
+  const started = Promise.withResolvers<void>();
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementationOnce(async (_, options) => {
+      started.resolve();
+      return new Promise((_, reject) =>
+        options!.signal!.addEventListener("abort", () => reject(new Error("cancelled"))),
+      );
+    })
+    .mockResolvedValueOnce(new Response(data));
+  try {
+    const request = { signal: controller.signal, expectedVersion: null, onProgress: () => {} };
+    const install = packages.ensure("editor", "manual", request);
+    await started.promise;
+    controller.abort();
+    await expect(install).rejects.toThrow("cancelled");
+    expect(await packages.status("editor")).toEqual({ canRollback: false });
+    await packages.ensure("editor", "manual");
+    await expect(
+      packages.ensure("editor", "manual", { ...request, signal: new AbortController().signal }),
+    ).rejects.toThrow("changed");
+    expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    packages.close();
+  }
+});
+
+it("updates a closed package only while the reviewed request is still authorized", async () => {
+  await using tmp = await tempCache();
+  const old = zip({ "index.html": "old" });
+  const next = zip({ "index.html": "next" });
+  const app = { id: "editor", web: pin(old, "1") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(old))
+    .mockResolvedValueOnce(new Response(next));
+  const packages = createLauncherPackages(tmp.path, origin, [app]);
+  const request = {
+    signal: new AbortController().signal,
+    expectedVersion: "1",
+    onProgress: () => {},
+  };
+  try {
+    await packages.ensure(app.id, "manual");
+    app.web = pin(next, "2");
+    await expect(packages.ensure(app.id, "now", request)).rejects.toThrow("in use");
+    packages.close();
+    await expect(
+      packages.ensure(app.id, "now", {
+        ...request,
+        beforeApply: async () => {
+          throw new Error("revoked");
+        },
+      }),
+    ).rejects.toThrow("revoked");
+    expect(await packages.status(app.id)).toMatchObject({ version: "1" });
+    packages.close();
+    expect(await packages.ensure(app.id, "now", request)).toMatchObject({ version: "2" });
+    expect(await packages.status(app.id)).toMatchObject({
+      version: "2",
+      previousVersion: "1",
+      canRollback: true,
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    packages.close();
+  }
+});
