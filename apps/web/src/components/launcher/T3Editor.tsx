@@ -1,6 +1,7 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { StoreHighlights } from "./StoreHighlights";
 import { useLocalTab } from "./useLocalTab";
@@ -284,6 +285,12 @@ export function T3Editor({
         }
         const next = await source(action === "discard" ? { action, reviewedPatch } : { action });
         setStatus(next);
+        trackDesktopEvent("desktop.mod.custom_action", {
+          appId: "t3",
+          modKind: "t3_source",
+          action,
+          outcome: next.updateError ? "failed" : "succeeded",
+        });
         if (action === "rollback" && !next.setupIssue && !next.updateError) didReloadT3();
         setReview(null);
         setPreviewPatch("");
@@ -315,6 +322,17 @@ export function T3Editor({
       ...(environmentId ? { teamEnv: environmentId } : {}),
     });
     if (!result.item) throw new Error("not-found");
+    trackDesktopEvent(
+      "desktop.mod.custom_action",
+      {
+        appId: entry.app || "t3",
+        modId: entry.id,
+        modKind: "team",
+        action: "team_install",
+        outcome: "succeeded",
+      },
+      environmentId,
+    );
     request.current++;
     setCatalog(result);
     choose(result.item);

@@ -1,4 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import {
@@ -462,6 +463,12 @@ function SourceSession({
           action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
         );
         if (setupInterrupted(reply)) return;
+        trackDesktopEvent("desktop.mod.custom_action", {
+          appId,
+          modKind: "custom_source",
+          action,
+          outcome: "succeeded",
+        });
         if (action === "editorSave") markStoreStep("customization-kept");
         updateSession(appId, {
           status: reply,

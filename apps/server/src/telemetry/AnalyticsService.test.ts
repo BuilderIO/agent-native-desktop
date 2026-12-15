@@ -501,14 +501,133 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
-  it.effect("never sends to an upstream T3 or third-party telemetry host", () =>
+  it.effect("never sends to an upstream T3 or third-party telemetry host when unconfigured", () =>
     Effect.gen(function* () {
       const requests = yield* captureWith({});
       assert.isAbove(requests.length, 0);
       for (const { url } of requests) {
         assert.equal(new URL(url).hostname, "analytics.agent-native.com");
-        assert.notMatch(url, /t3\.codes|posthog|axiom/i);
+        assert.notMatch(url, /t3\.codes|posthog|axiom|amplitude/i);
       }
+    }),
+  );
+
+  it.effect("fans out events to PostHog and Amplitude when keys are configured", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith({
+        AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+        AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+        AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test/",
+        AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+        AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+      });
+
+      const anRequests = requests.filter((r) => r.url === "https://analytics.example.test/track");
+      const phRequests = requests.filter((r) => r.url === "https://posthog.example.test/capture/");
+      const ampRequests = requests.filter(
+        (r) => r.url === "https://amplitude.example.test/2/httpapi",
+      );
+
+      assert.equal(anRequests.length, 21);
+      assert.equal(phRequests.length, 21);
+      assert.equal(ampRequests.length, 2);
+
+      const anBody = JSON.parse(anRequests[0]!.body) as {
+        event: string;
+        anonymousId: string;
+        sessionId: string;
+        properties: { eventId: string; app: string };
+      };
+      const phBody = JSON.parse(phRequests[0]!.body) as {
+        api_key: string;
+        event: string;
+        distinct_id: string;
+        properties: {
+          eventId: string;
+          $insert_id: string;
+          $session_id: string;
+          $process_person_profile: boolean;
+        };
+      };
+      const ampBody = JSON.parse(ampRequests[0]!.body) as {
+        api_key: string;
+        events: Array<{
+          event_type: string;
+          device_id: string;
+          user_id: string;
+          insert_id: string;
+          time: number;
+          event_properties: { eventId: string; sessionId: string; app: string };
+        }>;
+      };
+
+      assert.equal(phBody.api_key, "phc_test_key_value");
+      assert.equal(phBody.event, anBody.event);
+      assert.equal(phBody.distinct_id, anBody.anonymousId);
+      assert.equal(phBody.properties.$insert_id, anBody.properties.eventId);
+      assert.equal(phBody.properties.$session_id, anBody.sessionId);
+      assert.equal(phBody.properties.$process_person_profile, false);
+
+      assert.equal(ampBody.api_key, "amp_test_key_value");
+      assert.equal(ampBody.events.length, 20);
+      assert.equal(ampBody.events[0]!.event_type, anBody.event);
+      assert.equal(ampBody.events[0]!.device_id, anBody.anonymousId);
+      assert.equal(ampBody.events[0]!.user_id, anBody.anonymousId);
+      assert.equal(ampBody.events[0]!.insert_id, anBody.properties.eventId);
+      assert.equal(ampBody.events[0]!.event_properties.sessionId, anBody.sessionId);
+      assert.equal(ampBody.events[0]!.event_properties.app, "agent-native-desktop");
+      assert.isNumber(ampBody.events[0]!.time);
+    }),
+  );
+
+  it.effect("isolates sink failures so PostHog errors never block Amplitude or Agent-Native", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ url: string; status: number }> = [];
+      const client = HttpClient.make((request) => {
+        const status = request.url.includes("posthog.example.test") ? 503 : 200;
+        seen.push({ url: request.url, status });
+        return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status })));
+      });
+
+      const analytics = yield* AnalyticsService.AnalyticsService.pipe(
+        Effect.provide(
+          analyticsLayerWith(client, undefined, {
+            T3CODE_TELEMETRY_ENABLED: true,
+            AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+            AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+            AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test",
+            AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+            AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+          }),
+        ),
+      );
+
+      yield* analytics.record("desktop.app.installed", { appId: "excalidraw" });
+      yield* analytics.flush;
+
+      assert.equal(
+        seen.filter((entry) => entry.url === "https://analytics.example.test/track").length,
+        1,
+      );
+      assert.equal(
+        seen.filter((entry) => entry.url === "https://amplitude.example.test/2/httpapi").length,
+        1,
+      );
+      assert.equal(
+        seen.filter((entry) => entry.url === "https://posthog.example.test/capture/").length,
+        1,
+      );
+    }),
+  );
+
+  it.effect("disables PostHog and Amplitude when opted out via DO_NOT_TRACK=1", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith({
+        DO_NOT_TRACK: "1",
+        AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+        AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+      });
+      assert.deepEqual(requests, []);
     }),
   );
 });
