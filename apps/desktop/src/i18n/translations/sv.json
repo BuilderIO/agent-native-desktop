@@ -55,6 +55,8 @@
   "7b20c92539acb4b6": "Lita bara på det om du vet att certifikatet tillhör webbplatsen. Om du rensar cookies i den här webbläsarprofilen glöms det.",
   "c67ec08c2c8d0cd9": "Kunde inte lita på certifikatet för {host}",
   "448670e43c875aad": "Agent-Native could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "6a3eba708fbc5e17": "Det gick inte att öppna webbläsaren",
+  "06f7f43bb1994c9e": "Kontrollera din standardwebbläsare och försök sedan logga in med Google igen.",
   "a0315d43e8e5be7e": "Tillåt",
   "2ec823ca24387055": "Blockera",
   "709219ff9ff49a4f": "{origin} vill veta var du befinner dig",

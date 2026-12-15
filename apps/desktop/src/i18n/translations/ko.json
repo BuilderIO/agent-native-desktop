@@ -55,6 +55,8 @@
   "7b20c92539acb4b6": "이 인증서가 해당 사이트의 것임을 알 때만 신뢰하세요. 이 브라우저 프로필의 쿠키를 지우면 신뢰 정보도 삭제됩니다.",
   "c67ec08c2c8d0cd9": "{host}의 인증서를 신뢰할 수 없습니다",
   "448670e43c875aad": "Agent-Native could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "6a3eba708fbc5e17": "브라우저를 열 수 없습니다",
+  "06f7f43bb1994c9e": "기본 브라우저를 확인한 후 Google 로그인을 다시 시도하세요.",
   "a0315d43e8e5be7e": "허용",
   "2ec823ca24387055": "차단",
   "709219ff9ff49a4f": "{origin}에서 위치 정보에 접근하려고 합니다",
