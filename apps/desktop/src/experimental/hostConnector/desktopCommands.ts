@@ -178,7 +178,8 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
     const generation = served?.generation ?? 0;
     if (command.name === "app_list_tools" || command.name === "app_call_tool") {
       const current =
-        served?.editionId === editionId &&
+        served?.theme &&
+        served.editionId === editionId &&
         version === release.version &&
         release.matchTheme &&
         runtime.packages.version?.(appId) === version
@@ -272,12 +273,18 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
           mounted.mod?.building
         )
           return stale;
+        const loaded = runtime.packages.servedEditor?.(appId);
         const deniedOpen = await denied();
         if (deniedOpen) return deniedOpen;
         return {
           ...base,
           ...(await authority.renderer(
-            { ...base, generation, action: "open", checkedAt: installed.checkedAt },
+            {
+              ...base,
+              generation: loaded?.editionId === editionId ? loaded.generation : 0,
+              action: "open",
+              checkedAt: installed.checkedAt,
+            },
             signal,
           )),
         };

@@ -386,7 +386,7 @@ it("routes one external stdio connector to the scoped Desktop authority and rech
       packages: {
         status: async () => ({ ...(version ? { version } : {}), canRollback: false }),
         version: () => version,
-        servedEditor: () => ({ editionId, generation: 1 }),
+        servedEditor: () => ({ editionId, generation: 1, theme: true }),
         ensure: async (id, frequency, request) => {
           expect([id, frequency, request?.expectedVersion]).toEqual([appId, "manual", null]);
           request?.onProgress("Verifying");

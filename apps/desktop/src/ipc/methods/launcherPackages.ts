@@ -24,7 +24,9 @@ export interface DesktopLauncherHandoffRuntime {
   readonly packages: {
     readonly servedEditor?: (
       id: string,
-    ) => { readonly editionId: string; readonly generation: number } | undefined;
+    ) =>
+      | { readonly editionId: string; readonly generation: number; readonly theme: boolean }
+      | undefined;
     readonly version?: (id: string) => string | undefined;
     readonly ensure: (
       id: string,

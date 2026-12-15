@@ -497,7 +497,10 @@ export function createLauncherPackages(
   hooks?: LauncherPackageHooks,
 ) {
   const mounted = new Map<string, Mounted>();
-  const served = new Map<string, { editionId: string; generation: number; archive: Mounted }>();
+  const served = new Map<
+    string,
+    { editionId: string; generation: number; archive: Mounted; theme: boolean }
+  >();
   let generation = 0;
   const pending = new Map<string, Promise<unknown>>();
   const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
@@ -603,7 +606,7 @@ export function createLauncherPackages(
     servedEditor(id: string) {
       const entry = served.get(id);
       if (entry && entry.archive === mounted.get(id))
-        return { editionId: entry.editionId, generation: entry.generation };
+        return { editionId: entry.editionId, generation: entry.generation, theme: entry.theme };
       return undefined;
     },
     version(id: string) {
@@ -908,11 +911,12 @@ export function createLauncherPackages(
       };
       const injectIndex = (html: string) => {
         const theme = app ? editorThemeScript(url, app, origin) : "";
-        if (app && theme && html.match(/<\/body>/i))
+        if (app && !url.searchParams.has("photoCopy"))
           served.set(id, {
             editionId: edition?.id ?? "stock",
             generation: ++generation,
             archive: app,
+            theme: !!theme && /<\/body>/i.test(html),
           });
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =

@@ -23,6 +23,7 @@ export function parseHostConnectorArgs(argv: readonly string[]) {
   return {
     hostId: (argValue(argv, "--host", "claude-desktop") ?? "claude-desktop") as HostId,
     desktop: argv.includes("--desktop"),
+    figcraftView: argv.includes("--experimental-figcraft-view"),
     transport: argValue(argv, "--transport", "stdio") ?? "stdio",
     launcherRoot,
     consentFilePath:
@@ -50,6 +51,7 @@ async function main() {
     );
   const core = createHostConnectorCore({
     desktop: parsed.desktop,
+    figcraftView: parsed.figcraftView,
     hostId: parsed.hostId,
     launcherRoot: parsed.launcherRoot,
     consentFilePath: parsed.consentFilePath,
@@ -70,6 +72,7 @@ async function main() {
     const specs = buildHostConnectorManifests({
       cliScriptPath: NodePath.resolve(process.argv[1] ?? "cli.ts"),
       desktop: parsed.desktop,
+      figcraftView: parsed.figcraftView,
       launcherRoot: parsed.launcherRoot,
       consentFilePath: parsed.consentFilePath,
       httpEndpointUrl: "http://127.0.0.1:41937/mcp",

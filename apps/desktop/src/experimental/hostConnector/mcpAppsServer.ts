@@ -5,6 +5,7 @@ import * as NodeReadline from "node:readline";
 import { createBlenderApp } from "../../electron/BlenderApp.ts";
 import { discoverInstalledApps, type RoutableApp } from "./appRegistry.ts";
 import { createConsentStore, type ConsentScope, type HostId } from "./consentStore.ts";
+import { createFigcraftMcpApp } from "./figcraftMcpApp.ts";
 import { callDesktop } from "./desktopSocket.ts";
 import { isEditionEditor, parseEditionResourceUri, readEditorEdition } from "./editorEdition.ts";
 
@@ -18,6 +19,7 @@ export interface HostConnectorOptions {
   readonly consentFilePath: string;
   readonly blenderSupported?: boolean;
   readonly desktop?: boolean;
+  readonly figcraftView?: boolean;
   readonly onHandshake?: (info: {
     readonly clientInfo?: Record<string, unknown> | undefined;
     readonly protocolVersion?: string | undefined;
@@ -201,6 +203,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       options.consentFilePath !== NodePath.join(options.launcherRoot, "host-consent.json"))
   )
     throw new Error("Invalid Desktop authority.");
+  if (options.figcraftView && !options.desktop)
+    throw new Error("The experimental view requires Desktop mode.");
+  const figcraft = options.figcraftView ? createFigcraftMcpApp(options) : undefined;
   const active = new Map<string | number, AbortController>();
   const consent = createConsentStore(options.consentFilePath);
   const blender = createBlenderApp(
@@ -208,6 +213,39 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     options.blenderSupported ?? true,
   );
   let clientSupportsUi = false;
+
+  async function figcraftResource(signal: AbortSignal, uri?: string) {
+    if (
+      !figcraft ||
+      !clientSupportsUi ||
+      !(await consent.check(options.hostId, "figcraft", "embed", { exactApp: true }))
+    )
+      return;
+    const context = await callDesktop(
+      options.launcherRoot,
+      { name: "app_get_context", appId: "figcraft" },
+      signal,
+      () => {},
+    );
+    const editionId = context.editionId;
+    if (
+      context.status !== "ok" ||
+      !context.version ||
+      context.verified !== true ||
+      typeof editionId !== "string" ||
+      !/^edition-[a-zA-Z0-9]{6}$/.test(editionId)
+    )
+      return;
+    const resource = figcraft.resource(editionId);
+    if (
+      uri &&
+      uri !== resource.uri &&
+      !uri.startsWith("agent-native://figcraft-wasm/" + editionId + "/")
+    )
+      return;
+    const result = await figcraft.readResource(uri ?? resource.uri, signal);
+    if (result) return { resource, result, editionId };
+  }
 
   const tools = [
     {
@@ -507,10 +545,40 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       return null;
     }
 
+    if (!options.desktop) return dispatch(message, new AbortController().signal, notify);
+    if (typeof id !== "number" && typeof id !== "string") return null;
+    if (active.has(id))
+      return { jsonrpc: "2.0", id, error: { code: -32600, message: "Duplicate request id" } };
+    const controller = new AbortController();
+    active.set(id, controller);
+    try {
+      const reply = await dispatch(message, controller.signal, notify);
+      return controller.signal.aborted ? null : reply;
+    } catch {
+      if (controller.signal.aborted) return null;
+      return { jsonrpc: "2.0", id, error: { code: -32603, message: "Desktop request failed" } };
+    } finally {
+      active.delete(id);
+    }
+  }
+
+  async function dispatch(
+    { id, method, params }: JsonRpcRequest,
+    signal: AbortSignal,
+    notify?: (message: unknown) => void,
+  ): Promise<Record<string, unknown> | null> {
     if (method === "initialize") {
       const caps = (params?.capabilities ?? {}) as Record<string, unknown>;
       const extensions = (caps.extensions ?? {}) as Record<string, unknown>;
-      clientSupportsUi = Boolean(extensions[MCP_APP_EXTENSION_ID]);
+      const ui = extensions[MCP_APP_EXTENSION_ID] as
+        | { mimeTypes?: unknown; serverResources?: unknown }
+        | undefined;
+      clientSupportsUi = options.desktop
+        ? !!figcraft &&
+          Array.isArray(ui?.mimeTypes) &&
+          ui.mimeTypes.includes(MCP_APP_MIME_TYPE) &&
+          ui.serverResources !== false
+        : Boolean(ui);
       options.onHandshake?.({
         clientInfo: params?.clientInfo as Record<string, unknown> | undefined,
         protocolVersion:
@@ -528,11 +596,14 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           capabilities: {
             tools: { listChanged: false },
             resources: { listChanged: false },
-            extensions: {
-              [MCP_APP_EXTENSION_ID]: {
-                mimeTypes: [MCP_APP_MIME_TYPE],
-              },
-            },
+            extensions:
+              options.desktop && !clientSupportsUi
+                ? {}
+                : {
+                    [MCP_APP_EXTENSION_ID]: {
+                      mimeTypes: [MCP_APP_MIME_TYPE],
+                    },
+                  },
           },
           serverInfo: {
             name: "agent-native-apps",
@@ -547,7 +618,26 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     }
 
     if (method === "tools/list") {
-      return { jsonrpc: "2.0", id, result: { tools: options.desktop ? desktopTools : tools } };
+      const view = await figcraftResource(signal);
+      const listed = view
+        ? [
+            ...desktopTools,
+            {
+              ...desktopTool(
+                "open_figcraft_view",
+                "Open the saved FigCraft edition in a separate, temporary document. Requires an isolated MCP Apps host with server resources and WASM. No sync to Desktop.",
+                {
+                  expectedEditionId: { type: "string", enum: [view.editionId] },
+                },
+                ["expectedEditionId"],
+              ),
+              _meta: { ui: { resourceUri: view.resource.uri } },
+            },
+          ]
+        : options.desktop
+          ? desktopTools
+          : tools;
+      return { jsonrpc: "2.0", id, result: { tools: listed } };
     }
 
     if (method === "resources/list") {
@@ -556,6 +646,8 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       });
       // Edition resources carry app data, so only apps this host was granted read access to appear.
       const editions = [];
+      const view = await figcraftResource(signal);
+      if (view) editions.push(view.resource);
       for (const app of apps) {
         if (!app.capabilities.readEdition) continue;
         if (!(await consent.check(options.hostId, app.id, "read", { exactApp: true }))) continue;
@@ -586,6 +678,22 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
 
     if (method === "resources/read") {
       const uri = typeof params?.uri === "string" ? params.uri : "";
+      if (
+        uri.startsWith("ui://agent-native/figcraft/") ||
+        uri.startsWith("agent-native://figcraft-wasm/")
+      ) {
+        const view = await figcraftResource(signal, uri);
+        return view
+          ? { jsonrpc: "2.0", id, result: view.result }
+          : {
+              jsonrpc: "2.0",
+              id,
+              error: {
+                code: -32002,
+                message: "FigCraft view unavailable for this host, grant or edition.",
+              },
+            };
+      }
       const { apps } = await discoverInstalledApps(options.launcherRoot, {
         blenderSupported: options.blenderSupported,
       });
@@ -662,9 +770,28 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           ? (params.arguments as Record<string, unknown>)
           : {};
       if (options.desktop) {
-        if (typeof id !== "number" && typeof id !== "string") return null;
+        if (name === "open_figcraft_view") {
+          const view = await figcraftResource(signal);
+          const ok =
+            !!view && Object.keys(args).length === 1 && args.expectedEditionId === view.editionId;
+          const structuredContent = ok
+            ? { appId: "figcraft", editionId: view.editionId }
+            : {
+                status: view ? "stale_target" : "unsupported_capability",
+                message:
+                  "Requires the current saved FigCraft edition, explicit read and embed access, and an isolated MCP Apps host supporting resource reads and WASM.",
+              };
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: !ok,
+              structuredContent,
+              content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+            },
+          };
+        }
         if (
-          active.has(id) ||
           Array.isArray(args) ||
           Object.hasOwn(args, "name") ||
           !desktopTools.some((tool) => tool.name === name)
@@ -674,42 +801,32 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
             id,
             error: { code: -32602, message: "Invalid Desktop request" },
           };
-        const controller = new AbortController();
-        active.set(id, controller);
         const token = (params?._meta as { progressToken?: unknown } | undefined)?.progressToken;
         let progress = 0;
-        try {
-          const structuredContent = await callDesktop(
-            options.launcherRoot,
-            { ...args, name },
-            controller.signal,
-            (message) => {
-              if (
-                !controller.signal.aborted &&
-                (typeof token === "string" || typeof token === "number")
-              )
-                notify?.({
-                  jsonrpc: "2.0",
-                  method: "notifications/progress",
-                  params: { progressToken: token, progress: ++progress, message },
-                });
-            },
-          );
-          if (controller.signal.aborted) return null;
-          return {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              isError: !["ok", "opened", "already_installed", "up_to_date"].includes(
-                structuredContent.status,
-              ),
-              structuredContent,
-              content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-            },
-          };
-        } finally {
-          active.delete(id);
-        }
+        const structuredContent = await callDesktop(
+          options.launcherRoot,
+          { ...args, name },
+          signal,
+          (message) => {
+            if (!signal.aborted && (typeof token === "string" || typeof token === "number"))
+              notify?.({
+                jsonrpc: "2.0",
+                method: "notifications/progress",
+                params: { progressToken: token, progress: ++progress, message },
+              });
+          },
+        );
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: !["ok", "opened", "already_installed", "up_to_date"].includes(
+              structuredContent.status,
+            ),
+            structuredContent,
+            content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+          },
+        };
       }
       try {
         const result = await handleToolCall(name, args);

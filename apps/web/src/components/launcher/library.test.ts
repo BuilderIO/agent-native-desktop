@@ -518,6 +518,9 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
     if (current.status !== "ok") throw new Error("Missing active editor");
     return current;
   };
+  expect(receive({ ...base, action: "open", checkedAt: 1, generation: 0 }).status).toBe(
+    "stale_target",
+  );
   const first = inspect();
   const edit = { ...base, action: "matchTheme" as const, enabled: false, target: first.target };
   visible = false;

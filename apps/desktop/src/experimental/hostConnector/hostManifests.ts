@@ -12,6 +12,7 @@ export interface HostConnectorSpec {
 export function buildHostConnectorManifests(options: {
   readonly cliScriptPath: string;
   readonly desktop?: boolean;
+  readonly figcraftView?: boolean;
   readonly launcherRoot: string;
   readonly consentFilePath: string;
   readonly httpEndpointUrl: string;
@@ -40,6 +41,7 @@ export function buildHostConnectorManifests(options: {
                 args: [
                   ...baseArgs,
                   "--desktop",
+                  ...(options.figcraftView ? ["--experimental-figcraft-view"] : []),
                   "--host",
                   "claude-desktop",
                   "--transport",

@@ -532,6 +532,7 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
       return { status: "stale_target" };
     if (action === "open") {
       if (tab) {
+        if (!generation) return { status: "stale_target" };
         recordLaunch(appId);
         setEditor(appId);
       } else {
