@@ -132,10 +132,12 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
         ? data.submitMessageId
         : undefined;
     if (id && seen.has(id)) return;
+    const tabId = typeof data?.tabId === "string" ? data.tabId : undefined;
     const fail = (reason: string) =>
       reply(id ? { submitMessageId: id, delivered: false, reason } : {}, {
         isRunning: false,
-        ...(typeof data?.tabId === "string" ? { tabId: data.tabId } : {}),
+        ...(tabId ? { tabId } : {}),
+        ...(tabId && data.submit !== false ? { reason: "start_failed" } : {}),
       });
     let json: string;
     try {
@@ -317,6 +319,7 @@ export function attachWorkspaceAppChatBridge(
           const id = typeof data.submitMessageId === "string" ? data.submitMessageId : undefined;
           const tabId = typeof data.tabId === "string" ? data.tabId : undefined;
           const running = (isRunning: boolean) => ({ isRunning, ...(tabId ? { tabId } : {}) });
+          let accepted = false;
           try {
             const request = readRequest(data);
             if (data.assistantMention !== undefined) {
@@ -329,6 +332,7 @@ export function attachWorkspaceAppChatBridge(
               ) {
                 throw new Error("assistant-unavailable");
               }
+              accepted = true;
               await reply(
                 expected,
                 id ? { submitMessageId: id, delivered: true } : {},
@@ -337,6 +341,7 @@ export function attachWorkspaceAppChatBridge(
               continue;
             }
             if (!(await options.deliver(request))) throw new Error("composer-unavailable");
+            accepted = true;
             if (!current(expected)) return;
             await reply(
               expected,
@@ -365,7 +370,9 @@ export function attachWorkspaceAppChatBridge(
                     reason: error instanceof Error ? error.message : "send-failed",
                   }
                 : {},
-              running(false),
+              !accepted && tabId && data.submit !== false
+                ? { ...running(false), reason: "start_failed" }
+                : running(false),
             );
           }
         }
