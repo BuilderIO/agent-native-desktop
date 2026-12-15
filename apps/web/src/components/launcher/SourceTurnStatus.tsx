@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
-import { proposalChanged, sourceBaseline } from "./sourceTurn";
+import { sourceBaseline } from "./sourceTurn";
 
 type Props = {
   workspace: string;
@@ -36,7 +36,8 @@ export function SourceTurnStatus(props: Props) {
 
 function SourceResult({ id, workspace, messageId, failed }: Props & { id: string }) {
   const gt = useGT();
-  const [proposal, showProposal] = useState(false);
+  const [proposal, showProposal] = useState<"existing" | "changed">();
+  const baseline = sourceBaseline(messageId, id, workspace);
   const [after, setAfter] = useState<string | null>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
@@ -45,9 +46,12 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
       (result) => {
         if (current) {
           setAfter(result.draftDigest ?? null);
-          showProposal(!!result.hasProposal);
-          if (result.hasProposal && proposalChanged(messageId, workspace, result.proposalStamp))
-            showModListing(workspace, messageId);
+          if (result.hasProposal) {
+            const changed =
+              baseline && result.proposalStamp && baseline.stamp !== result.proposalStamp;
+            showProposal(changed ? "changed" : "existing");
+            if (changed) showModListing(workspace, messageId);
+          }
         }
       },
       () => {
@@ -57,9 +61,10 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId]);
+  }, [id, workspace, messageId, baseline]);
 
-  const before = sourceBaseline(messageId, id, workspace);
+  const before = baseline?.digest ?? null;
+  const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
   const Icon = after ? FileDiffIcon : InfoIcon;
   const label =
     after === undefined
@@ -78,15 +83,19 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
   return (
     <div role="status" className="mb-2 flex items-start gap-2 text-xs leading-5">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <span>
-        {failed && <strong>{gt("Turn failed.")} </strong>}
-        {proposal ? gt("Your mod listing is ready.") : label}
+      <div className="flex flex-col items-start gap-1">
+        {!listingOnly && (
+          <span>
+            {failed && <strong>{gt("Turn failed.")} </strong>}
+            {label}
+          </span>
+        )}
         {proposal && (
           <Button size="sm" variant="outline" onClick={() => showModListing(workspace, messageId)}>
             {gt("Review mod listing")}
           </Button>
         )}
-      </span>
+      </div>
     </div>
   );
 }
