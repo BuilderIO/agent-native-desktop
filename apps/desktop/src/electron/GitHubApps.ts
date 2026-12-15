@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
+import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
 const join = NodePath.join;
@@ -16,7 +16,6 @@ const maxPatch = 2 * 1024 * 1024;
 const maxYaml = 16 * 1024;
 const maxImage = 512 * 1024;
 const listingFiles = ["app.yaml", "icon.png", "tile-1.png", "tile-2.png", "listing.json"] as const;
-const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export type GitHubConnectCode = "gh-missing" | "gh-signed-out" | "no-access";
 
@@ -254,8 +253,7 @@ export async function checkListing(workspace: string) {
     throw new Error("Use the same name in app.json and listing.json.");
   text(await need("app.yaml", maxYaml), "app.yaml");
   for (const image of ["icon.png", "tile-1.png", "tile-2.png"]) {
-    if (!(await need(image, maxImage)).subarray(0, 8).equals(pngSignature))
-      throw new Error(`${image} must be a PNG.`);
+    if (!isPng(await need(image, maxImage))) throw new Error(`${image} must be a complete PNG.`);
   }
   return { name, description };
 }
