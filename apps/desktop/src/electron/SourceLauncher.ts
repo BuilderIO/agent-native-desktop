@@ -65,6 +65,7 @@ import {
   type TeamModService,
 } from "./TeamModClient.ts";
 import {
+  extractPatchFiles,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -830,13 +831,12 @@ export function createSourceLauncher(
   }
   // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
   // always continue through the same manual review a private import does.
-  // The live service needs the signed-in Labs session. Without one, an env-selected directory
-  // stands in and the reply says so ("preview"), so simulated data is never shown as real.
+  // An explicit directory preview must stay local even when the launcher has a Labs environment.
   const previewTeam = createPreviewTeamService(process.env);
-  const teamFor = (environmentId: string | undefined) => {
-    const live = teamServiceFor?.(environmentId);
-    return { service: live ?? previewTeam, preview: !live };
-  };
+  const teamFor = (environmentId: string | undefined) => ({
+    service: previewTeam ?? teamServiceFor?.(environmentId),
+    preview: !!previewTeam,
+  });
   async function submitTeam(
     service: TeamModService,
     preview: boolean,
@@ -931,8 +931,13 @@ export function createSourceLauncher(
     const key = input.key ?? "";
     const current = await service.list({ app, base });
     if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-    const { package: pkg } = await service.get(key);
-    const item = requireMod(pkg);
+    const { package: pkg, entry } = await service.get(key);
+    let item = requireMod(pkg);
+    if (entry.supersedesKey) {
+      const patch = await editions.teamUpdatePatch(item.patch, entry.supersedesKey);
+      if (patch !== item.patch)
+        item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
+    }
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
@@ -1645,13 +1650,18 @@ export function createSourceLauncher(
             base: editorBase.base,
           });
           if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-          const { package: pkg } = await service.get(key);
+          const { package: pkg, entry } = await service.get(key);
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
-          const patch = await editorEditions.stageImported(id, pkg.patch, pkg.base);
+          const patch = await editorEditions.stageImported(
+            id,
+            pkg.patch,
+            pkg.base,
+            entry.supersedesKey,
+          );
           return { item: pkg, patch, source: "team" as const };
         }
         case "editorUpgrade": {
