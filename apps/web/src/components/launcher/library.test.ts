@@ -103,6 +103,78 @@ it("restores an installed editor after restart and skips uninstalled editors", a
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
+it("restores a saved local app by ID and keeps a neighboring draft mounted", async () => {
+  setup();
+  const apps = [
+    { id: "draft", name: "Notes", draft: true },
+    { id: "saved", name: "Notes", draft: false },
+  ];
+  const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
+    action === "localList" ? { apps } : { url: "about:blank#" + id },
+  );
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const [draft] = await library.readLocalApps();
+  await library.openLocalApp(draft!);
+  expect(library.activeEditor()).toBe("local:draft");
+
+  await library.restoreEditorTab("local:saved", true);
+  expect(library.visibleChatEditor()).toBe("local:saved");
+  expect(source).toHaveBeenLastCalledWith({ action: "localOpen", id: "saved" });
+  source.mockClear();
+  await library.restoreEditorTab("local:draft", true);
+  expect(library.visibleChatEditor()).toBe("local:draft");
+  await library.restoreEditorTab("local:saved", false);
+  expect(library.activeEditor()).toBe("local:saved");
+  expect(library.visibleChatEditor()).toBeNull();
+  expect(source).not.toHaveBeenCalled();
+
+  library.closeEditor("local:draft");
+  await library.restoreEditorTab("local:draft", true);
+  expect(library.visibleChatEditor()).toBe("local:draft");
+  expect(source.mock.calls).toEqual([[{ action: "localList" }]]);
+});
+
+it("skips a deleted local app and ignores a lookup after switching tabs", async () => {
+  setup();
+  const apps = [{ id: "saved", name: "Notes", draft: false }];
+  const lookup = Promise.withResolvers<{ apps: typeof apps }>();
+  const source = vi.fn().mockResolvedValueOnce({ apps }).mockReturnValueOnce(lookup.promise);
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  await library.restoreEditorTab("local:removed", true);
+  expect(library.activeEditor()).toBeNull();
+
+  const opening = library.restoreEditorTab("local:saved", true);
+  library.startLocalApp("other");
+  lookup.resolve({ apps });
+  await opening;
+  expect(library.visibleChatEditor()).toBe("local:other");
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localOpen" }));
+});
+
+it("lets My Apps take over while an earlier Recent is still loading", async () => {
+  setup();
+  const apps = [
+    { id: "first", name: "Notes", draft: false },
+    { id: "second", name: "Notes", draft: false },
+  ];
+  const opening = Promise.withResolvers<{ url: string }>();
+  const source = vi.fn(async ({ action, id }: { action: string; id?: string }) => {
+    if (action === "localList") return { apps };
+    return id === "second" ? opening.promise : { url: "about:blank#first" };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const [, second] = await library.readLocalApps();
+  const restoring = library.restoreEditorTab("local:first", true);
+  const direct = library.openLocalApp(second!);
+  await restoring;
+  opening.resolve({ url: "about:blank#second" });
+  await direct;
+  expect(library.activeEditor()).toBe("local:second");
+});
+
 it("opens a downloaded editor immediately, including when its first mod triggered installation", async () => {
   const { ensure, saved } = setup();
   const library = await import("./library");
