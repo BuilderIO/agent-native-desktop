@@ -1293,11 +1293,27 @@ it("cancels a connector download before publication and refuses changes to the a
     controller.abort();
     await expect(install).rejects.toThrow("cancelled");
     expect(await packages.status("editor")).toEqual({ canRollback: false });
-    await packages.ensure("editor", "manual");
+    for (const cancel of [true, false]) {
+      const late = new AbortController();
+      download.mockResolvedValueOnce(new Response(data));
+      await expect(
+        packages.ensure("editor", "manual", {
+          ...request,
+          signal: late.signal,
+          beforeApply: async () => {
+            if (cancel) late.abort();
+            else throw new Error("declined");
+          },
+        }),
+      ).rejects.toThrow(cancel ? /abort/i : "declined");
+      packages.close();
+      expect(await packages.status("editor")).toEqual({ canRollback: false });
+    }
+    await packages.ensure("editor", "manual", { ...request, signal: new AbortController().signal });
     await expect(
       packages.ensure("editor", "manual", { ...request, signal: new AbortController().signal }),
     ).rejects.toThrow("changed");
-    expect(download).toHaveBeenCalledTimes(2);
+    expect(download).toHaveBeenCalledTimes(4);
   } finally {
     packages.close();
   }
