@@ -4,7 +4,9 @@ import { WORKSPACE_APP_STALE_WRITE_NOTE } from "./workspaceAppScreen";
 import {
   FIRST_PAINT_SCRIPT,
   FIRST_PAINT_TIMEOUT_MS,
+  landingUrl,
   probeGuestFirstPaint,
+  retryTarget,
   urlOnDeployment,
   type CachedWorkspaceApp,
 } from "./WorkspaceApps";
@@ -2357,4 +2359,26 @@ describe("server error document recovery", () => {
     expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(true);
     expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
   });
+});
+
+it("Retry reloads a failed page once, then leaves a failing restored deep link for the app's home", () => {
+  const design = { appId: "design", url: "https://labs.agent-native.com/design" };
+  const deep = "https://labs.agent-native.com/design/d/restored-bad";
+  expect(landingUrl(design)).toBe("https://labs.agent-native.com/design");
+  expect(retryTarget(deep, null, landingUrl(design))).toBe("reload");
+  expect(
+    retryTarget(deep, "https://labs.agent-native.com/design/d/other", landingUrl(design)),
+  ).toBe("reload");
+  expect(retryTarget(deep, deep, landingUrl(design))).toBe("landing");
+  const home = "https://labs.agent-native.com/design/";
+  expect(retryTarget(home, home, landingUrl(design))).toBe("reload");
+  const mail = { appId: "mail", url: "https://labs.agent-native.com/mail-2" };
+  expect(landingUrl(mail)).toBe("https://labs.agent-native.com/mail-2/home");
+  expect(
+    retryTarget(
+      "chrome-error://chromewebdata/",
+      "chrome-error://chromewebdata/",
+      landingUrl(design),
+    ),
+  ).toBe("reload");
 });
