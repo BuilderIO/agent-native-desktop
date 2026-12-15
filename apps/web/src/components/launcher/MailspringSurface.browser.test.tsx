@@ -22,6 +22,7 @@ const status = {
   modVersion: "1.0.0",
   agentsEnabled: false,
   agentsPort: null,
+  agentsConnected: false,
   restartNeeded: false,
   sourceChanged: false,
 };
@@ -71,4 +72,39 @@ it("offers Get when nothing is installed and never claims a verified engine", as
   );
   await expect.element(screen.getByRole("button", { name: "Get Mailspring" })).toBeVisible();
   await expect.element(screen.getByText(/Engine verified/)).not.toBeInTheDocument();
+});
+
+it("says Connected while agents can reach the open Mailspring and lets the user turn it off at once", async () => {
+  source.mockReset();
+  const live = {
+    ...status,
+    running: true,
+    agentsEnabled: true,
+    agentsPort: 54841,
+    agentsConnected: true,
+  };
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) =>
+    req.action === "mailspringSetAgents"
+      ? {
+          mailspring: {
+            ...live,
+            agentsEnabled: false,
+            agentsPort: null,
+            agentsConnected: false,
+            restartNeeded: true,
+          },
+        }
+      : { mailspring: live },
+  );
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringSurface />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText(/^Connected\./)).toBeVisible();
+  const agents = screen.getByRole("switch", { name: "Allow local agents to read mail" }).first();
+  await expect.element(agents).toBeEnabled();
+  await agents.click();
+  expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: false });
+  await expect.element(screen.getByText(/^Connected\./)).not.toBeInTheDocument();
 });
