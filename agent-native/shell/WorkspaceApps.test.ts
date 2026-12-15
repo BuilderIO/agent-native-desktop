@@ -1624,7 +1624,13 @@ it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-
   };
   vi.stubGlobal("document", {
     querySelectorAll: () => [
-      { dataset: { workspaceApp: shellAppKey(dispatchEntry) }, querySelector: () => dispatchGuest },
+      {
+        dataset: {
+          workspaceApp: shellAppKey(dispatchEntry),
+          workspaceAppEnvironment: environmentId,
+        },
+        querySelector: () => dispatchGuest,
+      },
     ],
   });
   await app.showWorkspaceAppBesideChat(designEntry);
@@ -1678,6 +1684,92 @@ it("delivers a view requested while the retained guest is still attaching", asyn
   ready?.();
   await navigation;
   expect(executeJavaScript.mock.calls[0]?.[0]).toContain("folder=drafts");
+});
+
+it("ignores a retained pane from another desktop connection", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => false });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const entry = app.entries.find((item) => item.appId === "tasks")!;
+  const first = EnvironmentId.make("first");
+  app.setWorkspaceAppEnvironment(first);
+  await app.openWorkspaceApp(entry);
+  app.registerWorkspaceAppGuest(entry, 7);
+  const guest = { getURL: () => entry.url, executeJavaScript: vi.fn(async () => ["Tasks"]) };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      {
+        dataset: { workspaceApp: shellAppKey(entry), workspaceAppEnvironment: first },
+        querySelector: () => guest,
+      },
+    ],
+  });
+  expect(await app.readDispatchCatalog(entry)).toEqual(["Tasks"]);
+  app.setWorkspaceAppEnvironment(EnvironmentId.make("second"));
+  expect(await app.readDispatchCatalog(entry)).toBeNull();
+  expect(guest.executeJavaScript).toHaveBeenCalledTimes(1);
+  app.setWorkspaceAppEnvironment(first);
+  expect(await app.readDispatchCatalog(entry)).toEqual(["Tasks"]);
+});
+
+it("uses only the requested desktop connection for automatic app setup", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const entry = app.entries.find((item) => item.appId === "tasks")!;
+  const sibling = app.entries.find((item) => item.appId === "calendar")!;
+  const environment = EnvironmentId.make("current");
+  app.setWorkspaceAppEnvironment(environment);
+  const previous = { getURL: () => entry.url, executeJavaScript: vi.fn(async () => false) };
+  const other = { getURL: () => sibling.url, executeJavaScript: vi.fn(async () => false) };
+  const pane = (item: ShellAppEntry, owner: string, guest: typeof previous) => ({
+    dataset: { workspaceApp: shellAppKey(item), workspaceAppEnvironment: owner },
+    querySelector: () => guest,
+  });
+  vi.stubGlobal("document", {
+    querySelectorAll: (selector: string) =>
+      selector === "webview"
+        ? [previous, other]
+        : [pane(entry, "old", previous), pane(sibling, environment, other)],
+  });
+  const request = new URL(entry.url + "/mcp/connect");
+  request.searchParams.set("user_code", "fixture");
+  await app.authorizeWorkspaceAppDevice(entry, request.href);
+  expect(previous.executeJavaScript).not.toHaveBeenCalled();
+  expect(other.executeJavaScript).toHaveBeenCalledTimes(1);
+});
+
+it("drops a late Calendar identity from a replaced pane and reads the replacement on retry", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((item) => item.appId === "calendar")!;
+  let begin!: () => void;
+  const started = new Promise<void>((resolve) => {
+    begin = resolve;
+  });
+  let finish!: (context: { calendarId: string }) => void;
+  const reply = new Promise<{ calendarId: string }>((resolve) => {
+    finish = resolve;
+  });
+  let guest = {
+    getURL: () => entry.url,
+    executeJavaScript: () => {
+      begin();
+      return reply;
+    },
+  };
+  vi.stubGlobal("window", { ...window, setTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  const read = () =>
+    app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url, operation: "readContext" });
+  const previous = read();
+  await started;
+  guest = { getURL: () => entry.url, executeJavaScript: async () => ({ calendarId: "current" }) };
+  finish({ calendarId: "old" });
+  expect(await previous).toMatchObject({ code: "pane_not_available" });
+  expect(await read()).toMatchObject({ context: { calendarId: "current" } });
 });
 
 it.each([false, true])(

@@ -922,7 +922,7 @@ describe("workspace app pane & navigation 64-request matrix", () => {
     vi.stubGlobal("document", {
       querySelectorAll: () =>
         entries.map((entry) => ({
-          dataset: { workspaceApp: shellAppKey(entry) },
+          dataset: { workspaceApp: shellAppKey(entry), workspaceAppEnvironment: environmentId },
           querySelector: () => guests.get(shellAppKey(entry)),
         })),
       removeEventListener: vi.fn(),
