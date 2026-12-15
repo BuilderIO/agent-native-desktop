@@ -253,7 +253,8 @@ it("separates source work from canvas edits and never borrows another tab's sele
     note: expect.stringContaining("applied=true"),
   });
   expect(payload({ ...editor, source: true, modWorkspace: true })).toMatchObject({
-    note: expect.stringContaining(".agent-native-mod-guide.md"),
+    selection: "",
+    note: expect.stringMatching(/read \.agent-native-mod-guide\.md [^.]*file types/i),
   });
   expect(payload({ ...editor, source: true })).toMatchObject({
     selection: "",
