@@ -1,5 +1,6 @@
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
+import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
@@ -916,9 +917,7 @@ export const make = Effect.gen(function* () {
     yield* cancelForcedQuit;
   }).pipe(Effect.ensuring(finishUpdateAction("install")));
 
-  const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
-    message: string,
-  ) {
+  const recoverInstall = Effect.fn("desktop.updates.recoverInstall")(function* (message?: string) {
     const ownsRecovery = yield* Ref.modify(activeUpdateActionRef, (activeAction) =>
       Option.isSome(activeAction) && activeAction.value === "install"
         ? ([true, Option.some<UpdateAction>("install-recovery")] as const)
@@ -954,7 +953,9 @@ export const make = Effect.gen(function* () {
       { concurrency: "unbounded", discard: true },
     ).pipe(
       Effect.andThen(
-        updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message)),
+        message === undefined
+          ? Effect.void
+          : updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message)),
       ),
       Effect.ensuring(finishUpdateAction("install-recovery")),
     );
@@ -973,6 +974,7 @@ export const make = Effect.gen(function* () {
             if (
               (yield* Ref.get(desktopState.quitting)) ||
               !(yield* Ref.get(updaterConfiguredRef)) ||
+              (automatic && localModWorkActive()) ||
               !hasExpectedDownload
             ) {
               return "refused" as const;
@@ -1007,6 +1009,10 @@ export const make = Effect.gen(function* () {
             if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
           }).pipe(Effect.timeoutOption("5 seconds"));
           if (Option.isNone(marked)) yield* logUpdaterWarning("Update marker writes timed out.");
+          if (automatic && localModWorkActive()) {
+            yield* resetInstallAction;
+            return { accepted: false, completed: false, failed: false };
+          }
           yield* prepareForcedQuit("update").pipe(
             Effect.flatMap((result) =>
               Option.isSome(result)
@@ -1017,6 +1023,10 @@ export const make = Effect.gen(function* () {
               logUpdaterWarning("Meeting capture preparation failed before installing.", { cause }),
             ),
           );
+          if (automatic && localModWorkActive()) {
+            yield* resetInstallAction;
+            return { accepted: false, completed: false, failed: false };
+          }
           const stopped = yield* Effect.gen(function* () {
             const instances = yield* pool.list;
             // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -1046,6 +1056,10 @@ export const make = Effect.gen(function* () {
           const activeAction = yield* Ref.get(activeUpdateActionRef);
           if (Option.isNone(activeAction) || activeAction.value !== "install")
             return { accepted: true, completed: false, failed: true };
+          if (automatic && localModWorkActive()) {
+            yield* recoverInstall();
+            return { accepted: false, completed: false, failed: false };
+          }
           yield* electronUpdater
             .quitAndInstall({
               isSilent: true,
@@ -1062,7 +1076,7 @@ export const make = Effect.gen(function* () {
           Effect.catchTags({
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
-                yield* recoverFailedInstall(error.message);
+                yield* recoverInstall(error.message);
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
                   cause: describeUpdateErrorCause(error.cause),
@@ -1081,7 +1095,7 @@ export const make = Effect.gen(function* () {
                 return yield* Effect.failCause(cause);
               }
               const error = new DesktopUpdateUnexpectedActionError({ action: "install", cause });
-              yield* recoverFailedInstall(error.message);
+              yield* recoverInstall(error.message);
               yield* logUpdaterError(error.message, {
                 errorTag: error._tag,
                 cause: describeUpdateErrorCause(error.cause),
@@ -1197,12 +1211,12 @@ export const make = Effect.gen(function* () {
       if (
         !shouldAutoApplyUpdate({
           enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
-          busy: false,
+          busy: localModWorkActive(),
           idleSeconds: yield* powerMonitor.getSystemIdleTime,
         })
       )
         return;
-      if (!(yield* updateSafety.pauseBackends)) return;
+      if (!(yield* updateSafety.pauseBackends) || localModWorkActive()) return;
       yield* installWithExpectedVersion(state.downloadedVersion, true);
     }),
   ).pipe(
@@ -1333,7 +1347,7 @@ export const make = Effect.gen(function* () {
       cause,
     });
     if (Option.isSome(activeAction) && activeAction.value === "install") {
-      yield* recoverFailedInstall(error.message);
+      yield* recoverInstall(error.message);
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
         cause: describeUpdateErrorCause(error.cause),

@@ -302,7 +302,7 @@ it.each([
   }
 });
 
-it("keeps websites and source-only projects out of the Store", async () => {
+it("keeps unsupported websites and source-only projects out of the Store", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -317,7 +317,6 @@ it("keeps websites and source-only projects out of the Store", async () => {
     "readest",
     "marimo",
     "markmap",
-    "drawdb",
     "worldmonitor",
     "fontcraft",
     "orca",

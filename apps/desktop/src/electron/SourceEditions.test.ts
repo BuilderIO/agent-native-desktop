@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
+import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -539,4 +540,103 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
   } finally {
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
+});
+
+async function interruptedInstall(root: string) {
+  const { engine, pin, localGit, css } = await setup(root);
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const journal = NodePath.join(root, "editions.json");
+  const state = async () => JSON.parse(await NodeFSP.readFile(journal, "utf8"));
+  const saved = await state();
+  await engine.apply(addition());
+  localGit("add", file, "apps/web/src/index.css");
+  const pendingTree = localGit("write-tree");
+  localGit("restore", "--staged", file, "apps/web/src/index.css");
+  await NodeFSP.writeFile(journal, JSON.stringify({ ...saved, pendingTree }));
+  return { fresh: createSourceEditions(root, pin), css, localGit, pin, state, pendingTree };
+}
+
+it("recovers an interrupted reviewed install before a cold rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-recover-"));
+  const { fresh, css, state } = await interruptedInstall(root.path);
+  await fresh.rollback();
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  expect(await fresh.diff()).toBe("");
+  expect((await state()).pendingTree).toBeUndefined();
+});
+
+it("hides an interrupted install from review and keeps the saved edition", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-recover-"));
+  const { fresh, css, state } = await interruptedInstall(root.path);
+  expect(await fresh.diff()).toBe("");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body { color: red; }\n");
+  expect((await state()).pendingTree).toBeUndefined();
+});
+
+it("preserves edits after an interrupted install until the reviewed draft is discarded", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-recover-"));
+  const { fresh, css, state, pendingTree } = await interruptedInstall(root.path);
+  await NodeFSP.writeFile(css, "newer user draft\n");
+  const draft = await fresh.diff();
+  expect(draft).toContain("newer user draft");
+  await expect(fresh.rollback()).rejects.toThrow("draft");
+  await expect(fresh.discard("")).rejects.toThrow("changed");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("newer user draft\n");
+  expect((await state()).pendingTree).toBe(pendingTree);
+  await fresh.discard(draft);
+  expect((await state()).pendingTree).toBeUndefined();
+  expect(await fresh.diff()).toBe("");
+});
+
+it("preserves a staged tree after interruption and can adapt when the saved checkout is restored", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-recover-"));
+  const { fresh, localGit, pin, state } = await interruptedInstall(root.path);
+  localGit("add", file);
+  expect(await fresh.diff()).toContain(file);
+  await expect(fresh.rollback()).rejects.toThrow("staged");
+  expect(localGit("diff", "--cached", "--name-only")).toBe(file);
+  localGit("restore", "--staged", file);
+  await NodeFSP.unlink(NodePath.join(root.path, "workspace", file));
+  const result = await fresh.adapt({
+    action: "reviewedAdapt",
+    mods: [
+      {
+        app: "t3",
+        version: 1,
+        base: pin,
+        name: "Example",
+        instructions: "Keep existing work",
+        patch: addition(),
+      },
+    ],
+  });
+  expect(result.candidate).toBeDefined();
+  await NodeFSP.rm(result.candidate!.workspace, { recursive: true, force: true });
+  expect((await state()).pendingTree).toBeUndefined();
+});
+
+it("blocks automatic restart during a manual build but not an idle preview", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "manual-build-"),
+  );
+  const { engine, css } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const build = engine.preview(await engine.diff());
+  await started.promise;
+  const busy = localModWorkActive();
+  release.resolve();
+  await build;
+  expect(busy).toBe(true);
+  expect((await engine.status()).preview).toBe(true);
+  expect(localModWorkActive()).toBe(false);
+  await expect(engine.preview("stale")).rejects.toThrow("Review");
+  expect(localModWorkActive()).toBe(false);
 });

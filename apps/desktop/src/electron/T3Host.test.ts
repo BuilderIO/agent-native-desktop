@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Validate atomic staging and cancellation with a real temporary install directory.
+import * as NodeSqlite from "node:sqlite";
+import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -400,4 +402,39 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
     platform.mockRestore();
     architecture.mockRestore();
   }
+});
+
+it("checks turns in a standalone guest, including startup, idle and stop", async () => {
+  await using test = await fixture();
+  const runtime = await makeRuntimeTarball(test.root, "0.1.16");
+  const host = createT3Host(test.root, runtime.spec);
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(runtime.tarball)));
+  try {
+    await host.open();
+    expect(localModWorkActive()).toBe(true);
+    const dir = NodePath.join(test.root, "profile", "userdata");
+    await NodeFSP.mkdir(dir, { recursive: true });
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(dir, "statev2.sqlite"));
+    try {
+      db.exec(
+        "CREATE TABLE orchestration_v2_projection_runs(status TEXT); CREATE TABLE orchestration_v2_projection_runtime_requests(status TEXT); CREATE TABLE orchestration_v2_projection_turn_items(type TEXT,status TEXT)",
+      );
+      expect(localModWorkActive()).toBe(false);
+      db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('running')");
+      expect(localModWorkActive()).toBe(true);
+      db.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");
+      expect(localModWorkActive()).toBe(false);
+      db.exec("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('pending')");
+      expect(localModWorkActive()).toBe(true);
+      db.exec(
+        "DELETE FROM orchestration_v2_projection_runtime_requests; INSERT INTO orchestration_v2_projection_turn_items VALUES ('secret_request','waiting')",
+      );
+      expect(localModWorkActive()).toBe(true);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await host.stop();
+  }
+  expect(localModWorkActive()).toBe(false);
 });

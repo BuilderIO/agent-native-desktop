@@ -154,6 +154,20 @@ export function canGet(app: ArtcraftApp) {
     return hasT3;
   return canOpenSourceEdition(app);
 }
+// The GitHub importer builds static sites only. Keep backend and native projects
+// out of this path, even when they have a hosted demo.
+const githubEditors = new Set([
+  "drawdb",
+  "mermaid",
+  "jsoncrack",
+  "stackedit",
+  "svgedit",
+  "jspaint",
+  "graphviz",
+]);
+export function canImportEditor(app: ArtcraftApp) {
+  return hasSource && githubEditors.has(app.id) && !canGet(app);
+}
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
 export type LocalApp = ArtcraftApp & {
@@ -596,6 +610,11 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
     return { ...tab, pendingMods };
   });
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
+export function didReloadT3() {
+  const tab = session.tabs.find((item) => item.app.id === t3App.id);
+  if (tab?.pendingMods?.size) setTabEdition(t3App.id, tab.url);
 }
 
 export function setTabEdition(id: string, url: string, version?: string) {

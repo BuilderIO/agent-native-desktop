@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
+import { withLocalModWork } from "./LocalModActivity.ts";
 import { saveModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
@@ -748,7 +749,30 @@ export function createSourceLauncher(
       updating = false;
     }
   }
-  async function handle(
+  function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    // Read-only polling continues even while an open preview is idle.
+    switch (request.action) {
+      case "status":
+      case "bounds":
+      case "catalog":
+      case "sourceDraft":
+      case "editorStatus":
+      case "styleStatus":
+      case "styleDraftDigest":
+      case "reviewedList":
+      case "localList":
+      case "githubStatus":
+      case "communityList":
+      case "communityStamp":
+      case "teamList":
+      case "modDirectory":
+      case "blenderStatus":
+        return dispatch(request, owner);
+      default:
+        return withLocalModWork(() => dispatch(request, owner));
+    }
+  }
+  async function dispatch(
     {
       action,
       repo,
@@ -1351,7 +1375,7 @@ export function createSourceLauncher(
         case "open":
           if (owner) shellWindow = owner;
           await production(retryStartup === true);
-          void updates.onOpen(() => upgrade(true));
+          void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
           return { version: host.activeVersion?.() ?? version };
         case "close":
           await close();
