@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reads the pinned patches and build recipe from the repository.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -110,9 +111,20 @@ describe("Skyline source", () => {
     expect(artcraftCatalog.some((app) => app.id === skylineSource.id)).toBe(false);
   });
 
-  it("builds only with its own API identity and carries no first-party mark", () => {
+  it("refuses credentials in the public build and carries no first-party mark", () => {
     const build = read("build.sh");
-    expect(build).toContain("TELEGRAM_API_ID");
+    for (const name of ["TELEGRAM_API_ID", "TELEGRAM_API_HASH"]) {
+      const result = NodeChildProcess.spawnSync(
+        "bash",
+        [NodePath.join(mods, "build.sh"), "unused"],
+        {
+          env: { PATH: process.env.PATH, [name]: "fixture" },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain("Do not pass Telegram credentials");
+    }
     expect(build).toContain("exit 3");
     expect(build).not.toMatch(/echo[^\n]*\$\{?TELEGRAM_API_(ID|HASH)/);
     expect(build).not.toMatch(/^\s*set -x/m);
