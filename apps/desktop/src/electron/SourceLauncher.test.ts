@@ -12,6 +12,7 @@ import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: 
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
+import { createDirectoryTeamService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
   buildMac: vi.fn(async () => ({})),
@@ -1149,7 +1150,10 @@ it("installs only the current team revision through the private review path and 
       b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
     ).resolves.toMatchObject({ item: { patch: v2.patch } });
 
-    expect(desktop.teamUpdatePatch).toHaveBeenCalledWith(v2.patch, firstKey);
+    expect(desktop.teamUpdatePatch).toHaveBeenLastCalledWith(v2.patch, {
+      lineage: expect.stringContaining("a@example.test\n"),
+      supersedesKey: firstKey,
+    });
 
     // Withdrawing the current key removes it for B at once.
     await a.handle({ action: "teamWithdraw", teamEnv: "env", teamKey: secondKey });
@@ -1575,6 +1579,104 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
   } finally {
     await a.dispose();
     await b.dispose();
+    await tmp.remove();
+  }
+});
+
+it("reviews a release after a skipped one, and never one withdrawn during setup", async () => {
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-skip-"));
+  const { editorOpts, teamDir } = await squooshTestSource(tmp);
+  const launch = (name: string) => {
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", `${name}@example.test`);
+    try {
+      return createSourceLauncher(
+        NodePath.join(tmp.path, name),
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+  const author = launch("author");
+  const recipient = launch("recipient");
+  const late = launch("late");
+  const directory = createDirectoryTeamService({
+    root: teamDir,
+    identity: { email: "author@example.test", name: "Author" },
+  });
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const label = (value: string) => `export const LABEL = "${value}";\n`;
+  try {
+    const { workspace } = (await author.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    const publish = async (value: string) => {
+      await NodeFSP.writeFile(NodePath.join(workspace, file), label(value));
+      const { patch } = (await author.handle({ action: "editorReview", id: "squoosh" })) as {
+        patch: string;
+      };
+      await author.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+      await author.handle({ action: "editorSave", id: "squoosh" });
+      const { share } = (await author.handle({ action: "editorShare", id: "squoosh" })) as {
+        share: { patch: string; base: string };
+      };
+      const submitted = await directory.submit({
+        package: {
+          version: 1,
+          app: "squoosh",
+          base: share.base,
+          id: "label",
+          name: "Label",
+          instructions: "Rename the label.",
+          patch: share.patch,
+        },
+        listing: { title: "Label", summary: "Renames the label." },
+      });
+      return submitted.key;
+    };
+    const stage = (launcher: typeof recipient, teamKey: string) =>
+      launcher.handle({ action: "editorStageTeam", id: "squoosh", teamKey }) as Promise<{
+        patch: string;
+      }>;
+    const keep = async (teamKey: string) => {
+      const { patch } = await stage(recipient, teamKey);
+      await recipient.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+      await recipient.handle({ action: "editorSave", id: "squoosh" });
+      return patch;
+    };
+
+    await keep(await publish("V1"));
+    await publish("V2");
+    const third = await publish("V3");
+    const review = await keep(third);
+    expect(review).toContain(`-${label("V1")}`);
+    expect(review).toContain(`+${label("V3")}`);
+
+    // First-time setup waits on the person. The author can withdraw while it does.
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      await directory.withdraw(third);
+      return { response: 0 };
+    });
+    await expect(stage(late, third)).rejects.toThrow("not-found");
+    const { workspace: untouched } = (await late.handle({
+      action: "editorPrepare",
+      id: "squoosh",
+    })) as { workspace: string };
+    expect(await NodeFSP.readFile(NodePath.join(untouched, file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+  } finally {
+    await author.dispose();
+    await recipient.dispose();
+    await late.dispose();
     await tmp.remove();
   }
 });

@@ -32,6 +32,7 @@ import {
   type ModProposalHost,
 } from "./ModProposals.ts";
 import { sourceModKey, type SourceModAppId } from "./SourceModPackage.ts";
+import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
@@ -1880,7 +1881,7 @@ export function createEditorSourceEditions(
 
     // An imported recipe is never applied across source revisions. It lands in the draft only,
     // so the person reviews, builds and keeps it like any change of their own.
-    async function stageImported(text: string, importBase: string, supersedesKey?: string) {
+    async function stageImported(text: string, importBase: string, team?: TeamUpdate) {
       if (importBase !== spec.revision) {
         throw new Error(`This mod targets another version of ${spec.name}.`);
       }
@@ -1896,18 +1897,22 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.preview || (state.saved && !supersedesKey)) {
+      if (state.preview || (state.saved && !team?.supersedesKey)) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       const recovered = await recoverPending(state);
       const repo = checkout(recovered.active);
       // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
       const before = await repo.assertClean(recovered.saved);
+      const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
+      const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
       if (recovered.saved) {
         const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
-        if (sourceModKey({ app: spec.id, base: importBase, patch }) !== supersedesKey)
+        const kept = sourceModKey({ app: spec.id, base: importBase, patch });
+        if (!team || !(await revisions.canReplace(team, kept, next)))
           throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
+      if (team) await revisions.add(team, next);
       try {
         return await repo.stageReviewedPatch(recovered, text, before);
       } catch (error) {
@@ -2490,8 +2495,8 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).diff(expectedWorkspace)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
-    stageImported: (id: string, text: string, base: string, supersedesKey?: string) =>
-      serial(id, () => appManager(id).stageImported(text, base, supersedesKey)),
+    stageImported: (id: string, text: string, base: string, team?: TeamUpdate) =>
+      serial(id, () => appManager(id).stageImported(text, base, team)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
