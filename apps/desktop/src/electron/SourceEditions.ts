@@ -283,6 +283,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
+    // pnpm's executable shim can survive deletion of the package it launches.
+    async function buildReady() {
+      const shim = await exists(vp);
+      if (!shim?.isFile() || (shim.mode & 0o111) === 0) return false;
+      const pkg = NodePath.join(web, "node_modules/vite-plus");
+      const command = await NodeFSP.readFile(NodePath.join(pkg, "package.json"), "utf8")
+        .then((text): unknown => JSON.parse(text)?.bin?.vp)
+        .catch(() => undefined);
+      if (typeof command !== "string") return false;
+      const entry = NodePath.resolve(pkg, command);
+      return entry.startsWith(pkg + NodePath.sep) && !!(await exists(entry))?.isFile();
+    }
     const git = (args: string[], input?: string) =>
       run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input);
     async function checkCheckout() {
@@ -326,7 +338,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       // pnpm can create its shims before an interrupted install finishes.
       const pending = await exists(incomplete);
       if (pending && !pending.isFile()) throw new Error("Invalid T3 install marker.");
-      if (!installed || pending) {
+      if (pending || !(await buildReady())) {
         if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
         const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
         try {
@@ -342,7 +354,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             NodePath.join(install, "store"),
             "--reporter=append-only",
           ]);
-          if (!(await exists(vp))?.isFile()) throw new Error("T3 setup did not finish.");
+          if (!(await buildReady())) throw new Error("T3 setup did not finish.");
           await NodeFSP.unlink(incomplete);
         } finally {
           await NodeFSP.rm(install, { recursive: true, force: true });
@@ -483,7 +495,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return {
       workspace,
-      prepared: async () => !!(await exists(vp))?.isFile() && !(await exists(incomplete)),
+      prepared: async () => (await buildReady()) && !(await exists(incomplete)),
       install,
       assertClean,
       hasStagedChanges,
