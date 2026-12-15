@@ -31,12 +31,16 @@ export interface AppFlowyStatus {
   readonly version: string | null;
   readonly verified: boolean;
   readonly teamId: string | null;
+  /** An official copy an earlier version downloaded; it cannot be opened privately and can be removed. */
+  readonly legacyManaged: boolean;
   readonly assistantEnabled: boolean;
   readonly assistantAvailable: boolean;
   readonly workspaceDir: string;
   readonly running: boolean;
   readonly bridge: AppFlowyBridgeContext | null;
 }
+
+export type AppFlowyTool = "xcode" | "flutter" | "rust" | "cargo-make" | "duckscript" | "cocoapods";
 
 export interface AppFlowySourceStatus {
   readonly prepared: boolean;
@@ -48,13 +52,12 @@ export interface AppFlowySourceStatus {
   readonly previewReady: boolean;
   readonly canRollback: boolean;
   readonly editableRoots: readonly string[];
-  readonly missingTools: readonly string[];
+  readonly missingTools: readonly AppFlowyTool[];
 }
 
 async function status(
   action:
     | "appflowyStatus"
-    | "appflowyInstall"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
@@ -67,10 +70,10 @@ async function status(
 }
 
 export const appflowyStatus = () => status("appflowyStatus");
-export const appflowyInstall = () => status("appflowyInstall");
 export const appflowyLaunch = (assistantEnabled?: boolean) =>
   status("appflowyLaunch", assistantEnabled);
 export const appflowyLaunchPreview = () => status("appflowyLaunchPreview");
+export const appflowyRemove = () => status("appflowyRemove");
 export const appflowySetAssistant = (enabled: boolean) => status("appflowySetAssistant", enabled);
 
 export async function appflowyAction(

@@ -1,15 +1,24 @@
 diff --git a/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx b/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx
 new file mode 100644
-index 000000000..5c1392042
+index 000000000..9998439e7
 --- /dev/null
 +++ b/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx
-@@ -0,0 +1,119 @@
-+import { useState, useSyncExternalStore } from 'react'
+@@ -0,0 +1,164 @@
++import { useValues } from 'kea'
++import { router } from 'kea-router'
++import { useEffect, useState, useSyncExternalStore } from 'react'
 +
 +import { LemonButton } from 'lib/lemon-ui/LemonButton'
 +import { LemonModal } from 'lib/lemon-ui/LemonModal'
 +import { LemonTextArea } from 'lib/lemon-ui/LemonTextArea'
-+import { agentsSnapshot, mentionAgent, selectChart, subscribeAgents, type SelectedChart } from 'lib/utils/agentNative'
++import {
++    agentsSnapshot,
++    type AgentAddress,
++    mentionAgent,
++    selectChart,
++    subscribeAgents,
++    type SelectedChart,
++} from 'lib/utils/agentNative'
 +
 +import type { InsightModel } from '~/types'
 +
@@ -48,18 +57,99 @@ index 000000000..5c1392042
 +    }
 +}
 +
-+export function AskAgent({ insight, dashboardId }: { insight: InsightModel; dashboardId?: number }): JSX.Element | null {
-+    const agents = useSyncExternalStore(subscribeAgents, agentsSnapshot)
-+    const [open, setOpen] = useState(false)
++const chartKey = (chart: SelectedChart): string => `${chart.documentId}:${chart.id}`
++
++// The chart is selected for the shell exactly while this modal is mounted. Closing it, leaving the
++// page, switching to another chart or unmounting the card ends the selection, and with it the
++// agent's access to the chart.
++function AskAgentModal({
++    chart,
++    agents,
++    onClose,
++}: {
++    chart: SelectedChart
++    agents: AgentAddress[]
++    onClose: () => void
++}): JSX.Element {
++    const { location } = useValues(router)
++    const [openedAt] = useState(location.pathname + location.search)
 +    const [prompt, setPrompt] = useState('')
 +    const [handle, setHandle] = useState<string | null>(null)
 +    const [answer, setAnswer] = useState('')
 +    const [error, setError] = useState('')
++    const target = agents.find((a) => a.handle === handle) ?? agents[0]
++    const moved = location.pathname + location.search !== openedAt
++
++    // What the agent may read is exactly what was selected. Any change to the chart's title or
++    // details selects it again, which ends the shell's access until the agent is asked again.
++    const shared = JSON.stringify([chartKey(chart), chart.title, chart.metadata])
++    useEffect(() => {
++        selectChart(chart)
++        return () => selectChart(null)
++    }, [shared])
++
++    useEffect(() => {
++        if (moved) {
++            onClose()
++        }
++    }, [moved, onClose])
++
++    return (
++        <LemonModal
++            isOpen
++            onClose={onClose}
++            title={`Ask about ${chart.title}`}
++            description="Only this chart's name, date range and series are shared."
++            footer={
++                <LemonButton
++                    type="primary"
++                    disabledReason={prompt.trim() ? undefined : 'Write a question'}
++                    onClick={async () => {
++                        setError('')
++                        setAnswer('')
++                        const sent = await mentionAgent(target.handle, chart, prompt.trim(), setAnswer)
++                        if (sent) {
++                            setPrompt('')
++                        } else {
++                            setError('The agent could not take this question. Select the chart and try again.')
++                        }
++                    }}
++                >
++                    Ask @{target.name}
++                </LemonButton>
++            }
++        >
++            {agents.length > 1 && (
++                <div className="flex gap-1 mb-2">
++                    {agents.map((a) => (
++                        <LemonButton
++                            key={a.handle}
++                            size="small"
++                            type={a.handle === target.handle ? 'primary' : 'secondary'}
++                            onClick={() => setHandle(a.handle)}
++                        >
++                            @{a.name}
++                        </LemonButton>
++                    ))}
++                </div>
++            )}
++            <LemonTextArea value={prompt} onChange={setPrompt} placeholder="What changed here?" autoFocus />
++            {error && <p className="text-danger text-xs mt-2">{error}</p>}
++            {answer && <p className="whitespace-pre-wrap text-sm mt-2">{answer}</p>}
++        </LemonModal>
++    )
++}
++
++export function AskAgent({ insight, dashboardId }: { insight: InsightModel; dashboardId?: number }): JSX.Element | null {
++    const agents = useSyncExternalStore(subscribeAgents, agentsSnapshot)
++    const [openFor, setOpenFor] = useState<string | null>(null)
 +    const chart = chartFor(insight, dashboardId)
++    if (openFor !== null && (!chart || openFor !== chartKey(chart))) {
++        setOpenFor(null)
++    }
 +    if (!chart || agents.length === 0) {
 +        return null
 +    }
-+    const target = agents.find((a) => a.handle === handle) ?? agents[0]
 +
 +    return (
 +        <>
@@ -68,58 +158,13 @@ index 000000000..5c1392042
 +                type="secondary"
 +                className="absolute bottom-2 right-2 z-10"
 +                data-attr="ask-agent"
-+                onClick={() => {
-+                    selectChart(chart)
-+                    setOpen(true)
-+                }}
++                onClick={() => setOpenFor(chartKey(chart))}
 +            >
-+                @{target.name}
++                @{agents[0].name}
 +            </LemonButton>
-+            <LemonModal
-+                isOpen={open}
-+                onClose={() => {
-+                    setOpen(false)
-+                    selectChart(null)
-+                }}
-+                title={`Ask about ${chart.title}`}
-+                description="Only this chart's name, date range and series are shared."
-+                footer={
-+                    <LemonButton
-+                        type="primary"
-+                        disabledReason={prompt.trim() ? undefined : 'Write a question'}
-+                        onClick={async () => {
-+                            setError('')
-+                            setAnswer('')
-+                            const sent = await mentionAgent(target.handle, chart, prompt.trim(), setAnswer)
-+                            if (sent) {
-+                                setPrompt('')
-+                            } else {
-+                                setError('The agent could not take this question. Select the chart and try again.')
-+                            }
-+                        }}
-+                    >
-+                        Ask @{target.name}
-+                    </LemonButton>
-+                }
-+            >
-+                {agents.length > 1 && (
-+                    <div className="flex gap-1 mb-2">
-+                        {agents.map((a) => (
-+                            <LemonButton
-+                                key={a.handle}
-+                                size="small"
-+                                type={a.handle === target.handle ? 'primary' : 'secondary'}
-+                                onClick={() => setHandle(a.handle)}
-+                            >
-+                                @{a.name}
-+                            </LemonButton>
-+                        ))}
-+                    </div>
-+                )}
-+                <LemonTextArea value={prompt} onChange={setPrompt} placeholder="What changed here?" autoFocus />
-+                {error && <p className="text-danger text-xs mt-2">{error}</p>}
-+                {answer && <p className="whitespace-pre-wrap text-sm mt-2">{answer}</p>}
-+            </LemonModal>
++            {openFor === chartKey(chart) && (
++                <AskAgentModal chart={chart} agents={agents} onClose={() => setOpenFor(null)} />
++            )}
 +        </>
 +    )
 +}
@@ -145,10 +190,10 @@ index 0465121ec..0b402a263 100644
                      <InsightMeta
 diff --git a/frontend/src/lib/utils/agentNative.ts b/frontend/src/lib/utils/agentNative.ts
 new file mode 100644
-index 000000000..4cd4a3bdc
+index 000000000..3e45b214f
 --- /dev/null
 +++ b/frontend/src/lib/utils/agentNative.ts
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,92 @@
 +// Talks to the Agent-Native Desktop shell over the MessagePort it hands the page. The shell owns
 +// the agents and decides what to share. This page only reports the selected chart.
 +
@@ -178,6 +223,8 @@ index 000000000..4cd4a3bdc
 +}
 +
 +if (typeof window !== 'undefined' && window.parent !== window) {
++    // A reload or sign-out leaves the page without any component to clean up. Tell the shell now.
++    window.addEventListener('pagehide', () => port?.postMessage({ type: 'selection', item: null }))
 +    window.addEventListener('message', (event: MessageEvent) => {
 +        if (event.source !== window.parent || event.data?.channel !== 'agent-native:editor' || !event.ports[0]) {
 +            return

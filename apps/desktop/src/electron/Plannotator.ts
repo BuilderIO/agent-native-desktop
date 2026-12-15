@@ -5,17 +5,22 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 import { createAppTab } from "./AppTab.ts";
+import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
 const version = "0.29.29";
-const binary = "plannotator-darwin-arm64";
+const binary = intelMac ? "plannotator-darwin-x64" : "plannotator-darwin-arm64";
 const release = {
   title: "Plannotator",
   url: `https://github.com/backnotprop/plannotator/releases/download/v${version}/${binary}.tar.xz`,
-  bytes: 49_731_184,
-  hash: "f486f102b6f2173ad4a4df1b7c555569455a19bdc1987be27bf5ff54a3824614",
+  bytes: intelMac ? 54_196_496 : 49_731_184,
+  hash: intelMac
+    ? "a668573b8d739297e02e8c7a10d5ef8df50998a503549fa8d55add0cefa6e27d"
+    : "f486f102b6f2173ad4a4df1b7c555569455a19bdc1987be27bf5ff54a3824614",
 };
-const digest = "6a9318c2fbe18260f6dd9afc1b31400978f7fbe3009ddd3f020ceeb33a6bef32";
+const digest = intelMac
+  ? "70e5adff07caff0ce44ad7cbe38256f58345ffcad1401f2d8882b98a05f2a911"
+  : "6a9318c2fbe18260f6dd9afc1b31400978f7fbe3009ddd3f020ceeb33a6bef32";
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 
 // A single local Markdown review. No agent, browser, external resources or CLI hooks.
@@ -36,7 +41,7 @@ async function directory(dir: string) {
 
 async function install(root: string, signal: AbortSignal) {
   const runtime = await directory(NodePath.join(root, "runtime"));
-  const tool = NodePath.join(runtime, version);
+  const tool = NodePath.join(runtime, intelMac ? version + "-x64" : version);
   try {
     await verifyTool(tool, digest);
   } catch {

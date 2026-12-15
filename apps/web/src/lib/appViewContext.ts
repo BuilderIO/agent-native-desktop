@@ -43,6 +43,8 @@ export interface EditorContext {
 // Instructions sent to the model, outside the translated UI.
 const SOURCE_WORKSPACE_NOTE =
   "This chat edits the app source in the prepared mod workspace. Review the diff and preview before Keep. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard.";
+const PHOTOCRAFT_CREATION_NOTE =
+  "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Use only rectangle, ellipse and text. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
 const NO_SELECTION_NOTE =
   "This is an editor side chat. No editable selection is attached. Do not claim canvas changes or modify source. Only a selection with editTarget supports live edits.";
 const SELECTED_ITEM_NOTE =
@@ -68,7 +70,9 @@ function appViewNote(
           ? "For flowcharts, add shapes, text and arrows directly to the visible board. Do not substitute a scene file or the clipboard. "
           : editor.id === "figcraft"
             ? "For screens in this open canvas, send a single flat list starting with a named frame for each screen followed by its editable layers (local x and y inside that frame). Use distinct frame positions. Without frames this opens a new document. "
-            : "It opens a new document. ") +
+            : editor.id === "photocraft" || editor.id.startsWith("photo-copy-")
+              ? PHOTOCRAFT_CREATION_NOTE
+              : "It opens a new document. ") +
         "Only claim creation on applied=true. Do not edit source, use scripts or send messages. "
       : "";
   if (!item) return creation || (editor ? NO_SELECTION_NOTE : APP_VIEW_NOTE);
@@ -100,8 +104,33 @@ export function forgetDeliveredPaneStates(): void {
   deliveredPaneStates.clear();
 }
 
-/** True for an item the user dragged in, which names its own app and page. */
+export function modContext(label: string, instructions: string): UnknownContextRecord {
+  const record = {
+    version: 1 as const,
+    kind: APP_VIEW_CONTEXT_KIND,
+    contextId: toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID()),
+    label: sanitizeComposerContextLabel(label, "Mod"),
+    payload: { mod: true, instructions },
+  };
+  if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
+  return record;
+}
+
+export function isModContext(record: unknown) {
+  return (
+    typeof record === "object" &&
+    record !== null &&
+    "payload" in record &&
+    typeof record.payload === "object" &&
+    record.payload !== null &&
+    "mod" in record.payload &&
+    record.payload.mod === true
+  );
+}
+
+/** Explicit attachments stay visible, unlike the automatic snapshot of the open pane. */
 export function isDroppedAppView(record: unknown): boolean {
+  if (isModContext(record)) return true;
   if (typeof record !== "object" || record === null || !("payload" in record)) return false;
   const payload = (record as { readonly payload: unknown }).payload;
   return (

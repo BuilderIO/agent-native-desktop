@@ -1,8 +1,10 @@
+import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-import { act, render } from "../../../test/render";
+import { page, userEvent } from "vite-plus/test/browser";
+import { act, render, stubGlobal } from "../../../test/render";
 import { AppWindowMenu } from "./AppWindowMenu";
+import { useLocalTab } from "./useLocalTab";
 
 const mocks = vi.hoisted(() => ({
   onWindowChange: vi.fn<(listener: (separate: boolean) => void) => () => void>(),
@@ -20,81 +22,139 @@ vi.mock("./sourceClient", () => ({
 vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toast } }));
 
 const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+const trigger = () => page.getByRole("button", { name: "Window options" });
 
-let setSeparate: (value: boolean) => void = () => {};
+function NativeSlot() {
+  const ref = useLocalTab(true, () => {}, null);
+  return <div ref={ref} className="h-80 w-full" />;
+}
 
-function setup(appId = "t3", desktop = false) {
+function setup({ appId = "t3", desktop = false, native = false, frame = false } = {}) {
   vi.clearAllMocks();
-  mocks.onWindowChange.mockImplementation((listener) => {
-    setSeparate = listener;
-    return () => {};
-  });
-  let added = desktop;
+  mocks.onWindowChange.mockReturnValue(() => {});
+  let installed = false;
   mocks.call.mockImplementation(async ({ action, enabled }) => {
     if (action === "desktopShortcut") {
-      if (enabled !== undefined) added = enabled;
-      return { enabled: added };
+      if (enabled === false) desktop = false;
+      return { enabled: desktop };
     }
-    return {};
+    if (action === "standaloneInstall") installed = true;
+    return { enabled: installed };
   });
   return render(
     <GTProvider translations={{ en: {} }} locale="en">
       <AppWindowMenu appId={appId} />
+      {native ? (
+        <NativeSlot />
+      ) : frame ? (
+        <iframe
+          sandbox="allow-same-origin"
+          title="Offline app"
+          srcDoc="<button>Retry</button>"
+          className="block w-full h-80"
+        />
+      ) : null}
     </GTProvider>,
   );
 }
 
 it("renders nothing for apps without window controls", async () => {
-  await using view = await setup("mail");
+  await using view = await setup({ appId: "mail" });
   expect(view.container.querySelector("button")).toBeNull();
   expect(mocks.call).not.toHaveBeenCalled();
 });
 
-it("opens a separate window and toggles the Desktop shortcut for the active app", async () => {
-  await using _view = await setup();
-  expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneStatus" });
-  await page.getByRole("button", { name: "Open in separate window", exact: true }).click();
+it("keeps the native guest attached while Electron owns the popup", async () => {
+  const menu = Promise.withResolvers<null>();
+  const showContextMenu = vi.fn(() => menu.promise);
+  using _bridge = stubGlobal("desktopBridge", { showContextMenu });
+  await using screen = await setup({ native: true });
+  const button = screen.getByRole("button", { name: "Window options" });
+  await expect.element(button).toBeVisible();
+  expect(mocks.call).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "bounds", rect: expect.any(Object) }),
+  );
+  await button.click();
+  await vi.waitFor(() => expect(showContextMenu).toHaveBeenCalledOnce());
+  await expect.element(button).toHaveAttribute("aria-expanded", "true");
+  await act(() => menu.resolve(null));
+  await expect.element(button).toHaveAttribute("aria-expanded", "false");
+  expect(mocks.call).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "bounds", rect: null }),
+  );
+  expect(mocks.call).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: expect.stringMatching(/^(open|close|pop)$/) }),
+  );
+});
+
+it("keeps an offline frame in place across Escape, click outside, and menu selection", async () => {
+  await page.viewport(390, 510);
+  await using screen = await setup({ frame: true });
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Retry"));
+  const original = frame.contentDocument;
+  expect(screen.container.querySelectorAll("button")).toHaveLength(1);
+  trigger().element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(item("Install as Mac app")).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(trigger()).toHaveFocus();
+  await trigger().click();
+  await expect.element(item("Open in new window")).toBeVisible();
+  await userEvent.click(document.body, { position: { x: 350, y: 10 } });
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  await trigger().click();
+  await item("Open in new window").click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
-  await page.getByRole("button", { name: "Window options", exact: true }).click();
-  await item("Add to Desktop").click();
-  expect(mocks.call).toHaveBeenCalledWith({ action: "desktopShortcut", enabled: true });
-  await page.getByRole("button", { name: "Window options", exact: true }).click();
+  expect(frame.contentDocument).toBe(original);
+  expect(frame.isConnected).toBe(true);
+});
+
+it("keeps the window action available if Mac app status is unavailable", async () => {
+  await using _view = await setup();
+  mocks.call.mockRejectedValueOnce(new Error("Not available"));
+  await trigger().click();
+  await expect.element(page.getByRole("menuitem")).toHaveLength(1);
+  await item("Open in new window").click();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
+});
+
+it("offers removal only for an existing shortcut, including when separate", async () => {
+  await using _view = await setup({ desktop: true });
+  await act(() => mocks.onWindowChange.mock.calls[0]![0](true));
+  await trigger().click();
+  await expect.element(item("Open in new window")).not.toBeInTheDocument();
   await item("Remove from Desktop").click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "desktopShortcut", enabled: false });
+  await trigger().click();
+  await expect.element(item("Install as Mac app")).toBeVisible();
+  await expect.element(page.getByRole("menuitem")).toHaveLength(1);
+  await userEvent.keyboard("{Escape}");
 });
 
-it("starts from the shortcut that already exists and hides the window action once separate", async () => {
-  await using _view = await setup("t3", true);
-  await act(() => setSeparate(true));
-  await page.getByRole("button", { name: "Window options", exact: true }).click();
+it("reports a refused removal without exposing internal setup wording", async () => {
+  await using _view = await setup({ desktop: true });
+  await trigger().click();
   await expect.element(item("Remove from Desktop")).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Open in separate window" }))
-    .not.toBeInTheDocument();
-});
-
-it("reports a refused shortcut without exposing internal setup wording", async () => {
-  await using _view = await setup();
-  mocks.call.mockImplementation(async ({ action, enabled }) => {
-    if (action === "desktopShortcut" && enabled !== undefined)
-      throw new Error("Error: The T3 shortcut is only available in the installed Mac app.");
-    return {};
-  });
-  await page.getByRole("button", { name: "Window options", exact: true }).click();
-  await item("Add to Desktop").click();
+  mocks.call.mockRejectedValueOnce(
+    new Error("The T3 shortcut is only available in the installed Mac app."),
+  );
+  await item("Remove from Desktop").click();
   await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalled());
   expect(mocks.toast.mock.calls[0]?.[0]).toMatchObject({
     type: "error",
-    title: "Could not add to Desktop",
+    title: "Could not remove from Desktop",
     description: undefined,
   });
 });
 
-it("offers a direct Mac install and then opens the standalone bundle", async () => {
+it("installs from the menu, then opens the standalone bundle on the next visit", async () => {
   await using _view = await setup();
-  mocks.call.mockImplementation(async () => ({ enabled: true }));
-  await page.getByRole("button", { name: "Install as Mac app" }).click();
+  await trigger().click();
+  await expect.element(page.getByRole("menuitem")).toHaveLength(2);
+  await item("Install as Mac app").click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneInstall" });
-  await page.getByRole("button", { name: "Open Mac app" }).click();
+  await trigger().click();
+  await item("Open Mac app").click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" });
 });

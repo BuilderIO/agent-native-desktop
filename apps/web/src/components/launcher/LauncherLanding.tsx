@@ -16,7 +16,9 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { ensureLocalApi } from "~/localApi";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
-import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { appThread } from "./appThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { showThreadTab, type LauncherTabKey } from "~/launcherThreadTabs";
 import { isLauncherIndex } from "~/lib/appLauncher";
@@ -36,28 +38,33 @@ export function LauncherLanding() {
   if (activeApp) {
     const key = shellAppKey(activeApp);
     return (
-      <AppDraft key={key} tab={`workspace:${key}`} name={activeApp.displayName} originApp={key} />
+      <AppRecent
+        key={key}
+        tab={`workspace:${key}`}
+        name={activeApp.displayName}
+        entry={activeApp}
+      />
     );
   }
   const editor = !appPaneHidden && !sideChat && tabs.find((tab) => tab.app.id === active);
   if (editor) {
     return (
-      <AppDraft
+      <AppRecent
         key={editor.app.id}
         tab={`editor:${editor.app.id}`}
         name={editor.app.name}
-        originApp={null}
+        entry={null}
       />
     );
   }
 
-  const open = (entry: ShellAppEntry) => {
-    const launch = isElectron
-      ? openWorkspaceApp(entry, "fullPage", { persist: false })
-      : ensureLocalApi().shell.openExternal(entry.url);
-    void launch.catch(() => {
+  const open = async (entry: ShellAppEntry) => {
+    try {
+      if (isElectron) await openWorkspaceApp(entry, "fullPage", { persist: false });
+      else await ensureLocalApi().shell.openExternal(entry.url);
+    } catch {
       reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName }));
-    });
+    }
   };
 
   return (
@@ -78,47 +85,42 @@ export function LauncherLanding() {
   );
 }
 
-/** The index owns the first draft only until navigation commits. Opening or hiding chat
+/** The index owns the app launch only until navigation commits. Opening or hiding chat
  * while scratch is starting changes the layout, never the identity of this Recent. */
-function AppDraft({
+function AppRecent({
   tab,
   name,
-  originApp,
+  entry,
 }: {
   tab: LauncherTabKey;
   name: string;
-  originApp: string | null;
+  entry: ShellAppEntry | null;
 }) {
   const router = useRouter();
   const gt = useGT();
   const mode = useWorkspaceAppMode();
   const scratch = useScratchProject();
-  const environment = scratch.scratchEnvironmentId(null);
-  const handleNewThread = useNewThreadHandler();
+  const environment = usePrimaryEnvironmentId();
+  const ready = useAllEnvironmentShellsBootstrapped();
   const [failed, setFailed] = useState(false);
   const start = useEffectEvent(async (signal: AbortSignal) => {
     if (!environment) return;
     const project = await scratch.openScratchProject(environment);
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     if (!project) return null;
-    return handleNewThread(
-      { environmentId: project.environmentId, projectId: project.id },
-      {
-        fresh: true,
-        originApp,
-        onFreshDraft: (threadId) =>
-          showThreadTab(
-            scopedThreadKey({ environmentId: project.environmentId, threadId }),
-            tab,
-            originApp !== null && currentWorkspaceAppMode() === "panel",
-            name,
-          ),
-      },
+    const ref = await appThread(project, tab, name, entry);
+    if (signal.aborted || !isLauncherIndex(router.state.location)) return;
+    showThreadTab(
+      scopedThreadKey(ref),
+      tab,
+      !!entry && currentWorkspaceAppMode() === "panel",
+      name,
     );
+    await router.navigate({ to: "/$environmentId/$threadId", params: ref });
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the draft when the user leaves this app or selects a conversation
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel navigation when the user leaves this app or selects a conversation
   useEffect(() => {
-    if (!environment || failed) return;
+    if (!ready || !environment || failed) return;
     const cancel = new AbortController();
     void start(cancel.signal)
       .catch(() => null)
@@ -126,9 +128,9 @@ function AppDraft({
         if (!cancel.signal.aborted && opened === null) setFailed(true);
       });
     return () => cancel.abort();
-  }, [environment, failed]);
+  }, [environment, failed, ready]);
 
-  if (!originApp || mode !== "panel") return null;
+  if (!failed && (!entry || mode !== "panel")) return null;
   return (
     <div className="flex size-full flex-col items-center justify-center gap-3">
       {failed ? (

@@ -74,6 +74,7 @@ it("shows the live window or brings it back even with the mods drawer closed", a
   mocks.onWindowChange.mockReturnValue(off);
   {
     await using screen = await render(<Surface />);
+    await button("Custom mods").click();
     await screen.getByText("Advanced").click();
     await button("Open in separate window").click();
     expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
@@ -105,7 +106,8 @@ it("leaves a preview if the agent has already reverted every change", async () =
   const state = edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await button("Get Compact rows").click();
+  await button("Custom mods").click();
+  await button("Compact rows").click();
   await button("Build preview").click();
   await expect.element(button("Keep")).toBeVisible();
   state.patch = "";
@@ -204,7 +206,8 @@ it("keeps the chosen mod when setup is cancelled or fails and allows a clean ret
   const state = edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await button("Get Compact rows").click();
+  await button("Custom mods").click();
+  await button("Compact rows").click();
   mocks.call.mockResolvedValueOnce({ setupIssue: "cancelled" });
   await button("Build preview").click();
   await expect.element(button("Build preview")).toBeEnabled();
@@ -227,11 +230,12 @@ it("browses without preparing source and only builds on explicit confirmation", 
   const state = edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await expect.element(button("Get Compact rows")).toBeVisible();
+  await button("Custom mods").click();
+  await expect.element(button("Compact rows")).toBeVisible();
   expect(screen.container.querySelector("textarea")).toBeNull();
   expect(screen.container.textContent).not.toContain("/private/local-mods");
   expect(mocks.call).not.toHaveBeenCalledWith({ action: "prepare" });
-  await button("Get Compact rows").click();
+  await button("Compact rows").click();
   // This fixture has the starter's name but a different patch.
   await expect
     .element(screen.getByRole("img", { name: "Compact rows · After" }))
@@ -256,7 +260,7 @@ it("browses without preparing source and only builds on explicit confirmation", 
   await button("Back to mods").click();
   await button("Roll back").click();
   expect(mocks.confirm).toHaveBeenCalledOnce();
-  await expect.element(button("Get Compact rows")).toBeVisible();
+  await expect.element(button("Compact rows")).toBeVisible();
   await expect.element(button("Share mod")).not.toBeInTheDocument();
 });
 
@@ -266,6 +270,7 @@ it("keeps prior edits intact and requires another review if the patch changed", 
   state.prepared = true;
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await button("Compact rows").click();
   await button("Adapt with agent").click();
   await screen.getByText("View code").click();
@@ -306,12 +311,14 @@ it("opens a blank managed chat and can return to preview agent changes", async (
   const state = edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await button("Make your own mod").click();
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", "");
   expect(screen.container.querySelector("aside")).toBeNull();
   state.patch = "my reviewed diff";
   await button("Reopen mods").click();
+  await button("Custom mods").click();
   await button("Review changes").click();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
   await button("Build preview").click();
@@ -323,6 +330,7 @@ it("imports into review and passes a selected mod to the agent without applying 
   edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await screen.getByText("Advanced").click();
   await button("Import file").click();
   await expect.element(screen.getByText("Imported mod")).toBeVisible();
@@ -339,7 +347,8 @@ it("never contacts the team service while browsing mods or reviewing a local fil
   edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await expect.element(button("Get Compact rows")).toBeVisible();
+  await button("Custom mods").click();
+  await expect.element(button("Compact rows")).toBeVisible();
   await expect.element(button("Team mods")).toBeVisible();
   expect(teamCalls()).toEqual([]);
   await screen.getByText("Advanced").click();
@@ -352,6 +361,7 @@ it("asks the team service for its list only once the user opens Team", async () 
   edition();
   using _drawer = setupDrawer();
   await using _screen = await render(<Surface />);
+  await button("Custom mods").click();
   await button("Team mods").click();
   await expect.poll(() => teamCalls().length).toBe(1);
   expect(teamCalls()[0]?.[0]).toMatchObject({ action: "teamList", id: "t3" });
@@ -397,6 +407,7 @@ it("refreshes the open Team list after the author confirms sharing a reviewed pr
   });
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   expect(teamCalls()).toEqual([]);
   await button("Team mods").click();
   await expect.element(screen.getByText(/Nothing shared with the team yet/)).toBeVisible();
@@ -433,6 +444,7 @@ it("checks a private import after a restart, and offers adaptation for other ver
   state.item = { ...starter, name: "My saved import", patch: "private" };
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await screen.getByText("Advanced").click();
   await button("Import file").click();
   await expect.element(screen.getByText("My saved import")).toBeVisible();
@@ -481,6 +493,7 @@ it("opens the managed source chat with a publish request instead of a form", asy
   state.prepared = true;
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await button("Share mod").click();
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", expect.any(String));
@@ -504,6 +517,7 @@ it("offers no manual share form or required mod file", async () => {
   state.savedPatch = "saved diff";
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await expect.element(button("Share mod")).toBeVisible();
   await expect.element(button("Make your own mod")).toBeVisible();
   for (const name of ["Save mod file", "Submit for review"]) {
@@ -525,6 +539,7 @@ it("shows what an imported mod's author wrote and that the team has not reviewed
   };
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await screen.getByText("Advanced").click();
   await button("Import file").click();
   await expect.element(screen.getByText("Imported mod")).toBeVisible();
@@ -564,6 +579,7 @@ it("checks saved patches after restarting, importing and updating the edition", 
   state.savedPatch = applied;
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await expect.element(button("Retry")).toBeVisible();
   state.fail = "";
   await button("Retry").click();
@@ -576,12 +592,12 @@ it("checks saved patches after restarting, importing and updating the edition", 
   state.updatePending = true;
   state.savedPatch = "";
   window.dispatchEvent(new Event("launcher-source-updated"));
-  await button("Get Compact rows").click();
+  await button("Compact rows").click();
   await expect.element(button("Build preview")).toBeDisabled();
   await button("Back to mods").click();
   state.updatePending = false;
   window.dispatchEvent(new Event("launcher-source-updated"));
-  await expect.element(button("Get Compact rows")).toBeVisible();
+  await expect.element(button("Compact rows")).toBeVisible();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
 });
 
@@ -589,7 +605,8 @@ it("retains a failed build for retry and a changed preview for fresh review", as
   const state = edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
-  await button("Get Compact rows").click();
+  await button("Custom mods").click();
+  await button("Compact rows").click();
   state.fail = "preview";
   await button("Build preview").click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
@@ -617,6 +634,7 @@ it("drafts Needs You in the managed guest without installing an existing mod", a
   edition();
   using _drawer = setupDrawer();
   await using screen = await render(<Surface />);
+  await button("Custom mods").click();
   await expect.element(screen.getByText("Draft with agent")).toBeVisible();
   await button("Needs You").click();
   await expect.element(button("Reopen mods")).toBeVisible();
@@ -634,7 +652,7 @@ it("opens T3 directly on first use and on return, and shows mods only on request
   await acquire(t3App, "get");
   try {
     await using screen = await render(<Surface />);
-    const mods = screen.getByRole("button", { name: "Team mods", exact: true });
+    const mods = screen.getByRole("searchbox");
     await expect.element(mods).not.toBeInTheDocument();
     expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "catalog" }));
     await act(() => openEditorMods(t3App));
@@ -685,6 +703,7 @@ it.each(["rollback", "upgrade"] as const)(
       await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
       const notice = screen.getByText(/Save your work, then close and reopen T3/);
       await expect.element(notice).toBeVisible();
+      await button("Custom mods").click();
       const change = button(action === "rollback" ? "Roll back" : "Update with mods");
       await change.click();
       await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action }));

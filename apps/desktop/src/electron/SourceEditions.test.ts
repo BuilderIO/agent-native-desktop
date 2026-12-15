@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
+import { sourceModKey } from "./SourceModPackage.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({
@@ -160,6 +161,29 @@ it("retains the reviewed build and replays added and edited files through discar
   });
   expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
   await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("replaces a kept team revision through review and restores it on rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-team-"));
+  const { engine, cwd, pin } = await setup(root.path);
+  const first = await engine.apply(addition(), true);
+  await engine.preview(first);
+  await engine.save();
+  const reopened = createSourceEditions(root.path, pin);
+  const second = addition().replace("First", "Second");
+  const key = sourceModKey({ app: "t3", base: pin, patch: first });
+  expect(await reopened.teamUpdatePatch(second, "0".repeat(64))).toBe(second);
+  const review = await reopened.teamUpdatePatch(second, key);
+  expect(await reopened.diff()).toBe("");
+  const change = await reopened.apply(review, true);
+  expect(change).toBe(review);
+  expect(change).toContain('-export const title = "First"');
+  expect(change).toContain('+export const title = "Second"');
+  await reopened.preview(change);
+  await reopened.save();
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Second");
+  await reopened.rollback();
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
 });
 
 it("rejects mixed, out-of-scope and link edits before writing files or executing the builder", async () => {
@@ -506,6 +530,27 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
       acceptanceChecks: ["Verify label"],
     },
   ];
+  const largeMods = [
+    { ...mods[0]!, patch: addition().replace("First", "x".repeat(70_000) + "last hunk") },
+  ];
+  const large = await engine.adapt({ action: "reviewedAdapt", mods: largeMods });
+  const copy = large.candidate!.workspace;
+  try {
+    const ref = ".agent-native-mod-reference.md";
+    expect(large.prompt).toContain(ref);
+    const file = NodePath.join(copy, ref);
+    expect((await NodeFSP.readFile(file, "utf8")).includes("last hunk")).toBe(true);
+    await NodeFSP.appendFile(file, "changed");
+    await expect(
+      engine.adapt({
+        action: "reviewedInspect",
+        candidate: large.candidate,
+        mods: largeMods,
+      }),
+    ).rejects.toThrow("disallowed");
+  } finally {
+    await NodeFSP.rm(copy, { recursive: true, force: true });
+  }
   const request = await engine.adapt({ action: "reviewedAdapt", mods });
   expect(request.prompt).toContain("Verify label");
   const candidate = request.candidate!;
@@ -534,9 +579,18 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
     await NodeFSP.writeFile(css, "body {}\n");
     expect((await stage()).staged).toBe(true);
     expect(await engine.diff()).toBe(expected);
-    const dist = await engine.preview(expected);
+    const workspace = NodePath.join(root.path, "workspace");
+    const apply = () => engine.applyDraft(workspace, expected);
+    await expect(engine.applyDraft(workspace + "-old", expected)).rejects.toThrow("workspace");
+    await expect(engine.applyDraft(workspace, "stale")).rejects.toThrow("changed");
+    fixture.beforeBuild.mockRejectedValueOnce(new Error("interrupted"));
+    await expect(apply()).rejects.toThrow("interrupted");
+    expect(await engine.current()).toBeUndefined();
+    expect(await engine.diff()).toBe(expected);
+    await apply();
+    const dist = (await engine.current())!;
     expect(await NodeFSP.readFile(NodePath.join(dist, "index.html"), "utf8")).toContain("green");
-    await engine.save();
+    expect(await engine.diff()).toBe("");
     await engine.rollback();
     expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
   } finally {

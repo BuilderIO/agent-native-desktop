@@ -76,7 +76,7 @@ class CommunityAppsError extends Error {
 }
 
 export interface CommunityRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly path: string;
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
@@ -355,6 +355,33 @@ export function createCommunityApps(
     };
   }
 
+  async function recoverUpload(folder: string, state: Pending) {
+    const { slug } = state;
+    // A restart can lose the receipt between the push and Store submission.
+    // Never push to an existing repository or change its visibility.
+    const api = (path: string, query: string) =>
+      run("gh", ["api", "--hostname", "github.com", path, "--jq", query], folder)
+        .then((value) => value.trim())
+        .catch(() => {
+          throw new CommunityAppsError("github", [slug]);
+        });
+    const repo = (await api("user", ".login")) + "/" + slug;
+    if (!repoName.test(repo)) throw new CommunityAppsError("github", [slug]);
+    const path = "repos/" + repo;
+    const [name, visibility] = (await api(path, ".full_name, .visibility")).split(/\s+/);
+    if (name?.toLowerCase() !== repo.toLowerCase())
+      throw new CommunityAppsError("repo-exists", [slug]);
+    if (visibility !== "public") throw new CommunityAppsError("private", [repo]);
+    const [revision, remoteTree] = (
+      await api(path + "/commits/HEAD", ".sha, .commit.tree.sha")
+    ).split(/\s+/);
+    const tree = (await run("git", ["write-tree"], folder)).trim();
+    if (!revision || !revisionName.test(revision) || !tree || remoteTree !== tree)
+      throw new CommunityAppsError("repo-exists", [slug]);
+    state.repo = repo;
+    state.revision = revision;
+  }
+
   async function snapshotAndPush(id: string, slug: string, state: Pending, files: Assets["files"]) {
     const parent = await tmp();
     try {
@@ -376,15 +403,17 @@ export function createCommunityApps(
       await run("gh", ["auth", "status"], folder).catch(() => {
         throw new CommunityAppsError("github", ["sign-in"]);
       });
+      const git = (...args: string[]) => run("git", args, folder);
+      await git("init", "-q", "-b", "main");
+      await git("add", "-A");
       if (!state.repo) {
         let url: string;
         try {
           url = (await run("gh", ["repo", "create", slug, "--public"], folder)).trim();
         } catch (error) {
           const text = error instanceof Error ? error.message : "";
-          throw new CommunityAppsError(/already exists/i.test(text) ? "repo-exists" : "github", [
-            slug,
-          ]);
+          if (!/already exists/i.test(text)) throw new CommunityAppsError("github", [slug]);
+          return await recoverUpload(folder, state);
         }
         const repo = /github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(url)?.[1];
         if (!repo || !repoName.test(repo)) throw new CommunityAppsError("github", ["repo"]);
@@ -398,9 +427,6 @@ export function createCommunityApps(
         )
       ).trim();
       if (visibility !== "false") throw new CommunityAppsError("private", [state.repo]);
-      const git = (...args: string[]) => run("git", args, folder);
-      await git("init", "-q", "-b", "main");
-      await git("add", "-A");
       await git(
         "-c",
         "user.name=Agent Native",

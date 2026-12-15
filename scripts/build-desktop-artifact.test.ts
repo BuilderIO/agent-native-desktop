@@ -56,6 +56,7 @@ import {
   resolveMergedStageDependencies,
   resolveBuildOptions,
   stageEditorResources,
+  stageMacConnector,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
@@ -679,6 +680,64 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           );
           assert.equal(yield* fs.readFileString(`${stage}/${defaults}/${id}/editor.wasm`), id);
         }
+      }),
+    ),
+  );
+
+  it.effect("ships a standalone Mac connector limited to the local Desktop bridge", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const stage = yield* fs.makeTempDirectoryScoped({ prefix: "Mac connector " });
+        const from = "apps/desktop/prod-resources/agent-native-mcp.mjs";
+        const config = yield* createBuildConfig(
+          "mac",
+          "dir",
+          "0.1.0",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.deepInclude(config.extraResources, { from, to: "agent-native-mcp.mjs" });
+        assert.include(config.files, `!${from}`);
+        yield* stageMacConnector(path.join(import.meta.dirname, ".."), stage);
+        const entry = path.join(stage, from);
+        const root = path.join(stage, "launcher packages");
+        yield* fs.makeDirectory(root);
+        const run = (...args: string[]) =>
+          spawner.string(
+            ChildProcess.make(process.execPath, [entry, "--launcher-root", root, ...args], {
+              cwd: stage,
+            }),
+          );
+        const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+        assert.deepEqual(yield* decode(yield* run("--list-grants")), { grants: [] });
+        const readManifest = Schema.decodeUnknownEffect(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                hostId: Schema.String,
+                mcpAppsSupport: Schema.String,
+              }),
+            ),
+          ),
+        );
+        for (const inline of [false, true]) {
+          const output = yield* run(
+            "--print-manifests",
+            ...(inline ? ["--experimental-figcraft-view"] : []),
+          );
+          assert.deepEqual(yield* readManifest(output), [
+            {
+              hostId: "claude-desktop",
+              mcpAppsSupport: inline ? "embedded-iframe" : "tool-only-fallback",
+            },
+          ]);
+        }
+        assert.deepEqual(yield* fs.readDirectory(root), []);
       }),
     ),
   );

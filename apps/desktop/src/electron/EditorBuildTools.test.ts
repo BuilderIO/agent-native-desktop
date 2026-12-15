@@ -10,6 +10,7 @@ const figcraft = editorSourceById("figcraft")!;
 const photocraft = editorSourceById("photocraft")!;
 const excalidraw = editorSourceById("excalidraw")!;
 const hyperframes = editorSourceById("hyperframes")!;
+const superProductivity = editorSourceById("super-productivity")!;
 
 async function writeExe(dir: string, name: string, script: string) {
   await NodeFSP.writeFile(NodePath.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -58,6 +59,25 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   );
 });
 
+it("plans only Intel host tools and the portable wasm target for Intel editor builds", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "intel-editor-"),
+  );
+  vi.resetModules();
+  const HostProcess = await import("@t3tools/shared/HostProcess");
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
+  const tools = create(root.path, { PATH: "" });
+  const confirm = vi.fn(async () => false);
+  try {
+    await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ downloadBytes: 210_160_618 }));
+  } finally {
+    vi.resetModules();
+  }
+});
+
 it("rejects tampered tool downloads and leaves the managed folder clean", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-bad-"),
@@ -75,7 +95,7 @@ it("rejects tampered tool downloads and leaves the managed folder clean", async 
   }
 });
 
-it("asks non-arm64 platforms to install missing tools on PATH instead of auto-downloading", async () => {
+it("asks unsupported platforms to install missing tools on PATH instead of auto-downloading", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-plat-"),
   );
@@ -148,4 +168,47 @@ it("probes Node 22 and Bun 1.4.x for bun-vite editors and requires explicit cons
       tools: ["Bun 1.4.5"],
     }),
   );
+});
+
+it("probes Node 22 with npm for node-angular editors and requests Node 22 with npm when missing", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-angular-"),
+  );
+  vi.stubEnv("HOME", root.path);
+  try {
+    const bin = NodePath.join(root.path, "bin");
+    const npmBinDir = NodePath.join(root.path, "lib/node_modules/npm/bin");
+    await NodeFSP.mkdir(bin, { recursive: true });
+    await NodeFSP.mkdir(npmBinDir, { recursive: true });
+    await writeExe(bin, "git", `echo "git version 2.45.0"`);
+    await writeExe(bin, "node", `echo "v22.24.0"`);
+    await NodeFSP.writeFile(NodePath.join(npmBinDir, "npm-cli.js"), "// fake npm cli\n");
+
+    const tools = createEditorBuildTools(
+      NodePath.join(root.path, "managed"),
+      { PATH: bin },
+      { autoInstall: true },
+    );
+    const confirm = vi.fn(async () => false);
+    await tools.ensure(superProductivity, false, confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await tools.command(superProductivity, "node")).program).toBe(
+      NodePath.join(bin, "node"),
+    );
+    const npmCmd = await tools.command(superProductivity, "npm");
+    expect(npmCmd.program).toBe(NodePath.join(bin, "node"));
+    expect(npmCmd.prefixArgs).toEqual([NodePath.join(npmBinDir, "npm-cli.js")]);
+    await expect(tools.command(superProductivity, "yarn")).rejects.toThrow("not used");
+
+    await NodeFSP.rm(NodePath.join(npmBinDir, "npm-cli.js"));
+    await expect(tools.ensure(superProductivity, false, confirm)).rejects.toThrow("cancelled");
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appId: "super-productivity",
+        tools: ["Node.js 22.24.0 with npm"],
+      }),
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

@@ -442,11 +442,12 @@ const make = Effect.gen(function* () {
       Effect.map(Option.flatMap((bytes) => decodeStoredCatalog(decoder.decode(bytes)))),
       Effect.orElseSucceed(Option.none),
     );
-  let workspaces = Option.isSome(savedCatalog)
-    ? parseCatalogInput(
-        "apps" in savedCatalog.value ? savedCatalog.value : { apps: savedCatalog.value },
-      )
-    : DESKTOP_WORKSPACES;
+  let catalog: AppCatalogSetInput = Option.isSome(savedCatalog)
+    ? "apps" in savedCatalog.value
+      ? savedCatalog.value
+      : { apps: savedCatalog.value }
+    : { apps: [] };
+  let workspaces = parseCatalogInput(catalog);
   let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
   const pending = new Map<string, PendingApproval>();
   const descriptions = new Map<
@@ -1046,19 +1047,16 @@ const make = Effect.gen(function* () {
     list: () => entries.filter((entry) => !entry.app.endsWith(":dispatch")),
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
       if (parseDispatchCatalog(input.apps) === null && input.workspaces === undefined) return;
-      const next = parseCatalogInput(input);
-      // Only a workspace the desktop no longer lists is a disconnect. A refresh, a catalog that omits
-      // `workspaces`, or one fewer app in a connected workspace keeps the account signed in.
-      const removed =
-        input.workspaces === undefined
-          ? []
-          : workspaces
-              .filter(
-                (workspace) =>
-                  isConnectedWorkspaceId(workspace.workspaceId) &&
-                  !next.some((candidate) => candidate.workspaceId === workspace.workspaceId),
-              )
-              .map((workspace) => workspace.workspaceId + ":");
+      // An omitted list refreshes Labs only. An explicit empty list disconnects every workspace.
+      catalog = { apps: input.apps, workspaces: input.workspaces ?? catalog.workspaces };
+      const next = parseCatalogInput(catalog);
+      const removed = workspaces
+        .filter(
+          (workspace) =>
+            isConnectedWorkspaceId(workspace.workspaceId) &&
+            !next.some((candidate) => candidate.workspaceId === workspace.workspaceId),
+        )
+        .map((workspace) => workspace.workspaceId + ":");
       workspaces = next;
       const previous = entries;
       entries = toEntries(workspaces);
@@ -1068,7 +1066,9 @@ const make = Effect.gen(function* () {
         pending.delete(entry.app);
         yield* changeConnection(entry);
       }
-      yield* store.set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input))).pipe(Effect.ignore);
+      yield* store
+        .set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(catalog)))
+        .pipe(Effect.ignore);
     }),
     connectQuietly: Effect.fn("AgentNativeApps.connectQuietly")(function* (app) {
       const entry = entries.find((candidate) => candidate.app === app);

@@ -1,0 +1,853 @@
+diff --git a/src/app/app.routes.ts b/src/app/app.routes.ts
+index 56e59f9592cefb174150ee42955403f6b010c56c..49a9ea11d9200600322e9da7f45e7aa828a6588a 100644
+--- a/src/app/app.routes.ts
++++ b/src/app/app.routes.ts
+@@ -56,6 +56,15 @@ export const APP_ROUTES: Routes = [
+     },
+     canActivate: [FeatureEnabledGuard, FocusOverlayOpenGuard],
+   },
++  {
++    path: 'all-tasks',
++    loadComponent: () =>
++      import('./pages/all-tasks-page/all-tasks-page.component').then(
++        (m) => m.AllTasksPageComponent,
++      ),
++    data: { page: 'all-tasks' },
++    canActivate: [FocusOverlayOpenGuard],
++  },
+   {
+     path: 'scheduled-list',
+     loadComponent: () =>
+diff --git a/src/app/core-ui/magic-side-nav/magic-nav-config.service.ts b/src/app/core-ui/magic-side-nav/magic-nav-config.service.ts
+index 95b665e9bf18235dac67a9ea448b02eb6523064e..d75e85b9ab0187402a0db0417e9d6b73f9254469 100644
+--- a/src/app/core-ui/magic-side-nav/magic-nav-config.service.ts
++++ b/src/app/core-ui/magic-side-nav/magic-nav-config.service.ts
+@@ -421,7 +421,15 @@ export class MagicNavConfigService {
+   }
+ 
+   private _buildMainRoutesItems(): NavItem[] {
+-    const items: NavItem[] = [];
++    const items: NavItem[] = [
++      {
++        type: 'route',
++        id: 'all-tasks',
++        label: 'All Tasks',
++        icon: 'checklist',
++        route: '/all-tasks',
++      },
++    ];
+ 
+     if (this.isPlannerEnabled()) {
+       items.push({
+diff --git a/src/app/core-ui/main-header/page-title/page-title.component.ts b/src/app/core-ui/main-header/page-title/page-title.component.ts
+index 6be3b7efa5d8a9525b8fee761a530ee381782d08..c2ffdc89e4787c437450131e72cd0decfea4d90e 100644
+--- a/src/app/core-ui/main-header/page-title/page-title.component.ts
++++ b/src/app/core-ui/main-header/page-title/page-title.component.ts
+@@ -515,6 +515,7 @@ export class PageTitleComponent {
+   > = [
+     [/schedule$/, T.MH.SCHEDULE, NAV_SECTION_ICON.SCHEDULE],
+     [/planner$/, T.MH.PLANNER, NAV_SECTION_ICON.PLANNER],
++    [/all-tasks$/, 'All Tasks', 'checklist'],
+     // `/boards` or one view, `/boards/<id>` (titled with the view, see below).
+     [/^\/boards(\/[^/]+)?$/, T.MH.BOARDS, NAV_SECTION_ICON.BOARDS],
+     [/habits$/, T.MH.HABITS, NAV_SECTION_ICON.HABITS],
+diff --git a/src/app/pages/all-tasks-page/all-tasks-page.component.html b/src/app/pages/all-tasks-page/all-tasks-page.component.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0361b441236d2e3f8b40b33cec15ec7971a67e5
+--- /dev/null
++++ b/src/app/pages/all-tasks-page/all-tasks-page.component.html
+@@ -0,0 +1,242 @@
++<div
++  class="all-tasks-page"
++  data-testid="all-tasks-page"
++>
++  <header class="page-header">
++    <div class="header-title-row">
++      <div class="title-group">
++        <mat-icon class="title-icon">checklist</mat-icon>
++        <h1>All Tasks</h1>
++        <span
++          class="total-badge"
++          data-testid="all-tasks-total"
++          >{{ counts().all }}</span
++        >
++      </div>
++      <div class="header-controls">
++        <label class="search-box">
++          <mat-icon>search</mat-icon>
++          <input
++            type="search"
++            placeholder="Filter across all projects..."
++            [value]="searchQuery()"
++            (input)="onSearchInput($event)"
++            data-testid="all-tasks-search"
++          />
++        </label>
++        <button
++          type="button"
++          mat-stroked-button
++          class="done-toggle-btn"
++          [class.is-active]="showCompleted()"
++          (click)="toggleCompleted()"
++          data-testid="all-tasks-toggle-done"
++        >
++          <mat-icon>{{ showCompleted() ? 'visibility' : 'visibility_off' }}</mat-icon>
++          {{ showCompleted() ? 'Showing done' : 'Show done' }}
++        </button>
++      </div>
++    </div>
++
++    <div
++      class="filter-chips"
++      role="tablist"
++      aria-label="Filter tasks"
++    >
++      <button
++        type="button"
++        class="chip"
++        [class.is-active]="filter() === 'all'"
++        (click)="setFilter('all')"
++        data-testid="filter-all"
++      >
++        All <span>{{ counts().all }}</span>
++      </button>
++      <button
++        type="button"
++        class="chip is-warn"
++        [class.is-active]="filter() === 'overdue'"
++        (click)="setFilter('overdue')"
++        data-testid="filter-overdue"
++      >
++        Overdue <span>{{ counts().overdue }}</span>
++      </button>
++      <button
++        type="button"
++        class="chip"
++        [class.is-active]="filter() === 'deadlines'"
++        (click)="setFilter('deadlines')"
++        data-testid="filter-deadlines"
++      >
++        Deadlines <span>{{ counts().deadlines }}</span>
++      </button>
++      <button
++        type="button"
++        class="chip"
++        [class.is-active]="filter() === 'today'"
++        (click)="setFilter('today')"
++        data-testid="filter-today"
++      >
++        Today <span>{{ counts().today }}</span>
++      </button>
++      <button
++        type="button"
++        class="chip"
++        [class.is-active]="filter() === 'unscheduled'"
++        (click)="setFilter('unscheduled')"
++        data-testid="filter-unscheduled"
++      >
++        Unscheduled <span>{{ counts().unscheduled }}</span>
++      </button>
++      <button
++        type="button"
++        class="chip"
++        [class.is-active]="filter() === 'high'"
++        (click)="setFilter('high')"
++        data-testid="filter-high"
++      >
++        High Priority <span>{{ counts().high }}</span>
++      </button>
++    </div>
++
++    @if (availableProjects().length > 1) {
++      <div
++        class="project-pills"
++        aria-label="Filter by project"
++      >
++        <button
++          type="button"
++          class="project-pill"
++          [class.is-active]="projectFilter() === 'ALL'"
++          (click)="setProjectFilter('ALL')"
++        >
++          All projects
++        </button>
++        @for (proj of availableProjects(); track proj.id) {
++          <button
++            type="button"
++            class="project-pill"
++            [class.is-active]="projectFilter() === proj.id"
++            (click)="setProjectFilter(proj.id)"
++          >
++            <span
++              class="project-dot"
++              [style.background]="proj.color"
++            ></span>
++            {{ proj.title }}
++            <span class="pill-count">{{ proj.count }}</span>
++          </button>
++        }
++      </div>
++    }
++  </header>
++
++  <section class="task-rows">
++    @if (filteredRows().length === 0) {
++      <div class="empty-state">
++        <mat-icon>done_all</mat-icon>
++        <p>No tasks match this filter.</p>
++      </div>
++    } @else {
++      @for (row of filteredRows(); track row.task.id) {
++        <div
++          class="task-row"
++          [class.is-done]="row.task.isDone"
++          data-testid="all-tasks-row"
++        >
++          <button
++            type="button"
++            mat-icon-button
++            class="check-btn"
++            [attr.aria-label]="row.task.isDone ? 'Mark undone' : 'Mark done'"
++            (click)="toggleDone(row)"
++          >
++            <mat-icon>{{
++              row.task.isDone ? 'check_circle' : 'radio_button_unchecked'
++            }}</mat-icon>
++          </button>
++
++          <div
++            class="row-main"
++            (click)="openTask(row)"
++          >
++            <div class="row-title-line">
++              <span class="row-title">{{ row.task.title }}</span>
++              @if (row.subtaskCount > 0) {
++                <span class="meta-pill">{{ row.subtaskDoneCount }}/{{ row.subtaskCount }}</span>
++              }
++            </div>
++            <div class="row-meta-line">
++              <span class="project-tag">
++                <span
++                  class="project-dot"
++                  [style.background]="row.projectColor"
++                ></span>
++                {{ row.projectTitle }}
++              </span>
++
++              @if (row.isHighPriority) {
++                <span class="meta-pill is-high">High</span>
++              }
++
++              @if (row.deadlineDay) {
++                <span
++                  class="meta-pill"
++                  [class.is-danger]="row.isOverdueDeadline"
++                  [class.is-deadline]="!row.isOverdueDeadline"
++                >
++                  <mat-icon>flag</mat-icon>
++                  Deadline {{ row.deadlineDay }}
++                </span>
++              }
++
++              @if (row.plannedDay) {
++                <span
++                  class="meta-pill"
++                  [class.is-overdue]="row.isOverduePlanned"
++                  [class.is-today]="row.isToday"
++                >
++                  <mat-icon>event</mat-icon>
++                  {{ row.isToday ? 'Today' : row.plannedDay }}
++                </span>
++              } @else {
++                <span class="meta-pill is-muted">Unscheduled</span>
++              }
++
++              @if (row.task.repeatCfgId) {
++                <span class="meta-pill">
++                  <mat-icon>repeat</mat-icon>
++                  Recurring
++                </span>
++              }
++            </div>
++          </div>
++
++          <div class="row-actions">
++            @if (!row.isToday && !row.task.isDone) {
++              <button
++                type="button"
++                mat-stroked-button
++                class="plan-today-btn"
++                (click)="planForToday(row)"
++                data-testid="all-tasks-plan-today"
++              >
++                <mat-icon>wb_sunny</mat-icon>
++                Today
++              </button>
++            }
++            <button
++              type="button"
++              mat-icon-button
++              matTooltip="Open task in context"
++              aria-label="Open task in context"
++              (click)="openTask(row)"
++            >
++              <mat-icon>open_in_new</mat-icon>
++            </button>
++          </div>
++        </div>
++      }
++    }
++  </section>
++</div>
+diff --git a/src/app/pages/all-tasks-page/all-tasks-page.component.scss b/src/app/pages/all-tasks-page/all-tasks-page.component.scss
+new file mode 100644
+index 0000000000000000000000000000000000000000..23d62c4ea072e1f9a082d7a082de2954f1480b9a
+--- /dev/null
++++ b/src/app/pages/all-tasks-page/all-tasks-page.component.scss
+@@ -0,0 +1,284 @@
++:host {
++  display: block;
++  height: 100%;
++  overflow-y: auto;
++}
++
++.all-tasks-page {
++  max-width: 860px;
++  margin: 0 auto;
++  padding: 20px 20px 48px;
++}
++
++.page-header {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  margin-bottom: 18px;
++}
++
++.header-title-row {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.title-group {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++
++  h1 {
++    margin: 0;
++    font-size: 22px;
++    font-weight: 600;
++  }
++}
++
++.title-icon {
++  color: var(--c-primary, #2962ff);
++}
++
++.total-badge {
++  font-size: 12px;
++  font-weight: 600;
++  padding: 2px 9px;
++  border-radius: 999px;
++  background: rgba(128, 128, 128, 0.14);
++}
++
++.header-controls {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++}
++
++.search-box {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  padding: 0 10px;
++  height: 36px;
++  border-radius: 8px;
++  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
++  background: var(--card-bg, rgba(128, 128, 128, 0.04));
++
++  mat-icon {
++    font-size: 18px;
++    width: 18px;
++    height: 18px;
++    opacity: 0.65;
++  }
++
++  input {
++    border: 0;
++    outline: none;
++    background: transparent;
++    color: inherit;
++    font-size: 13px;
++    width: 210px;
++  }
++}
++
++.done-toggle-btn {
++  height: 36px;
++  font-size: 12px;
++
++  &.is-active {
++    border-color: var(--c-primary, #2962ff);
++    color: var(--c-primary, #2962ff);
++  }
++}
++
++.filter-chips,
++.project-pills {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 6px;
++}
++
++.chip,
++.project-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  padding: 5px 11px;
++  border-radius: 999px;
++  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
++  background: transparent;
++  color: inherit;
++  font-size: 12px;
++  font-weight: 500;
++  cursor: pointer;
++
++  span {
++    opacity: 0.72;
++  }
++
++  &:hover {
++    background: rgba(128, 128, 128, 0.08);
++  }
++
++  &.is-active {
++    background: rgba(41, 98, 255, 0.14);
++    border-color: var(--c-primary, #2962ff);
++    color: var(--c-primary, #2962ff);
++  }
++}
++
++.chip.is-warn.is-active {
++  background: rgba(220, 38, 38, 0.14);
++  border-color: #dc2626;
++  color: #dc2626;
++}
++
++.project-dot {
++  width: 8px;
++  height: 8px;
++  border-radius: 50%;
++  flex-shrink: 0;
++}
++
++.pill-count {
++  font-size: 11px;
++}
++
++.task-rows {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
++
++.task-row {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  padding: 8px 10px;
++  border-radius: 10px;
++  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.18));
++  background: var(--card-bg, rgba(128, 128, 128, 0.03));
++
++  &.is-done {
++    opacity: 0.6;
++
++    .row-title {
++      text-decoration: line-through;
++    }
++  }
++}
++
++.row-main {
++  flex: 1;
++  min-width: 0;
++  cursor: pointer;
++}
++
++.row-title-line {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++}
++
++.row-title {
++  font-size: 14px;
++  font-weight: 500;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.row-meta-line {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 6px;
++  margin-top: 4px;
++  font-size: 11px;
++}
++
++.project-tag {
++  display: inline-flex;
++  align-items: center;
++  gap: 5px;
++  padding: 1px 7px;
++  border-radius: 999px;
++  background: rgba(128, 128, 128, 0.1);
++}
++
++.meta-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 3px;
++  padding: 1px 7px;
++  border-radius: 999px;
++  background: rgba(128, 128, 128, 0.1);
++
++  mat-icon {
++    font-size: 13px;
++    width: 13px;
++    height: 13px;
++  }
++
++  &.is-today {
++    background: rgba(41, 98, 255, 0.14);
++    color: var(--c-primary, #2962ff);
++  }
++
++  &.is-overdue {
++    background: rgba(217, 119, 6, 0.16);
++    color: #b45309;
++  }
++
++  &.is-deadline {
++    background: rgba(124, 58, 237, 0.14);
++    color: #7c3aed;
++  }
++
++  &.is-danger {
++    background: rgba(220, 38, 38, 0.15);
++    color: #dc2626;
++    font-weight: 600;
++  }
++
++  &.is-high {
++    background: rgba(234, 88, 12, 0.15);
++    color: #c2410c;
++    font-weight: 600;
++  }
++
++  &.is-muted {
++    opacity: 0.68;
++  }
++}
++
++.row-actions {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  flex-shrink: 0;
++}
++
++.plan-today-btn {
++  height: 30px;
++  line-height: 28px;
++  font-size: 12px;
++}
++
++.empty-state {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  justify-content: center;
++  padding: 48px 16px;
++  opacity: 0.7;
++  gap: 8px;
++
++  mat-icon {
++    font-size: 32px;
++    width: 32px;
++    height: 32px;
++  }
++}
+diff --git a/src/app/pages/all-tasks-page/all-tasks-page.component.ts b/src/app/pages/all-tasks-page/all-tasks-page.component.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2629eb72ac4ab0988e309732213cc84d8984f3d
+--- /dev/null
++++ b/src/app/pages/all-tasks-page/all-tasks-page.component.ts
+@@ -0,0 +1,256 @@
++import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
++import { toSignal } from '@angular/core/rxjs-interop';
++import { Store } from '@ngrx/store';
++import { Router } from '@angular/router';
++import { MatButton, MatIconButton } from '@angular/material/button';
++import { MatIcon } from '@angular/material/icon';
++import { MatTooltip } from '@angular/material/tooltip';
++import { selectAllTasks } from '../../features/tasks/store/task.selectors';
++import { selectAllProjects } from '../../features/project/store/project.selectors';
++import { selectTodayStr } from '../../root-store/app-state/app-state.selectors';
++import { Task } from '../../features/tasks/task.model';
++import { Project } from '../../features/project/project.model';
++import { TaskService } from '../../features/tasks/task.service';
++import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
++import { DateService } from '../../core/date/date.service';
++import { getDbDateStr } from '../../util/get-db-date-str';
++import { TODAY_TAG } from '../../features/tag/tag.const';
++import { INBOX_PROJECT } from '../../features/project/project.const';
++
++type QuickFilter = 'all' | 'overdue' | 'deadlines' | 'today' | 'unscheduled' | 'high';
++
++interface TaskRowMeta {
++  task: Task;
++  projectTitle: string;
++  projectColor: string;
++  plannedDay: string | null;
++  deadlineDay: string | null;
++  isOverduePlanned: boolean;
++  isOverdueDeadline: boolean;
++  isToday: boolean;
++  isUnscheduled: boolean;
++  isHighPriority: boolean;
++  subtaskCount: number;
++  subtaskDoneCount: number;
++}
++
++const plannedDayOf = (task: Task): string | null => {
++  if (task.dueWithTime) return getDbDateStr(task.dueWithTime);
++  return task.dueDay || null;
++};
++
++const deadlineDayOf = (task: Task): string | null => {
++  if (task.deadlineWithTime) return getDbDateStr(task.deadlineWithTime);
++  return task.deadlineDay || null;
++};
++
++@Component({
++  selector: 'all-tasks-page',
++  templateUrl: './all-tasks-page.component.html',
++  styleUrls: ['./all-tasks-page.component.scss'],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [MatButton, MatIconButton, MatIcon, MatTooltip],
++})
++export class AllTasksPageComponent {
++  private readonly _store = inject(Store);
++  private readonly _taskService = inject(TaskService);
++  private readonly _dateService = inject(DateService);
++  private readonly _router = inject(Router);
++
++  private readonly _allTasks = toSignal(this._store.select(selectAllTasks), {
++    initialValue: [] as Task[],
++  });
++  private readonly _allProjects = toSignal(this._store.select(selectAllProjects), {
++    initialValue: [] as Project[],
++  });
++  private readonly _todayStr = toSignal(this._store.select(selectTodayStr), {
++    initialValue: '',
++  });
++
++  readonly filter = signal<QuickFilter>('all');
++  readonly projectFilter = signal<string>('ALL');
++  readonly searchQuery = signal<string>('');
++  readonly showCompleted = signal<boolean>(false);
++
++  readonly todayStr = computed(() => this._todayStr() || this._dateService.todayStr());
++
++  private readonly _projectMap = computed(() => {
++    const map = new Map<string, Project>();
++    for (const p of this._allProjects()) {
++      map.set(p.id, p);
++    }
++    return map;
++  });
++
++  private readonly _taskById = computed(() => {
++    const map = new Map<string, Task>();
++    for (const t of this._allTasks()) {
++      map.set(t.id, t);
++    }
++    return map;
++  });
++
++  readonly baseRows = computed<TaskRowMeta[]>(() => {
++    const today = this.todayStr();
++    const projects = this._projectMap();
++    const byId = this._taskById();
++    const includeDone = this.showCompleted();
++
++    return this._allTasks()
++      .filter((t) => !t.parentId && (includeDone || !t.isDone))
++      .map((task) => {
++        const project = task.projectId ? projects.get(task.projectId) : undefined;
++        const plannedDay = plannedDayOf(task);
++        const deadlineDay = deadlineDayOf(task);
++        const isOverduePlanned = !task.isDone && !!plannedDay && plannedDay < today;
++        const isOverdueDeadline = !task.isDone && !!deadlineDay && deadlineDay < today;
++        const isToday = plannedDay === today;
++        const isUnscheduled = !plannedDay;
++        const isHighPriority = task.priority === 3 || task.priority === 'high';
++        let subtaskDoneCount = 0;
++        for (const subId of task.subTaskIds || []) {
++          if (byId.get(subId)?.isDone) subtaskDoneCount++;
++        }
++        return {
++          task,
++          projectTitle:
++            project?.title ||
++            (task.projectId === INBOX_PROJECT.id ? 'Inbox' : 'No project'),
++          projectColor: project?.theme?.primary || '#64748b',
++          plannedDay,
++          deadlineDay,
++          isOverduePlanned,
++          isOverdueDeadline,
++          isToday,
++          isUnscheduled,
++          isHighPriority,
++          subtaskCount: task.subTaskIds?.length || 0,
++          subtaskDoneCount,
++        };
++      })
++      .sort((a, b) => {
++        if (a.task.isDone !== b.task.isDone) return a.task.isDone ? 1 : -1;
++        const aOverdue = a.isOverdueDeadline || a.isOverduePlanned ? 0 : 1;
++        const bOverdue = b.isOverdueDeadline || b.isOverduePlanned ? 0 : 1;
++        if (aOverdue !== bOverdue) return aOverdue - bOverdue;
++        if (a.isHighPriority !== b.isHighPriority) return a.isHighPriority ? -1 : 1;
++        return (b.task.created || 0) - (a.task.created || 0);
++      });
++  });
++
++  readonly counts = computed(() => {
++    const rows = this.baseRows();
++    return {
++      all: rows.length,
++      overdue: rows.filter((r) => r.isOverduePlanned || r.isOverdueDeadline).length,
++      deadlines: rows.filter((r) => !!r.deadlineDay).length,
++      today: rows.filter((r) => r.isToday).length,
++      unscheduled: rows.filter((r) => r.isUnscheduled).length,
++      high: rows.filter((r) => r.isHighPriority).length,
++    };
++  });
++
++  readonly availableProjects = computed(() => {
++    const countsByProject = new Map<string, { id: string; title: string; color: string; count: number }>();
++    for (const row of this.baseRows()) {
++      const id = row.task.projectId || INBOX_PROJECT.id;
++      const existing = countsByProject.get(id);
++      if (existing) {
++        existing.count++;
++      } else {
++        countsByProject.set(id, {
++          id,
++          title: row.projectTitle,
++          color: row.projectColor,
++          count: 1,
++        });
++      }
++    }
++    return [...countsByProject.values()].sort((a, b) => b.count - a.count);
++  });
++
++  readonly filteredRows = computed(() => {
++    const activeFilter = this.filter();
++    const activeProject = this.projectFilter();
++    const q = this.searchQuery().trim().toLowerCase();
++
++    return this.baseRows().filter((row) => {
++      if (activeFilter === 'overdue' && !(row.isOverduePlanned || row.isOverdueDeadline)) {
++        return false;
++      }
++      if (activeFilter === 'deadlines' && !row.deadlineDay) {
++        return false;
++      }
++      if (activeFilter === 'today' && !row.isToday) {
++        return false;
++      }
++      if (activeFilter === 'unscheduled' && !row.isUnscheduled) {
++        return false;
++      }
++      if (activeFilter === 'high' && !row.isHighPriority) {
++        return false;
++      }
++      if (
++        activeProject !== 'ALL' &&
++        (row.task.projectId || INBOX_PROJECT.id) !== activeProject
++      ) {
++        return false;
++      }
++      if (q) {
++        const hay = `${row.task.title} ${row.projectTitle} ${row.task.notes || ''}`.toLowerCase();
++        if (!hay.includes(q)) return false;
++      }
++      return true;
++    });
++  });
++
++  setFilter(next: QuickFilter): void {
++    this.filter.set(next);
++  }
++
++  setProjectFilter(projectId: string): void {
++    this.projectFilter.set(projectId);
++  }
++
++  onSearchInput(event: Event): void {
++    const target = event.target as HTMLInputElement | null;
++    this.searchQuery.set(target?.value ?? '');
++  }
++
++  toggleCompleted(): void {
++    this.showCompleted.update((v) => !v);
++  }
++
++  toggleDone(row: TaskRowMeta): void {
++    if (row.task.isDone) {
++      this._taskService.setUnDone(row.task.id);
++    } else {
++      this._taskService.setDone(row.task.id);
++    }
++  }
++
++  planForToday(row: TaskRowMeta): void {
++    this._store.dispatch(
++      TaskSharedActions.planTasksForToday({
++        taskIds: [row.task.id],
++        today: this._dateService.todayStr(),
++        startOfNextDayDiffMs: this._dateService.getStartOfNextDayDiffMs(),
++      }),
++    );
++  }
++
++  openTask(row: TaskRowMeta): void {
++    const projectId = row.task.projectId;
++    if (row.isToday) {
++      void this._router.navigate([`/tag/${TODAY_TAG.id}/tasks`]).then(() => {
++        this._taskService.setSelectedId(row.task.id);
++      });
++      return;
++    }
++    if (projectId) {
++      void this._router.navigate([`/project/${projectId}/tasks`]).then(() => {
++        this._taskService.setSelectedId(row.task.id);
++      });
++    }
++  }
++}

@@ -12,7 +12,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Productivity"));
     },
-    url: "https://app.super-productivity.com/",
+    url: "",
     source: "https://github.com/super-productivity/super-productivity",
   },
   {

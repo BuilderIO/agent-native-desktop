@@ -140,6 +140,39 @@ describe("status and gating", () => {
   });
 });
 
+describe("a build older than the shipped patches", () => {
+  async function installedWith(root: string, digest: string) {
+    const macos = NodePath.join(root, "app", "Agent Native Git.app", "Contents", "MacOS");
+    await NodeFSP.mkdir(macos, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(macos, "Agent Native Git"), "");
+    await NodeFSP.writeFile(
+      NodePath.join(root, "state.json"),
+      JSON.stringify({
+        revision: githubDesktopSource.revision,
+        patchDigest: digest,
+        version: "4.0.0",
+      }),
+    );
+  }
+
+  it("is reported as outdated and is not launched, so the old menu never meets the new protocol", async () => {
+    const root = await tempDir();
+    await installedWith(root, "0123456789abcdef");
+    const spawned: string[] = [];
+    const app = createGitDesktopApp(root, runner({ spawn: (file) => (spawned.push(file), {}) }));
+    expect(await app.status()).toMatchObject({ installed: true, outdated: true });
+    await expect(app.launch()).rejects.toThrow(/built before this update/);
+    expect(spawned).toEqual([]);
+  });
+
+  it("is current when it was built from exactly the shipped patches", async () => {
+    const root = await tempDir();
+    const digest = patchDigest(await readVerifiedPatches(patchesDir));
+    await installedWith(root, digest);
+    expect((await createGitDesktopApp(root, runner()).status()).outdated).toBe(false);
+  });
+});
+
 describe("actions", () => {
   it("map to the bridge routes and reject bad input before any request", async () => {
     const root = await tempDir();
@@ -182,6 +215,50 @@ describe("actions", () => {
     await expect(app.action("post_review_comment", {})).rejects.toThrow(/Unknown/);
     expect(isGitDesktopAction("post_review_comment")).toBe(false);
     expect(calls).toHaveLength(before);
+  });
+
+  it("lets only the launcher publish the roster and report where a question stands", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const calls: { path: string; body: unknown }[] = [];
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async (input, init) => {
+          calls.push({
+            path: new URL(String(input)).pathname,
+            body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+          });
+          return Response.json({ ok: true });
+        },
+      }),
+    );
+    await app.action("set_agents", {
+      agents: [{ handle: "claude", name: "Claude" }, ...Array.from({ length: 30 }, () => ({}))],
+    });
+    await app.action("report_request", { id: "req-1", status: "failed", reason: "Gone." });
+    await app.action("add_findings", {
+      findings: [{ filePath: "a.ts", line: 2 }],
+      repoPath: "/repo",
+      requestId: "req-1",
+    });
+    expect(calls[0]).toMatchObject({ path: "/v1/agents" });
+    expect((calls[0]!.body as { agents: unknown[] }).agents).toHaveLength(16);
+    expect(calls[1]).toEqual({
+      path: "/v1/requests/status",
+      body: { id: "req-1", status: "failed", reason: "Gone." },
+    });
+    expect(calls[2]!.body).toMatchObject({ requestId: "req-1" });
+
+    const before = calls.length;
+    await expect(
+      app.action("report_request", { id: "req-1", status: "cancelled" }),
+    ).rejects.toThrow();
+    await expect(app.action("report_request", { status: "answered" })).rejects.toThrow();
+    expect(calls).toHaveLength(before);
+    // Agents reaching the app over MCP cannot speak for the launcher.
+    expect(isGitDesktopAction("set_agents")).toBe(false);
+    expect(isGitDesktopAction("report_request")).toBe(false);
   });
 
   it("asks for the app to be open when no bridge is running", async () => {
@@ -266,5 +343,112 @@ describe("install", () => {
     );
     await expect(app.install()).rejects.toThrow(/not the pinned revision/);
     expect((await NodeFSP.readdir(root)).filter((entry) => entry.startsWith("build-"))).toEqual([]);
+  });
+});
+
+describe("launching an edition", () => {
+  const productName = githubDesktopSource.productName;
+
+  async function installed(root: string) {
+    const macos = NodePath.join(root, "app", `${productName}.app`, "Contents", "MacOS");
+    await NodeFSP.mkdir(macos, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(macos, productName), "");
+    await NodeFSP.writeFile(
+      NodePath.join(root, "state.json"),
+      JSON.stringify({
+        revision: githubDesktopSource.revision,
+        patchDigest: "0123456789abcdef",
+        version: "4.0.0",
+      }),
+    );
+    return NodePath.join(macos, productName);
+  }
+
+  async function edition(root: string, name: string) {
+    const appPath = NodePath.join(root, "editions", name, `${productName}.app`);
+    await NodeFSP.mkdir(NodePath.join(appPath, "Contents", "MacOS"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(appPath, "Contents", "MacOS", productName), "");
+    return { appPath, executable: NodePath.join(appPath, "Contents", "MacOS", productName) };
+  }
+
+  const spawnLog = () => {
+    const calls: { file: string; args: readonly string[]; bridge: string | undefined }[] = [];
+    return {
+      calls,
+      spawn: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => {
+        calls.push({ file, args, bridge: env.AGENT_NATIVE_BRIDGE_DIR });
+        return { pid: process.pid };
+      },
+    };
+  };
+
+  it("opens the kept edition with your settings instead of the Store build", async () => {
+    const root = await tempDir();
+    await installed(root);
+    const kept = await edition(root, "kept");
+    const log = spawnLog();
+    const app = createGitDesktopApp(
+      root,
+      runner({ spawn: log.spawn, edition: async () => ({ appPath: kept.appPath }) }),
+    );
+    expect(await app.status()).toMatchObject({ edition: true });
+    await app.launch();
+    expect(log.calls[0]).toMatchObject({
+      file: kept.executable,
+      args: [`--user-data-dir=${NodePath.join(root, "profile")}`],
+      bridge: NodePath.join(root, "bridge"),
+    });
+  });
+
+  it("opens a preview with its own empty profile and bridge, never the running window's", async () => {
+    const root = await tempDir();
+    const store = await installed(root);
+    const trial = await edition(root, "trial");
+    const log = spawnLog();
+    const app = createGitDesktopApp(
+      root,
+      runner({ spawn: log.spawn, previewEdition: async () => ({ appPath: trial.appPath }) }),
+    );
+    // The Store build is running against the main profile.
+    await writeDescriptor(root);
+    await app.launch({ preview: true });
+    expect(log.calls[0]).toMatchObject({
+      file: trial.executable,
+      args: [`--user-data-dir=${NodePath.join(root, "preview-profile")}`],
+      bridge: NodePath.join(root, "preview-bridge"),
+    });
+    expect(log.calls[0]!.file).not.toBe(store);
+  });
+
+  it("asks for a preview to be built first", async () => {
+    const root = await tempDir();
+    await installed(root);
+    const app = createGitDesktopApp(root, runner());
+    await expect(app.launch({ preview: true })).rejects.toThrow(/Build a preview first/);
+  });
+
+  it("says so instead of handing off to a running older build", async () => {
+    const root = await tempDir();
+    const store = await installed(root);
+    const kept = await edition(root, "kept");
+    const log = spawnLog();
+    const running = async (command: string) =>
+      createGitDesktopApp(
+        root,
+        runner({
+          spawn: log.spawn,
+          run: async () => ({ stdout: `${command}\n` }),
+          edition: async () => ({ appPath: kept.appPath }),
+        }),
+      );
+    await writeDescriptor(root);
+    await expect((await running(store)).launch()).rejects.toThrow(/Quit Agent Native Git first/);
+    expect(log.calls).toHaveLength(0);
+    // The same build already running is fine: the second launch just hands over the folder.
+    // The bridge's process is a helper inside the same bundle, not the main executable.
+    await (
+      await running(`${kept.appPath}/Contents/Frameworks/Helper.app/Contents/MacOS/Helper`)
+    ).launch();
+    expect(log.calls).toHaveLength(1);
   });
 });

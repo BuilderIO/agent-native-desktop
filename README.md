@@ -23,7 +23,7 @@ You can install a compatible reviewed mod without an AI account. The first build
 - **Ask for a change.** [Connect an agent](./docs/user/install.md#providers), open FigCraft, and choose **Mods → Make your own mod**. Try “Add a button that centers the selected shape on the canvas.” Review the diff, choose **Build preview**, and test the button. Choose **Keep** to use it next time.
 - **Work with an agent.** Open a project, ask your agent to fix a bug, and [review the changes](./docs/user/source-control.md). In a [connected workspace](./docs/user/workspace-apps.md), open Calendar and ask “When do I have an hour free tomorrow?”
 
-Source editing is in preview on Apple silicon Macs. Support varies by app.
+Source editing is in preview on Intel and Apple silicon Macs for supported editors, including FigCraft and PhotoCraft. The T3 Store app and its mods require Apple silicon.
 
 ![PhotoCraft’s Layers and Properties panels beside a poster as its background changes from blue to teal](https://raw.githubusercontent.com/BuilderIO/agent-native/3669e5286d67a94cefa5d28a41761948f432ff6c/.github/readme/photocraft.gif)
 

@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..f9027c3
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,296 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -69,8 +69,11 @@ index 0000000..f9027c3
 +  function prepare(item) {
 +    if (item.type !== "text") return item;
 +    const lines = item.text.split("\n");
-+    const columns = Math.max(...lines.map(line => Array.from(line).length));
-+    const fontSize = Math.max(1, Math.min(512, item.height * 0.75 / lines.length, item.width / columns / 0.65));
++    // The Japanese fallback can advance a full em per glyph. Overflow wraps out of the type box.
++    const wide = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\u3000-\u303f\uff01-\uff60]/u;
++    const ems = Math.max(...lines.map(line =>
++      Array.from(line).reduce((width, ch) => width + (wide.test(ch) ? 1 : 0.65), 0)));
++    const fontSize = Math.max(1, Math.min(512, item.height * 0.75 / lines.length, item.width / ems));
 +    return { ...item, fontSize };
 +  }
 +
