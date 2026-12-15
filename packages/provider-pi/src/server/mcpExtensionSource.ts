@@ -477,9 +477,17 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
       return;
     }
+    // A page read and an edit share the same bridge name. Keep the full call in the
+    // confirmation and let Pi ask for the edit independently.
+    const docsRead =
+      (event.toolName === "mcp__t3-code__agent_native_app_call" ||
+        event.toolName === "mcp__t3_code__agent_native_app_call") &&
+      isBridgeTool(event.toolName) &&
+      event.input?.app === "content" &&
+      (event.input.tool === "get-content-page" || event.input.tool === "view-screen");
     const approved = await ctx.ui.confirm(
       \`Allow \${event.toolName}?\`,
-      toolInputSummary(event.input),
+      (docsRead ? "Read only. This step won't edit Docs.\\n\\n" : "") + toolInputSummary(event.input),
       { signal: ctx.signal },
     );
     if (!approved) {
