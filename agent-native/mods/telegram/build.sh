@@ -6,7 +6,12 @@ set -euo pipefail
 set +x
 rev=37a8b9bbb9e62ca712076eb5a40799ebfd5405e9
 here=$(cd "$(dirname "$0")" && pwd)
-out=${1:?usage: build.sh <output directory>}
+out=${1:?usage: build.sh <output directory> [absolute path of a zip to write]}
+zip=${2:-}
+if [[ -n "$zip" && "$zip" != /* ]]; then
+  echo "The zip path must be absolute." >&2
+  exit 2
+fi
 if [[ ! "${TELEGRAM_API_ID:-}" =~ ^[1-9][0-9]*$ ]] || [[ -z "${TELEGRAM_API_HASH:-}" ]]; then
   echo "Skyline needs its own authorized Telegram API identity in TELEGRAM_API_ID and TELEGRAM_API_HASH." >&2
   exit 3
@@ -40,3 +45,9 @@ cp LICENSE "$out/LICENSE"
 cp "$here/SOURCE.md" "$out/SOURCE.md"
 mkdir -p "$out/source-patches"
 cp "$here/"*.patch "$out/source-patches/"
+# The release asset the Store pins by version and SHA-256: skyline-web-<version>.zip.
+if [[ -n "$zip" ]]; then
+  rm -f "$zip"
+  (cd "$out" && zip -qr -X "$zip" .)
+  shasum -a 256 "$zip"
+fi

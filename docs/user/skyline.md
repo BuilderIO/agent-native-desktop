@@ -2,7 +2,7 @@
 
 Skyline is an unofficial Telegram client in the Store. It is a modified copy of Telegram Web A and is not made, endorsed or supported by Telegram. It uses its own name and icon, and it leaves Telegram's sponsored messages in place.
 
-Skyline appears in the Store as a listing without Get or Open until a release is published with its own Telegram API identity. Until then it cannot be installed or opened.
+Skyline appears in the Store as a listing without Get or Open until a release is published with its own Telegram API identity. Until then it cannot be installed, opened or edited. Skyline never uses Telegram's own apps' identity.
 
 ## Ask Claude privately
 
@@ -15,6 +15,12 @@ When Claude is connected in Settings, a Claude button appears beside the message
 
 Desktop only. Mobile and remote windows do not offer Skyline.
 
+## Edit Skyline's source
+
+After the release, Mods can edit Skyline's source in `src/` and rebuild it on your computer. Rolling back returns to the original download. A rebuild needs Node.js 24.15 or newer and Skyline's own Telegram API identity in `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. Without both, Mods says it cannot edit Skyline yet and changes nothing.
+
+Skyline refuses any change to code that mentions sponsored messages, because Telegram requires them to stay visible. It also refuses a build that contains a Telegram logo.
+
 ## Source
 
-Skyline is licensed GPL-3.0. The pinned upstream revision, the patches and the build script are in `agent-native/mods/telegram` of this repository, and every download carries a copy.
+Skyline is licensed GPL-3.0. The pinned upstream revision, the patches and the build script are in `agent-native/mods/telegram` of this repository, and every download, including your rebuilds, carries a copy.

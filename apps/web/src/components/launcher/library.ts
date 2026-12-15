@@ -7,6 +7,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
@@ -80,6 +81,7 @@ const skylineApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/Ajaxy/telegram-tt",
+  ...(skylineRelease ? { web: skylineRelease } : {}),
 };
 const plannotator: ArtcraftApp = {
   id: "plannotator",

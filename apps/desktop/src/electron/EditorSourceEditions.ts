@@ -11,6 +11,12 @@ import {
   editorSourceSpecs,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
+import {
+  readSkylineIdentity,
+  skylineIdentityEnv,
+  skylineProtectedPaths,
+  skylineProtectedText,
+} from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -133,6 +139,8 @@ export interface EditorPackageStatusInfo {
 
 export interface EditorSourceEditionsOptions {
   readonly basePatchesDir?: (id: string) => string | undefined;
+  // Skyline's own Telegram API identity. Read at build time only and never passed as an argument.
+  readonly identity?: () => ReturnType<typeof readSkylineIdentity>;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
@@ -177,6 +185,11 @@ function isEditableEditorPath(
     return false;
   }
   const base = parts.at(-1)!;
+  // Telegram's API terms keep sponsored messages visible, so no edit may touch those surfaces.
+  if (spec.kind === "npm-vite" && skylineProtectedPaths.test(filePath)) return false;
+  if (spec.kind === "npm-vite" && scope === "base" && spec.baseOnlyPaths.includes(filePath)) {
+    return true;
+  }
   if (spec.kind !== "rust-trunk") {
     if (
       parts.includes("build") ||
@@ -230,6 +243,9 @@ export function validEditorPatch(
         const prefix = line === "" ? " " : line?.[0];
         if (prefix !== " " && prefix !== "+" && prefix !== "-") return false;
         if (prefix !== " ") changed = true;
+        if (prefix !== " " && spec.kind === "npm-vite" && skylineProtectedText.test(line ?? "")) {
+          return false;
+        }
         if (prefix !== "+") before--;
         if (prefix !== "-") after--;
         if (before < 0 || after < 0) return false;
@@ -251,6 +267,56 @@ async function exists(path: string) {
 async function checkDirectory(path: string) {
   if (!(await exists(path))?.isDirectory()) {
     throw new Error(`Expected a managed directory at ${path}.`);
+  }
+}
+
+const telegramMark = "M23.775 58.77";
+const markedFiles = /\.(?:js|mjs|css|html|svg|json)$/;
+
+async function hasTelegramMark(dir: string): Promise<boolean> {
+  for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
+    const file = NodePath.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (await hasTelegramMark(file)) return true;
+    } else if (entry.isFile() && markedFiles.test(entry.name)) {
+      if ((await NodeFSP.readFile(file, "utf8")).includes(telegramMark)) return true;
+    }
+  }
+  return false;
+}
+
+// Skyline carries its own icon and name. These files replace upstream's before every build and
+// are not part of the editable source.
+async function overlaySkylineBrand(source: string, mods: string) {
+  const brand = NodePath.join(mods, "brand");
+  if (!(await exists(NodePath.join(brand, "public")))?.isDirectory()) {
+    throw new Error("Skyline's brand files are missing from this app.");
+  }
+  for (const dir of ["public", "src"]) {
+    await NodeFSP.cp(NodePath.join(brand, dir), NodePath.join(source, dir), {
+      recursive: true,
+      force: true,
+    });
+  }
+  const pub = NodePath.join(source, "public");
+  for (const name of ["get", "share", "unsupported.png"]) {
+    await NodeFSP.rm(NodePath.join(pub, name), { recursive: true, force: true });
+  }
+  for (const name of await NodeFSP.readdir(pub)) {
+    if (name.includes("-dev")) await NodeFSP.rm(NodePath.join(pub, name), { recursive: true });
+  }
+}
+
+// A download of the GPL-3.0 client carries the license, the source notice and the base patches.
+async function finishSkylineDist(distDir: string, mods: string) {
+  if (await hasTelegramMark(distDir)) throw new Error("A Telegram logo is still in the build.");
+  for (const name of ["LICENSE", "SOURCE.md"]) {
+    await NodeFSP.copyFile(NodePath.join(mods, name), NodePath.join(distDir, name));
+  }
+  const patches = NodePath.join(distDir, "source-patches");
+  await NodeFSP.mkdir(patches);
+  for (const name of (await NodeFSP.readdir(mods)).filter((item) => item.endsWith(".patch"))) {
+    await NodeFSP.copyFile(NodePath.join(mods, name), NodePath.join(patches, name));
   }
 }
 
@@ -276,9 +342,14 @@ async function fingerprint(path: string) {
   return hash.digest("hex");
 }
 
+export function editorModsName(id: string) {
+  const spec = editorSourceById(id);
+  return spec?.kind === "npm-vite" ? spec.modsDir : id;
+}
+
 function defaultBasePatchesDir(id: string): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (resources) return NodePath.join(resources, "editor-mods", id);
+  if (resources) return NodePath.join(resources, "editor-mods", editorModsName(id));
   return undefined;
 }
 
@@ -343,7 +414,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
   });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
-      spec.kind === "node-rollup"
+      spec.kind === "node-rollup" || spec.kind === "npm-vite"
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
@@ -356,6 +427,12 @@ function workspaceGuide(spec: EditorSourceSpec) {
       spec.kind === "node-rollup"
         ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
         : "You are editing real upstream TypeScript/React + Vite source for this app.",
+      ...(spec.kind === "npm-vite"
+        ? [
+            "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
+            "- Skyline is an unofficial client. Never add the Telegram logo or any other Telegram mark.",
+          ]
+        : []),
       `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
@@ -427,6 +504,8 @@ export function createEditorSourceEditions(
   };
 
   const tools = createEditorBuildTools(root, baseEnv);
+  const identity = options.identity ?? (() => readSkylineIdentity(process.env));
+  const identityMessage = `Skyline needs its own Telegram API identity. Set ${skylineIdentityEnv.id} and ${skylineIdentityEnv.hash} for this app, then try again.`;
 
   function requireSpec(id: string): EditorSourceSpec {
     const spec = resolveSpec(id);
@@ -817,7 +896,10 @@ export function createEditorSourceEditions(
       async function snapshot() {
         await checkWorkspace();
         await indexed(["read-tree", ref.revision]);
-        const addPaths = [...spec.editableRoots];
+        const addPaths = [
+          ...spec.editableRoots,
+          ...(spec.kind === "npm-vite" ? spec.baseOnlyPaths : []),
+        ];
         await indexed(["add", "--all", "--", ...addPaths]);
         return tree();
       }
@@ -1003,6 +1085,8 @@ export function createEditorSourceEditions(
       }
 
       async function build(before: string, latest?: string) {
+        const apiIdentity = spec.kind === "npm-vite" ? identity() : undefined;
+        if (spec.kind === "npm-vite" && !apiIdentity) throw new Error(identityMessage);
         const base = await baseTree();
         const text = await patch(base, before);
         const fontsDir = await ensureFonts();
@@ -1014,36 +1098,45 @@ export function createEditorSourceEditions(
         };
         const outDir = paths.dist(candidate);
         const buildEnv: NodeJS.ProcessEnv =
-          spec.kind === "node-vite"
+          spec.kind === "npm-vite" && apiIdentity
             ? {
                 NODE_ENV: "production",
-                VITE_APP_DISABLE_SENTRY: "true",
+                APP_ENV: "production",
+                APP_NAME: spec.name,
+                APP_TITLE: spec.name,
+                [skylineIdentityEnv.id]: apiIdentity.id,
+                [skylineIdentityEnv.hash]: apiIdentity.hash,
               }
-            : spec.kind === "bun-vite"
+            : spec.kind === "node-vite"
               ? {
                   NODE_ENV: "production",
-                  HYPERFRAMES_SKIP_SKILLS: "1",
-                  HYPERFRAMES_NO_TELEMETRY: "1",
-                  DO_NOT_TRACK: "1",
+                  VITE_APP_DISABLE_SENTRY: "true",
                 }
-              : {
-                  CRAFT_FONTS_DIR: fontsDir,
-                  CARGO_TARGET_DIR: paths.targetDir,
-                  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                    "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                  // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                  CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                  CARGO_PROFILE_DEV_DEBUG: "0",
-                  CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                  CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                  CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                  CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                  CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                  CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                  CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                  CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                  CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-                };
+              : spec.kind === "bun-vite"
+                ? {
+                    NODE_ENV: "production",
+                    HYPERFRAMES_SKIP_SKILLS: "1",
+                    HYPERFRAMES_NO_TELEMETRY: "1",
+                    DO_NOT_TRACK: "1",
+                  }
+                : {
+                    CRAFT_FONTS_DIR: fontsDir,
+                    CARGO_TARGET_DIR: paths.targetDir,
+                    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                      "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                    // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                    CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                    CARGO_PROFILE_DEV_DEBUG: "0",
+                    CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                    CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                    CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                    CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                    CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                    CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                    CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                    CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                    CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                  };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -1076,6 +1169,33 @@ export function createEditorSourceEditions(
             await checkDirectory(NodePath.join(scratch, ".tmp/build"));
             await checkDirectory(output);
             await NodeFSP.rename(output, outDir);
+            await NodeFSP.rm(scratch, { recursive: true, force: true });
+          } else if (spec.kind === "npm-vite") {
+            const mods = basePatchesDir(id);
+            if (!mods) throw new Error("Skyline's bundled source files are missing from this app.");
+            const scratch = NodePath.join(stage, "source");
+            await NodeFSP.mkdir(scratch, { mode: 0o700 });
+            await indexed(["read-tree", before]);
+            await indexed(["checkout-index", "--all", "--prefix=" + scratch + NodePath.sep]);
+            await overlaySkylineBrand(scratch, mods);
+            await run(spec, scratch, "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
+              timeout: 600_000,
+            });
+            await run(
+              spec,
+              scratch,
+              "node",
+              [
+                "node_modules/vite/bin/vite.js",
+                "build",
+                "--sourcemap",
+                "false",
+                "--outDir",
+                outDir,
+                "--emptyOutDir",
+              ],
+              { env: buildEnv, timeout: 600_000 },
+            );
             await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
             await ensureNodeDeps(before, stage);
@@ -1152,6 +1272,8 @@ export function createEditorSourceEditions(
             await finalizeExcalidrawDist(workspace, outDir);
           } else if (spec.kind === "node-rollup") {
             await finalizeSquooshDist(outDir);
+          } else if (spec.kind === "npm-vite") {
+            await finishSkylineDist(outDir, basePatchesDir(id)!);
           }
           const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
           if (spec.kind === "rust-trunk") {
@@ -1215,7 +1337,7 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
-      if (spec.kind === "node-rollup") return true;
+      if (spec.kind === "node-rollup" || spec.kind === "npm-vite") return true;
       if (spec.kind === "node-vite") {
         const state = await read();
         const activeWorkspace = state
@@ -2020,6 +2142,8 @@ export function createEditorSourceEditions(
 
   return {
     supported: (id: string) => !!resolveSpec(id),
+    blocked: (id: string) =>
+      resolveSpec(id)?.kind === "npm-vite" && !identity() ? "identity" : undefined,
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
       serial(id, () => appManager(id).ensureTools(confirm)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),

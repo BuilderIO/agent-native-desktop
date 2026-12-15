@@ -83,6 +83,8 @@ export type TeamReply =
     };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
+  /** Skyline can only be edited and rebuilt with its own Telegram API identity. */
+  blocked?: "identity";
   prepared: boolean;
   hasReviewedPatch?: boolean;
   saved: boolean;

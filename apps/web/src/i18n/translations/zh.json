@@ -6672,6 +6672,7 @@
   "1e6a5eb44d7db175": "Building {name} preview…",
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
+  "2138d42c70231b1f": "Skyline 暂时无法编辑。它需要先有自己的 Telegram API 身份。",
   "2e88bf242e9ff4cc": "无法完成此步骤。请重试或检查更改。",
   "6162bc3ca3232f4d": "{name} 更新已停止",
   "8672a87f4c7521bf": "{name} preview build failed",

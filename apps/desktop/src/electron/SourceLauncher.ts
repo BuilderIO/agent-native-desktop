@@ -23,6 +23,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import {
   createEditorSourceEditions,
+  editorModsName,
   type EditorSetupPlan,
   type EditorSourceEditionsOptions,
 } from "./EditorSourceEditions.ts";
@@ -388,7 +389,7 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
-    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
+    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
@@ -944,7 +945,7 @@ export function createSourceLauncher(
               name: row.name,
               instructions:
                 spec && row.id === spec.id + ":" + spec.reviewedPatchSha256
-                  ? editorPatchIntents[spec.id]
+                  ? editorPatchIntents[spec.id as keyof typeof editorPatchIntents]
                   : row.description || row.name,
               patch: row.patch,
             };
@@ -1228,7 +1229,17 @@ export function createSourceLauncher(
     if (action.startsWith("editor")) {
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
+      let identityBlocked = false;
+      const setupReply = (setupIssue: "cancelled" | "failed") => ({
+        setupIssue,
+        blocked: identityBlocked ? ("identity" as const) : undefined,
+        workspace: undefined,
+      });
       async function setupEditor(): Promise<"cancelled" | "failed" | undefined> {
+        if (editorEditions.blocked(id!)) {
+          identityBlocked = true;
+          return "failed";
+        }
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
@@ -1243,7 +1254,7 @@ export function createSourceLauncher(
       }
       async function prepareEditorSource() {
         const setupIssue = await setupEditor();
-        if (setupIssue) return { setupIssue };
+        if (setupIssue) return setupReply(setupIssue);
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
@@ -1280,7 +1291,7 @@ export function createSourceLauncher(
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
           const setupIssue = await setupEditor();
-          if (setupIssue) return { setupIssue };
+          if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
           return withEditionUrl({
             ...(await editorEditions.status(id)),
@@ -1334,7 +1345,7 @@ export function createSourceLauncher(
         }
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
-          if (setupIssue) return { setupIssue };
+          if (setupIssue) return setupReply(setupIssue);
           await editorEditions.upgrade(id, false);
           return withEditionUrl(await editorEditions.status(id));
         }

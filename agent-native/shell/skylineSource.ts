@@ -25,3 +25,29 @@ export const skylineSource = {
 // ads they serve to stay visible, so no patch may touch them.
 export const skylineProtectedPaths =
   /(^|\/)(Sponsored|BotAdPane|ReportAd|AboutAds|NewsFeedAd)|sponsored/i;
+
+// Telegram requires each client to carry its own API identity. A build reads it only from these
+// environment variables, so it never appears in arguments, files, logs or receipts.
+export const skylineIdentityEnv = { id: "TELEGRAM_API_ID", hash: "TELEGRAM_API_HASH" } as const;
+
+export function readSkylineIdentity(env: Readonly<Record<string, string | undefined>>) {
+  const id = env[skylineIdentityEnv.id];
+  const hash = env[skylineIdentityEnv.hash];
+  return id && hash && /^[1-9][0-9]{0,9}$/.test(id) && /^[0-9a-f]{32}$/.test(hash)
+    ? { id, hash }
+    : undefined;
+}
+
+// The pinned download of the built client, from the release the publisher makes with its own API
+// identity. It stays undefined until that release exists. While it is, Skyline is only a listing:
+// there is nothing to install, open, edit or roll back to. It never joins `artcraftCatalog`, whose
+// entries must be built from a repository named like the app. Skyline's upstream is not.
+export interface SkylineRelease {
+  readonly version: string;
+  readonly url: string;
+  readonly sha256: string;
+}
+export const skylineRelease: SkylineRelease | undefined = undefined;
+
+// Any changed line that mentions these is refused, so a mod cannot hide or restyle the ads.
+export const skylineProtectedText = /sponsored|BotAdPane|ReportAd|AboutAds|NewsFeedAd/i;
