@@ -47,13 +47,10 @@ export function GitDesktopDetailMods() {
     setBusy(label);
     setError("");
     setNotice("");
-    try {
-      await work();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again."));
-    } finally {
-      setBusy(null);
-    }
+    await work().catch((cause: unknown) =>
+      setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again.")),
+    );
+    setBusy(null);
   }
 
   async function prepared() {

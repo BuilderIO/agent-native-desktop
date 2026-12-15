@@ -1,4 +1,3 @@
-import { gitDesktopPreview } from "./gitDesktopClient";
 import { source } from "./sourceClient";
 
 export interface GitDesktopSourceMod {
@@ -20,9 +19,6 @@ export interface GitDesktopSourceStatus {
   readonly editableRoots: readonly string[];
   readonly mods: readonly GitDesktopSourceMod[];
 }
-
-/** Source editing exists only where the Agent Native Git preview does. */
-export const gitSourceAvailable = gitDesktopPreview;
 
 async function sourceStatus(
   action:
