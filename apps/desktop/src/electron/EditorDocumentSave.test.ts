@@ -22,7 +22,9 @@ function editor(id: string) {
   let now = 0;
   const clicked: string[] = [];
   const revokeObjectURL = vi.fn();
+  const visibility = { visibilityState: "visible", now: 100 };
   NodeVM.runInNewContext(script, {
+    Date: { now: () => visibility.now },
     window: win,
     location: { search: "", protocol: "t3code:" },
     parent,
@@ -33,7 +35,7 @@ function editor(id: string) {
     clearTimeout,
     performance: { now: () => now },
     URL: { createObjectURL: () => "blob:" + clicked.length, revokeObjectURL },
-    document: {
+    document: Object.assign(visibility, {
       body: { append() {} },
       createElement: () => ({
         href: "",
@@ -42,7 +44,7 @@ function editor(id: string) {
         },
         remove() {},
       }),
-    },
+    }),
   });
   const api = (
     win as EventTarget & {
@@ -53,6 +55,8 @@ function editor(id: string) {
         saveResult: () => string;
         selected: (raw: string) => void;
         selection: (item: unknown) => void;
+        takeContent: (key: string) => string | undefined;
+        finishContent: (ok: boolean, key: string) => void;
         takeEdit: () => string | undefined;
         finishEdit: (ok: boolean) => void;
       };
@@ -86,6 +90,7 @@ function editor(id: string) {
           },
         });
       return {
+        visibility,
         select,
         send,
         postMessage,
@@ -229,3 +234,114 @@ it.each(editors)(
     }
   },
 );
+
+it.each(editors)("%s keeps the first document request through overlapping submissions", (id) => {
+  const { api, postMessage, receive } = editor(id).connect();
+  api.takeContent("canvas");
+  const target = postMessage.mock.calls.at(-1)?.[0].target;
+  const shape = { type: "rectangle", x: 0, y: 0, width: 8, height: 8, color: "#336699" };
+  const create = (id: string, x: number) =>
+    receive({
+      type: "createContent",
+      id,
+      target,
+      expires: 200,
+      elements: [{ ...shape, x }],
+    });
+  create("first", 0);
+  create("while-queued", 1);
+  expect(JSON.parse(api.takeContent("canvas")!)).toEqual([shape]);
+  create("while-applying", 2);
+  api.finishContent(true, "created");
+  expect(api.takeContent("created")).toBeUndefined();
+  expect(postMessage.mock.calls.flatMap(([m]) => (m.type === "editResult" ? [m] : []))).toEqual([
+    { type: "editResult", id: "while-queued", ok: false },
+    { type: "editResult", id: "while-applying", ok: false },
+    { type: "editResult", id: "first", ok: true },
+  ]);
+});
+
+it.each(editors)("%s admits one bounded creation for the current visible document", (id) => {
+  const e = editor(id);
+  const { api, receive, postMessage, visibility } = e.connect();
+  const shape = { type: "ellipse", x: 0, y: 2, width: 4096, height: 5, color: "#ccEE44" };
+  const text = { ...shape, type: "text", text: "Field notes\n2026" };
+  const elements = [shape, text];
+  const target = () =>
+    postMessage.mock.calls.filter(([message]) => message.type === "canvas").at(-1)?.[0].target;
+  const create = (fields: object = {}) =>
+    receive({
+      type: "createContent",
+      id: "make",
+      target: target(),
+      elements,
+      expires: Number.MAX_SAFE_INTEGER,
+      ...fields,
+    });
+  const result = (ok: boolean) =>
+    expect(
+      postMessage.mock.calls.filter(([message]) => message.type === "editResult").at(-1)?.[0],
+    ).toEqual({ type: "editResult", id: "make", ok });
+  expect(target()).toBeNull();
+  expect(api.takeContent("home")).toBeUndefined();
+  const initial = target();
+  expect(initial).toBeTypeOf("string");
+  for (const invalid of [
+    { target: "other" },
+    { expires: 0 },
+    { expires: NaN },
+    { elements: [] },
+    { elements: Array.from({ length: 65 }, () => ({ ...shape })) },
+    ...[
+      { x: -1 },
+      { x: 1 },
+      { y: 0.5 },
+      { height: 0 },
+      { width: Infinity },
+      { type: "script" },
+      { color: "#xyz" },
+      { text: "unexpected" },
+      { type: "text", text: "\u202e" },
+      { type: "text", text: " " },
+      { type: "text", text: "x".repeat(513) },
+      { command: "file.open" },
+    ].map((bad) => ({ elements: [shape, { ...shape, ...bad }] })),
+  ]) {
+    const count = postMessage.mock.calls.length;
+    create(invalid);
+    expect(postMessage).toHaveBeenCalledTimes(count + 1);
+    result(false);
+    expect(api.takeContent("home")).toBeUndefined();
+    expect(target()).toEqual(initial);
+  }
+  create({ expires: 101 });
+  visibility.now = 101;
+  expect(api.takeContent("home")).toBeUndefined();
+  result(false);
+  create();
+  expect(api.takeContent("other-tab")).toBeUndefined();
+  result(false);
+  create();
+  visibility.visibilityState = "hidden";
+  expect(api.takeContent("other-tab")).toBeUndefined();
+  visibility.visibilityState = "visible";
+  create();
+  const old = target();
+  expect(JSON.parse(api.takeContent("other-tab")!)).toEqual([shape, { ...text, fontSize: 1.875 }]);
+  expect(api.takeContent("other-tab")).toBeUndefined();
+  api.finishContent(true, "created");
+  result(true);
+  expect(target()).not.toEqual(old);
+  create({ target: old });
+  expect(api.takeContent("created")).toBeUndefined();
+  create();
+  expect(api.takeContent("created")).toBeDefined();
+  api.finishContent(false, "created");
+  result(false);
+  create();
+  const next = e.connect();
+  expect(next.api.takeContent("created")).toBeUndefined();
+  expect(next.postMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "editResult" }),
+  );
+});
