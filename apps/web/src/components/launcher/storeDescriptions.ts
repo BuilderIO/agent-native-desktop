@@ -131,6 +131,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
   ),
+  dbeaver: msg(
+    "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
+  ),
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),

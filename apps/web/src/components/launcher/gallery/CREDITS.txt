@@ -7,6 +7,13 @@ Blender is a registered trademark of Blender Foundation.
 The unmodified application icon identifies Blender. https://www.blender.org/about/logo/
 https://github.com/blender/blender/blob/65e671d5b7e7198bdb40477437bfc4c13d74ef59/release/freedesktop/icons/scalable/apps/blender.svg
 
+DBeaver Community (Apache-2.0), copyright DBeaver Corp. and contributors. DBeaver is a trademark of DBeaver Corp.
+The unmodified application icon identifies DBeaver and is plugins/org.jkiss.dbeaver.ui.app.standalone/icons/dbeaver256.png.
+https://github.com/dbeaver/dbeaver/blob/152768e134fedc4c03c0a5c6e8181343e39a914b/plugins/org.jkiss.dbeaver.ui.app.standalone/icons/dbeaver256.png
+The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit and JSON Crack". DBeaver and its source are
+downloaded from upstream when the user asks for them and are not redistributed here. The Agent Native assistant bundle
+for DBeaver is original work under this repository's MIT license.
+
 Website listings added December 14, 2026
 Each hosted icon is the upstream PNG, unchanged. Each screenshot is converted to WebP.
 Icons identify only the listed upstream website. No endorsement or trademark license is implied.
@@ -1121,6 +1128,9 @@ https://creativecommons.org/licenses/by/4.0/
 Shader Node Editor by VicFic2006, CC BY-SA 4.0, converted image under the same license
 https://commons.wikimedia.org/wiki/File:Blender_shader_node_editor_showcasing_a_Moldy_Gold_Materiel.png
 https://creativecommons.org/licenses/by-sa/4.0/
+
+DBeaver (screenshot converted to WebP)
+Captured from DBeaver Community 26.3.0 (Apache-2.0) running locally with a synthetic SQLite database created for the screenshot.
 
 Plannotator, annotate and guided-review from https://github.com/backnotprop/plannotator/tree/ce32bf3046a9ce0f835013e313f39c86193eb368/.github/assets
 MIT License
