@@ -617,6 +617,40 @@ it("preserves a staged tree after interruption and can adapt when the saved chec
   expect((await state()).pendingTree).toBeUndefined();
 });
 
+it("removes scratch folders a killed build or setup left behind and keeps saved editions", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-scratch-"));
+  const { engine, css, pin } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview(await engine.diff());
+  const saved = await engine.save();
+  const scratch = async () =>
+    (await NodeFSP.readdir(root.path)).filter((name) => /^(edition|install|fetch)-/.test(name));
+  const started = Promise.withResolvers<void>();
+  const dead = Promise.withResolvers<void>();
+  // The launcher exits while the reviewed build runs, so its own cleanup never happens.
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    started.resolve();
+    await dead.promise;
+  });
+  const killed = engine.applyReviewed({
+    operation: "install",
+    patches: [{ id: "a", name: "Example", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  await started.promise;
+  await NodeFSP.mkdir(NodePath.join(root.path, "install-Ab12Cd", "store"), { recursive: true });
+  expect(await scratch()).toHaveLength(3);
+  const relaunched = createSourceEditions(root.path, pin);
+  await relaunched.ensureTools(async () => true);
+  await relaunched.prepare();
+  expect(await scratch()).toEqual([NodePath.basename(NodePath.dirname(saved))]);
+  expect(await relaunched.current()).toBe(saved);
+  expect(await relaunched.diff()).toBe("");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body { color: red; }\n");
+  dead.reject(new Error("exited"));
+  await expect(killed).rejects.toThrow();
+});
+
 it("blocks automatic restart during a manual build but not an idle preview", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "manual-build-"),
