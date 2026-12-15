@@ -43,6 +43,11 @@ function runner(overrides: Partial<GitDesktopRunner> = {}): GitDesktopRunner {
   };
 }
 
+// Exercise the supported launcher path on every CI host.
+function appleSiliconApp(root: string, runtime: GitDesktopRunner) {
+  return createGitDesktopApp(root, runtime, true);
+}
+
 async function writeDescriptor(root: string, pid = process.pid, port = 4321) {
   const dir = NodePath.join(root, "bridge");
   await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
@@ -84,7 +89,7 @@ describe("pinned patches", () => {
 describe("status and gating", () => {
   it("needs no flag on Apple silicon and says why it is unavailable elsewhere", async () => {
     const root = await tempDir();
-    const on = await createGitDesktopApp(root, runner()).status();
+    const on = await appleSiliconApp(root, runner()).status();
     expect(on).toMatchObject({ supported: true, unavailable: null });
     const off = createGitDesktopApp(root, runner(), false);
     const status = await off.status();
@@ -112,7 +117,7 @@ describe("status and gating", () => {
       }),
     );
     const requests: { url: string; auth: string | null }[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         fetchImpl: async (input, init) => {
@@ -146,7 +151,7 @@ describe("actions", () => {
     const root = await tempDir();
     await writeDescriptor(root);
     const calls: { method: string; path: string; body: unknown }[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         fetchImpl: async (input, init) => {
@@ -187,7 +192,7 @@ describe("actions", () => {
 
   it("asks for the app to be open when no bridge is running", async () => {
     const root = await tempDir();
-    await expect(createGitDesktopApp(root, runner()).action("get_context")).rejects.toThrow(
+    await expect(appleSiliconApp(root, runner()).action("get_context")).rejects.toThrow(
       /Open Agent Native Git first/,
     );
   });
@@ -199,7 +204,7 @@ describe("install", () => {
     process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
     const commands: string[] = [];
     const envs: NodeJS.ProcessEnv[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (file, args, options) => {
@@ -255,7 +260,7 @@ describe("install", () => {
   it("skips Node versions the fork cannot build on and downloads a pinned one instead", async () => {
     const root = await tempDir();
     const pathsUsed: string[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (file, args, options) => {
@@ -276,7 +281,7 @@ describe("install", () => {
   it("prefers the newest supported Node it finds", async () => {
     const root = await tempDir();
     const dirs: string[] = [];
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (file, args, options) => {
@@ -301,7 +306,7 @@ describe("install", () => {
 
   it("stops if the fetched source is not the pinned revision", async () => {
     const root = await tempDir();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({
         run: async (_file, args) =>
@@ -358,7 +363,7 @@ describe("launching an edition", () => {
     await installed(root);
     const kept = await edition(root, "kept");
     const log = spawnLog();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({ spawn: log.spawn, edition: async () => ({ appPath: kept.appPath }) }),
     );
@@ -376,7 +381,7 @@ describe("launching an edition", () => {
     const store = await installed(root);
     const trial = await edition(root, "trial");
     const log = spawnLog();
-    const app = createGitDesktopApp(
+    const app = appleSiliconApp(
       root,
       runner({ spawn: log.spawn, previewEdition: async () => ({ appPath: trial.appPath }) }),
     );
@@ -394,7 +399,7 @@ describe("launching an edition", () => {
   it("asks for a preview to be built first", async () => {
     const root = await tempDir();
     await installed(root);
-    const app = createGitDesktopApp(root, runner());
+    const app = appleSiliconApp(root, runner());
     await expect(app.launch({ preview: true })).rejects.toThrow(/Build a preview first/);
   });
 
@@ -404,7 +409,7 @@ describe("launching an edition", () => {
     const kept = await edition(root, "kept");
     const log = spawnLog();
     const running = async (command: string) =>
-      createGitDesktopApp(
+      appleSiliconApp(
         root,
         runner({
           spawn: log.spawn,
