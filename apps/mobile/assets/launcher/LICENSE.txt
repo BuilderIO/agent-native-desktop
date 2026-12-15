@@ -104,6 +104,10 @@ uses the desktop launcher PNG. OpenCode uses the unmodified light square logo
 from https://opencode.ai/brand. All other hosted app icons are derived from
 the corresponding desktop artwork.
 
+dbeaver.png
+The unmodified DBeaver application icon (Apache-2.0). See "Store screenshots and
+app icons" in the desktop credits for the source and notice.
+
 artcraft.png, jspaint.png, notecraft.png and solidcraft.png
 Rasterized from the corresponding desktop launcher artwork in
 apps/web/src/components/launcher/icons/hosted/ for mobile display.
