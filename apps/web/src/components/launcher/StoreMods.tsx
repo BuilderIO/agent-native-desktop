@@ -412,7 +412,7 @@ function SourceList({
         {t3}
         {editorRows(patches)}
         {!t3 && !patches.length && !workspace ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="hidden text-sm text-muted-foreground only:block">
             {gt("No results found.")}
           </p>
         ) : null}
@@ -441,11 +441,13 @@ function SourceList({
   );
 }
 export function BuiltInMods({
+  children,
   onManage,
   query,
   catalogId,
   store = false,
 }: {
+  readonly children?: ((active: string) => ReactNode) | undefined;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
   readonly onManage: () => void;
@@ -675,20 +677,27 @@ export function BuiltInMods({
         ) : catalog.length ? (
           workspace
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="hidden text-sm text-muted-foreground only:block">
             {gt("No results found.")}
           </p>
         )}
+        {children?.(active)}
       </div>
     </div>
   );
 }
 export function StoreMods({
+  children,
   onManage,
   query,
 }: {
   readonly onManage: () => void;
   readonly query: string;
+  readonly children?: ((active: string) => ReactNode) | undefined;
 }) {
-  return <BuiltInMods store onManage={onManage} query={query} />;
+  return (
+    <BuiltInMods store onManage={onManage} query={query}>
+      {children}
+    </BuiltInMods>
+  );
 }

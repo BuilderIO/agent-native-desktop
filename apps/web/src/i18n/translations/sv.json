@@ -6956,6 +6956,7 @@
   "25117af5d6964fce": "Det gick inte att starta en ny app. Försök igen.",
   "90d145b22f6896bd": "Det gick inte att importera mappen. Den behöver en app.json och en public/index.html, utan länkar eller dolda filer.",
   "00299c33fd1ca9c6": "Det gick inte att läsa in lokala appar.",
+  "8ed78afbb02b68b1": "Lägg till moddar",
   "6ce97c482160c9ae": "Förbereder {app}…",
   "4dd012e9559bc62b": "Agent Native kontrollerar att hämtningen stämmer med den valda versionen innan den öppnas.",
   "a01e407d8e5ef285": "See all mods",

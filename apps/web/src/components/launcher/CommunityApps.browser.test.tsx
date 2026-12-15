@@ -1,27 +1,32 @@
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { GitHubGet, AppListingPane } from "./CommunityApps";
 import { LauncherHome } from "./LauncherHome";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { closeEditor } from "./library";
+import { closeEditor, removeEditor, t3App, useLibrary } from "./library";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
 
-const { source, nav } = vi.hoisted(() => ({ source: vi.fn(), nav: vi.fn() }));
+const { source, nav } = vi.hoisted(() => ({
+  source: vi.fn(),
+  nav: vi.fn(),
+}));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   source,
   hasSource: true,
-  hasT3: false,
+  hasT3: true,
 }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -300,26 +305,38 @@ it("gets a catalog repository with the connected agent without asking for a URL"
   }
 });
 
-it("offers the catalog repository from the Store detail without opening the hosted site", async () => {
-  const start = setup();
-  await using screen = await render(<Store />);
-  await screen
-    .getByRole("button", { name: /^drawDB / })
-    .first()
-    .click();
-  await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Get", exact: true }).click();
-  await expect.element(page.getByText("drawdb-io/drawdb", { exact: true })).toBeVisible();
-  expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
-  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
-  try {
-    await page.getByRole("button", { name: "Import", exact: true }).click();
-    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "drawdb-io/drawdb" });
-  } finally {
-    closeEditor("local:studio");
-  }
-});
+it.each([
+  ["drawDB", "drawdb-io/drawdb"],
+  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
+  ["JSON Crack", "AykutSarac/jsoncrack.com"],
+  ["StackEdit", "benweet/stackedit"],
+  ["SVG-Edit", "SVG-Edit/svgedit"],
+  ["JS Paint", "1j01/jspaint"],
+  ["Graphviz Online", "dreampuf/GraphvizOnline"],
+] as const)(
+  "offers the %s repository from Store details and waits for confirmation",
+  async (name, repo) => {
+    const start = setup();
+    await using screen = await render(<Store />);
+    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+    await screen
+      .getByRole("button", { name: new RegExp("^" + name + " ") })
+      .first()
+      .click();
+    await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
+    expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+    try {
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect(source).toHaveBeenCalledWith({ action: "githubImport", repo });
+    } finally {
+      closeEditor("local:studio");
+    }
+  },
+);
 
 it("requires a separate public action for approved mods and links the pinned source", async () => {
   const modDraft = {
@@ -372,4 +389,216 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(page.getByRole("button", { name: "Download mod" })).toBeVisible();
   await expect.element(link).toHaveAttribute("href", url);
   expect(page.getByRole("article").all()).toHaveLength(1);
+});
+
+it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
+  setup();
+  let offline = true;
+  source.mockImplementation(async ({ action }) => {
+    if (action !== "communityList") return { apps: [] };
+    if (offline) throw new Error("offline");
+    return { listings: [listing] };
+  });
+  await page.viewport(540, 780);
+  await using screen = await render(<Store />);
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  const empty = screen.getByText("No apps found.");
+  const main = screen.getByRole("main").element();
+  expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
+  await search.fill("example/studio");
+  await expect.element(screen.getByText("Could not load Community apps.")).toBeVisible();
+  await expect.element(empty).not.toBeInTheDocument();
+  offline = false;
+  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  const region = screen.getByRole("region", { name: "Community apps" });
+  await expect.element(region.getByRole("button", { name: "Get", exact: true })).toBeVisible();
+  await expect.element(empty).not.toBeInTheDocument();
+  await expect.element(search).toHaveValue("example/studio");
+  await search.fill("nonexistent-app-999");
+  await expect.element(empty).toBeVisible();
+  await search.fill("Excalidraw");
+  await expect.element(empty).not.toBeInTheDocument();
+});
+
+it("offers Get only for eligible Community mods and ignores a late result after leaving", async () => {
+  setup();
+  const ready = Promise.withResolvers<{ patch: string; item: { name: string } }>();
+  const entry = {
+    repo: "example/compact",
+    revision: listing.revision,
+    listing: { title: "Compact", summary: "Shorten the label", screenshots: [], extras: {} },
+  };
+  source.mockImplementation(async ({ action }) => {
+    if (action === "modDirectory")
+      return {
+        publicMods: ["squoosh", "unknown", "t3"].map((app) => ({
+          ...entry,
+          digest: app,
+          mod: {
+            app,
+            base:
+              app === "t3"
+                ? "stale-revision"
+                : (editorSourceById(app)?.revision ?? listing.revision),
+            name: "Compact",
+          },
+        })),
+      };
+    if (action === "editorStageCommunity") return ready.promise;
+    return {};
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query="" />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: /^Get Compact/ });
+  await expect.element(get).toHaveLength(1);
+  await screen.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query="" active="t3" />
+    </GTProvider>,
+  );
+  await expect.element(get).not.toBeInTheDocument();
+  await screen.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query="compact" active="squoosh" />
+    </GTProvider>,
+  );
+  await expect.element(get).toHaveLength(1);
+  await get.click();
+  expect(source).toHaveBeenCalledWith({
+    action: "editorStageCommunity",
+    id: "squoosh",
+    reviewedDigest: "squoosh",
+  });
+  await expect.element(get).toBeDisabled();
+  await expect.element(get).toHaveAttribute("aria-busy", "true");
+  await screen.rerender(<div>Other page</div>);
+  await act(async () => {
+    ready.resolve({ patch: "-old\n+new", item: { name: "Compact" } });
+    await ready.promise;
+  });
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "modDirectory",
+    "editorStageCommunity",
+  ]);
+});
+
+it("retries an offline Community mod directory without losing the search or showing a late error", async () => {
+  setup();
+  const pending = Promise.withResolvers<never>();
+  const entry = {
+    digest: "compact",
+    repo: "example/compact",
+    revision: listing.revision,
+    listing: { title: "Compact", summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "squoosh", base: editorSourceById("squoosh")!.revision },
+  };
+  source
+    .mockReset()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({
+      publicMods: [
+        entry,
+        { ...entry, digest: "old", mod: { ...entry.mod, base: listing.revision } },
+      ],
+    })
+    .mockReturnValueOnce(pending.promise);
+  const view = (query: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query={query} />
+    </GTProvider>
+  );
+  await using screen = await render(view("compact"));
+  await screen.getByRole("button", { name: "Retry" }).click();
+  const get = screen.getByRole("button", { name: "Get Compact" });
+  await expect.element(get).toHaveLength(1);
+  await get.click();
+  await screen.rerender(view("other app"));
+  await act(async () => {
+    pending.reject(new Error("unavailable"));
+    await expect(pending.promise).rejects.toThrow("unavailable");
+  });
+  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("heading", { name: "Community mods" }))
+    .not.toBeInTheDocument();
+});
+
+it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {
+  setup();
+  const entry = {
+    digest: "inbox",
+    repo: "example/inbox",
+    revision: listing.revision,
+    listing: { title: "Compact inbox", summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: "Compact inbox", patch: "change" },
+  };
+  const directory = { publicMods: [entry] };
+  source
+    .mockReset()
+    .mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
+    .mockResolvedValueOnce(directory)
+    .mockResolvedValue({});
+  function ReviewProbe() {
+    const { panel, requestedMod } = useLibrary();
+    return <output>{panel === "mods" ? requestedMod?.name : ""}</output>;
+  }
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <CommunityMods query="" />
+        <ReviewProbe />
+      </GTProvider>,
+    );
+    const get = screen.getByRole("button", { name: "Get Compact inbox" });
+    await get.click();
+    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
+    await get.click();
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("output")?.textContent).toBe("Compact inbox"),
+    );
+    expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+      "modDirectory",
+      "modDirectory",
+      "modDirectory",
+      "open",
+    ]);
+  } finally {
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});
+
+it("keeps the offline retry button in view when another request fails", async () => {
+  setup();
+  const retry = Promise.withResolvers<never>();
+  let retrying = false;
+  source.mockImplementation(async ({ action }) => {
+    if (action !== "communityList") return { apps: [] };
+    if (!retrying) throw new Error("offline");
+    return retry.promise;
+  });
+  await page.viewport(1460, 900);
+  await using screen = await render(<Store />);
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  const button = screen.getByRole("button", { name: "Retry", exact: true });
+  await expect.element(button).toBeVisible();
+  const main = screen.getByRole("main").element();
+  main.scrollTop = main.scrollHeight;
+  const position = main.scrollTop;
+  expect(position).toBeGreaterThan(0);
+  const trigger = button.element();
+  retrying = true;
+  await button.click();
+  expect(trigger.isConnected).toBe(true);
+  await expect.element(button).toHaveAttribute("aria-busy", "true");
+  retry.reject(new Error("still offline"));
+  await expect.element(button).toHaveAttribute("aria-busy", "false");
+  expect(button.element()).toBe(trigger);
+  expect(main.scrollTop).toBe(position);
+  expect(trigger.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
 });

@@ -997,11 +997,11 @@ it("installs only the current team revision through the private review path and 
   }
 });
 
-it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoosh team mod through real editor editions", async () => {
+async function squooshTestSource(tmp: { path: string }) {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const runFile = promisify(execFile);
-  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
+
   const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
   const patchesDir = NodePath.join(tmp.path, "patches");
   const teamDir = NodePath.join(tmp.path, "team");
@@ -1077,6 +1077,104 @@ esac
     basePatchesDir: () => patchesDir,
     env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
   };
+  return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
+}
+
+it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-public-"),
+  );
+  const { editorOpts, rev, upstreamDir, runFile, gitEnv } = await squooshTestSource(tmp);
+
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, file), 'export const LABEL = "Compact";\n');
+  const patch = (
+    await runFile("git", ["diff", "--full-index", "--", file], { cwd: upstreamDir, env: gitEnv })
+  ).stdout;
+  const modV1 = {
+    version: 1,
+    app: "squoosh",
+    base: rev,
+    name: "Compact",
+    instructions: "Shorten the label.",
+    patch,
+  };
+  const listing = { title: "Compact", summary: "Shorten label", tags: ["squoosh"] };
+  // A Store Get stages the current revision directly for review in a fresh profile.
+  const directory = [
+    {
+      repo: "example/compact",
+      revision: "b".repeat(40),
+      mod: modV1,
+      listing: { ...listing, screenshots: [], extras: {} },
+    },
+  ];
+  const launch = () =>
+    createSourceLauncher(
+      NodePath.join(tmp.path, "community"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods: directory } }),
+      undefined,
+      editorOpts,
+    );
+  let community = launch();
+  try {
+    const recipient = { isDestroyed: () => false } as Electron.WebContents;
+    const { publicMods } = (await community.handle({ action: "modDirectory" }, recipient)) as {
+      publicMods: { digest: string }[];
+    };
+    const request = {
+      action: "editorStageCommunity" as const,
+      id: "squoosh",
+      reviewedDigest: publicMods[0]!.digest,
+    };
+    directory[0]!.revision = "c".repeat(40);
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    directory[0]!.revision = "b".repeat(40);
+    await expect(
+      community.handle(request, { isDestroyed: () => true } as Electron.WebContents),
+    ).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).resolves.toMatchObject({
+      patch: modV1.patch,
+    });
+    await expect(community.handle(request, recipient)).rejects.toThrow("Discard or keep");
+    expect(desktop.showSaveDialog).not.toHaveBeenCalled();
+    await expect(
+      community.handle({ action: "editorReview", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ patch: modV1.patch });
+    await community.handle(
+      { action: "editorPreview", id: "squoosh", reviewedPatch: modV1.patch },
+      recipient,
+    );
+    await community.handle({ action: "editorSave", id: "squoosh" }, recipient);
+    await community.dispose();
+    community = launch();
+    await expect(
+      community.handle({ action: "editorStatus", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ saved: true, canRollback: true });
+    await community.handle({ action: "editorRollback", id: "squoosh" }, recipient);
+    await expect(
+      community.handle({ action: "editorStatus", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ saved: false });
+    const { workspace } = (await community.handle(
+      { action: "editorPrepare", id: "squoosh" },
+      recipient,
+    )) as { workspace: string };
+    expect(await NodeFSP.readFile(NodePath.join(workspace, file), "utf8")).toBe(
+      'export const LABEL = "Stock Squoosh";\n',
+    );
+  } finally {
+    await community.dispose();
+  }
+});
+
+it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoosh team mod through real editor editions", async () => {
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
+  const { editorOpts, rev, teamDir } = await squooshTestSource(tmp);
   const launch = (profileDir: string, email: string) => {
     vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
     vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", email);
