@@ -755,7 +755,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:ce449777db07077df480509e603ff50e60d518318745ab0a2b0ddc720a46e901",
+        : "t3:a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
     });
   },
 );

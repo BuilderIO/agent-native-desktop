@@ -8,7 +8,7 @@ import { T3_GUEST_PREVIEW_CAPABILITY } from "./T3GuestPreviewContract.ts";
 const previousSidebarId = "4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
 const sidebarId = "878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e";
 
-const inboxId = "ce449777db07077df480509e603ff50e60d518318745ab0a2b0ddc720a46e901";
+const inboxId = "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0";
 const previousInboxId = "dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b";
 export const reviewedRevisions = [
   { current: sidebar, previous: previousSidebar, id: sidebarId, previousId: previousSidebarId },
