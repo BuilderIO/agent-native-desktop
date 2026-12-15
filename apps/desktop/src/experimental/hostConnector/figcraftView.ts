@@ -69,12 +69,16 @@ async function start(result) {
 }
 let ready = false;
 window.addEventListener("message", ({source,data}) => {
-  if (source !== parent || data?.jsonrpc !== "2.0" || closed) return;
+  if (source !== parent || data?.jsonrpc !== "2.0") return;
+  // The host still needs a teardown response after a failed or cancelled load.
   if (data.method === "ui/resource-teardown") {
     stop();
     document.body.replaceChildren();
     post({id:data.id,result:{}});
-  } else if (data.method === "ui/notifications/tool-cancelled") {
+    return;
+  }
+  if (closed) return;
+  if (data.method === "ui/notifications/tool-cancelled") {
     stop();
   } else if (ready && !started && data.method === "ui/notifications/tool-result") {
     started = true;
