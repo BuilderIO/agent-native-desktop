@@ -320,7 +320,11 @@ function ChatRouteLayout() {
     (shownTarget?.kind === "server"
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
-  const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  // A failed first send can replace the draft's thread without changing its URL.
+  // Keep visible-app requests scoped to the replacement as soon as it exists.
+  const shownThreadAppKey = useComposerDraftStore((store) =>
+    shownTarget ? threadAppKeyForRoute(shownTarget, store) : null,
+  );
   const visiblePaneThread =
     !modalOpen && shownThreadAppKey ? parseScopedThreadKey(shownThreadAppKey) : null;
   const legacyAppSurface = useRightPanelStore((state) =>

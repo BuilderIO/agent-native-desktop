@@ -1,3 +1,4 @@
+import type { EditorContext } from "~/lib/appViewContext";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -48,7 +49,10 @@ const editors = new Map<string, Editor>();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
 // send to this mounted frame, thread and document before attachment uploads.
-export function editorForSend(threadId: string | undefined, environment: string) {
+export function editorForSend(
+  threadId: string | undefined,
+  environment: string,
+): EditorContext | null {
   const editor = activeCraftChat();
   if (!editor || editor.source || !threadId) return editor;
   const bridge = editors.get(editor.id);
@@ -64,6 +68,27 @@ export function editorForSend(threadId: string | undefined, environment: string)
     Date.now() < expires;
   return {
     ...editor,
+    // A refused first send can delete the thread. The restored composer keeps its
+    // original app-view record, so it won't prepare another target on retry.
+    restoreCreateTarget(replacementThreadId, records) {
+      const live = bridge.grant;
+      if (
+        !live ||
+        live.threadId !== threadId ||
+        live.capture !== capture ||
+        bridge.canvas !== canvas
+      )
+        return;
+      const restored = records.some(
+        ({ payload }) =>
+          typeof payload === "object" &&
+          payload !== null &&
+          "createTarget" in payload &&
+          payload.createTarget === live.target,
+      );
+      if (!restored) return;
+      bridge.grant = live.confirming ? undefined : { ...live, threadId: replacementThreadId };
+    },
     prepareCreateTarget() {
       if (!current()) return;
       const target = randomUUID();
