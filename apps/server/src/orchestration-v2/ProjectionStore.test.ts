@@ -12245,5 +12245,17 @@ it.effect("blocks idle updates on any live run or pending input, including archi
       });
       assert.equal(yield* store.hasUpdateBlockingWork, status === "pending");
     }
+    // A scheduled task counts while it dispatches, before it has a run.
+    for (const status of ["running", "succeeded"]) {
+      yield* sql`
+        INSERT OR REPLACE INTO scheduled_tasks
+          (task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+           model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+           created_at, updated_at, last_run_status, run_count)
+        VALUES ('idle-update', 't', 'x', 1, '{}', 'p', '{}', '{}', 'r', 'i', 'u', 's', '', '',
+          ${status}, 0)
+      `;
+      assert.equal(yield* store.hasUpdateBlockingWork, status === "running", status);
+    }
   }).pipe(Effect.provide(layerTest)),
 );

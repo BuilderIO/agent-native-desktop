@@ -109,3 +109,65 @@ it.effect(
       ),
     ),
 );
+
+it.effect("stops confirming a pause once a turn resumes in another window, or it lapses", () =>
+  Effect.gen(function* () {
+    const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+    const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const resume = executor.withLock(ThreadId.make("window-b"), Effect.void);
+
+    const first = (yield* safety.prepare)!;
+    assert.isTrue(yield* safety.confirm(first));
+    const waiting = yield* resume.pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    assert.isFalse(yield* safety.confirm(first));
+    // Giving up on the wait does not make the restart safe again.
+    yield* Fiber.interrupt(waiting);
+    assert.isFalse(yield* safety.confirm(first));
+    yield* safety.cancel(first);
+
+    const second = (yield* safety.prepare)!;
+    assert.isTrue(yield* safety.confirm(second));
+    assert.isFalse(yield* safety.confirm(first));
+    yield* TestClock.adjust("30 seconds");
+    assert.isFalse(yield* safety.confirm(second));
+  }).pipe(
+    Effect.provide(
+      DesktopUpdateSafety.layer.pipe(
+        Layer.provideMerge(ThreadCommandExecutor.layer),
+        Layer.provide(AppActionApprovalState.layer),
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2, {
+            hasUpdateBlockingWork: Effect.succeed(false),
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("refuses to confirm a pause once work has started outside a thread lock", () => {
+  let busy = false;
+  return Effect.gen(function* () {
+    const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+    const token = (yield* safety.prepare)!;
+    busy = true;
+    assert.isFalse(yield* safety.confirm(token));
+    busy = false;
+    assert.isTrue(yield* safety.confirm(token));
+  }).pipe(
+    Effect.provide(
+      DesktopUpdateSafety.layer.pipe(
+        Layer.provide(ThreadCommandExecutor.layer),
+        Layer.provide(AppActionApprovalState.layer),
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2, {
+            hasUpdateBlockingWork: Effect.sync(() => busy),
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  );
+});

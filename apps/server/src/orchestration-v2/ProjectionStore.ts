@@ -9549,6 +9549,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       ) OR EXISTS (
         SELECT 1 FROM orchestration_v2_projection_turn_items
         WHERE type IN ('secret_request', 'link_request') AND status = 'waiting'
+      ) OR EXISTS (
+        -- A scheduled task is dispatching. It may not have reached a thread lock yet.
+        SELECT 1 FROM scheduled_tasks WHERE last_run_status = 'running'
       ) AS busy
     `.pipe(
       Effect.map((rows) => rows[0]?.busy !== 0),

@@ -15,6 +15,8 @@ export class DesktopUpdateSafety extends Context.Service<
   DesktopUpdateSafety,
   {
     readonly pauseBackends: Effect.Effect<boolean, never, Scope.Scope>;
+    /** False if any backend's pause lapsed or new work is waiting on it. */
+    readonly confirmPause: Effect.Effect<boolean>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdateSafety") {}
 
@@ -24,7 +26,31 @@ export const layer = Layer.effect(
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
     const http = yield* HttpClient.HttpClient;
+    const leases = new Map<string, (method: "PUT") => ReturnType<typeof http.execute>>();
     return DesktopUpdateSafety.of({
+      confirmPause: Effect.suspend(() =>
+        Effect.forEach(
+          [...leases],
+          ([token, request]) =>
+            request("PUT").pipe(
+              Effect.flatMap((response) =>
+                // A backend without confirmation keeps the answer it gave when it paused.
+                response.status === 404 || response.status === 405
+                  ? Effect.succeed(true)
+                  : response.json.pipe(
+                      Effect.flatMap(Schema.decodeUnknownEffect(DesktopUpdateIdleResult)),
+                      Effect.map((result) => result.token === token),
+                    ),
+              ),
+            ),
+          { concurrency: "unbounded" },
+        ),
+      ).pipe(
+        Effect.map((confirmed) => confirmed.every(Boolean)),
+        Effect.timeoutOption(Duration.seconds(2)),
+        Effect.map(Option.getOrElse(() => false)),
+        Effect.orElseSucceed(() => false),
+      ),
       pauseBackends: Effect.gen(function* () {
         for (const instance of yield* pool.list) {
           const snapshot = yield* instance.snapshot;
@@ -34,7 +60,7 @@ export const layer = Layer.effect(
           if (Option.isNone(config)) return false;
           const url = new URL(DESKTOP_UPDATE_IDLE_PATH, config.value.httpBaseUrl).href;
           const token = yield* auth.getBearerTokenFor(instance);
-          const request = (method: "POST" | "DELETE", lease = "") =>
+          const request = (method: "POST" | "PUT" | "DELETE", lease = "") =>
             http.execute(
               HttpClientRequest.make(method)(url).pipe(
                 HttpClientRequest.bearerToken(token),
@@ -50,7 +76,8 @@ export const layer = Layer.effect(
             (result) =>
               result.token === null
                 ? Effect.void
-                : request("DELETE", result.token).pipe(
+                : Effect.sync(() => leases.delete(result.token!)).pipe(
+                    Effect.andThen(request("DELETE", result.token)),
                     Effect.timeoutOption(Duration.seconds(2)),
                     Effect.ignore,
                   ),
@@ -58,7 +85,9 @@ export const layer = Layer.effect(
             // expires any pause whose response never reached us.
             { interruptible: true },
           );
-          if (result.token === null) return false;
+          const { token: held } = result;
+          if (held === null) return false;
+          leases.set(held, (method) => request(method, held));
         }
         return true;
       }).pipe(
