@@ -3418,7 +3418,14 @@ body[data-clips-route]:not([data-clips-route="popover"]) #root {
   background: var(--border);
 }
 
-.signin-google {
+.signin-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.signin-provider {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3434,7 +3441,7 @@ body[data-clips-route]:not([data-clips-route="popover"]) #root {
   cursor: pointer;
 }
 
-.signin-google:hover {
+.signin-provider:hover {
   background: var(--surface-hover, var(--surface));
   border-color: var(--border-strong, var(--border));
 }
