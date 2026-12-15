@@ -65,8 +65,8 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
   return <StoreGallery id={app.id} name={app.name} />;
 }
 
-export function FeatureArt({ app }: { readonly app: ArtcraftApp }) {
-  return <img className={styles.screen} src={galleryImages(app.id)?.[0]} alt="" />;
+export function FeatureArt({ id }: { readonly id: string }) {
+  return <img className={styles.screen} src={galleryImages(id)?.[0]} alt="" />;
 }
 
 export function ModArt({ id }: { readonly id: string }) {
