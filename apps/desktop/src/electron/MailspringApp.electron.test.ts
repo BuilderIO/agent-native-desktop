@@ -187,129 +187,134 @@ async function drive(
   return (JSON.parse(line.slice("MS_RESULT ".length)) as { steps: StepResult[] }).steps;
 }
 
-describe.skipIf(!electronBinary)("MailspringApp in the real Electron runtime", () => {
-  it("shows the problem: Electron's own fs cannot delete a tree holding an asar", async () => {
-    const world = await makeWorld();
-    const tree = NodePath.join(world.base, "control");
-    await put(tree, ["Contents", "Resources", "default_app.asar"], tinyAsar());
-    const [step] = await drive(world, [{ op: "control", path: tree }]);
-    expect(step).toMatchObject({ ok: false, code: "ENOTEMPTY" });
-  });
+// Mailspring installs on Apple silicon Macs only, and CI's Linux runner has no Electron GUI libraries.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Test gate on the host OS, outside Effect.
+describe.skipIf(!electronBinary || NodeOS.platform() !== "darwin")(
+  "MailspringApp in the real Electron runtime",
+  () => {
+    it("shows the problem: Electron's own fs cannot delete a tree holding an asar", async () => {
+      const world = await makeWorld();
+      const tree = NodePath.join(world.base, "control");
+      await put(tree, ["Contents", "Resources", "default_app.asar"], tinyAsar());
+      const [step] = await drive(world, [{ op: "control", path: tree }]);
+      expect(step).toMatchObject({ ok: false, code: "ENOTEMPTY" });
+    });
 
-  it("removes a source build holding default_app.asar and keeps the profile", async () => {
-    const world = await makeWorld();
-    const source = NodePath.join(world.base, "source");
-    const staging = NodePath.join(world.base, "source-staging");
-    await put(source, ASAR, tinyAsar());
-    await put(source, ["app", "mailsync"]);
-    await put(staging, ASAR, tinyAsar());
-    const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
+    it("removes a source build holding default_app.asar and keeps the profile", async () => {
+      const world = await makeWorld();
+      const source = NodePath.join(world.base, "source");
+      const staging = NodePath.join(world.base, "source-staging");
+      await put(source, ASAR, tinyAsar());
+      await put(source, ["app", "mailsync"]);
+      await put(staging, ASAR, tinyAsar());
+      const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
 
-    const [step] = await drive(world, [{ op: "remove" }]);
+      const [step] = await drive(world, [{ op: "remove" }]);
 
-    expect(step).toMatchObject({ ok: true, installed: false });
-    expect(await present(source)).toBe(false);
-    expect(await present(staging)).toBe(false);
-    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
-  });
+      expect(step).toMatchObject({ ok: true, installed: false });
+      expect(await present(source)).toBe(false);
+      expect(await present(staging)).toBe(false);
+      expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
+    });
 
-  it("deletes the profile only when asked", async () => {
-    const world = await makeWorld();
-    await put(world.base, ["source", ...ASAR], tinyAsar());
-    const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
+    it("deletes the profile only when asked", async () => {
+      const world = await makeWorld();
+      await put(world.base, ["source", ...ASAR], tinyAsar());
+      const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
 
-    await drive(world, [{ op: "remove", deleteData: true }]);
+      await drive(world, [{ op: "remove", deleteData: true }]);
 
-    expect(await present(sentinel)).toBe(false);
-    expect(await present(NodePath.join(world.base, "profile"))).toBe(false);
-  });
+      expect(await present(sentinel)).toBe(false);
+      expect(await present(NodePath.join(world.base, "profile"))).toBe(false);
+    });
 
-  it("installs, removes and reinstalls without leftovers or profile loss", async () => {
-    const world = await makeWorld();
-    const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
+    it("installs, removes and reinstalls without leftovers or profile loss", async () => {
+      const world = await makeWorld();
+      const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
 
-    const steps = await drive(world, [
-      { op: "install" },
-      { op: "remove" },
-      { op: "install" },
-      { op: "install" },
-      { op: "remove" },
-    ]);
+      const steps = await drive(world, [
+        { op: "install" },
+        { op: "remove" },
+        { op: "install" },
+        { op: "install" },
+        { op: "remove" },
+      ]);
 
-    expect(steps.map((step) => [step.op, step.ok, step.installed])).toEqual([
-      ["install", true, true],
-      ["remove", true, false],
-      ["install", true, true],
-      ["install", true, true],
-      ["remove", true, false],
-    ]);
-    expect(await present(NodePath.join(world.base, "source"))).toBe(false);
-    expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
-    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
-  });
+      expect(steps.map((step) => [step.op, step.ok, step.installed])).toEqual([
+        ["install", true, true],
+        ["remove", true, false],
+        ["install", true, true],
+        ["install", true, true],
+        ["remove", true, false],
+      ]);
+      expect(await present(NodePath.join(world.base, "source"))).toBe(false);
+      expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
+      expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
+    });
 
-  it("reinstalls over a broken source left behind by the old removal", async () => {
-    const world = await makeWorld();
-    const source = NodePath.join(world.base, "source");
-    await put(source, ASAR, tinyAsar());
-    await put(world.base, ["source-staging", ...ASAR], tinyAsar());
-    const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
+    it("reinstalls over a broken source left behind by the old removal", async () => {
+      const world = await makeWorld();
+      const source = NodePath.join(world.base, "source");
+      await put(source, ASAR, tinyAsar());
+      await put(world.base, ["source-staging", ...ASAR], tinyAsar());
+      const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
 
-    const [step] = await drive(world, [{ op: "install" }]);
+      const [step] = await drive(world, [{ op: "install" }]);
 
-    expect(step).toMatchObject({ ok: true, installed: true });
-    expect(await present(NodePath.join(source, "app", "mailsync"))).toBe(true);
-    expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
-    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
-  });
+      expect(step).toMatchObject({ ok: true, installed: true });
+      expect(await present(NodePath.join(source, "app", "mailsync"))).toBe(true);
+      expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
+      expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
+    });
 
-  it("cleans a failed staging build and reports the build error, not the cleanup", async () => {
-    const world = await makeWorld();
-    const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
+    it("cleans a failed staging build and reports the build error, not the cleanup", async () => {
+      const world = await makeWorld();
+      const sentinel = await put(world.base, ["profile", "mail.sqlite"], "mail");
 
-    const [step] = await drive(world, [{ op: "install" }], { failBuild: true });
+      const [step] = await drive(world, [{ op: "install" }], { failBuild: true });
 
-    expect(step?.ok).toBe(false);
-    expect(step?.message).toContain("npm exploded");
-    expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
-    expect(await present(NodePath.join(world.base, "source"))).toBe(false);
-    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
-  });
+      expect(step?.ok).toBe(false);
+      expect(step?.message).toContain("npm exploded");
+      expect(await present(NodePath.join(world.base, "source-staging"))).toBe(false);
+      expect(await present(NodePath.join(world.base, "source"))).toBe(false);
+      expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("mail");
+    });
 
-  it("never follows symlinks out of the build directories", async () => {
-    const world = await makeWorld();
-    const outsideFile = await put(world.outside, ["keep.txt"], "keep");
-    const outsideAsar = await put(world.outside, ["outside.asar"], tinyAsar());
-    const source = NodePath.join(world.base, "source");
-    await put(source, ASAR, tinyAsar());
-    await NodeFSP.symlink(world.outside, NodePath.join(source, "link-to-dir"));
-    await NodeFSP.symlink(outsideAsar, NodePath.join(source, "link-to.asar"));
-    await NodeFSP.symlink(outsideFile, NodePath.join(source, "link-to-file"));
-    const staging = NodePath.join(world.base, "source-staging");
-    await NodeFSP.mkdir(staging, { recursive: true });
-    await NodeFSP.symlink(world.outside, NodePath.join(staging, "link-to-dir"));
+    it("never follows symlinks out of the build directories", async () => {
+      const world = await makeWorld();
+      const outsideFile = await put(world.outside, ["keep.txt"], "keep");
+      const outsideAsar = await put(world.outside, ["outside.asar"], tinyAsar());
+      const source = NodePath.join(world.base, "source");
+      await put(source, ASAR, tinyAsar());
+      await NodeFSP.symlink(world.outside, NodePath.join(source, "link-to-dir"));
+      await NodeFSP.symlink(outsideAsar, NodePath.join(source, "link-to.asar"));
+      await NodeFSP.symlink(outsideFile, NodePath.join(source, "link-to-file"));
+      const staging = NodePath.join(world.base, "source-staging");
+      await NodeFSP.mkdir(staging, { recursive: true });
+      await NodeFSP.symlink(world.outside, NodePath.join(staging, "link-to-dir"));
 
-    const [step] = await drive(world, [{ op: "remove" }]);
+      const [step] = await drive(world, [{ op: "remove" }]);
 
-    expect(step?.ok).toBe(true);
-    expect(await present(source)).toBe(false);
-    expect(await present(staging)).toBe(false);
-    expect(await NodeFSP.readFile(outsideFile, "utf8")).toBe("keep");
-    expect(NodeFS.readFileSync(outsideAsar).length).toBe(tinyAsar().length);
-  });
+      expect(step?.ok).toBe(true);
+      expect(await present(source)).toBe(false);
+      expect(await present(staging)).toBe(false);
+      expect(await NodeFSP.readFile(outsideFile, "utf8")).toBe("keep");
+      expect(NodeFS.readFileSync(outsideAsar).length).toBe(tinyAsar().length);
+    });
 
-  it("unlinks a source directory that is itself a symlink and leaves its target alone", async () => {
-    const world = await makeWorld();
-    const target = NodePath.join(world.outside, "elsewhere");
-    const targetFile = await put(target, ["app", "mailsync"], "keep");
-    await put(target, ASAR, tinyAsar());
-    await NodeFSP.symlink(target, NodePath.join(world.base, "source"));
+    it("unlinks a source directory that is itself a symlink and leaves its target alone", async () => {
+      const world = await makeWorld();
+      const target = NodePath.join(world.outside, "elsewhere");
+      const targetFile = await put(target, ["app", "mailsync"], "keep");
+      await put(target, ASAR, tinyAsar());
+      await NodeFSP.symlink(target, NodePath.join(world.base, "source"));
 
-    const [step] = await drive(world, [{ op: "remove" }]);
+      const [step] = await drive(world, [{ op: "remove" }]);
 
-    expect(step?.ok).toBe(true);
-    expect(await present(NodePath.join(world.base, "source"))).toBe(false);
-    expect(await NodeFSP.readFile(targetFile, "utf8")).toBe("keep");
-    expect(await present(NodePath.join(target, ...ASAR))).toBe(true);
-  });
-});
+      expect(step?.ok).toBe(true);
+      expect(await present(NodePath.join(world.base, "source"))).toBe(false);
+      expect(await NodeFSP.readFile(targetFile, "utf8")).toBe("keep");
+      expect(await present(NodePath.join(target, ...ASAR))).toBe(true);
+    });
+  },
+);

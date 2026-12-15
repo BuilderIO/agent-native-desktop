@@ -378,6 +378,24 @@ describe("MailspringApp", () => {
     );
   });
 
+  it("refuses to delete through a profile folder that is a symlink to elsewhere", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const outside = await tempDir("ms-outside");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    const keep = NodePath.join(outside, "keyboard-triage", "keep.txt");
+    await NodeFSP.mkdir(NodePath.dirname(keep), { recursive: true });
+    await NodeFSP.writeFile(keep, "keep");
+    await NodeFSP.mkdir(app.profileDir, { recursive: true });
+    await NodeFSP.symlink(outside, NodePath.join(app.profileDir, "packages"));
+
+    await expect(app.setMod(false)).rejects.toThrow(/outside the Mailspring folder/);
+
+    expect(await NodeFSP.readFile(keep, "utf8")).toBe("keep");
+  });
+
   it("clears staging after a failed build and reports the build error", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");
