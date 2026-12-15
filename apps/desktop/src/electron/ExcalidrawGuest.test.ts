@@ -19,7 +19,7 @@ it("only connects the stock root and this desktop's local edition", () => {
   }
 });
 
-function drawingGuest() {
+function drawingGuest(scene?: object) {
   const ui = { hover: false, welcome: false, blocked: false, modal: false };
   const win = new EventTarget();
   const parent = { postMessage: vi.fn() };
@@ -31,6 +31,10 @@ function drawingGuest() {
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
+  if (scene) {
+    const editor = { scene, excalidrawContainerRef: { current: root } };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+  }
   const setData = vi.fn();
   const page = {
     activeElement: root,
@@ -90,6 +94,36 @@ function drawingGuest() {
     });
   return { win, port, canvas, root, page, setData, target, send, ui };
 }
+
+it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
+  const original = [{ id: "shared", x: 20 }];
+  const other = [{ id: "shared", x: 80 }];
+  let elements = original;
+  let notify = () => {};
+  const { target, send, setData, canvas } = drawingGuest({
+    getNonDeletedElements: () => elements,
+    onUpdate(callback: () => void) {
+      notify = callback;
+    },
+  });
+  canvas.addEventListener("paste", (event) => event.preventDefault());
+  const queued = target();
+  elements = other;
+  notify();
+  send(queued);
+  const second = target();
+  elements = original;
+  notify();
+  send(queued);
+  send(second);
+  expect(setData).not.toHaveBeenCalled();
+
+  const fresh = target();
+  notify();
+  send(fresh);
+  send(fresh);
+  expect(setData).toHaveBeenCalledOnce();
+});
 
 it("rejects stale and hidden boards, and only acknowledges a handled native paste", () => {
   const { win, port, canvas, root, page, setData, target, send, ui } = drawingGuest();
