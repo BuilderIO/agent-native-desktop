@@ -45,6 +45,7 @@ const desktop = vi.hoisted(() => ({
   diff: vi.fn(async () => ""),
   apply: vi.fn(async () => "normalized Git diff"),
   shareDiff: vi.fn(async () => ""),
+  teamUpdatePatch: vi.fn(async (text: string) => text),
   proposalOnly: false,
   submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
@@ -982,6 +983,8 @@ it("installs only the current team revision through the private review path and 
       b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
     ).resolves.toMatchObject({ item: { patch: v2.patch } });
 
+    expect(desktop.teamUpdatePatch).toHaveBeenCalledWith(v2.patch, firstKey);
+
     // Withdrawing the current key removes it for B at once.
     await a.handle({ action: "teamWithdraw", teamEnv: "env", teamKey: secondKey });
     await expect(
@@ -998,7 +1001,6 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const runFile = promisify(execFile);
-  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
   const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
   const patchesDir = NodePath.join(tmp.path, "patches");
@@ -1075,25 +1077,32 @@ esac
     basePatchesDir: () => patchesDir,
     env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
   };
-  const services = (email: string) =>
-    createDirectoryTeamService({ root: teamDir, identity: { email, name: email } });
-  const launch = (profileDir: string, email: string) =>
-    createSourceLauncher(
-      profileDir,
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      () => services(email),
-      editorOpts,
-    );
+  const launch = (profileDir: string, email: string) => {
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", email);
+    try {
+      return createSourceLauncher(
+        profileDir,
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          throw new Error("An explicit preview must never contact live Team.");
+        },
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
 
   const profileA = NodePath.join(tmp.path, "alice");
   const profileB = NodePath.join(tmp.path, "bob");
-  const a = launch(profileA, "alice@builder.io");
-  let b = launch(profileB, "bob@builder.io");
+  const a = launch(profileA, "author@example.test");
+  let b = launch(profileB, "recipient@example.test");
   const listing = {
     title: "Compact Squoosh Label",
     summary: "Shortens the Squoosh compress header label.",
@@ -1156,6 +1165,7 @@ esac
       mod: modV1,
       listing,
     });
+    expect(sub1).toMatchObject({ team: { preview: true } });
     const key1 = (sub1 as { team: { submitted: { key: string; revision: number } } }).team.submitted
       .key;
 
@@ -1179,7 +1189,7 @@ esac
       id: "squoosh",
       teamEnv: "env",
     })) as { team: { items: Array<{ key: string; revision: number }> } };
-    expect(listedB.team.items.map((item) => item.key)).toEqual([key1]);
+    expect(listedB.team.items).toMatchObject([{ key: key1, isAuthor: false }]);
     await expect(
       b.handle({ action: "teamInstall", id: "squoosh", teamEnv: "env", teamKey: key1 }),
     ).rejects.toThrow("editor install action");
@@ -1213,9 +1223,9 @@ esac
     await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: staged.patch });
     await b.handle({ action: "editorSave", id: "squoosh" });
 
-    // Cold restart B -> kept edition survives -> rollback restores stock.
+    // Keep v1 installed across a cold restart and the next publication.
     await b.dispose();
-    b = launch(profileB, "bob@builder.io");
+    b = launch(profileB, "recipient@example.test");
     const coldStatus = (await b.handle({ action: "editorStatus", id: "squoosh" })) as {
       saved: boolean;
       canRollback: boolean;
@@ -1224,8 +1234,8 @@ esac
     expect(coldStatus.saved).toBe(true);
     expect(coldStatus.canRollback).toBe(true);
     expect(coldStatus.editionUrl).toContain("squoosh");
-    await b.handle({ action: "editorRollback", id: "squoosh" });
-    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(stockB);
+    const keptB = await NodeFSP.readFile(fileB, "utf8");
+    expect(keptB).toContain("Team Squoosh V1");
 
     // Author A publishes v2 via the reviewed proposal path -> supersedes v1 -> stale v1 key rejected -> withdraw hides v2.
     await NodeFSP.writeFile(fileA, 'export const LABEL = "Team Squoosh V2";\n');
@@ -1276,6 +1286,24 @@ esac
     await expect(
       b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
     ).rejects.toThrow("not-found");
+    const update = {
+      action: "editorStageTeam",
+      id: "squoosh",
+      teamEnv: "env",
+      teamKey: key2,
+    } as const;
+    await NodeFSP.writeFile(fileB, draftB);
+    await expect(b.handle(update)).rejects.toThrow("Discard or keep your Squoosh draft");
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(draftB);
+    await NodeFSP.writeFile(fileB, keptB);
+    const next = (await b.handle(update)) as { patch: string };
+    expect(next.patch).toContain('-export const LABEL = "Team Squoosh V1"');
+    expect(next.patch).toContain('+export const LABEL = "Team Squoosh V2"');
+    await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: next.patch });
+    await b.handle({ action: "editorSave", id: "squoosh" });
+    expect(await NodeFSP.readFile(fileB, "utf8")).toContain("Team Squoosh V2");
+    await b.handle({ action: "editorRollback", id: "squoosh" });
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(keptB);
     await a.handle({ action: "teamWithdraw", id: "squoosh", teamEnv: "env", teamKey: key2 });
     await expect(
       b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key2 }),

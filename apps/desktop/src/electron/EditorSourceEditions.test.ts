@@ -363,6 +363,10 @@ it("shares only the saved edition and stages an import for review in a second cl
   await expect(reopened.stageImported("figcraft", shared!.patch, shared!.base)).rejects.toThrow(
     "Roll back",
   );
+  await expect(
+    reopened.stageImported("figcraft", shared!.patch, shared!.base, "0".repeat(64)),
+  ).rejects.toThrow("Roll back");
+  expect(await reopened.diff("figcraft")).toBe("");
   await reopened.rollback("figcraft");
   expect((await reopened.status("figcraft")).saved).toBe(false);
   expect(await reopened.activeDist("figcraft")).toBeUndefined();

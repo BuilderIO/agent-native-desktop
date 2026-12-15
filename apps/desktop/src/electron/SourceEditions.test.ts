@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
+import { sourceModKey } from "./SourceModPackage.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({
@@ -160,6 +161,29 @@ it("retains the reviewed build and replays added and edited files through discar
   });
   expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
   await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("replaces a kept team revision through review and restores it on rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-team-"));
+  const { engine, cwd, pin } = await setup(root.path);
+  const first = await engine.apply(addition(), true);
+  await engine.preview(first);
+  await engine.save();
+  const reopened = createSourceEditions(root.path, pin);
+  const second = addition().replace("First", "Second");
+  const key = sourceModKey({ app: "t3", base: pin, patch: first });
+  expect(await reopened.teamUpdatePatch(second, "0".repeat(64))).toBe(second);
+  const review = await reopened.teamUpdatePatch(second, key);
+  expect(await reopened.diff()).toBe("");
+  const change = await reopened.apply(review, true);
+  expect(change).toBe(review);
+  expect(change).toContain('-export const title = "First"');
+  expect(change).toContain('+export const title = "Second"');
+  await reopened.preview(change);
+  await reopened.save();
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Second");
+  await reopened.rollback();
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
 });
 
 it("rejects mixed, out-of-scope and link edits before writing files or executing the builder", async () => {
