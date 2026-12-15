@@ -226,6 +226,92 @@ describe("DBeaverApp", () => {
     ).rejects.toThrow();
   });
 
+  it("does not start a second DBeaver on the private workspace while one is running", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const workspace = NodePath.join(root, "data", "profile", "workspace");
+    let alive = true;
+    const opened: string[][] = [];
+    const spawned: string[] = [];
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps") {
+            return { stdout: alive ? `dbeaver -data ${workspace} -nosplash\n` : "", stderr: "" };
+          }
+          if (file === "/usr/bin/open") opened.push([...args]);
+          return { stdout: "", stderr: "" };
+        },
+        spawn: (file) => {
+          spawned.push(file);
+          return { pid: process.pid };
+        },
+      }),
+    );
+    await app.launch();
+    const configMarker = NodePath.join(root, "data", "profile", "configuration", "in-use.marker");
+    await NodeFSP.writeFile(configMarker, "the running DBeaver reads this folder");
+
+    await app.launch();
+    await app.launch({ assistantEnabled: true });
+    expect(spawned).toHaveLength(1);
+    expect(opened).toEqual([
+      ["-a", systemApp],
+      ["-a", systemApp],
+    ]);
+    await expect(NodeFSP.readFile(configMarker, "utf8")).resolves.toContain("running DBeaver");
+
+    // Once that process is gone (or the pid belongs to something else) Launch starts a fresh one.
+    alive = false;
+    await app.launch({ assistantEnabled: false });
+    expect(spawned).toHaveLength(2);
+  });
+
+  it("will not swap editions under a running DBeaver", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    const edition = NodePath.join(root, "edition", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    await createFakeBundle(edition);
+    const workspace = NodePath.join(root, "data", "profile", "workspace");
+    let spawns = 0;
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        previewEdition: async () => ({ appPath: edition, vm: "/tools/jdk/lib/libjli.dylib" }),
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps") return { stdout: `dbeaver -data ${workspace}\n`, stderr: "" };
+          return { stdout: "", stderr: "" };
+        },
+        spawn: () => {
+          spawns += 1;
+          return { pid: process.pid };
+        },
+      }),
+    );
+    await app.launch();
+    await expect(app.launch({ preview: true })).rejects.toThrow(/Quit DBeaver/);
+    expect(spawns).toBe(1);
+  });
+
   it("refuses to load an assistant jar that does not match the reviewed hash", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
