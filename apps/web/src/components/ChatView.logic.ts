@@ -103,6 +103,7 @@ import type { PreviewMiniPlayerSource } from "../previewMiniPlayerStore";
 import type { DesktopPreviewOverlay } from "../previewStateStore";
 import type { RightPanelSurface } from "../rightPanelStore";
 import {
+  isProviderInstanceHealthy,
   NO_PROVIDER_MODEL_SELECTION,
   resolveSelectableProviderInstanceEntry,
   type ProviderInstanceEntry,
@@ -517,6 +518,8 @@ export function buildLocalDraftThread(
 export function resolveComposerProviderSelection(input: {
   entries: ReadonlyArray<ProviderInstanceEntry>;
   candidateInstanceIds: ReadonlyArray<ProviderInstanceId | null | undefined>;
+  /** The draft's instance when the app seeded it rather than the user picking it. */
+  seededInstanceId?: ProviderInstanceId | null | undefined;
   lockedProvider: ProviderDriverKind | null;
   lockedInstanceId: ProviderInstanceId | null | undefined;
 }) {
@@ -543,11 +546,27 @@ export function resolveComposerProviderSelection(input: {
       (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
+  // A seeded default is a guess made before newly connected providers were probed. Once it is
+  // unhealthy and a healthy instance exists, follow the healthy one; explicit picks always stay.
+  const seededEntry =
+    input.seededInstanceId != null
+      ? compatibleEntries.find((entry) => entry.instanceId === input.seededInstanceId)
+      : undefined;
+  const abandonSeeded =
+    seededEntry !== undefined &&
+    !isProviderInstanceHealthy(seededEntry) &&
+    compatibleEntries.some(
+      (entry) => entry.instanceId !== seededEntry.instanceId && isProviderInstanceHealthy(entry),
+    );
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
         compatibleEntries.find(
-          (entry) => entry.instanceId === candidate && entry.enabled && entry.isAvailable,
+          (entry) =>
+            entry.instanceId === candidate &&
+            entry.enabled &&
+            entry.isAvailable &&
+            !(abandonSeeded && entry.instanceId === seededEntry.instanceId),
         ),
       )
       .find((entry) => entry !== undefined) ??
