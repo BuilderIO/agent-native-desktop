@@ -361,6 +361,13 @@ export const AlwaysOnBotMentionInput = Schema.Struct({
 });
 export type AlwaysOnBotMentionInput = typeof AlwaysOnBotMentionInput.Type;
 
+/** One typed message answered by a connected Claude with nothing else in reach; see `ProviderInstance.privateReply`. */
+export const AlwaysOnPrivateReplyInput = Schema.Struct({
+  editorProvider: ProviderInstanceId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+});
+export type AlwaysOnPrivateReplyInput = typeof AlwaysOnPrivateReplyInput.Type;
+
 export const AlwaysOnBotResult = Schema.Struct({ bot: AlwaysOnBot });
 export type AlwaysOnBotResult = typeof AlwaysOnBotResult.Type;
 

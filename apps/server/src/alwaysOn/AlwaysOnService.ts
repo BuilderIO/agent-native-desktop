@@ -11,6 +11,7 @@ import {
   deriveAlwaysOnBotHandle,
   isConsumerExternalProvider,
   AlwaysOnBotMentionInput,
+  type AlwaysOnPrivateReplyInput,
   type AlwaysOnBot,
   AlwaysOnBotId,
   type AlwaysOnFeedActionInput,
@@ -32,6 +33,7 @@ import {
   CommandId,
   MessageId,
   type ModelSelection,
+  ProviderDriverKind,
   type ProactiveCard,
   type ProjectId,
   type ScheduledTaskUpsertInput,
@@ -69,6 +71,7 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
@@ -90,11 +93,10 @@ import {
   type WorkflowSuggestion,
 } from "./workflowDiscovery.ts";
 
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
-// A messaging client's private assistant panel. Its discussions carry no app label, page or selection.
-const PRIVATE_APP = "skyline";
 const encodeMentionContent = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -129,6 +131,13 @@ export class AlwaysOnService extends Context.Service<
     readonly receiveMention: (
       input: AlwaysOnBotMentionInput,
     ) => Effect.Effect<ThreadId, AlwaysOnError>;
+    /**
+     * One reply from a connected Claude to one typed message, with no tools, MCP servers, files,
+     * session history or project context, and nothing stored. Refused when Claude cannot guarantee that.
+     */
+    readonly privateReply: (
+      input: AlwaysOnPrivateReplyInput,
+    ) => Effect.Effect<string, AlwaysOnError>;
     /** Creates the bot's long-running thread on first use and returns the bot with it bound. */
     readonly ensureBot: (id: AlwaysOnBotId) => Effect.Effect<AlwaysOnBot, AlwaysOnError>;
     readonly deleteBot: (id: AlwaysOnBotId) => Effect.Effect<void, AlwaysOnError>;
@@ -193,6 +202,7 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const providers = yield* ProviderRegistry.ProviderRegistry;
+  const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const relay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const random = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
@@ -490,7 +500,7 @@ const make = Effect.gen(function* () {
         if (
           !input.source ||
           input.senderIsOwner !== true ||
-          (input.app !== "figcraft" && input.app !== "photocraft" && input.app !== PRIVATE_APP)
+          (input.app !== "figcraft" && input.app !== "photocraft")
         ) {
           return yield* failure("Provider mentions require an editor discussion.");
         }
@@ -518,9 +528,7 @@ const make = Effect.gen(function* () {
           wakes: [],
           modelSelection,
           instructions:
-            input.app === PRIVATE_APP
-              ? "Reply briefly to this private request. Only the text below is shared. You cannot see the chat app, its messages, files, the open page or the screen, and nothing you write is posted there. Do not use tools and do not claim to have read or changed anything."
-              : "Reply briefly to this editor comment. Only the addressed comment and attached metadata are shared. You have no direct canvas editing tools in this discussion. Do not claim changes.",
+            "Reply briefly to this editor comment. Only the addressed comment and attached metadata are shared. You have no direct canvas editing tools in this discussion. Do not claim changes.",
         };
       }
       if (
@@ -593,6 +601,33 @@ const make = Effect.gen(function* () {
     },
     (effect) => lifecycle.withPermit(effect),
   );
+
+  const privateReply: AlwaysOnService["Service"]["privateReply"] = Effect.fn(
+    "AlwaysOnService.privateReply",
+  )(function* (input) {
+    const refused = failure("Private requests need a connected Claude.");
+    const instance = yield* providerInstances.getInstance(input.editorProvider);
+    if (instance?.driverKind !== CLAUDE_DRIVER || !instance.enabled || !instance.privateReply) {
+      return yield* refused;
+    }
+    const available = yield* providers.getProviders;
+    const provider = available.find((entry) => entry.instanceId === instance.instanceId);
+    const connected = editorRecipients(available, yield* store.listBots).some(
+      (address) => address.editorProvider === instance.instanceId,
+    );
+    if (!provider || !connected) return yield* refused;
+    const configured = (yield* getSettings).defaultModelSelection;
+    const modelSelection =
+      configured?.instanceId === provider.instanceId &&
+      provider.models.some((model) => model.slug === configured.model)
+        ? configured
+        : selectNativeAssistantModel(null, [provider]);
+    if (!modelSelection) return yield* refused;
+    return yield* instance.privateReply({ text: input.text, modelSelection }).pipe(
+      // The error carries no prompt or reply, so nothing here needs redacting.
+      Effect.mapError(() => failure("Claude could not answer privately.")),
+    );
+  });
 
   const upsertBot: AlwaysOnService["Service"]["upsertBot"] = (input) =>
     lifecycle.withPermit(
@@ -1107,6 +1142,7 @@ const make = Effect.gen(function* () {
     upsertBot,
     listBots: store.listBots,
     receiveMention,
+    privateReply,
     ensureBot,
     deleteBot,
     feedAction,

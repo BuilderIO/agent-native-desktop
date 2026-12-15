@@ -70,6 +70,14 @@ export const layer = HttpApiBuilder.group(
           yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
           return { threadId: yield* mapError(assistants.receiveMention(payload)) };
         }),
+      )
+      .handle(
+        "privateReply",
+        Effect.fn("environment.assistants.privateReply")(function* ({ payload }) {
+          yield* requireEnvironmentScope(AuthAccessWriteScope);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return { text: yield* mapError(assistants.privateReply(payload)) };
+        }),
       );
   }),
 );
