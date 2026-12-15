@@ -461,7 +461,7 @@ const make = Effect.gen(function* () {
     const cached = descriptions.get(entry.profileId);
     return cached?.url === entry.mcpUrl ? cached : undefined;
   };
-  // A listing read with one credential must never be cached under the next one, even if it lands late.
+  // Keep each connection bound to the sign-in that created it, including across async calls.
   const credentialEpochs = new Map<string, number>();
   const credentialEpoch = (entry: AgentNativeAppEntry) =>
     credentialEpochs.get(entry.profileId) ?? 0;
@@ -469,11 +469,24 @@ const make = Effect.gen(function* () {
   const approvalIsCurrent = (entry: AgentNativeAppEntry, approval: PendingApproval) =>
     pending.get(entry.app) === approval &&
     entries.some((candidate) => candidate.app === entry.app && candidate.mcpUrl === entry.mcpUrl);
-  const forgetListing = (entry: AgentNativeAppEntry) => {
-    credentialEpochs.set(entry.profileId, credentialEpoch(entry) + 1);
-    descriptions.delete(entry.profileId);
+  const connectionEpochs = new WeakMap<AgentNativeAppConnection, number>();
+  const connectionEpoch = (entry: AgentNativeAppEntry, connection: AgentNativeAppConnection) =>
+    connectionEpochs.get(connection) ?? credentialEpoch(entry);
+  const connectionChanged = () =>
+    new AgentNativeAppError({
+      kind: "unavailable",
+      message:
+        "The workspace app connection changed. Check the current account and whether the action completed before retrying.",
+    });
+  const read = new Map<string, Set<string>>();
+  const markRead = (scope: string, entry: AgentNativeAppEntry, tool: string) => {
+    const key = canonicalJson([scope, installationKey(entry), tool]);
+    const tools = read.get(entry.profileId) ?? new Set<string>();
+    if (tools.has(key)) return true;
+    tools.add(key);
+    read.set(entry.profileId, tools);
+    return false;
   };
-  const read = new Set<string>();
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const calendarResolutions = new Map<string, Effect.Effect<void>>();
   const resolveOwnCalendar = Effect.fn("AgentNativeApps.resolveOwnCalendar")(function* (
@@ -544,29 +557,80 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const stored = Effect.fn("AgentNativeApps.stored")(function* (entry: AgentNativeAppEntry) {
-    const bytes = yield* store.get(secretName(entry.app)).pipe(Effect.orElseSucceed(Option.none));
+  const storedConnection = Effect.fn("AgentNativeApps.storedConnection")(function* (
+    entry: AgentNativeAppEntry,
+  ) {
+    const epoch = credentialEpoch(entry);
+    const bytes = yield* store.get(secretName(entry.app)).pipe(
+      Effect.mapError(
+        () =>
+          new AgentNativeAppError({
+            kind: "unavailable",
+            message: "Could not read the app connection.",
+          }),
+      ),
+    );
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     return Option.flatMap(bytes, (value) =>
       decodeStoredConnection(decoder.decode(value)).pipe(
         Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
+        Option.map((connection) => {
+          connectionEpochs.set(connection, epoch);
+          return connection;
+        }),
       ),
     );
   });
+  const stored = (entry: AgentNativeAppEntry) =>
+    storedConnection(entry).pipe(Effect.orElseSucceed(Option.none));
 
-  // An unauthorized reply means the stored credential is dead; drop it so the next call reconnects.
-  const withConnection = <A>(
+  // An approval belongs to the account that requested it, even if the same app is reinstalled.
+  const changeConnection = Effect.fn("AgentNativeApps.changeConnection")(function* (
     entry: AgentNativeAppEntry,
+    connection?: AgentNativeAppConnection,
+  ) {
+    const epoch = credentialEpoch(entry) + 1;
+    credentialEpochs.set(entry.profileId, epoch);
+    descriptions.delete(entry.profileId);
+    read.delete(entry.profileId);
+    const threads = new Set<ThreadId | undefined>();
+    for (const [key, action] of actionApprovals) {
+      if (action.app !== entry.app) continue;
+      actionApprovals.delete(key);
+      threads.add(action.threadId);
+    }
+    for (const [key, review] of appReviews) {
+      if (review.item.app !== entry.app) continue;
+      appReviews.delete(key);
+      threads.add(review.threadId);
+    }
+    if (connection) {
+      connectionEpochs.set(connection, epoch);
+      yield* store
+        .set(secretName(entry.app), encoder.encode(encodeStoredConnection(connection)))
+        .pipe(Effect.ignore);
+    } else {
+      yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
+    }
+    for (const threadId of threads) yield* refreshApprovalState(threadId);
+  });
+
+  const withConnection = Effect.fn("AgentNativeApps.withConnection")(function* <A>(
+    entry: AgentNativeAppEntry,
+    connection: AgentNativeAppConnection,
     run: (signal: AbortSignal) => Promise<A>,
-  ) =>
-    request(run).pipe(
-      Effect.tapError((error) =>
-        error.kind === "unauthorized"
-          ? Effect.sync(() => forgetListing(entry)).pipe(
-              Effect.andThen(store.remove(secretName(entry.app)).pipe(Effect.ignore)),
-            )
-          : Effect.void,
-      ),
-    );
+  ) {
+    const epoch = connectionEpoch(entry, connection);
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
+    const result = yield* Effect.result(request(run));
+    // A late 401 must not disconnect a newer sign-in.
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
+    if (result._tag === "Failure") {
+      if (result.failure.kind === "unauthorized") yield* changeConnection(entry);
+      return yield* result.failure;
+    }
+    return result.success;
+  });
 
   const manifests = createAppManifestCache();
   const manifest = Effect.fn("AgentNativeApps.manifest")(function* (
@@ -585,12 +649,15 @@ const make = Effect.gen(function* () {
     connection: AgentNativeAppConnection,
   ) {
     const now = yield* Clock.currentTimeMillis;
+    const epoch = connectionEpoch(entry, connection);
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     const cached = cachedDescription(entry);
     if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
-    const epoch = credentialEpoch(entry);
-    const value = yield* withConnection(entry, (signal) => describeApp(connection, fetch, signal));
-    if (credentialEpoch(entry) === epoch)
-      descriptions.set(entry.profileId, { at: now, value, url: entry.mcpUrl });
+    const value = yield* withConnection(entry, connection, (signal) =>
+      describeApp(connection, fetch, signal),
+    );
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
+    descriptions.set(entry.profileId, { at: now, value, url: entry.mcpUrl });
     return value;
   });
   const registrations = Effect.fn("AgentNativeApps.registrations")(function* () {
@@ -730,7 +797,7 @@ const make = Effect.gen(function* () {
                   const inScope = openApp ? scopedOpen !== undefined : prefix === "";
                   const { openApp: _openApp, previousTurn, ...rest } = input;
                   const context = inScope && previousTurn !== undefined ? { previousTurn } : {};
-                  const reply = yield* withConnection(entry, (signal) =>
+                  const reply = yield* withConnection(entry, connection.value, (signal) =>
                     callAppTool(
                       connection.value,
                       ROUTE_ACTION,
@@ -811,10 +878,7 @@ const make = Effect.gen(function* () {
       if (result.status === "approved") {
         if (!approvalIsCurrent(entry, approval)) return Option.none();
         pending.delete(entry.app);
-        forgetListing(entry);
-        yield* store
-          .set(secretName(entry.app), encoder.encode(encodeStoredConnection(result.connection)))
-          .pipe(Effect.ignore);
+        yield* changeConnection(entry, result.connection);
         return Option.some(result.connection);
       }
       if (result.status === "failed")
@@ -843,10 +907,7 @@ const make = Effect.gen(function* () {
         if (!approvalIsCurrent(entry, approval))
           return { status: "unavailable", reason: "workspace_removed" } satisfies AppConnectResult;
         pending.delete(entry.app);
-        forgetListing(entry);
-        yield* store
-          .set(secretName(entry.app), encoder.encode(encodeStoredConnection(polled.connection)))
-          .pipe(Effect.ignore);
+        yield* changeConnection(entry, polled.connection);
         return { status: "connected" } satisfies AppConnectResult;
       }
       if (polled.status === "pending")
@@ -960,9 +1021,7 @@ const make = Effect.gen(function* () {
       );
       for (const { app, tools } of context.deliveredTools) {
         const installation = apps.find((entry) => entry.app === app);
-        if (installation)
-          for (const tool of tools)
-            read.add(canonicalJson([scope, installationKey(installation), tool]));
+        if (installation) for (const tool of tools) markRead(scope, installation, tool);
       }
       const calendar = apps.find((entry) => entry.app === "calendar");
       const calendarTimeZone = calendar && paneContexts.get(installationKey(calendar))?.timeZone;
@@ -1007,8 +1066,7 @@ const make = Effect.gen(function* () {
         removed.some((prefix) => candidate.app.startsWith(prefix)),
       )) {
         pending.delete(entry.app);
-        forgetListing(entry);
-        yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
+        yield* changeConnection(entry);
       }
       yield* store.set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input))).pipe(Effect.ignore);
     }),
@@ -1021,7 +1079,7 @@ const make = Effect.gen(function* () {
         if (result.status !== "connected" || !entry.app.endsWith(":dispatch")) return result;
         const connection = yield* stored(entry);
         if (Option.isNone(connection)) return result;
-        const reply = yield* withConnection(entry, (signal) =>
+        const reply = yield* withConnection(entry, connection.value, (signal) =>
           callAppTool(connection.value, "list_apps", {}, fetch, signal),
         ).pipe(Effect.option);
         if (Option.isNone(reply) || reply.value.isError) return result;
@@ -1085,22 +1143,7 @@ const make = Effect.gen(function* () {
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));
     }),
-    storedConnection: Effect.fn("AgentNativeApps.storedConnection")(function* (entry) {
-      const bytes = yield* store.get(secretName(entry.app)).pipe(
-        Effect.mapError(
-          () =>
-            new AgentNativeAppError({
-              kind: "unavailable",
-              message: "Could not read the app connection.",
-            }),
-        ),
-      );
-      return Option.flatMap(bytes, (value) =>
-        decodeStoredConnection(decoder.decode(value)).pipe(
-          Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
-        ),
-      );
-    }),
+    storedConnection,
     connect,
     describe,
     manifest,
@@ -1215,6 +1258,7 @@ const make = Effect.gen(function* () {
     routeIntent,
     call: Effect.fn("AgentNativeApps.call")(
       function* (entry, connection, tool, args, caller) {
+        const epoch = connectionEpoch(entry, connection);
         const nextId = yield* random.uuidV4().pipe(Effect.orDie);
         const now = yield* Clock.currentTimeMillis;
         prune(now);
@@ -1323,6 +1367,7 @@ const make = Effect.gen(function* () {
           snapshot,
           ...(calendarAccount ? [calendarAccount, entry.profileId, entry.url] : []),
         ]);
+        if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
         let approval = actionApprovals.get(key);
         if (gated) {
           if (approval?.state === "inFlight")
@@ -1366,7 +1411,7 @@ const make = Effect.gen(function* () {
         const grant = gated ? approval : undefined;
         const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
         const context = yield* Effect.context<never>();
-        return yield* withConnection(entry, (signal) =>
+        return yield* withConnection(entry, connection, (signal) =>
           callAppTool(
             caller.browserTabId && /^[\w.-]{1,128}$/.test(caller.browserTabId)
               ? {
@@ -1460,16 +1505,17 @@ const make = Effect.gen(function* () {
           effect.pipe(Effect.ensuring(recordCall(started, entry, tool, caller.threadId))),
         ),
     ),
-    markRead: (scope, entry, tool) => {
-      const key = JSON.stringify([scope, installationKey(entry), tool]);
-      if (read.has(key)) return true;
-      read.add(key);
-      return false;
-    },
+    markRead,
     trackHeld: (scope, entry, tool, args, held) => {
       const now = clock.currentTimeMillisUnsafe();
       prune(now);
-      const key = canonicalJson([scope, installationKey(entry), tool, args]);
+      const key = canonicalJson([
+        scope,
+        installationKey(entry),
+        credentialEpoch(entry),
+        tool,
+        args,
+      ]);
       if (encoder.encode(key).byteLength > MAX_APPROVAL_ARGUMENT_BYTES) return false;
       const expiresAt = heldCalls.get(key);
       heldCalls.delete(key);

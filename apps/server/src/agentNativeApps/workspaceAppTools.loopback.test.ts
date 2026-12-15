@@ -37,6 +37,10 @@ class SyntheticApp {
   epoch = 1;
   /** Holds the next tools/list answer until released, so a listing can be in flight. */
   listingGate: Promise<void> = Promise.resolve();
+  callGate: Promise<void> = Promise.resolve();
+  callStatus = 200;
+  calls = 0;
+  writable = false;
   deviceStarts = 0;
   readonly listings: Array<string> = [];
   readonly approved = new Set<string>();
@@ -87,6 +91,20 @@ const startApp = (app: SyntheticApp) =>
             return reply(200, {});
           }
           if (req.headers.authorization !== `Bearer ${app.token()}`) return reply(401, {});
+          if (body.method === "tools/call") {
+            app.calls++;
+            app.changed();
+            const status = app.callStatus;
+            await app.callGate;
+            return reply(status, {
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                content: [{ type: "text", text: "notes result" }],
+                structuredContent: { scope: "notes" },
+              },
+            });
+          }
           if (body.method !== "tools/list")
             return reply(200, { jsonrpc: "2.0", id: body.id, result: {} });
           const tools = [
@@ -95,6 +113,15 @@ const startApp = (app: SyntheticApp) =>
               description: app.toolName(),
               annotations: { readOnlyHint: true },
             },
+            ...(app.writable
+              ? [
+                  {
+                    name: "create-note",
+                    description: "Create a note",
+                    inputSchema: { type: "object" },
+                  },
+                ]
+              : []),
           ];
           app.listings.push(app.toolName());
           app.changed();
@@ -152,13 +179,22 @@ const approvingPane = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker
   focusHost: () => Effect.void,
   respond: () => Effect.void,
   invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
-    const input = request.input as { operation?: string; approvalUrl?: string };
+    const input = request.input as {
+      operation?: string;
+      approvalUrl?: string;
+      app: string;
+      baseUrl: string;
+    };
     return input.operation === "approveDevice"
       ? Effect.promise(async () => {
           await fetch(input.approvalUrl!, { method: "POST" });
           return { approved: true };
         })
-      : Effect.succeed({});
+      : Effect.succeed(
+          input.operation === "liveContext"
+            ? {}
+            : { app: input.app, url: input.baseUrl, title: "Notes", screen: "Notes" },
+        );
   }) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
 });
 
@@ -294,7 +330,7 @@ it.live("forgets credentials only when the whole workspace is removed", () =>
   ),
 );
 
-it.live("does not cache a listing that finishes after the credential changed", () =>
+it.live("discards a listing that finishes after the credential changed", () =>
   withNotesApp(({ app, catalog, tool }) =>
     Effect.gen(function* () {
       let release!: () => void;
@@ -307,7 +343,7 @@ it.live("does not cache a listing that finishes after the credential changed", (
       yield* catalog(true);
       expect(listedTools(yield* tool("agent_native_app_tools", {}))).toEqual(["epoch-2-only"]);
       release();
-      expect(listedTools(yield* Fiber.join(slow))).toEqual(["epoch-1-only"]);
+      expect((yield* Fiber.join(slow)).isError).toBe(true);
       expect(listedTools(yield* tool("agent_native_app_tools", {}))).toEqual(["epoch-2-only"]);
     }),
   ),
@@ -326,6 +362,79 @@ it.live("stores no credential for an approval that finishes after the workspace 
       const outcome = yield* Fiber.join(waiting).pipe(Effect.result);
       expect(outcome._tag === "Failure" || outcome.success.status !== "connected").toBe(true);
       expect(signedIn()).toBe(false);
+    }),
+  ),
+);
+
+it.live.each([200, 401])("ignores a late %i from the previous account", (status) =>
+  withNotesApp(({ app, catalog, tool, signedIn }) =>
+    Effect.gen(function* () {
+      let release!: () => void;
+      app.callStatus = status;
+      app.callGate = new Promise<void>((resolve) => (release = resolve));
+      const slow = yield* Effect.forkChild(tool("agent_native_app_call", { tool: app.toolName() }));
+      yield* Effect.promise(() => app.until(() => app.calls === 1));
+      yield* catalog(false);
+      app.epoch++;
+      yield* catalog(true);
+      yield* tool("agent_native_app_tools", {});
+      release();
+      expect((yield* Fiber.join(slow)).isError).toBe(true);
+      expect(signedIn()).toBe(true);
+      app.callStatus = 200;
+      expect(
+        (yield* tool("agent_native_app_call", { tool: app.toolName() })).structuredContent,
+      ).toMatchObject({ status: "ok" });
+    }),
+  ),
+);
+
+it.live("requires a new description and approval after reconnecting to the same workspace", () =>
+  withNotesApp(({ app, apps, key, catalog, tool }) =>
+    Effect.gen(function* () {
+      app.writable = true;
+      const write = { tool: "create-note", arguments: { title: "one" } };
+      const call = tool("agent_native_app_call", write);
+      const threadId = ThreadId.make("thread-loopback");
+      const environment = "environment-loopback";
+      expect((yield* call).structuredContent).toMatchObject({ status: "error" });
+      expect((yield* call).structuredContent).toMatchObject({ status: "needs_approval" });
+      const [approval] = yield* apps.listActionApprovals({ threadId }, environment);
+      yield* apps.decideActionApproval(
+        { threadId, id: approval!.id, app: key, ...write, decision: "approve" },
+        environment,
+      );
+      const other = { ...write, arguments: { title: "two" } };
+      yield* tool("agent_native_app_call", other);
+      const [pending] = yield* apps.listActionApprovals({ threadId }, environment);
+      const entry = apps.list().find((item) => item.app === key)!;
+      const saved = Option.getOrThrow(yield* apps.storedConnection(entry));
+      yield* catalog(false);
+      expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
+      app.epoch++;
+      yield* catalog(true);
+      yield* tool("agent_native_app_tools", {});
+      expect((yield* apps.describe(entry, saved).pipe(Effect.flip)).kind).toBe("unavailable");
+      expect(
+        (yield* apps
+          .decideActionApproval(
+            { threadId, id: pending!.id, app: key, ...other, decision: "approve" },
+            environment,
+          )
+          .pipe(Effect.flip)).reason,
+      ).toBe("not_found");
+      expect((yield* call).structuredContent).toMatchObject({ status: "error" });
+      expect((yield* call).structuredContent).toMatchObject({ status: "needs_approval" });
+      expect(app.calls).toBe(0);
+      const [fresh] = yield* apps.listActionApprovals({ threadId }, environment);
+      expect(fresh!.id).not.toBe(approval!.id);
+      yield* apps.decideActionApproval(
+        { threadId, id: fresh!.id, app: key, ...write, decision: "approve" },
+        environment,
+      );
+      yield* catalog(true);
+      expect((yield* call).structuredContent).toMatchObject({ status: "ok" });
+      expect(app.calls).toBe(1);
     }),
   ),
 );
