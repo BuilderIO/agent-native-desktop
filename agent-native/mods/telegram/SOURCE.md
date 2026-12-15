@@ -24,4 +24,6 @@ search results, the message list and the bot ad pane are unchanged. No patch in 
 ## What the private Claude panel sees
 
 Only text typed into its own box. It has no access to chats, drafts, contacts, files, the open page or its
-screen, and it never posts into Telegram.
+screen, and it never posts into Telegram. The `@` list gains one private entry that opens the panel and
+removes the typed `@` text. Each request is answered by a fresh Claude run with no tools, connectors, hooks,
+skills or stored session, and it is refused when that cannot be confirmed.

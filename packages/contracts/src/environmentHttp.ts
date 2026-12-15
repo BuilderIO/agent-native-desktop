@@ -75,6 +75,7 @@ import {
   AlwaysOnBot,
   AlwaysOnBotId,
   AlwaysOnBotMentionInput,
+  AlwaysOnPrivateReplyInput,
   AlwaysOnBotResult,
   AlwaysOnUpsertBotInput,
 } from "./alwaysOn.ts";
@@ -1145,6 +1146,13 @@ export class EnvironmentAssistantsHttpApi extends HttpApiGroup.make("assistants"
       ...assistantEndpoint,
       payload: AlwaysOnBotMentionInput,
       success: Schema.Struct({ threadId: ThreadId }),
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("privateReply", "/api/assistants/private-replies", {
+      ...assistantEndpoint,
+      payload: AlwaysOnPrivateReplyInput,
+      success: Schema.Struct({ text: Schema.String }),
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 

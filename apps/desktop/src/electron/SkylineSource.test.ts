@@ -81,6 +81,31 @@ describe("Skyline source", () => {
     expect(composerAdded).toContain("closeAgents();");
   });
 
+  it("adds the private @ entry as a sentinel that only opens the panel", () => {
+    const text = patches[0]!.text;
+    const forbidden =
+      /getGlobal|setGlobal|getActions|withGlobal|callApi|sendMessage|saveDraft|selectChat|localStorage|indexedDB|fetch\(|WebSocket|navigator\.clipboard|requestAgentsReply/;
+    for (const file of [
+      "src/components/common/tooltips/extensions/richEditorTooltips/mention.ts",
+      "src/components/common/tooltips/extensions/richEditorTooltips/controller.ts",
+      "src/components/common/tooltips/MentionTooltip.tsx",
+    ]) {
+      expect(added(text, file)).not.toMatch(forbidden);
+    }
+    const mention = added(
+      text,
+      "src/components/common/tooltips/extensions/richEditorTooltips/mention.ts",
+    );
+    expect(mention).toContain("deleteRange(range)");
+    expect(mention).toContain("onAgentsSelect?.()");
+    expect(added(text, "src/components/common/Composer.tsx")).toContain(
+      "onAgentsSelect: openAgents",
+    );
+    expect(added(text, "src/components/common/agents/AgentsComposer.tsx")).toContain(
+      "captureEscKeyListener(onClose)",
+    );
+  });
+
   it("stays out of the ordinary install catalog until a release is published", () => {
     expect(artcraftCatalog.some((app) => app.id === skylineSource.id)).toBe(false);
   });
