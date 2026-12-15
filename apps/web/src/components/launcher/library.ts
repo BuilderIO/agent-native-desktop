@@ -7,6 +7,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
@@ -80,6 +81,7 @@ const skylineApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/Ajaxy/telegram-tt",
+  ...(skylineRelease ? { web: skylineRelease } : {}),
 };
 const plannotator: ArtcraftApp = {
   id: "plannotator",
@@ -121,8 +123,20 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+const dbeaverApp: ArtcraftApp = {
+  id: "dbeaver",
+  name: "DBeaver",
+  get summary() {
+    return m(msg("Browse and query databases, and ask an assistant about selected SQL."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/dbeaver/dbeaver",
+};
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id;
+  return app.id === blenderApp.id || app.id === dbeaverApp.id;
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -130,6 +144,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  dbeaverApp,
   studioApp,
   plannotator,
   skylineApp,
@@ -173,7 +188,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
+  if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -185,7 +200,7 @@ export function canGet(app: ArtcraftApp) {
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||
-    app.id === blenderApp.id ||
+    isNativeApp(app) ||
     app.id === studioApp.id ||
     app.id === plannotator.id ||
     app.id === opencodeApp.id
@@ -718,6 +733,10 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeDBeaver =
+      app.id === dbeaverApp.id
+        ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
+        : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
@@ -734,10 +753,12 @@ export async function acquire(
         : null;
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender
+      : nativeBlender || nativeDBeaver
         ? {
             url: "",
-            version: nativeBlender.blender?.version ?? "5.3.1",
+            version: nativeBlender
+              ? (nativeBlender.blender?.version ?? "5.3.1")
+              : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
         : app.web && runtime
@@ -928,6 +949,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

@@ -1,56 +1,57 @@
 import * as Shell from "@agent-native/shell";
-import {
-  decodeAlwaysOnDiscussionMention,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
-import { randomUUID } from "~/lib/utils";
+import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { PrimaryEnvironmentHttpClient } from "~/environments/primary/httpClient";
+import { runPrimaryHttp } from "~/lib/runtime";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 
 export const SKYLINE_ID = "skyline";
 const ASSISTANT_NAME = "claude";
-const DISCUSSION_LABEL = "Private Claude";
 const MAX_PROMPT = 8000;
 const CHANNEL = "agent-native:telegram";
 const READY = "agent-native:telegram-ready";
 const PROBE = "agent-native:telegram-probe";
 
 type Recipient = {
-  readonly handle: string;
   readonly name: string;
   readonly editorProvider: ProviderInstanceId;
 };
 
-export interface SkylineMentionTarget {
+export interface SkylineRoster {
   readonly editorRecipients?: readonly Recipient[];
-  readonly deliver: (
-    appId: string,
-    appKey: string,
-    mention: ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
-      readonly editorProvider: ProviderInstanceId;
-      readonly prompt: string;
-      readonly response: {
-        readonly signal: AbortSignal;
-        readonly send: (text: string) => void;
-      };
-    },
-  ) => Promise<boolean>;
 }
 
 export interface SkylineDeps {
   readonly environment: () => EnvironmentId | null;
-  readonly roster: (environment: EnvironmentId | null) => SkylineMentionTarget | null;
+  readonly roster: (environment: EnvironmentId | null) => SkylineRoster | null;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly newId: () => string;
+  // Resolves with the reply text; anything else, including a refusal by the server, rejects or is null.
+  readonly reply: (
+    editorProvider: ProviderInstanceId,
+    prompt: string,
+    signal: AbortSignal,
+  ) => Promise<string | null>;
 }
 
 function defaultDeps(): SkylineDeps {
   return {
     environment: readPrimaryEnvironmentId,
-    roster: (environment) =>
-      Shell.workspaceAppAssistantMentions(environment, true) as SkylineMentionTarget | null,
+    roster: (environment) => Shell.workspaceAppAssistantMentions(environment, true),
     subscribe: Shell.subscribeWorkspaceAppAssistantMentions,
-    newId: randomUUID,
+    reply: async (editorProvider, prompt, signal) =>
+      (
+        await runPrimaryHttp(
+          PrimaryEnvironmentHttpClient.pipe(
+            Effect.flatMap((client) =>
+              client.assistants.privateReply({
+                headers: {},
+                payload: { editorProvider, text: prompt },
+              }),
+            ),
+          ),
+          { signal },
+        )
+      ).text,
   };
 }
 
@@ -58,9 +59,10 @@ export function isSkylineUrl(id: string, url: string) {
   return id === SKYLINE_ID && url === window.location.protocol + "//skyline.artcraft.invalid/";
 }
 
-// A fresh request typed in Skyline's own panel is the only thing that crosses. The guest never
-// supplies the recipient, a source label, selection or capture data, and replies go back to the
-// panel only. This module never publishes a selection or registers a capture target.
+// A fresh request typed in Skyline's own panel is the only thing that crosses. It becomes one
+// stateless private request to the connected Claude: no chat, tools, history, page or selection.
+// The guest never supplies the recipient, and the reply goes back to the panel only. This module
+// never publishes a selection, registers a capture target or opens an Agent-Native chat.
 export function attachSkylineBridge(
   guest: Window,
   url: string,
@@ -70,20 +72,16 @@ export function attachSkylineBridge(
   if (!isSkylineUrl(SKYLINE_ID, url)) return undefined;
   const origin = url.slice(0, -1);
   const environment = deps.environment();
-  const session = deps.newId();
   const lifetime = new AbortController();
   const channel = new MessageChannel();
   const port = channel.port1;
   let connected = false;
   let busy = false;
 
-  const recipient = () => {
-    const target = deps.roster(environment);
-    const found = target?.editorRecipients?.find(
-      (entry) => entry.name.toLowerCase() === ASSISTANT_NAME,
-    );
-    return target && found ? { target, found } : null;
-  };
+  const recipient = () =>
+    deps
+      .roster(environment)
+      ?.editorRecipients?.find((entry) => entry.name.toLowerCase() === ASSISTANT_NAME) ?? null;
   const sync = () => {
     if (!connected) return;
     port.postMessage({
@@ -97,7 +95,9 @@ export function attachSkylineBridge(
     if (!raw || typeof raw !== "object") return;
     const { id, prompt } = raw as Record<string, unknown>;
     if (typeof id !== "string" || id.length === 0 || id.length > 64) return;
-    const fail = () => port.postMessage({ type: "reply", id });
+    const fail = () => {
+      if (!lifetime.signal.aborted) port.postMessage({ type: "reply", id });
+    };
     const ready = recipient();
     if (
       busy ||
@@ -113,24 +113,10 @@ export function attachSkylineBridge(
     }
     busy = true;
     try {
-      const mention = decodeAlwaysOnDiscussionMention({
-        handle: ready.found.handle,
-        deliveryId: deps.newId(),
-        source: { conversationId: session, label: DISCUSSION_LABEL },
-      });
-      const delivered = await ready.target.deliver(SKYLINE_ID, "editor:" + SKYLINE_ID, {
-        ...mention,
-        editorProvider: ready.found.editorProvider,
-        prompt: prompt.trim(),
-        response: {
-          signal: lifetime.signal,
-          send(text) {
-            if (!lifetime.signal.aborted && environment === deps.environment())
-              port.postMessage({ type: "reply", id, text });
-          },
-        },
-      });
-      if (!delivered) fail();
+      const text = await deps.reply(ready.editorProvider, prompt.trim(), lifetime.signal);
+      if (typeof text !== "string" || lifetime.signal.aborted || environment !== deps.environment())
+        fail();
+      else port.postMessage({ type: "reply", id, text });
     } catch {
       fail();
     } finally {

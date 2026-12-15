@@ -433,6 +433,9 @@
   "b6d55657e1a027b8": "{step} を待機中",
   "e942562a42aede34": "完了",
   "26b2b9727fe11289": "早期終了",
+  "89bf40eb2503b6c5": "{environment} に新しいデバイスがサインインしました",
+  "c94b5fe9ef372bc0": "{device} が {product} 経由で接続しました。心当たりがない場合は、そのコンピューターの T3 Code で 設定 → アクセス から削除してください。",
+  "bec67d0ed485f885": "{count, plural, other {{count} 台のデバイス}}が {product} 経由で接続しました。心当たりがない場合は、そのコンピューターの T3 Code で 設定 → アクセス から削除してください。",
   "1bb995dcec481554": "{host} でこのデバイスを承認してください。コード {verificationCode} が表示されています。",
   "8696a33219944832": "WebSocket の認可証明を作成できませんでした。",
   "5678f133a8631f7d": "クラウドのサインインが変更されました。環境を認可するには、もう一度サインインしてください。",
@@ -5871,6 +5874,7 @@
   ],
   "e03642e49bf7d42e": "Customize the code editor and agent workspace.",
   "817cec1d8c1b54e9": "Model, animate and render 3D scenes.",
+  "1c367a7b752ece3d": "Browse and query databases.",
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
@@ -6267,8 +6271,5 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "チャット内のツール呼び出し",
   "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
-  "147671164cdc819f": "自分の AI プロバイダーを接続して、OpenCode にローカルプロジェクトで作業させましょう。",
-  "89bf40eb2503b6c5": "{environment} に新しいデバイスがサインインしました",
-  "c94b5fe9ef372bc0": "{device} が {product} 経由で接続しました。心当たりがない場合は、そのコンピューターの T3 Code で 設定 → アクセス から削除してください。",
-  "bec67d0ed485f885": "{count, plural, other {{count} 台のデバイス}}が {product} 経由で接続しました。心当たりがない場合は、そのコンピューターの T3 Code で 設定 → アクセス から削除してください。"
+  "147671164cdc819f": "自分の AI プロバイダーを接続して、OpenCode にローカルプロジェクトで作業させましょう。"
 }

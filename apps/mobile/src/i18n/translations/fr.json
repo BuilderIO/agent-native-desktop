@@ -433,6 +433,9 @@
   "b6d55657e1a027b8": "En attente de {step}",
   "e942562a42aede34": "Terminée",
   "26b2b9727fe11289": "Terminée prématurément",
+  "89bf40eb2503b6c5": "Nouvel appareil connecté à {environment}",
+  "c94b5fe9ef372bc0": "{device} s’est connecté via {product}. Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de T3 Code sur cet ordinateur.",
+  "bec67d0ed485f885": "{count, plural, one {{count} appareil s’est connecté} other {{count} appareils se sont connectés}} via {product}. Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de T3 Code sur cet ordinateur.",
   "1bb995dcec481554": "Approuvez cet appareil sur {host}. Il affiche le code {verificationCode}.",
   "8696a33219944832": "Impossible de créer la preuve d’autorisation WebSocket.",
   "5678f133a8631f7d": "Votre connexion cloud a changé. Reconnectez-vous pour autoriser l’environnement.",
@@ -5891,6 +5894,7 @@
   ],
   "e03642e49bf7d42e": "Customize the code editor and agent workspace.",
   "817cec1d8c1b54e9": "Model, animate and render 3D scenes.",
+  "1c367a7b752ece3d": "Browse and query databases.",
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
@@ -6287,8 +6291,5 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "147671164cdc819f": "Connectez votre propre fournisseur d'IA et laissez OpenCode travailler sur un projet local.",
-  "89bf40eb2503b6c5": "Nouvel appareil connecté à {environment}",
-  "c94b5fe9ef372bc0": "{device} s’est connecté via {product}. Si ce n’était pas vous, supprimez-le dans Paramètres → Accès de T3 Code sur cet ordinateur.",
-  "bec67d0ed485f885": "{count, plural, one {{count} appareil s’est connecté} other {{count} appareils se sont connectés}} via {product}. Si ce n’était pas vous, supprimez-les dans Paramètres → Accès de T3 Code sur cet ordinateur."
+  "147671164cdc819f": "Connectez votre propre fournisseur d'IA et laissez OpenCode travailler sur un projet local."
 }

@@ -148,6 +148,16 @@ function IndexDraftLanding({ besideEditor }: { readonly besideEditor: boolean })
       />
     ) : null;
   }
+  if (scratchFailed && (IS_AGENT_NATIVE || besideEditor)) {
+    return (
+      <DraftStartError
+        onRetry={() => {
+          scratchRequestedRef.current = null;
+          setScratchFailed(false);
+        }}
+      />
+    );
+  }
   // A pending environment cannot prove the workspace is empty.
   return emptyHome === "add-project" ? <NoProjectsHero /> : null;
 }
