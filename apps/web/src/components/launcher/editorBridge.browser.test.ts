@@ -1,7 +1,11 @@
+import { createElement } from "react";
+import { act, render } from "../../../test/render";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { bindSelectedItem } from "~/lib/selectedItem";
 import {
   currentAppDocument,
+  reportWorkspaceAppError,
+  useWorkspaceAppError,
   currentAppSelection,
   registerAppCaptureTarget,
   registerWorkspaceAppAssistantMentions,
@@ -503,7 +507,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
 it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.invalid"])(
   "checks the active frame and user input for paste and Excalidraw links on %s",
   async (origin) => {
-    const openExternal = vi.fn(async () => true);
+    const openExternal = vi.fn(async (_url: string) => true);
     const pasteAsText = vi.fn(async () => {});
     const approve = vi.spyOn(window, "confirm").mockReturnValue(false);
     vi.stubGlobal("desktopBridge", { openExternal, pasteAsText });
@@ -580,7 +584,41 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
         ["https://discord.gg/UexuTaE"],
         [library],
       ]);
+
+      function ErrorLine() {
+        return useWorkspaceAppError();
+      }
+      await using screen = await render(createElement(ErrorLine), { router: false });
+      const destinations = openExternal.mock.calls.map(([link]) => link);
+      const result = async (link: string, opened: boolean) => {
+        openExternal.mockClear().mockResolvedValueOnce(opened);
+        send(link);
+        await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+      };
+      for (const link of destinations) {
+        const first = Promise.withResolvers<boolean>();
+        openExternal.mockClear().mockReturnValueOnce(first.promise);
+        send(link);
+        send(link);
+        await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(2));
+        await act(async () => {
+          first.resolve(false);
+          await first.promise;
+        });
+        expect(screen.container.textContent).toBe("");
+      }
+      await result(library, false);
+      expect(screen.container.textContent).toBe("Unable to open link.");
+      await result(plus, true);
+      expect(screen.container.textContent).toBe("Unable to open link.");
+      await result(library, true);
+      expect(screen.container.textContent).toBe("");
+      await result(library, false);
+      await act(() => reportWorkspaceAppError("Another error"));
+      await result(library, true);
+      expect(screen.container.textContent).toBe("Another error");
     } finally {
+      reportWorkspaceAppError(null);
       approve.mockRestore();
       detach();
       port?.close();

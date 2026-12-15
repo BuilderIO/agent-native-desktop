@@ -554,7 +554,7 @@ function reportPaneReadError(message: string) {
 export function clearWorkspaceAppPaneError(): void {
   const message = paneReadError;
   paneReadError = null;
-  if (message !== null && cacheError === message) setCacheError(null);
+  if (message !== null) clearWorkspaceAppError(message);
 }
 type PaneErrorGuest = {
   executeJavaScript?: (code: string) => Promise<unknown>;
@@ -2590,6 +2590,11 @@ export async function openWorkspaceAppSettings(
 /** Reports a reason to the host error line, for a caller whose request cannot be honoured here. */
 export function reportWorkspaceAppError(message: string | null): void {
   setCacheError(message);
+}
+
+/** A successful retry must not dismiss a different error shown in the meantime. */
+export function clearWorkspaceAppError(message: string): void {
+  if (cacheError === message) setCacheError(null);
 }
 
 export function consumeWorkspaceAppSettingsRequest(token: number): void {
