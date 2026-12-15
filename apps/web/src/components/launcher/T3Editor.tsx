@@ -146,12 +146,12 @@ export function T3Editor({
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
-  const refresh = useStableCallback(() => {
+  const refresh = useStableCallback((mod: SourceMod | null = selected) => {
     setCatalog(null);
     const current = ++request.current;
     void Promise.all([
       source({ action: "status" }),
-      source({ action: "catalog", ...(selected && { mod: selected }) }),
+      source({ action: "catalog", ...(mod && { mod }) }),
     ]).then(
       ([state, result]) => {
         if (current !== request.current) return;
@@ -178,7 +178,10 @@ export function T3Editor({
   useEffect(() => {
     if (!visible || !drawer) return;
     refresh();
+    const changed = () => refresh();
+    window.addEventListener("launcher-mods-changed", changed);
     return () => {
+      window.removeEventListener("launcher-mods-changed", changed);
       request.current++;
     };
   }, [visible, drawer, refresh]);
@@ -292,7 +295,6 @@ export function T3Editor({
           setNote(gt("Saved version"));
         }
         if (action !== "discard") {
-          refresh();
           window.dispatchEvent(new Event("launcher-mods-changed"));
         }
       },
@@ -335,6 +337,11 @@ export function T3Editor({
           if (!(await checkDraft())) return;
           const applied = await source({ action: "apply", mod });
           if (setupInterrupted(applied)) return;
+          if (applied.item && applied.installedPatches?.includes(applied.item.patch)) {
+            choose(applied.item);
+            refresh(applied.item);
+            return;
+          }
           selectSourceMod(null);
           setStatus((prev) => ({ ...prev, prepared: true }));
           patch = applied.patch;
@@ -378,10 +385,11 @@ export function T3Editor({
               !!requestedMod &&
               (imported === requestedMod.patch || teamSource?.patch === requestedMod.patch),
             busy: !!busy,
+            reopenRequired: !!status.reopenRequired,
             review: !!review,
             back: () => choose(null),
           }}
-          renderTools={(reviewed) => (
+          renderTools={(reviewed, stayInTools) => (
             <>
               {busy ? (
                 <p
@@ -412,7 +420,7 @@ export function T3Editor({
               {catalog === "error" ? (
                 <div role="alert" className="space-y-2 text-xs text-muted-foreground">
                   <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
-                  <Button variant="outline" size="sm" onClick={refresh}>
+                  <Button variant="outline" size="sm" onClick={() => refresh()}>
                     {gt("Retry")}
                   </Button>
                 </div>
@@ -466,7 +474,11 @@ export function T3Editor({
                           <Button
                             className="w-full"
                             disabled={status.updatePending}
-                            onClick={() => void build(requestedMod)}
+                            onClick={() => {
+                              // Direct Store selections clear when the patch becomes a draft.
+                              stayInTools();
+                              void build(requestedMod);
+                            }}
                           >
                             {gt("Build preview")}
                           </Button>

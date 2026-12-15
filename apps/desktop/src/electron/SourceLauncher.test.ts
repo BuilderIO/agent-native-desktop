@@ -416,11 +416,32 @@ it("records only a kept, exact catalog application, never a preview or edited dr
   }
 });
 
-it("rejects a duplicate or dirty apply before touching the workspace", async () => {
+it.each([sidebar, previousSidebar])(
+  "returns the saved Sidebar for a stale preview request ($name)",
+  async (saved) => {
+    await using app = await fixture();
+    await app.handle({ action: "open" });
+    desktop.installedPatches.mockImplementationOnce(async (patches) =>
+      patches.filter((patch) => patch === saved.patch),
+    );
+    await expect(app.handle({ action: "apply", mod: validate(sidebar) })).resolves.toMatchObject({
+      item: { patch: saved.patch },
+      installedPatches: [saved.patch],
+    });
+    expect(desktop.apply).not.toHaveBeenCalled();
+    expect(desktop.preview).not.toHaveBeenCalled();
+    expect(desktop.open).toHaveBeenCalledTimes(1);
+    expect(desktop.stop).not.toHaveBeenCalled();
+  },
+);
+
+it("leaves a duplicate or dirty apply untouched", async () => {
   await using app = await fixture();
   const mod = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
   desktop.installedPatches.mockResolvedValueOnce([mod.patch]);
-  await expect(app.handle({ action: "apply", mod })).rejects.toThrow("installed");
+  await expect(app.handle({ action: "apply", mod })).resolves.toMatchObject({
+    installedPatches: [mod.patch],
+  });
   desktop.diff.mockResolvedValueOnce("agent changes");
   await expect(app.handle({ action: "apply", mod })).rejects.toThrow("draft");
   expect(desktop.apply).not.toHaveBeenCalled();
