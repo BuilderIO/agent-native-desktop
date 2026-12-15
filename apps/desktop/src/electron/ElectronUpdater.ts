@@ -187,6 +187,7 @@ export class ElectronUpdater extends Context.Service<
     readonly setDisableDifferentialDownload: (value: boolean) => Effect.Effect<void>;
     readonly checkForUpdates: Effect.Effect<void, ElectronUpdaterCheckForUpdatesError>;
     readonly downloadUpdate: Effect.Effect<void, ElectronUpdaterDownloadUpdateError>;
+    readonly readyForAutomaticInstall: (platform: NodeJS.Platform) => Effect.Effect<boolean>;
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
@@ -271,6 +272,9 @@ export const make = ElectronUpdater.of({
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
+  // Squirrel can finish staging after the download event. An automatic install must not
+  // queue a future quit that will run without checking for new work.
+  readyForAutomaticInstall: (platform) => Effect.sync(() => !pendingMacInstall(platform)),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,

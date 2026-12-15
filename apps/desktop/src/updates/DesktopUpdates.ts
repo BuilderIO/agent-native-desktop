@@ -915,8 +915,18 @@ export const make = Effect.gen(function* () {
       })),
     );
 
+  // A failed handoff must still require an explicit retry after a cold start. A deferral
+  // restores the previous failure, if any, instead of marking the deferred release as failed.
   const clearInstallMarkers = Effect.all(
-    [removeUpdateRestartMarker, removeUpdateInProgressMarker, removeInstallRecord],
+    [
+      removeUpdateRestartMarker,
+      removeUpdateInProgressMarker,
+      Ref.get(notAppliedVersionRef).pipe(
+        Effect.flatMap(
+          Option.match({ onNone: () => removeInstallRecord, onSome: writeInstallRecord }),
+        ),
+      ),
+    ],
     { discard: true },
   ).pipe(Effect.timeoutOption("5 seconds"));
 
@@ -932,6 +942,7 @@ export const make = Effect.gen(function* () {
     if (Option.isSome(attempt)) {
       if (message !== undefined && attempt.value.version !== null) {
         failedInstalls.add(attempt.value.version);
+        yield* Ref.set(notAppliedVersionRef, Option.some(attempt.value.version));
       }
       // Disarm the platform fallback before resuming work or admitting a new attempt.
       yield* Scope.close(attempt.value.scope, Exit.void);
@@ -976,6 +987,16 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  // A user can return during the feed check, meeting preparation, or backend shutdown.
+  // Re-read activity at each boundary, including immediately before the native handoff.
+  const canAutoApply = Effect.gen(function* () {
+    return shouldAutoApplyUpdate({
+      enabled: yield* electronUpdater.readyForAutomaticInstall(environment.platform),
+      idleSeconds: yield* powerMonitor.getSystemIdleTime,
+      busy: localModWorkActive(),
+    });
+  });
+
   const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -989,7 +1010,7 @@ export const make = Effect.gen(function* () {
             if (
               (yield* Ref.get(desktopState.quitting)) ||
               !(yield* Ref.get(updaterConfiguredRef)) ||
-              (automatic && (localModWorkActive() || needsExplicitRetry(state))) ||
+              (automatic && (needsExplicitRetry(state) || !(yield* canAutoApply))) ||
               !hasExpectedDownload
             ) {
               return "refused" as const;
@@ -1029,7 +1050,7 @@ export const make = Effect.gen(function* () {
             if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
           }).pipe(Effect.timeoutOption("5 seconds"));
           if (Option.isNone(marked)) yield* logUpdaterWarning("Update marker writes timed out.");
-          if (automatic && localModWorkActive()) {
+          if (automatic && !(yield* canAutoApply)) {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
@@ -1043,7 +1064,7 @@ export const make = Effect.gen(function* () {
               logUpdaterWarning("Meeting capture preparation failed before installing.", { cause }),
             ),
           );
-          if (automatic && localModWorkActive()) {
+          if (automatic && !(yield* canAutoApply)) {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
@@ -1076,7 +1097,7 @@ export const make = Effect.gen(function* () {
           const activeAction = yield* Ref.get(activeUpdateActionRef);
           if (Option.isNone(activeAction) || activeAction.value !== "install")
             return { accepted: true, completed: false, failed: true };
-          if (automatic && localModWorkActive()) {
+          if (automatic && !(yield* canAutoApply)) {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
@@ -1230,15 +1251,9 @@ export const make = Effect.gen(function* () {
         Option.isSome(yield* activeUpdateAction)
       )
         return;
-      if (
-        !shouldAutoApplyUpdate({
-          enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
-          busy: localModWorkActive(),
-          idleSeconds: yield* powerMonitor.getSystemIdleTime,
-        })
-      )
+      if (Option.isSome(yield* resolveStateDisabledReason(state.channel)) || !(yield* canAutoApply))
         return;
-      if (!(yield* updateSafety.pauseBackends) || localModWorkActive()) return;
+      if (!(yield* updateSafety.pauseBackends) || !(yield* canAutoApply)) return;
       yield* installWithExpectedVersion(state.downloadedVersion, true);
     }),
   ).pipe(
