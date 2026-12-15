@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Agent Native Git is built from pinned source inside the launcher profile and launched as its own process.
 // @effect-diagnostics globalTimers:off -- Imperative process launch polls a local bridge.
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import { ensureManagedNode22 } from "./EditorBuildTools.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -9,6 +10,13 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+// Electron's fs reads any *.asar as a directory, so a recursive rm fails with ENOTEMPTY on the
+// fork's Electron.app (default_app.asar). original-fs sees plain files; plain Node has no
+// original-fs and already behaves that way.
+const treeFs =
+  (process.getBuiltinModule("node:original-fs") as typeof NodeFS | undefined) ?? NodeFS;
+const removeTree = (target: string) => treeFs.promises.rm(target, { recursive: true, force: true });
 
 export interface GitDesktopSelection {
   readonly kind: "hunk" | "line";
@@ -94,8 +102,8 @@ export interface GitDesktopRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly patchesDir: () => string | undefined;
-  /** Marks the preview path as available. Off by default until signed QA approves Store install. */
-  readonly enabled: boolean;
+  /** A pinned Node.js with npm, downloaded into `root`, for Macs with no suitable Node. */
+  readonly managedNode: (root: string) => Promise<string>;
 }
 
 const bridgeTimeoutMs = 2_000;
@@ -135,7 +143,7 @@ export const defaultGitDesktopRunner: GitDesktopRunner = {
   },
   fetchImpl: fetch,
   patchesDir: () => undefined,
-  enabled: process.env.AGENT_NATIVE_GIT_PREVIEW === "1",
+  managedNode: ensureManagedNode22,
 };
 
 interface BridgeDescriptor {
@@ -219,11 +227,9 @@ export function createGitDesktopApp(
     "MacOS",
     githubDesktopSource.productName,
   );
-  const unsupported = !platformSupported
-    ? "Agent Native Git is available on Apple silicon Macs for now."
-    : !runner.enabled
-      ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
-      : null;
+  const unsupported = platformSupported
+    ? null
+    : "Agent Native Git is available on Apple silicon Macs for now.";
   let busy: Promise<unknown> | null = null;
   let progress: string | null = null;
 
@@ -323,39 +329,51 @@ export function createGitDesktopApp(
     };
   }
 
-  async function findNode(): Promise<string> {
+  async function findNode(step: (phase: string) => void): Promise<string> {
     // A Dock-launched app has a short PATH, so also look where Node managers install it.
     const home = process.env.HOME ?? "";
-    const managed = home
-      ? await NodeFSP.readdir(NodePath.join(home, ".nvm", "versions", "node")).catch(() => [])
-      : [];
+    const versioned = async (dir: string, suffix: string) =>
+      home
+        ? (await NodeFSP.readdir(NodePath.join(home, dir)).catch(() => [] as string[])).map((v) =>
+            NodePath.join(home, dir, v, suffix),
+          )
+        : [];
     const candidates = [
       ...(process.env.PATH ?? "").split(NodePath.delimiter),
+      "/opt/homebrew/opt/node@24/bin",
+      "/opt/homebrew/opt/node@22/bin",
       "/opt/homebrew/bin",
       "/usr/local/bin",
-      ...managed
-        .toSorted()
-        .toReversed()
-        .map((v) => NodePath.join(home, ".nvm", "versions", "node", v, "bin")),
+      ...(home ? [NodePath.join(home, ".volta", "bin")] : []),
+      ...(await versioned(".nvm/versions/node", "bin")),
+      ...(await versioned("Library/Application Support/fnm/node-versions", "installation/bin")),
+      ...(await versioned(".local/share/fnm/node-versions", "installation/bin")),
+      ...(await versioned(".asdf/installs/nodejs", "bin")),
+      ...(await versioned(".local/share/mise/installs/node", "bin")),
     ];
-    for (const dir of candidates) {
+    let best: { readonly dir: string; readonly major: number } | undefined;
+    for (const dir of new Set(candidates)) {
       if (!NodePath.isAbsolute(dir)) continue;
-      const node = NodePath.join(dir, "node");
       try {
-        const { stdout } = await runner.run(node, ["--version"], {
+        const { stdout } = await runner.run(NodePath.join(dir, "node"), ["--version"], {
           cwd: base,
           env: cleanEnv({}),
           timeoutMs: 10_000,
         });
         const major = Number(/^v(\d+)\./.exec(stdout.trim())?.[1]);
-        if (major >= githubDesktopSource.nodeMajorMin) return dir;
+        if (
+          githubDesktopSource.nodeMajors.includes(major) &&
+          (best === undefined || major > best.major)
+        ) {
+          best = { dir, major };
+        }
       } catch {
-        // Try the next PATH entry.
+        // Not a Node, or not runnable; try the next one.
       }
     }
-    throw new Error(
-      `Install Node.js ${githubDesktopSource.nodeMajorMin} or newer to set up Agent Native Git.`,
-    );
+    if (best) return best.dir;
+    step("Downloading Node.js");
+    return runner.managedNode(base);
   }
 
   async function install(onProgress?: (phase: string) => void) {
@@ -371,7 +389,7 @@ export function createGitDesktopApp(
       const patches = await readVerifiedPatches(dir);
       const digest = patchDigest(patches);
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-      const nodeDir = await findNode();
+      const nodeDir = await findNode(step);
       const stage = await NodeFSP.mkdtemp(NodePath.join(base, "build-"));
       const env = cleanEnv({
         PATH: `${nodeDir}${NodePath.delimiter}/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -430,7 +448,7 @@ export function createGitDesktopApp(
           throw new Error("The build did not produce the app.");
         }
         step("Installing the app");
-        await NodeFSP.rm(appDir, { recursive: true, force: true });
+        await removeTree(appDir);
         await NodeFSP.mkdir(appDir, { recursive: true, mode: 0o700 });
         await NodeFSP.rename(
           built,
@@ -443,7 +461,7 @@ export function createGitDesktopApp(
         };
         await NodeFSP.writeFile(statePath, JSON.stringify(next), { mode: 0o600 });
       } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
+        await removeTree(stage);
       }
       return status();
     });
@@ -477,7 +495,8 @@ export function createGitDesktopApp(
 
   async function remove() {
     return serialize(async () => {
-      await NodeFSP.rm(appDir, { recursive: true, force: true });
+      if (await readDescriptor()) throw new Error("Quit Agent Native Git before removing it.");
+      await removeTree(appDir);
       await NodeFSP.rm(statePath, { force: true });
       return status();
     });

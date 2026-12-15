@@ -1,8 +1,5 @@
 import { source } from "./sourceClient";
 
-/** The preview is built in only when explicitly enabled; shipped builds never list it. */
-export const gitDesktopPreview = import.meta.env.VITE_AGENT_NATIVE_GIT_PREVIEW === "1";
-
 export interface GitDesktopRevision {
   readonly headSha: string;
   readonly branch: string | null;

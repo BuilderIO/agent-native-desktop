@@ -274,6 +274,37 @@ async function installNode22(root: string, destination: string, includeNpm = fal
   }
 }
 
+/**
+ * A hash-pinned Node.js 22 with npm for builds that find no suitable Node on this Mac. Returns the
+ * bin directory; it also holds an `npm` link because build scripts spawn `npm` by name.
+ */
+export async function ensureManagedNode22(root: string) {
+  const dir = NodePath.join(
+    root,
+    `tool-node-${node22Release.version}-${node22Release.hash.slice(0, 12)}-npm`,
+  );
+  const bin = NodePath.join(dir, "bin");
+  const node = NodePath.join(bin, "node");
+  const cli = NodePath.join(dir, "lib/node_modules/npm/bin/npm-cli.js");
+  const intact = async () => {
+    try {
+      await verifyHash(node, node22Release.executable);
+      return !!(await exists(cli))?.isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (!(await intact())) {
+    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    await installNode22(root, dir, true);
+  }
+  const link = NodePath.join(bin, "npm");
+  if (!(await NodeFSP.lstat(link).catch(() => null))) {
+    await NodeFSP.symlink("../lib/node_modules/npm/bin/npm-cli.js", link);
+  }
+  return bin;
+}
+
 async function installYarn(root: string, destination: string) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-yarn-"));
   try {

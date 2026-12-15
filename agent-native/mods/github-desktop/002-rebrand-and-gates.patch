@@ -226,6 +226,64 @@ index 9055fe7..e44453c 100644
          : `Something went wrong while trying to start ${editorName}. Please open ${label} and try another editor.`,
        { openPreferences: true }
      )
+diff --git a/app/src/lib/external-authorship.ts b/app/src/lib/external-authorship.ts
+index d52d105..52ee26e 100644
+--- a/app/src/lib/external-authorship.ts
++++ b/app/src/lib/external-authorship.ts
+@@ -138,7 +138,7 @@ async function replaceFile(
+       !previous.toString('utf8').startsWith(header)
+     ) {
+       throw new Error(
+-        `GitHub Desktop will not overwrite an unrecognized file: ${path}`
++        `Agent Native Git will not overwrite an unrecognized file: ${path}`
+       )
+     }
+     const next = await transform(previous)
+@@ -176,7 +176,7 @@ async function ensureIdentityDirectory(path: string) {
+       : undefined
+     if (marker?.toString('utf8') !== header) {
+       throw new Error(
+-        `GitHub Desktop will not use an unrecognized directory: ${path}`
++        `Agent Native Git will not use an unrecognized directory: ${path}`
+       )
+     }
+     return
+@@ -327,7 +327,7 @@ async function uninstallExternalAuthorship(globalPath: string) {
+         header
+     ) {
+       throw new Error(
+-        `GitHub Desktop will not use an unrecognized directory: ${directory}`
++        `Agent Native Git will not use an unrecognized directory: ${directory}`
+       )
+     }
+   } catch (error) {
+@@ -345,7 +345,7 @@ async function uninstallExternalAuthorship(globalPath: string) {
+       !/^[a-f0-9]{64}\.gitconfig$/.test(entry)
+     ) {
+       throw new Error(
+-        `GitHub Desktop will not delete an unrecognized file: ${path}`
++        `Agent Native Git will not delete an unrecognized file: ${path}`
+       )
+     }
+     const contents = await optionalFile(path)
+@@ -354,7 +354,7 @@ async function uninstallExternalAuthorship(globalPath: string) {
+       !contents.toString('utf8').startsWith(header)
+     ) {
+       throw new Error(
+-        `GitHub Desktop will not delete an unrecognized file: ${path}`
++        `Agent Native Git will not delete an unrecognized file: ${path}`
+       )
+     }
+   }
+@@ -524,7 +524,7 @@ export function createExternalAuthorshipManager(
+         !previousRouter.toString('utf8').startsWith(header)
+       ) {
+         throw new Error(
+-          `GitHub Desktop will not overwrite an unrecognized file: ${routerPath}`
++          `Agent Native Git will not overwrite an unrecognized file: ${routerPath}`
+         )
+       }
+     }
 diff --git a/app/src/lib/find-toast-activator-clsid.ts b/app/src/lib/find-toast-activator-clsid.ts
 index 1369321..31c941f 100644
 --- a/app/src/lib/find-toast-activator-clsid.ts
@@ -431,9 +489,18 @@ index ab50c7d..a32bd34 100644
          )
        } else {
 diff --git a/app/src/lib/stores/app-store.ts b/app/src/lib/stores/app-store.ts
-index 7d4ffed..18cbb08 100644
+index 7d4ffed..213a996 100644
 --- a/app/src/lib/stores/app-store.ts
 +++ b/app/src/lib/stores/app-store.ts
+@@ -762,7 +762,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
+     | ((repository: Repository | null) => void)
+     | null = null
+ 
+-  private selectedCloneRepositoryTab = CloneRepositoryTab.GitHub
++  private selectedCloneRepositoryTab = CloneRepositoryTab.Generic
+   private selectedCloneAccount: IAccountIdentity | null = null
+ 
+   private selectedBranchesTab = BranchesTab.Branches
 @@ -1007,7 +1007,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
  
    /**
@@ -532,6 +599,19 @@ index 31ef682..22bd18f 100644
      const authenticatingState = { ...currentState, loading: true }
      this.setState(authenticatingState)
  
+diff --git a/app/src/lib/trampoline/trampoline-environment.ts b/app/src/lib/trampoline/trampoline-environment.ts
+index bb01d3b..01b431c 100644
+--- a/app/src/lib/trampoline/trampoline-environment.ts
++++ b/app/src/lib/trampoline/trampoline-environment.ts
+@@ -103,7 +103,7 @@ export const GitUserAgent = memoizeOne(() =>
+     })
+     .then(v => {
+       const suffix = __DEV__ ? `-${__SHA__.substring(0, 10)}` : ''
+-      const ghdVersion = `GitHub Desktop/${__APP_VERSION__}${suffix}`
++      const ghdVersion = `Agent Native Git/${__APP_VERSION__}${suffix}`
+       const { platform, arch } = process
+ 
+       return `git/${v} (${ghdVersion}; ${platform} ${arch})`
 diff --git a/app/src/lib/welcome.ts b/app/src/lib/welcome.ts
 index 3c1a61c..b2593a9 100644
 --- a/app/src/lib/welcome.ts
@@ -876,6 +956,103 @@ index 5076815..e1308f1 100644
            </p>
          )}
          <p className="secondary-text">
+diff --git a/app/src/ui/clone-repository/clone-repository.tsx b/app/src/ui/clone-repository/clone-repository.tsx
+index 40472d3..23314ab 100644
+--- a/app/src/ui/clone-repository/clone-repository.tsx
++++ b/app/src/ui/clone-repository/clone-repository.tsx
+@@ -24,7 +24,6 @@ import { CloneRepositoryTab } from '../../models/clone-repository-tab'
+ import { CloneGenericRepository } from './clone-generic-repository'
+ import { CloneGithubRepository } from './clone-github-repository'
+ import { assertNever } from '../../lib/fatal-error'
+-import { CallToAction } from '../lib/call-to-action'
+ import { IAccountRepositories } from '../../lib/stores/api-repositories-store'
+ import { merge } from '../../lib/merge'
+ import { ClickSource } from '../lib/list'
+@@ -34,9 +33,6 @@ import { readdir } from 'fs/promises'
+ import { isTopMostDialog } from '../dialog/is-top-most'
+ import memoizeOne from 'memoize-one'
+ import { groupAccountsByHost } from '../../lib/group-accounts-by-host'
+-import { SignInResult } from '../../lib/stores/sign-in-store'
+-import { LinkButton } from '../lib/link-button'
+-import { Row } from '../lib/row'
+ import {
+   canonicalMutationPath,
+   isRepositoryAffectedByAssistedCommit,
+@@ -200,8 +196,6 @@ export class CloneRepository extends React.Component<
+     ]
+   )
+ 
+-  private mounted = false
+-
+   /**
+    * The account whose repositories the GitHub tab's selection and filter
+    * belong to. See `resetGitHubTabSelectionIfAccountChanged`.
+@@ -266,7 +260,6 @@ export class CloneRepository extends React.Component<
+   }
+ 
+   public componentDidMount() {
+-    this.mounted = true
+     const initialURL = this.props.initialURL
+     if (initialURL) {
+       this.updateUrl(initialURL)
+@@ -276,7 +269,6 @@ export class CloneRepository extends React.Component<
+   }
+ 
+   public componentWillUnmount(): void {
+-    this.mounted = false
+     this.checkIsTopMostDialog(false)
+   }
+ 
+@@ -559,45 +551,11 @@ export class CloneRepository extends React.Component<
+   }
+ 
+   private renderSignIn() {
+-    const signInTitle = __DARWIN__ ? 'Sign In' : 'Sign in'
+     return (
+-      <>
+-        <CallToAction actionTitle={signInTitle} onAction={this.signInDotCom}>
+-          <div>
+-            Sign in to your GitHub.com account to access your repositories.
+-          </div>
+-        </CallToAction>
+-        <Row className="sign-in-enterprise">
+-          <LinkButton onClick={this.signInEnterprise}>
+-            {__DARWIN__
+-              ? 'Sign In to GitHub Enterprise'
+-              : 'Sign in to GitHub Enterprise'}
+-          </LinkButton>
+-        </Row>
+-      </>
+-    )
+-  }
+-
+-  /** Select the account the user signed in to from this dialog. */
+-  private onSignInResult = (result: SignInResult) => {
+-    if (result.kind !== 'success') {
+-      return
+-    }
+-    if (this.mounted) {
+-      this.onSelectedAccountChanged(result.account)
+-    } else {
+-      this.props.dispatcher.changeCloneRepositoriesAccount(result.account)
+-    }
+-  }
+-
+-  private signInDotCom = () => {
+-    this.props.dispatcher.showDotComSignInDialog(this.onSignInResult)
+-  }
+-
+-  private signInEnterprise = () => {
+-    this.props.dispatcher.showEnterpriseSignInDialog(
+-      undefined,
+-      this.onSignInResult
++      <p>
++        Agent Native Git does not sign in to GitHub. Use the URL tab to clone
++        with your own Git credentials.
++      </p>
+     )
+   }
+ 
 diff --git a/app/src/ui/copilot/copilot-disclaimer.tsx b/app/src/ui/copilot/copilot-disclaimer.tsx
 index 7173418..3989a36 100644
 --- a/app/src/ui/copilot/copilot-disclaimer.tsx
@@ -1089,6 +1266,68 @@ index 54626f6..f8f97e2 100644
              messages, comments, and other text fields. This can help make links
              easier to distinguish. {this.renderExampleLink()}
            </p>
+diff --git a/app/src/ui/preferences/accounts.tsx b/app/src/ui/preferences/accounts.tsx
+index 3524f9e..7f97a52 100644
+--- a/app/src/ui/preferences/accounts.tsx
++++ b/app/src/ui/preferences/accounts.tsx
+@@ -4,7 +4,7 @@ import { IAvatarUser } from '../../models/avatar'
+ import { lookupPreferredEmail } from '../../lib/email'
+ import { getHTMLURL } from '../../lib/api'
+ import { Button } from '../lib/button'
+-import { DialogContent, DialogPreferredFocusClassName } from '../dialog'
++import { DialogContent } from '../dialog'
+ import { Avatar } from '../lib/avatar'
+ import { IMenuItem, showContextualMenu } from '../../lib/menu-item'
+ import { Octicon } from '../octicons'
+@@ -56,23 +56,15 @@ export class Accounts extends React.Component<IAccountsProps, {}> {
+           <div className="accounts-header-text">
+             <h2 id="accounts-heading">Accounts</h2>
+             <p className="accounts-description">
+-              Sign in to GitHub.com or GitHub Enterprise to access your
+-              repositories.
++              Agent Native Git does not sign in to GitHub. It works with the
++              repositories on this Mac, and pushes and pulls use your own Git
++              credentials.
+             </p>
+           </div>
+-          <Button
+-            className={`add-account-button ${DialogPreferredFocusClassName}`}
+-            onClick={this.showAddAccountMenu}
+-            ariaHaspopup="menu"
+-          >
+-            <Octicon symbol={octicons.plus} />
+-            {__DARWIN__ ? 'Add Account' : 'Add account'}
+-            <Octicon symbol={octicons.triangleDown} />
+-          </Button>
+         </div>
+         {accounts.length === 0 ? (
+           <div className="accounts-list accounts-empty">
+-            You are not signed in to any accounts.
++            No accounts. This build is local only.
+           </div>
+         ) : (
+           <ul className="accounts-list" aria-labelledby="accounts-heading">
+@@ -121,20 +113,6 @@ export class Accounts extends React.Component<IAccountsProps, {}> {
+     )
+   }
+ 
+-  private showAddAccountMenu = () => {
+-    const items: ReadonlyArray<IMenuItem> = [
+-      {
+-        label: 'GitHub.com',
+-        action: () => this.props.onDotComSignIn(),
+-      },
+-      {
+-        label: 'GitHub Enterprise',
+-        action: () => this.props.onEnterpriseSignIn(),
+-      },
+-    ]
+-    showContextualMenu(items)
+-  }
+-
+   private showAccountMenu = (account: Account) => {
+     return () => {
+       const items: ReadonlyArray<IMenuItem> = [
 diff --git a/app/src/ui/preferences/advanced.tsx b/app/src/ui/preferences/advanced.tsx
 index f1ba51d..e026778 100644
 --- a/app/src/ui/preferences/advanced.tsx
@@ -1150,10 +1389,34 @@ index f1ba51d..e026778 100644
          <h2>Network and credentials</h2>
          {this.renderSSHSettings()}
 diff --git a/app/src/ui/preferences/copilot.tsx b/app/src/ui/preferences/copilot.tsx
-index 1e2bdbd..c4d29e8 100644
+index 1e2bdbd..6307982 100644
 --- a/app/src/ui/preferences/copilot.tsx
 +++ b/app/src/ui/preferences/copilot.tsx
-@@ -242,13 +242,13 @@ export class CopilotPreferences extends React.Component<ICopilotPreferencesProps
+@@ -16,7 +16,7 @@ import {
+   isEnterpriseAccount,
+   type Account,
+ } from '../../models/account'
+-import { DialogContent, DialogPreferredFocusClassName } from '../dialog'
++import { DialogContent } from '../dialog'
+ import { CallToAction } from '../lib/call-to-action'
+ import type { Model } from '../../lib/copilot/types'
+ import { CopilotUserSettings } from './copilot-user-settings'
+@@ -232,23 +232,23 @@ export class CopilotPreferences extends React.Component<ICopilotPreferencesProps
+   private renderAccessState(accessState: CopilotAccessState): JSX.Element {
+     switch (accessState) {
+       case 'signed-out':
+-        return this.renderAccessCallToAction(
+-          'Sign in to an account with a Copilot license to configure Copilot settings.',
+-          'Sign In',
+-          this.props.onSignIn,
+-          DialogPreferredFocusClassName
++        return (
++          <p>
++            Copilot features need a GitHub account, and Agent Native Git does
++            not sign in to GitHub.
++          </p>
+         )
+       case 'checking':
          return <p>Checking Copilot access…</p>
        case 'no-license':
          return this.renderAccessCallToAction(
@@ -1170,7 +1433,7 @@ index 1e2bdbd..c4d29e8 100644
            this.props.onOpenCopilotFeatureSettings
          )
 diff --git a/app/src/ui/preferences/git.tsx b/app/src/ui/preferences/git.tsx
-index 40def3b..1c05b3c 100644
+index 40def3b..2f95bb4 100644
 --- a/app/src/ui/preferences/git.tsx
 +++ b/app/src/ui/preferences/git.tsx
 @@ -123,7 +123,7 @@ export class Git extends React.Component<IGitProps, IGitState> {
@@ -1182,7 +1445,7 @@ index 40def3b..1c05b3c 100644
            variables from your shell when executing Git hooks. This is useful if
            your Git hooks depend on environment variables set in your shell
            configuration files, a common practice for version managers such as
-@@ -256,9 +256,9 @@ export class Git extends React.Component<IGitProps, IGitState> {
+@@ -256,13 +256,13 @@ export class Git extends React.Component<IGitProps, IGitState> {
            id="external-authorship-description"
            className="settings-description"
          >
@@ -1195,6 +1458,11 @@ index 40def3b..1c05b3c 100644
            these identities.
          </p>
          {this.props.managedIdentities.length === 0 ? (
+-          <p>Sign in to an account to configure its commit identity.</p>
++          <p>No commit identities are managed. Agent Native Git does not sign in to GitHub.</p>
+         ) : (
+           <ul
+             className="managed-identity-list"
 diff --git a/app/src/ui/preferences/notifications.tsx b/app/src/ui/preferences/notifications.tsx
 index db787f2..4c9728a 100644
 --- a/app/src/ui/preferences/notifications.tsx
@@ -1226,6 +1494,80 @@ index db787f2..4c9728a 100644
          <LinkButton uri={notificationSettingsURL}>
            Notifications Settings
          </LinkButton>
+diff --git a/app/src/ui/publish-repository/publish.tsx b/app/src/ui/publish-repository/publish.tsx
+index 1525da2..0b83ef2 100644
+--- a/app/src/ui/publish-repository/publish.tsx
++++ b/app/src/ui/publish-repository/publish.tsx
+@@ -7,16 +7,12 @@ import {
+   getRepositoryAccountIdentity,
+ } from '../../models/repository'
+ import { Dialog, DialogFooter, DialogContent, DialogError } from '../dialog'
+-import { CallToAction } from '../lib/call-to-action'
+-import { LinkButton } from '../lib/link-button'
+-import { Row } from '../lib/row'
+ import { getGitDescription } from '../../lib/git'
+ import {
+   RepositoryPublicationSettings,
+   PublishSettingsType,
+ } from '../../models/publish-settings'
+ import { OkCancelButtonGroup } from '../dialog/ok-cancel-button-group'
+-import { SignInResult } from '../../lib/stores/sign-in-store'
+ 
+ interface IPublishProps {
+   readonly dispatcher: Dispatcher
+@@ -210,22 +206,12 @@ export class Publish extends React.Component<IPublishProps, IPublishState> {
+   }
+ 
+   private renderSignIn() {
+-    const signInTitle = __DARWIN__ ? 'Sign In' : 'Sign in'
+     return (
+-      <>
+-        <CallToAction actionTitle={signInTitle} onAction={this.signInDotCom}>
+-          <div>
+-            Sign in to your GitHub.com account to publish your repository.
+-          </div>
+-        </CallToAction>
+-        <Row className="sign-in-enterprise">
+-          <LinkButton onClick={this.signInEnterprise}>
+-            {__DARWIN__
+-              ? 'Sign In to GitHub Enterprise'
+-              : 'Sign in to GitHub Enterprise'}
+-          </LinkButton>
+-        </Row>
+-      </>
++      <p>
++        Agent Native Git does not sign in to GitHub. Create the repository on
++        your Git host, then add it as a remote and push with your own
++        credentials.
++      </p>
+     )
+   }
+ 
+@@ -249,24 +235,6 @@ export class Publish extends React.Component<IPublishProps, IPublishState> {
+     )
+   }
+ 
+-  /** Select the account the user signed in to from this dialog. */
+-  private onSignInResult = (result: SignInResult) => {
+-    if (result.kind === 'success' && this.mounted) {
+-      this.setState({ selectedAccount: result.account })
+-    }
+-  }
+-
+-  private signInDotCom = () => {
+-    this.props.dispatcher.showDotComSignInDialog(this.onSignInResult)
+-  }
+-
+-  private signInEnterprise = () => {
+-    this.props.dispatcher.showEnterpriseSignInDialog(
+-      undefined,
+-      this.onSignInResult
+-    )
+-  }
+-
+   private publishRepository = async () => {
+     const account = this.getSelectedAccount()
+     if (account === null) {
 diff --git a/app/src/ui/push-needs-pull/push-needs-pull-warning.tsx b/app/src/ui/push-needs-pull/push-needs-pull-warning.tsx
 index 491c23e..a4bac6d 100644
 --- a/app/src/ui/push-needs-pull/push-needs-pull-warning.tsx
@@ -1257,10 +1599,10 @@ index 85d9a76..08a7da7 100644
                <Ref>{this.props.repository.path}</Ref>
              </p>
 diff --git a/app/src/ui/repository-settings/git-config.tsx b/app/src/ui/repository-settings/git-config.tsx
-index 3a8dbc9..f241437 100644
+index 3a8dbc9..59805d6 100644
 --- a/app/src/ui/repository-settings/git-config.tsx
 +++ b/app/src/ui/repository-settings/git-config.tsx
-@@ -56,7 +56,7 @@ export class GitConfig extends React.Component<IGitConfigProps> {
+@@ -56,11 +56,11 @@ export class GitConfig extends React.Component<IGitConfigProps> {
      if (this.props.managedCommitIdentityEnabled) {
        return (
          <DialogContent>
@@ -1268,7 +1610,13 @@ index 3a8dbc9..f241437 100644
 +          <h2>Agent Native Git manages this repository's commit identity</h2>
            {identity === undefined ? (
              <p role="alert">
-               Sign in to this repository's account once to initialize its commit
+-              Sign in to this repository's account once to initialize its commit
+-              identity.
++              No saved commit identity. Agent Native Git does not sign in to
++              GitHub.
+             </p>
+           ) : (
+             <p>
 diff --git a/app/src/ui/repository-settings/repository-settings.tsx b/app/src/ui/repository-settings/repository-settings.tsx
 index e1eeedb..9d14386 100644
 --- a/app/src/ui/repository-settings/repository-settings.tsx
@@ -1435,10 +1783,31 @@ index 3029fe6..92552d5 100644
                This may indicate attackers are trying to steal your data.
              </strong>
 diff --git a/app/src/ui/welcome/start.tsx b/app/src/ui/welcome/start.tsx
-index 7669398..379e941 100644
+index 7669398..9afb034 100644
 --- a/app/src/ui/welcome/start.tsx
 +++ b/app/src/ui/welcome/start.tsx
-@@ -28,17 +28,17 @@ export class Start extends React.Component<IStartProps, {}> {
+@@ -1,20 +1,7 @@
+ import * as React from 'react'
+ import { WelcomeStep } from './welcome'
+-import { LinkButton } from '../lib/link-button'
+ import { Dispatcher } from '../dispatcher'
+-import { Octicon } from '../octicons'
+-import * as octicons from '../octicons/octicons.generated'
+ import { Button } from '../lib/button'
+-import { Loading } from '../lib/loading'
+-import { BrowserRedirectMessage } from '../lib/authentication-form'
+-import { SamplesURL } from '../../lib/stats'
+-
+-/**
+- * The URL to the sign-up page on GitHub.com. Used in conjunction
+- * with account actions in the app where the user might want to
+- * consider signing up.
+- */
+-export const CreateAccountURL = 'https://github.com/join?source=github-desktop'
+ 
+ interface IStartProps {
+   readonly advance: (step: WelcomeStep) => void
+@@ -28,102 +15,28 @@ export class Start extends React.Component<IStartProps, {}> {
      return (
        <section
          id="start"
@@ -1451,25 +1820,105 @@ index 7669398..379e941 100644
 -            Welcome to <span>GitHub Desktop</span>
 +            Welcome to <span>Agent Native Git</span>
            </h1>
-           {!this.props.loadingBrowserAuth ? (
-             <>
-               <p id="start-description" className="welcome-text">
+-          {!this.props.loadingBrowserAuth ? (
+-            <>
+-              <p id="start-description" className="welcome-text">
 -                GitHub Desktop is a seamless way to contribute to projects on
-+                Agent Native Git is a seamless way to contribute to projects on
-                 GitHub and GitHub Enterprise. Sign in below to get started with
-                 your existing projects.
-               </p>
-@@ -96,8 +96,8 @@ export class Start extends React.Component<IStartProps, {}> {
-             </LinkButton>
-           </p>
-           <p>
+-                GitHub and GitHub Enterprise. Sign in below to get started with
+-                your existing projects.
+-              </p>
+-            </>
+-          ) : (
+-            <p>{BrowserRedirectMessage}</p>
+-          )}
+-
++          <p id="start-description" className="welcome-text">
++            Agent Native Git works with the repositories on this Mac. It does
++            not sign in to GitHub, collect usage data or check for updates.
++            Pushes and pulls use your own Git credentials.
++          </p>
+           <div className="welcome-main-buttons">
+-            <Button
+-              type="submit"
+-              className="button-with-icon"
+-              disabled={this.props.loadingBrowserAuth}
+-              onClick={this.signInWithBrowser}
+-              autoFocus={true}
+-              role="link"
+-            >
+-              {this.props.loadingBrowserAuth && <Loading />}
+-              Sign in to GitHub.com
+-              <Octicon symbol={octicons.linkExternal} />
++            <Button type="submit" onClick={this.skip} autoFocus={true}>
++              Continue
+             </Button>
+-            {this.props.loadingBrowserAuth ? (
+-              <Button onClick={this.cancelBrowserAuth}>Cancel</Button>
+-            ) : (
+-              <Button onClick={this.signInToEnterprise}>
+-                Sign in to GitHub Enterprise
+-              </Button>
+-            )}
+-          </div>
+-          <div className="skip-action-container">
+-            <p className="welcome-text">
+-              New to GitHub?{' '}
+-              <LinkButton
+-                uri={CreateAccountURL}
+-                className="create-account-link"
+-              >
+-                Create your free account.
+-              </LinkButton>
+-            </p>
+-            <LinkButton className="skip-button" onClick={this.skip}>
+-              Skip this step
+-            </LinkButton>
+           </div>
+         </div>
+-
+-        <div className="start-footer">
+-          <p>
+-            By creating an account, you agree to the{' '}
+-            <LinkButton uri={'https://github.com/site/terms'}>
+-              Terms of Service
+-            </LinkButton>
+-            . For more information about GitHub's privacy practices, see the{' '}
+-            <LinkButton uri={'https://github.com/site/privacy'}>
+-              GitHub Privacy Statement.
+-            </LinkButton>
+-          </p>
+-          <p>
 -            GitHub Desktop sends usage metrics to improve the product and inform
 -            feature decisions.{' '}
-+            Agent Native Git sends usage metrics to improve the product and
-+            inform feature decisions.{' '}
-             <LinkButton uri={SamplesURL}>
-               Learn more about user metrics.
-             </LinkButton>
+-            <LinkButton uri={SamplesURL}>
+-              Learn more about user metrics.
+-            </LinkButton>
+-          </p>
+-        </div>
+       </section>
+     )
+   }
+ 
+-  private signInWithBrowser = (event?: React.MouseEvent<HTMLButtonElement>) => {
+-    if (event) {
+-      event.preventDefault()
+-    }
+-
+-    this.props.advance(WelcomeStep.SignInToDotComWithBrowser)
+-    this.props.dispatcher.requestBrowserAuthenticationToDotcom()
+-  }
+-
+-  private cancelBrowserAuth = () => {
+-    this.props.advance(WelcomeStep.Start)
+-  }
+-
+-  private signInToEnterprise = () => {
+-    this.props.advance(WelcomeStep.SignInToEnterprise)
+-  }
+-
+   private skip = () => {
+     this.props.advance(WelcomeStep.ConfigureGit)
+   }
 diff --git a/app/src/ui/workflow-push-rejected/workflow-push-rejected.tsx b/app/src/ui/workflow-push-rejected/workflow-push-rejected.tsx
 index ec94685..4490316 100644
 --- a/app/src/ui/workflow-push-rejected/workflow-push-rejected.tsx

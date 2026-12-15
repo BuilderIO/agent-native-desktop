@@ -1,4 +1,4 @@
-# Agent Native Git (preview)
+# Agent Native Git
 
 Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https://github.com/desktop/desktop) (MIT). It is not made or endorsed by GitHub, and GitHub's names and logos are not used.
 

@@ -33,6 +33,7 @@
   "00ad8aeed0a6c461": "취소",
   "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
+  "2db43a626a041845": "If Node.js 22 or 24 is not installed, it also downloads a checked copy of Node.js 22 (about 50 MB).",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
   "3dbc5b2e4c522896": "Set up {name} for source editing?",
   "9077fa9f2a4dcebc": "The source checkout and build cache need about 5 GB of free space during setup.",
