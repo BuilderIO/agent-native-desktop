@@ -44,13 +44,15 @@ export function StoreCapability({
   app,
   id,
   placement,
+  importing,
 }: {
   app: Listing;
+  importing?: boolean;
   id?: string | undefined;
   placement: "feature" | "row" | "detail";
 }) {
   const gt = useGT();
-  const kind = scope(app);
+  const kind = importing ? "github" : scope(app);
   const reviewed = kind === "reviewed" || kind === "switch";
   function label() {
     switch (kind) {
@@ -87,6 +89,10 @@ export function StoreCapability({
 
   function explanation() {
     switch (kind) {
+      case "github":
+        return gt(
+          "Your agent will read the source and prepare a local web build. Review it before saving.",
+        );
       case "workspace":
         return gt(
           "Options change your view and use existing workspace services. Source editing isn’t available here.",
