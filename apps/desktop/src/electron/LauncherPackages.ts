@@ -437,6 +437,7 @@ async function download(
   id: string,
   verifyArchive?: LauncherPackageHooks["verifyArchive"],
   cancel?: AbortSignal,
+  beforePublish?: LauncherRequest["beforeApply"],
 ) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
@@ -472,6 +473,7 @@ async function download(
       verifyArchive,
     });
     try {
+      await beforePublish?.();
       signal.throwIfAborted();
       await NodeFSP.rename(temp, NodePath.join(directory, release.sha256 + ".zip"));
       return archive;
@@ -755,14 +757,25 @@ export function createLauncherPackages(
         }
         if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
         if (!staged) request?.onProgress("Downloading and verifying the pinned release");
+        // With no installed index, offline recovery treats the pinned ZIP itself as installed.
         const next =
-          staged ?? (await download(directory, release, id, hooks?.verifyArchive, request?.signal));
-        try {
-          await request?.beforeApply?.();
-          request?.signal.throwIfAborted();
-        } catch (error) {
-          if (next !== current) next.zip.close();
-          throw error;
+          staged ??
+          (await download(
+            directory,
+            release,
+            id,
+            hooks?.verifyArchive,
+            request?.signal,
+            current ? undefined : request?.beforeApply,
+          ));
+        if (current && request) {
+          try {
+            await request.beforeApply?.();
+            request.signal.throwIfAborted();
+          } catch (error) {
+            if (next !== current) next.zip.close();
+            throw error;
+          }
         }
         request?.onProgress("Applying the verified package");
         const upgrading = Boolean(current && current !== next && current.sha256 !== sha256);
