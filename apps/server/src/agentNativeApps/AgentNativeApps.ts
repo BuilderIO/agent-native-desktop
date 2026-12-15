@@ -16,6 +16,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
   workspaceRpcAppId,
   parseWorkspaceDispatchCatalog,
   normalizeWorkspaceOrigin,
@@ -251,6 +252,7 @@ const encodeStoredCatalog = Schema.encodeSync(StoredCatalog);
 
 interface PendingApproval extends DeviceAuthorization {
   readonly expiresAt: number;
+  readonly epoch: number;
 }
 
 export class AgentNativeApps extends Context.Service<
@@ -259,6 +261,7 @@ export class AgentNativeApps extends Context.Service<
     readonly rememberPaneContext: (
       entry: AgentNativeAppEntry,
       context: WorkspaceAppPaneContext | undefined,
+      connection?: AgentNativeAppConnection,
     ) => Effect.Effect<void>;
     readonly rememberThreadPane: (
       threadId: string,
@@ -328,7 +331,12 @@ export class AgentNativeApps extends Context.Service<
       environmentId: string,
     ) => Effect.Effect<void, AppActionApprovalError>;
     /** Records that `scope` has read `tool`'s full description; true when it already had. */
-    readonly markRead: (scope: string, entry: AgentNativeAppEntry, tool: string) => boolean;
+    readonly markRead: (
+      scope: string,
+      entry: AgentNativeAppEntry,
+      tool: string,
+      connection?: AgentNativeAppConnection,
+    ) => boolean;
     /** Records whether `scope`'s exact call is held for a review the chat answers itself; true when it already was. */
     readonly trackHeld: (
       scope: string,
@@ -449,6 +457,21 @@ const make = Effect.gen(function* () {
     : { apps: [] };
   let workspaces = parseCatalogInput(catalog);
   let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
+  const workspaceKeyForEntry = (entry: AgentNativeAppEntry) =>
+    entry.app.includes(":") ? entry.app.slice(0, entry.app.indexOf(":")) : LABS_WORKSPACE_ID;
+  const knownEntries = new Map<string, Map<string, AgentNativeAppEntry>>();
+  const rememberEntries = (list: ReadonlyArray<AgentNativeAppEntry>) => {
+    for (const entry of list) {
+      const ws = workspaceKeyForEntry(entry);
+      let byApp = knownEntries.get(ws);
+      if (!byApp) {
+        byApp = new Map();
+        knownEntries.set(ws, byApp);
+      }
+      byApp.set(entry.app, entry);
+    }
+  };
+  rememberEntries(entries);
   const pending = new Map<string, PendingApproval>();
   const descriptions = new Map<
     string,
@@ -466,10 +489,17 @@ const make = Effect.gen(function* () {
   const credentialEpochs = new Map<string, number>();
   const credentialEpoch = (entry: AgentNativeAppEntry) =>
     credentialEpochs.get(entry.profileId) ?? 0;
-  // An approval that finishes after its workspace was removed must not store a credential for it.
+  const entryIsCurrent = (entry: AgentNativeAppEntry) =>
+    entry.app === "dispatch"
+      ? dispatchEntry?.mcpUrl === entry.mcpUrl
+      : entries.some(
+          (candidate) => candidate.app === entry.app && candidate.mcpUrl === entry.mcpUrl,
+        );
+  // An approval that finishes after its workspace was removed or account changed must not store a credential.
   const approvalIsCurrent = (entry: AgentNativeAppEntry, approval: PendingApproval) =>
     pending.get(entry.app) === approval &&
-    entries.some((candidate) => candidate.app === entry.app && candidate.mcpUrl === entry.mcpUrl);
+    approval.epoch === credentialEpoch(entry) &&
+    entryIsCurrent(entry);
   const connectionEpochs = new WeakMap<AgentNativeAppConnection, number>();
   const connectionEpoch = (entry: AgentNativeAppEntry, connection: AgentNativeAppConnection) =>
     connectionEpochs.get(connection) ?? credentialEpoch(entry);
@@ -480,7 +510,14 @@ const make = Effect.gen(function* () {
         "The workspace app connection changed. Check the current account and whether the action completed before retrying.",
     });
   const read = new Map<string, Set<string>>();
-  const markRead = (scope: string, entry: AgentNativeAppEntry, tool: string) => {
+  const markRead = (
+    scope: string,
+    entry: AgentNativeAppEntry,
+    tool: string,
+    connection?: AgentNativeAppConnection,
+  ) => {
+    if (connection !== undefined && connectionEpoch(entry, connection) !== credentialEpoch(entry))
+      return false;
     const key = canonicalJson([scope, installationKey(entry), tool]);
     const tools = read.get(entry.profileId) ?? new Set<string>();
     if (tools.has(key)) return true;
@@ -490,6 +527,7 @@ const make = Effect.gen(function* () {
   };
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const calendarResolutions = new Map<string, Effect.Effect<void>>();
+  const threadPanes = new Map<string, ThreadPaneObservation>();
   const resolveOwnCalendar = Effect.fn("AgentNativeApps.resolveOwnCalendar")(function* (
     entry: AgentNativeAppEntry,
     caller: AppActionCaller,
@@ -498,12 +536,14 @@ const make = Effect.gen(function* () {
     if (paneContexts.get(installation)?.calendarId || !caller.resolveCalendarContext) return;
     let pending = calendarResolutions.get(installation);
     if (!pending) {
+      const epoch = credentialEpoch(entry);
       pending = yield* Effect.cached(
         caller.resolveCalendarContext.pipe(
           Effect.timeoutOption("10 seconds"),
           Effect.map(Option.getOrUndefined),
           Effect.tap((context) =>
             Effect.sync(() => {
+              if (epoch !== credentialEpoch(entry)) return;
               if (!context?.calendarId) {
                 // A guest that was still loading may answer on the next call.
                 calendarResolutions.delete(installation);
@@ -590,10 +630,22 @@ const make = Effect.gen(function* () {
     entry: AgentNativeAppEntry,
     connection?: AgentNativeAppConnection,
   ) {
-    const epoch = credentialEpoch(entry) + 1;
-    credentialEpochs.set(entry.profileId, epoch);
+    const pendingEpoch = credentialEpoch(entry) + 1;
+    credentialEpochs.set(entry.profileId, pendingEpoch);
+    pending.delete(entry.app);
     descriptions.delete(entry.profileId);
     read.delete(entry.profileId);
+    // A first approval keeps what the pane shows; only dropping a connection forgets it.
+    if (!connection) {
+      const installation = installationKey(entry);
+      paneContexts.delete(installation);
+      calendarResolutions.delete(installation);
+      for (const [threadId, observed] of threadPanes) {
+        if (observed.view?.appId === entry.app || observed.previous?.appId === entry.app) {
+          threadPanes.delete(threadId);
+        }
+      }
+    }
     const threads = new Set<ThreadId | undefined>();
     for (const [key, action] of actionApprovals) {
       if (action.app !== entry.app) continue;
@@ -606,13 +658,23 @@ const make = Effect.gen(function* () {
       threads.add(review.threadId);
     }
     if (connection) {
-      connectionEpochs.set(connection, epoch);
+      // Stays behind the current epoch if another change lands during the write.
+      connectionEpochs.set(connection, pendingEpoch);
       yield* store
         .set(secretName(entry.app), encoder.encode(encodeStoredConnection(connection)))
         .pipe(Effect.ignore);
+      if (credentialEpoch(entry) !== pendingEpoch) {
+        yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
+        return;
+      }
     } else {
       yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
     }
+    // Advance epoch after store mutation completes so any storedConnection read that raced
+    // with the write/remove above cannot tag an old secret as current.
+    const settledEpoch = credentialEpoch(entry) + 1;
+    credentialEpochs.set(entry.profileId, settledEpoch);
+    if (connection) connectionEpochs.set(connection, settledEpoch);
     for (const threadId of threads) yield* refreshApprovalState(threadId);
   });
 
@@ -770,7 +832,7 @@ const make = Effect.gen(function* () {
         : undefined;
     const apps = isAppsListRequest(input.message) ? [] : yield* registrations();
     const deterministic = matchManifestIntent(input.message, apps, input.openApp);
-    const result: AppIntentRouteResult = isAppsListRequest(input.message)
+    const rawResult: AppIntentRouteResult = isAppsListRequest(input.message)
       ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch", paneChoice: true }
       : deterministic
         ? {
@@ -839,6 +901,15 @@ const make = Effect.gen(function* () {
               }
             );
           });
+    // Drop a route that names an app whose workspace was removed while routing was in flight.
+    const result: AppIntentRouteResult =
+      rawResult.status === "ok" &&
+      rawResult.app !== "none" &&
+      (rawResult.app === "dispatch"
+        ? dispatchEntry === undefined
+        : !entries.some((entry) => entry.app === rawResult.app))
+        ? { status: "ok", app: "none" }
+        : rawResult;
     const latencyMs = (yield* Clock.currentTimeMillis) - started;
     const route = threadRoute(input.threadId);
     route.routed = result.status === "ok" ? result.app : undefined;
@@ -873,6 +944,7 @@ const make = Effect.gen(function* () {
       approval.expiresAt,
     );
     while ((yield* Clock.currentTimeMillis) < deadline) {
+      if (!approvalIsCurrent(entry, approval)) return Option.none();
       const result = yield* request(() =>
         pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
       );
@@ -885,7 +957,7 @@ const make = Effect.gen(function* () {
       if (result.status === "failed")
         return yield* new AgentNativeAppError({ kind: "unavailable", message: result.message });
       if (result.status !== "pending") {
-        pending.delete(entry.app);
+        if (pending.get(entry.app) === approval) pending.delete(entry.app);
         return Option.none();
       }
       yield* Effect.sleep(approval.intervalMs);
@@ -896,11 +968,14 @@ const make = Effect.gen(function* () {
   const connectQuietly = Effect.fn("AgentNativeApps.connectQuietly")(function* (
     entry: AgentNativeAppEntry,
   ) {
+    const epoch = credentialEpoch(entry);
     const existing = yield* stored(entry);
     if (Option.isSome(existing)) return { status: "connected" } satisfies AppConnectResult;
+    if (epoch !== credentialEpoch(entry) || !entryIsCurrent(entry))
+      return { status: "unavailable", reason: "connection_changed" } satisfies AppConnectResult;
     const now = yield* Clock.currentTimeMillis;
     const approval = pending.get(entry.app);
-    if (approval !== undefined && approval.expiresAt > now) {
+    if (approval !== undefined && approval.epoch === epoch && approval.expiresAt > now) {
       const polled = yield* request(() =>
         pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
       );
@@ -911,15 +986,20 @@ const make = Effect.gen(function* () {
         yield* changeConnection(entry, polled.connection);
         return { status: "connected" } satisfies AppConnectResult;
       }
-      if (polled.status === "pending")
+      if (polled.status === "pending") {
+        if (!approvalIsCurrent(entry, approval))
+          return { status: "unavailable", reason: "connection_changed" } satisfies AppConnectResult;
         return {
           status: "needs_approval",
           approvalUrl: approval.verificationUrl,
         } satisfies AppConnectResult;
-      pending.delete(entry.app);
+      }
+      if (pending.get(entry.app) === approval) pending.delete(entry.app);
     }
     const authorization = yield* request(() => startDeviceAuthorization(entry.mcpUrl));
-    pending.set(entry.app, { ...authorization, expiresAt: now + authorization.expiresInMs });
+    if (epoch !== credentialEpoch(entry) || !entryIsCurrent(entry))
+      return { status: "unavailable", reason: "connection_changed" } satisfies AppConnectResult;
+    pending.set(entry.app, { ...authorization, expiresAt: now + authorization.expiresInMs, epoch });
     return {
       status: "needs_approval",
       approvalUrl: authorization.verificationUrl,
@@ -930,23 +1010,31 @@ const make = Effect.gen(function* () {
     entry: AgentNativeAppEntry,
     openApproval: (url: string, profileId: string) => Effect.Effect<boolean, E, R>,
   ) {
+    const epoch = credentialEpoch(entry);
     const existing = yield* stored(entry);
     if (Option.isSome(existing))
       return { status: "connected", connection: existing.value } satisfies ConnectOutcome;
+    if (epoch !== credentialEpoch(entry) || !entryIsCurrent(entry))
+      return yield* connectionChanged();
     const now = yield* Clock.currentTimeMillis;
     let approval = pending.get(entry.app);
     let opened = true;
-    if (approval === undefined || approval.expiresAt <= now) {
+    if (approval === undefined || approval.epoch !== epoch || approval.expiresAt <= now) {
       const authorization = yield* request(() => startDeviceAuthorization(entry.mcpUrl));
-      approval = { ...authorization, expiresAt: now + authorization.expiresInMs };
+      if (epoch !== credentialEpoch(entry) || !entryIsCurrent(entry))
+        return yield* connectionChanged();
+      approval = { ...authorization, expiresAt: now + authorization.expiresInMs, epoch };
       pending.set(entry.app, approval);
       opened = yield* openApproval(approval.verificationUrl, entry.profileId).pipe(
         Effect.orElseSucceed(() => false),
       );
+      if (!approvalIsCurrent(entry, approval)) return yield* connectionChanged();
     }
     const connection = yield* awaitApproval(entry, approval);
     if (Option.isSome(connection))
       return { status: "connected", connection: connection.value } satisfies ConnectOutcome;
+    if (epoch !== credentialEpoch(entry) || !entryIsCurrent(entry))
+      return yield* connectionChanged();
     const current = pending.get(entry.app);
     if (current === undefined)
       return yield* new AgentNativeAppError({
@@ -954,6 +1042,7 @@ const make = Effect.gen(function* () {
         message:
           "The approval request expired. Report this to the user and call this tool again to retry.",
       });
+    if (current !== approval) return yield* connectionChanged();
     return {
       status: "needs_approval",
       verificationUrl: current.verificationUrl,
@@ -989,7 +1078,13 @@ const make = Effect.gen(function* () {
     const matches = apps.filter((entry) => entry.name.toLowerCase() === key);
     return matches.length === 1 ? matches[0] : undefined;
   };
-  const threadPanes = new Map<string, ThreadPaneObservation>();
+  const accountChanged = (
+    previous: string | null | undefined,
+    next: string | null | undefined,
+  ): boolean =>
+    next !== undefined &&
+    next !== previous &&
+    (next === null || (previous !== undefined && previous !== null));
   return AgentNativeApps.of({
     rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")(
       (threadId, pane, userMessageAt) =>
@@ -1003,8 +1098,13 @@ const make = Effect.gen(function* () {
         }),
     ),
     rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
-      function (entry, context) {
+      function (entry, context, connection) {
         return Effect.sync(() => {
+          if (
+            connection !== undefined &&
+            connectionEpoch(entry, connection) !== credentialEpoch(entry)
+          )
+            return;
           const installation = installationKey(entry);
           if (context === undefined) paneContexts.delete(installation);
           else paneContexts.set(installation, context);
@@ -1046,23 +1146,71 @@ const make = Effect.gen(function* () {
     }),
     list: () => entries.filter((entry) => !entry.app.endsWith(":dispatch")),
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
-      if (parseDispatchCatalog(input.apps) === null && input.workspaces === undefined) return;
+      const hasValidLabsApps = parseDispatchCatalog(input.apps) !== null;
+      if (!hasValidLabsApps && input.workspaces === undefined && input.account === undefined)
+        return;
+      const previousLabsAccount = catalog.account;
+      const nextLabsAccount = input.account !== undefined ? input.account : previousLabsAccount;
+      const labsSwitched = accountChanged(previousLabsAccount, input.account);
+      const previousWorkspaceAccounts = new Map(
+        (catalog.workspaces ?? []).map((ws) => [ws.workspaceId, ws.account] as const),
+      );
       // An omitted list refreshes Labs only. An explicit empty list disconnects every workspace.
-      catalog = { apps: input.apps, workspaces: input.workspaces ?? catalog.workspaces };
+      const mergedWorkspaces =
+        input.workspaces === undefined
+          ? catalog.workspaces
+          : input.workspaces.map((ws) => {
+              const prevAccount = previousWorkspaceAccounts.get(ws.workspaceId);
+              const mergedAccount = ws.account !== undefined ? ws.account : prevAccount;
+              return mergedAccount === undefined ? ws : { ...ws, account: mergedAccount };
+            });
+      const nextLabsApps = hasValidLabsApps ? input.apps : labsSwitched ? [] : catalog.apps;
+      catalog = {
+        apps: nextLabsApps,
+        ...(nextLabsAccount === undefined ? {} : { account: nextLabsAccount }),
+        ...(mergedWorkspaces === undefined ? {} : { workspaces: mergedWorkspaces }),
+      };
       const next = parseCatalogInput(catalog);
-      const removed = workspaces
-        .filter(
-          (workspace) =>
-            isConnectedWorkspaceId(workspace.workspaceId) &&
-            !next.some((candidate) => candidate.workspaceId === workspace.workspaceId),
-        )
-        .map((workspace) => workspace.workspaceId + ":");
+      const removedWorkspaces = new Set(
+        workspaces
+          .filter(
+            (workspace) =>
+              isConnectedWorkspaceId(workspace.workspaceId) &&
+              !next.some((candidate) => candidate.workspaceId === workspace.workspaceId),
+          )
+          .map((workspace) => workspace.workspaceId),
+      );
+      const switchedWorkspaces = new Set(
+        (input.workspaces ?? [])
+          .filter((ws) => accountChanged(previousWorkspaceAccounts.get(ws.workspaceId), ws.account))
+          .map((ws) => ws.workspaceId),
+      );
       workspaces = next;
       const previous = entries;
       entries = toEntries(workspaces);
-      for (const entry of previous.filter((candidate) =>
-        removed.some((prefix) => candidate.app.startsWith(prefix)),
-      )) {
+      rememberEntries(entries);
+      const toReset = new Map<string, AgentNativeAppEntry>();
+      const addWorkspaceEntries = (wsId: string) => {
+        const known = knownEntries.get(wsId);
+        if (known) {
+          for (const entry of known.values()) toReset.set(entry.app, entry);
+        }
+        for (const entry of [...previous, ...entries]) {
+          if (workspaceKeyForEntry(entry) === wsId) toReset.set(entry.app, entry);
+        }
+      };
+      if (labsSwitched) {
+        addWorkspaceEntries(LABS_WORKSPACE_ID);
+        if (dispatchEntry !== undefined) toReset.set(dispatchEntry.app, dispatchEntry);
+      }
+      for (const wsId of removedWorkspaces) {
+        addWorkspaceEntries(wsId);
+        knownEntries.delete(wsId);
+      }
+      for (const wsId of switchedWorkspaces) {
+        addWorkspaceEntries(wsId);
+      }
+      for (const entry of toReset.values()) {
         pending.delete(entry.app);
         yield* changeConnection(entry);
       }

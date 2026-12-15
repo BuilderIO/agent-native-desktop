@@ -169,4 +169,104 @@ describe("workspace app sync", () => {
       setConnectedDesktopWorkspaces([]);
     }
   });
+
+  it("resets and re-authorizes only the switched workspace on signed account change while keeping offline and sibling workspaces intact", async () => {
+    const originA = "https://alpha.example";
+    const originB = "https://beta.example";
+    const wsA = connectedWorkspaceId(originA);
+    const wsB = connectedWorkspaceId(originB);
+    setConnectedDesktopWorkspaces([
+      {
+        origin: originA,
+        workspaceId: wsA,
+        displayName: "Alpha",
+        apps: [
+          {
+            appId: "notes",
+            displayName: "Notes",
+            origin: originA,
+            startPath: "/notes",
+            capabilities: ["preview"],
+            source: "workspace-app",
+          },
+        ],
+      },
+      {
+        origin: originB,
+        workspaceId: wsB,
+        displayName: "Beta",
+        apps: [
+          {
+            appId: "notes",
+            displayName: "Notes",
+            origin: originB,
+            startPath: "/notes",
+            capabilities: ["preview"],
+            source: "workspace-app",
+          },
+        ],
+      },
+    ]);
+    try {
+      const notesA = { ...mail!, workspaceId: wsA, appId: "notes", url: `${originA}/notes` };
+      const notesB = { ...mail!, workspaceId: wsB, appId: "notes", url: `${originB}/notes` };
+      const accountByOrigin = new Map<string, string | null | undefined>([
+        [originA, "acct-alpha-1"],
+        [originB, "acct-beta-1"],
+      ]);
+      const order: string[] = [];
+      const deps = {
+        readCatalog: vi.fn(async () => [{ path: "/notes", name: "Notes" }] as unknown),
+        applyCatalog: vi.fn((value: unknown) => (Array.isArray(value) ? value : null)),
+        pushCatalog: vi.fn(async () => {}),
+        connect: vi.fn(async (app: string): Promise<AppConnectResult> => {
+          order.push(`connect:${app}`);
+          return { status: "connected" };
+        }),
+        approve: vi.fn(async () => true),
+        readAccount: vi.fn(async (entry: { url: string }) =>
+          accountByOrigin.get(new URL(entry.url).origin),
+        ),
+        onAccountChange: vi.fn(async (origin: string, account: string | null) => {
+          order.push(`account:${origin}:${account}`);
+        }),
+        now: () => 0,
+      };
+      const sync = createWorkspaceAppSync(deps);
+
+      // Initial connect for both same-named Notes apps.
+      await sync(notesA);
+      await sync(notesB);
+      expect(deps.connect).toHaveBeenCalledTimes(4);
+
+      // Offline / unreachable account probe keeps both workspaces connected with zero extra work.
+      accountByOrigin.set(originA, undefined);
+      await sync(notesA);
+      expect(deps.connect).toHaveBeenCalledTimes(4);
+      expect(deps.onAccountChange).toHaveBeenCalledTimes(2);
+
+      // Account switch on Alpha while old token remains valid resets and re-connects Alpha BEFORE connect runs.
+      order.length = 0;
+      accountByOrigin.set(originA, "acct-alpha-2");
+      await sync(notesA);
+      expect(order).toEqual([
+        `account:${originA}:acct-alpha-2`,
+        `connect:${wsA}:dispatch`,
+        `connect:${wsA}:notes`,
+      ]);
+
+      // Sibling Beta workspace was NOT reset or reconnected.
+      order.length = 0;
+      await sync(notesB);
+      expect(order).toEqual([]);
+
+      // Explicit sign-out on Alpha stops auth attempts until signed back in.
+      order.length = 0;
+      accountByOrigin.set(originA, null);
+      await sync(notesA);
+      expect(order).toEqual([`account:${originA}:null`]);
+    } finally {
+      setConnectedDesktopWorkspaces([]);
+    }
+  });
 });

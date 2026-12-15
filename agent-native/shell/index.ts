@@ -19,6 +19,7 @@ export { ChatAppReopenButton } from "./ChatAppReopen";
 export { BrandWordmark } from "./BrandWordmark";
 
 export * from "./useWorkspaceAppEntries";
+export * from "./workspaceAccount";
 export * from "./workspaceAppSync.logic";
 export {
   DISPATCH_STARTER_SETUP_APPS,
