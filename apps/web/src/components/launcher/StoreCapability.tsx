@@ -17,7 +17,10 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
-  if (isNativeApp(app)) return app.id === "dbeaver" ? "sql" : "native";
+  if (isNativeApp(app)) {
+    if (app.id === "dbeaver") return "sql";
+    return app.id === "mailspring" ? "mailspring" : "native";
+  }
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.url && !localPackage(app)) {
@@ -111,6 +114,8 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "mailspring":
+        return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
       case "sql":
         return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":

@@ -113,7 +113,15 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }
-  for (const id of ["excalidraw", "squoosh", "figcraft", "t3", "blender", "hyperframes"]) {
+  for (const id of [
+    "excalidraw",
+    "squoosh",
+    "figcraft",
+    "t3",
+    "blender",
+    "mailspring",
+    "hyperframes",
+  ]) {
     expect(library.canGet(byId(id))).toBe(true);
   }
   expect(source).not.toHaveBeenCalled();
@@ -637,4 +645,24 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   library.setEditor("figcraft");
   expect(receive({ ...edit, target: old }).status).toBe("stale_target");
   expect(saved().installed.figcraft.mods).toEqual([]);
+});
+
+it("gets Mailspring through the native installer, records its version and removes only the build", async () => {
+  const { ensure, saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => ({
+    mailspring: { version: action === "mailspringInstall" ? "1.26.2" : "0" },
+  }));
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((editor) => editor.id === "mailspring")!;
+  expect(library.isNativeApp(app)).toBe(true);
+  expect(library.canGet(app)).toBe(true);
+  await library.acquire(app, "get");
+  expect(source).toHaveBeenCalledWith({ action: "mailspringInstall" });
+  expect(saved().installed.mailspring.version).toBe("1.26.2");
+  expect(ensure).not.toHaveBeenCalled();
+  library.closeEditor("mailspring");
+  await library.removeEditor(app);
+  expect(source).toHaveBeenLastCalledWith({ action: "mailspringRemove" });
+  expect(saved().installed.mailspring).toBeUndefined();
 });

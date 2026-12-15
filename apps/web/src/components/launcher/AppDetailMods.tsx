@@ -8,6 +8,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { BlenderDetailMods } from "./BlenderSurface";
+import { MailspringDetailMods } from "./MailspringSurface";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { summaryFor } from "./storeDescriptions";
 import { ModIcon } from "./ModListing";
@@ -291,6 +292,7 @@ export function AppDetailMods({
   }
 
   if (isNativeApp(app) && canLaunch(app)) {
+    if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "dbeaver" ? <DBeaverDetailMods /> : <BlenderDetailMods />;
   }
   const included = fig || photo ? <CommentPreview photo={photo} /> : null;

@@ -28,6 +28,13 @@
       "noticeFile": "agent-native/mods/telegram/LICENSE"
     },
     {
+      "name": "Mailspring and Mailspring-Sync (Store listing source)",
+      "bundles": ["desktop", "web"],
+      "license": "GPL-3.0",
+      "sourceUrl": "https://github.com/Foundry376/Mailspring/tree/4de23b01338843c07615238d12de1931ff54680c",
+      "noticeFile": "agent-native/mods/mailspring/LICENSE"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",
