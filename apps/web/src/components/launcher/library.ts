@@ -1,5 +1,5 @@
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
-import { dispatchSnapShotComposerFocus } from "~/lib/desktopSnapShot";
+import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { exploringWithoutAI } from "../../lib/appLauncher";
 import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
 import { randomUUID } from "~/lib/utils";
@@ -395,7 +395,7 @@ export function openDrawingChat() {
     return;
   }
   if (session.panel !== "chat") toggleEditorChat();
-  dispatchSnapShotComposerFocus();
+  focusComposerOnceVisible(() => activeEditorChat() === excalidraw.id);
 }
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.

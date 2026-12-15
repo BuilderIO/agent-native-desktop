@@ -1,4 +1,5 @@
 import "~/index.css";
+import { page } from "vite-plus/test/browser";
 import {
   EnvironmentId,
   ProjectId,
@@ -14,9 +15,13 @@ import { useState } from "react";
 import { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
+import { StoreMods } from "./StoreMods";
+
+const catalog = vi.hoisted(() => vi.fn());
+vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source: catalog }));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 
-function fixture(driver: string, model: string) {
+function fixture(driver: string, model: string, email?: string) {
   const id = "t3:" + model;
   const item: ReviewedMod = {
     id,
@@ -48,7 +53,7 @@ function fixture(driver: string, model: string) {
     installed: true,
     version: null,
     status: "ready",
-    auth: { status: "authenticated", profileId: "first" },
+    auth: { status: "authenticated", profileId: "first", ...(email ? { email } : {}) },
     checkedAt: "2026-01-01T00:00:00.000Z",
     models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
     slashCommands: [],
@@ -213,4 +218,72 @@ it("does not send when the provider profile changes after consent", async () => 
     id: f.id,
     workspace: f.workspace,
   });
+});
+
+it("keeps the mod title and recovery message readable after confirming Adapt", async () => {
+  const f = fixture("claudeAgent", "claude-sonnet-5-5", "long.account.name@example.test");
+  const message =
+    "Discard or keep your Excalidraw draft and clear staged changes before continuing.";
+  const item = {
+    ...f.controller.items[0]!,
+    id: "excalidraw:code",
+    appId: "excalidraw",
+    name: "Code window",
+    description: "Add editable code blocks for Redwood.",
+    error: "This change needs adaptation to the current source.",
+  };
+  catalog.mockImplementation(async ({ action }) =>
+    action === "catalog"
+      ? { base: "0".repeat(40), mods: [] }
+      : {
+          reviewedStatus: {
+            busy: false,
+            canRetry: false,
+            items: [
+              item,
+              {
+                ...item,
+                id: "squoosh:resize",
+                appId: "squoosh",
+                name: "Resize images",
+                description: "Resize Redwood images.",
+                canAdapt: false,
+                phase: "idle",
+                error: undefined,
+              },
+            ],
+          },
+        },
+  );
+  f.source.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: " + message,
+    ),
+  );
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="@container bg-background text-foreground p-4">
+        <StoreMods query="redwood" onManage={vi.fn()} />
+      </div>
+    </GTProvider>,
+  );
+  const adapt = screen.getByRole("button", { name: /Adapt with/ });
+  await adapt.click();
+  const alert = screen.getByRole("alert");
+  await expect.element(alert).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Add Resize images" })).toBeVisible();
+  for (const width of [1090, 730, 375]) {
+    await page.viewport(width, 650);
+    const title = screen.getByRole("heading", { name: item.name }).element();
+    const card = title.closest("article")!;
+    const bounds = title.getBoundingClientRect();
+    const error = alert.element().getBoundingClientRect();
+
+    expect(adapt.element().scrollHeight).toBeLessThanOrEqual(adapt.element().clientHeight);
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(error.top).toBeGreaterThanOrEqual(bounds.bottom);
+    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+  expect(alert.element().textContent).toBe(message);
 });

@@ -72,7 +72,7 @@ export function ModListing({
   onSelect: () => void;
 }) {
   return (
-    <article className="flex min-w-0 items-center gap-2 py-3.5">
+    <article className="flex min-w-0 flex-wrap items-center gap-2 py-3.5">
       <button
         type="button"
         aria-label={name}

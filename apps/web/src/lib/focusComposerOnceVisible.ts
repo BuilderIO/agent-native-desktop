@@ -1,0 +1,28 @@
+import { dispatchSnapShotComposerFocus } from "./desktopSnapShot";
+
+/** How many times to re-ask the chat for composer focus, and how far apart. Revealing the pane is a
+ * store update, so the first attempts can land before the composer is visible enough to take focus. */
+const FOCUS_ATTEMPTS = 8;
+const FOCUS_RETRY_MS = 60;
+
+function composerHasFocus(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  return active instanceof Element && active.closest(".chat-composer-lane") !== null;
+}
+
+/** Keep asking for composer focus until it takes it: a single dispatch fired before the pane is
+ * visible is dropped, and nothing else asks again (measured on the installed build: focus stayed on
+ * body). */
+export function focusComposerOnceVisible(stillVisible?: () => boolean): void {
+  if (typeof window === "undefined") return;
+  let attempts = 0;
+  const askForFocus = () => {
+    if (stillVisible && !stillVisible()) return;
+    attempts += 1;
+    dispatchSnapShotComposerFocus();
+    if (composerHasFocus() || attempts >= FOCUS_ATTEMPTS) return;
+    window.setTimeout(askForFocus, FOCUS_RETRY_MS);
+  };
+  window.setTimeout(askForFocus, FOCUS_RETRY_MS);
+}

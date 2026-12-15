@@ -14,6 +14,7 @@ import {
   editorForSend,
   createVisibleContent,
 } from "./editorBridge";
+import { subscribeSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
 import { activeEditorChat, setAppPaneHidden, setEditor, toggleEditorChat } from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -604,11 +605,23 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       }
       expect(activeEditorChat()).toBe("excalidraw");
       expect(create).toHaveBeenCalledExactlyOnceWith();
-      open();
       toggleEditorChat();
       expect(activeEditorChat()).toBeNull();
-      open();
-      expect(activeEditorChat()).toBe("excalidraw");
+      const draft = document.createElement("textarea");
+      draft.className = "chat-composer-lane";
+      draft.value = "existing draft";
+      const stop = subscribeSnapShotComposerFocus(() => draft.focus());
+      try {
+        open();
+        expect(activeEditorChat()).toBe("excalidraw");
+        document.body.append(draft);
+        await vi.waitFor(() => expect(document.activeElement).toBe(draft));
+        expect(draft.value).toBe("existing draft");
+      } finally {
+        stop();
+        draft.remove();
+        frame.focus();
+      }
       expect(create).toHaveBeenCalledOnce();
       setEditor("excalidraw", true, { source: "checkout" });
       open();
