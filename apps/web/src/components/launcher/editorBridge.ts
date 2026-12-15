@@ -44,9 +44,25 @@ export function editorForSend(threadId: string | undefined, environment: string)
   const bridge = editors.get(editor.id);
   const capture = currentAppCaptureTarget("editor:" + editor.id);
   if (!bridge?.canvas || bridge.environment !== environment || !capture) return editor;
-  const target = randomUUID();
-  bridge.grant = { target, threadId, capture, expires: Date.now() + 300_000 };
-  return { ...editor, createTarget: target };
+  const { canvas, grant } = bridge;
+  const expires = Date.now() + 300_000;
+  return {
+    ...editor,
+    // A retry already carries the original target. Only a new context may replace it.
+    issueCreateTarget() {
+      if (
+        bridge.canvas !== canvas ||
+        bridge.grant !== grant ||
+        editors.get(editor.id) !== bridge ||
+        currentAppCaptureTarget(capture.key) !== capture ||
+        Date.now() >= expires
+      )
+        return;
+      const target = randomUUID();
+      bridge.grant = { target, threadId, capture, expires };
+      return target;
+    },
+  };
 }
 
 export async function createVisibleContent(
