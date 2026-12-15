@@ -117,6 +117,40 @@ describe("currentOnboardingAuth", () => {
     const current = { ...started, phase: "succeeded" } as const;
     expect(currentOnboardingAuth(started, current)).toBe(current);
   });
+
+  const idle = { ...started, phase: "idle", flowId: null } as const;
+  const waiting = {
+    ...started,
+    phase: "waiting",
+    authorizationUrl: "https://example.com/authorize",
+  } as const;
+
+  it("fails an attempt that a restarted server no longer knows", () => {
+    for (const phase of ["waiting", "verifying"] as const) {
+      const lost = currentOnboardingAuth(started, idle, { ...waiting, phase });
+      expect(lost).toMatchObject({ phase: "failed", flowId: "new-attempt" });
+      expect(lost?.authorizationUrl).toBeNull();
+      // Stays lost when another client then starts its own attempt.
+      const other = { ...waiting, flowId: "other-attempt" };
+      expect(currentOnboardingAuth(started, other, lost)).toBe(lost);
+    }
+  });
+
+  it("keeps waiting through an idle or another attempt that is not a restart", () => {
+    expect(currentOnboardingAuth(started, idle)).toBe(started);
+    expect(currentOnboardingAuth(started, idle, { ...waiting, flowId: "last-attempt" })).toBe(
+      started,
+    );
+    const other = { ...waiting, flowId: "other-attempt" };
+    expect(currentOnboardingAuth(started, other, waiting)).toBe(started);
+  });
+
+  it("keeps a finished result and ignores a late state from a lost attempt", () => {
+    const succeeded = { ...started, phase: "succeeded" } as const;
+    expect(currentOnboardingAuth(started, idle, succeeded)).toBe(succeeded);
+    const retried = { ...started, flowId: "retried-attempt" };
+    expect(currentOnboardingAuth(retried, waiting, waiting)).toBe(retried);
+  });
 });
 
 describe("formatInstallProgressPercent", () => {

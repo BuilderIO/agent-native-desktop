@@ -804,7 +804,9 @@ function CliPlanConnectStep({
 
   const installation = installQuery.data;
   const [startedAuth, setStartedAuth] = useState<ProviderAuthState | null>(null);
-  const auth = currentOnboardingAuth(startedAuth, authQuery.data);
+  const [seenAuth, setSeenAuth] = useState<ProviderAuthState | null>(null);
+  const auth = currentOnboardingAuth(startedAuth, authQuery.data, seenAuth);
+  if (auth !== startedAuth && auth !== seenAuth) setSeenAuth(auth);
   const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
