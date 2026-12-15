@@ -96,8 +96,33 @@ export function forgetDeliveredPaneStates(): void {
   deliveredPaneStates.clear();
 }
 
-/** True for an item the user dragged in, which names its own app and page. */
+export function modContext(label: string, instructions: string): UnknownContextRecord {
+  const record = {
+    version: 1 as const,
+    kind: APP_VIEW_CONTEXT_KIND,
+    contextId: toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID()),
+    label: sanitizeComposerContextLabel(label, "Mod"),
+    payload: { mod: true, instructions },
+  };
+  if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
+  return record;
+}
+
+export function isModContext(record: unknown) {
+  return (
+    typeof record === "object" &&
+    record !== null &&
+    "payload" in record &&
+    typeof record.payload === "object" &&
+    record.payload !== null &&
+    "mod" in record.payload &&
+    record.payload.mod === true
+  );
+}
+
+/** Explicit attachments stay visible, unlike the automatic snapshot of the open pane. */
 export function isDroppedAppView(record: unknown): boolean {
+  if (isModContext(record)) return true;
   if (typeof record !== "object" || record === null || !("payload" in record)) return false;
   const payload = (record as { readonly payload: unknown }).payload;
   return (
