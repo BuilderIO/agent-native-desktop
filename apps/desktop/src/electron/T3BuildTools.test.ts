@@ -3,7 +3,38 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
+import { intelMac } from "./MacToolReleases.ts";
 import { createT3BuildTools } from "./T3BuildTools.ts";
+
+it("selects Intel archives before consent and rejects corrupt downloads", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "intel-tools-"),
+  );
+  vi.resetModules();
+  const HostProcess = await import("@t3tools/shared/HostProcess");
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const intel = await import("./T3BuildTools.ts");
+  const tools = intel.createT3BuildTools(root.path, { PATH: "" });
+  const confirm = vi.fn(async () => false);
+  const request = vi.fn(async (_url: string) => new Response("bad data"));
+  vi.stubGlobal("fetch", request);
+  try {
+    await expect(tools.ensure(true, confirm)).rejects.toThrow("cancelled");
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ downloadBytes: 153_399_587 }));
+    expect(request).not.toHaveBeenCalled();
+    await expect(tools.ensure(true, async () => true)).rejects.toThrow("checksum");
+    expect(request.mock.calls.map(([url]) => url.split("/").pop()).sort()).toEqual([
+      "dugite-native-v2.56.1-238326e-macOS-x64.tar.gz",
+      "exe.darwin-x64-12.26.0.tgz",
+      "node-v26.14.0-darwin-x64.tar.gz",
+    ]);
+    expect(await NodeFSP.readdir(root.path)).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
 
 it("requests consent before downloading tools and never extracts a mismatched response", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 tools "));
@@ -17,7 +48,7 @@ it("requests consent before downloading tools and never extracts a mismatched re
     expect(confirm).toHaveBeenCalledWith({
       dependencies: true,
       tools: ["Git", "Node.js", "pnpm"],
-      downloadBytes: 145_712_427,
+      downloadBytes: intelMac ? 153_399_587 : 145_712_427,
     });
     expect(request).not.toHaveBeenCalled();
     await expect(tools.command("git")).rejects.toThrow("finish setting up");
@@ -44,7 +75,7 @@ it("uses only compatible local tools and prompts for missing dependencies separa
   expect(confirm).toHaveBeenCalledWith({
     dependencies: false,
     tools: ["Git", "pnpm"],
-    downloadBytes: 87_394_055,
+    downloadBytes: intelMac ? 93_585_457 : 87_394_055,
   });
   await probe("git", "git version 2.38.0 (Apple Git)");
   await probe("pnpm", "12.26.0");

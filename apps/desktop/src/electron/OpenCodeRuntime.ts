@@ -4,17 +4,27 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
 const opencodeVersion = "2.5.1";
 const teamId = "5NZ4Q7NXJ4";
-const release = {
-  title: "OpenCode",
-  url: `https://github.com/anomalyco/opencode/releases/download/v${opencodeVersion}/opencode-darwin-arm64.zip`,
-  bytes: 118_286_994,
-  hash: "f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca",
-};
-const digest = "4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05";
+const release = intelMac
+  ? {
+      title: "OpenCode",
+      url: `https://github.com/anomalyco/opencode/releases/download/v${opencodeVersion}/opencode-darwin-x64-baseline.zip`,
+      bytes: 118_561_343,
+      hash: "7229c7d222331360dd647ec8adb158866a53f7ee8918dfecff12e72f1ca4b437",
+    }
+  : {
+      title: "OpenCode",
+      url: `https://github.com/anomalyco/opencode/releases/download/v${opencodeVersion}/opencode-darwin-arm64.zip`,
+      bytes: 118_286_994,
+      hash: "f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca",
+    };
+const digest = intelMac
+  ? "fc77aa812d3f5acaffce3a707b8ae0fe545b8bcf011fc608019d9b98fa36e882"
+  : "4f257ba99f62159f66a449b3142b094789a65b24cdfc6954aecb4d707dd3bd05";
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 
 async function directory(path: string) {
@@ -25,7 +35,7 @@ async function directory(path: string) {
 
 async function install(root: string, signal: AbortSignal) {
   const runtime = await directory(NodePath.join(root, "runtime"));
-  const tool = NodePath.join(runtime, opencodeVersion);
+  const tool = NodePath.join(runtime, intelMac ? opencodeVersion + "-x64" : opencodeVersion);
   try {
     await verifyTool(tool, digest);
     return tool;

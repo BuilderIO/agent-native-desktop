@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export interface T3SetupPlan {
@@ -16,32 +17,43 @@ export interface T3SetupPlan {
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const releases = {
-  git: {
-    title: "Git",
-    url: "https://github.com/desktop/dugite-native/releases/download/v2.56.1/dugite-native-v2.56.1-238326e-macOS-arm64.tar.gz",
-    bytes: 63_505_330,
-    hash: "a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79",
-    entries: ["./bin/git", "./libexec/git-core/git-remote-http"],
-    executable: "af6e97b53f239d948114493c8585788dd2a1e32ddcf4191c55962b3c7e66f11f",
-  },
-  node: {
-    title: "Node.js",
-    url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz",
-    bytes: 58_318_372,
-    hash: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe",
-    entries: ["node-v26.14.0-darwin-arm64/bin/node", "node-v26.14.0-darwin-arm64/LICENSE"],
-    executable: "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13",
-  },
-  pnpm: {
-    title: "pnpm",
-    url: "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.26.0.tgz",
-    bytes: 23_888_725,
-    hash: "e4cf399951d6166e9843bf50c07a9139c5b5f7af023dfcf181b689809c0f8c3a",
-    entries: ["package/pnpm", "package/LICENSE", "package/THIRD-PARTY-NOTICES.md"],
-    executable: "2f270311bf8fe3ba29dc957fb2705198d444986f769017058e8f0f6d9a6630ee",
-  },
+  git: gitRelease,
+  node: intelMac
+    ? {
+        title: "Node.js",
+        url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz",
+        bytes: 59_814_130,
+        hash: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8",
+        entries: ["node-v26.14.0-darwin-x64/bin/node", "node-v26.14.0-darwin-x64/LICENSE"],
+        executable: "998e1b673a9e51a4184876add9f49150afb54104b4de9466a4d3ea4ad2c565f9",
+      }
+    : {
+        title: "Node.js",
+        url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz",
+        bytes: 58_318_372,
+        hash: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe",
+        entries: ["node-v26.14.0-darwin-arm64/bin/node", "node-v26.14.0-darwin-arm64/LICENSE"],
+        executable: "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13",
+      },
+  pnpm: intelMac
+    ? {
+        title: "pnpm",
+        url: "https://registry.npmjs.org/@pnpm/exe.darwin-x64/-/exe.darwin-x64-12.26.0.tgz",
+        bytes: 26_110_869,
+        hash: "120ec0e03e0c68fd202ef4b5b560f1695bec29b377542b637593bee4770ef558",
+        entries: ["package/pnpm", "package/LICENSE", "package/THIRD-PARTY-NOTICES.md"],
+        executable: "b69e3b4c113a7a1853c5d2b55cca5b1aa253430726438d0a82ebfa39c24ba073",
+      }
+    : {
+        title: "pnpm",
+        url: "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-12.26.0.tgz",
+        bytes: 23_888_725,
+        hash: "e4cf399951d6166e9843bf50c07a9139c5b5f7af023dfcf181b689809c0f8c3a",
+        entries: ["package/pnpm", "package/LICENSE", "package/THIRD-PARTY-NOTICES.md"],
+        executable: "2f270311bf8fe3ba29dc957fb2705198d444986f769017058e8f0f6d9a6630ee",
+      },
 };
-const helperHash = "3e9d306234422f98592c3ebde7e4e934f519b72e913c5220c1d920596508e0f3";
+const helperHash = gitRelease.helperHash;
 const names = ["git", "node", "pnpm"] as const;
 type Tool = (typeof names)[number];
 
