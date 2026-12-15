@@ -131,6 +131,8 @@ it("retains the reviewed build and replays added and edited files through discar
   await expect(engine.preview("outdated")).rejects.toThrow("Review it again");
   const first = await engine.preview(patch);
   await NodeFSP.appendFile(css, "/* more */\n");
+  await expect(engine.preview(patch)).rejects.toThrow("Review it again");
+  expect((await engine.status()).preview).toBe(true);
   await expect(engine.save()).rejects.toThrow("changed");
   await expect(engine.current()).resolves.toBeUndefined();
   await NodeFSP.writeFile(css, "body { color: red; }\n");

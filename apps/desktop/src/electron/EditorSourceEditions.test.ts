@@ -1324,8 +1324,17 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
     const patch = await editions.diff("excalidraw");
     expect(patch).toContain("code-window");
 
+    const guide = await NodeFSP.readFile(NodePath.join(ws, ".agent-native-mod-guide.md"), "utf8");
+    expect(guide).toContain(".snap");
+    const extra = NodePath.join(ws, "excalidraw-app/MobileMenu.test.tsx.snap");
+
     // Preview builds and serves on the isolated local origin under strict CSP with bundled local fonts and no tracking.
-    await editions.preview("excalidraw", patch);
+    const built = await editions.preview("excalidraw", patch);
+    await NodeFSP.writeFile(extra, "updated snapshot\n");
+    await expect(editions.preview("excalidraw", patch)).rejects.toThrow("MobileMenu.test.tsx.snap");
+    expect((await editions.activeDist("excalidraw"))?.dir).toBe(built.distDir);
+    await expect(editions.save("excalidraw")).rejects.toThrow("MobileMenu.test.tsx.snap");
+    await NodeFSP.rm(extra);
     const previewHtmlRes = await packages.serve(
       new Request("t3code-dev://excalidraw.artcraft.invalid/"),
     );

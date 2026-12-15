@@ -6252,9 +6252,15 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect.each(["direct", "retry"] as const)(
-    "explains a truncated Builder call without showing raw JSON on %s failure",
-    (route) =>
+  it.effect.each([
+    ["direct", "builder_gateway_incomplete_tool_call"],
+    ["retry", "builder_gateway_incomplete_tool_call"],
+    ["direct", "builder_gateway_stream_ended"],
+    ["retry", "builder_gateway_stream_interrupted"],
+    ["direct", "http_400"],
+  ] as const)(
+    "explains a %s Builder failure without showing raw gateway JSON to the user (%s)",
+    ([route, code]) =>
       Effect.gen(function* () {
         const fake = yield* makeFakePi;
         const { runtime, takeEvent } = yield* openRuntime(fake);
@@ -6265,11 +6271,22 @@ describe("PiAdapterV2", () => {
         });
         yield* startTurn(runtime, providerThread);
         yield* fake.takeRequest("prompt");
-        const code = "builder_gateway_incomplete_tool_call";
-        const errorMessage = JSON.stringify({
-          type: "error",
-          error: { type: "api_error", code, message: "Raw upstream text" },
-        });
+        const errorMessage =
+          code === "http_400"
+            ? "400 " +
+              JSON.stringify({
+                type: "error",
+                request_id: "req_bgp_test",
+                error: {
+                  type: "invalid_request_error",
+                  code,
+                  message: JSON.stringify({ error: { message: "Raw upstream text" } }),
+                },
+              })
+            : JSON.stringify({
+                type: "error",
+                error: { type: "api_error", code, message: "Raw upstream text" },
+              });
         if (route === "direct") {
           yield* fake.emit({
             type: "message_end",
