@@ -43,6 +43,14 @@ test -s dist/web/index.html
 test -s dist/web/*.wasm
 mkdir -p "$out/font-notices"
 cp -R dist/web/. "$out/"
+# PhotoCraft's WASM skips embedded craft fonts. Serve one Japanese fallback on demand
+# without copying the entire font checkout into every Desktop download.
+if [[ "$app" == photocraft ]]; then
+  font=fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf
+  mkdir -p "$out/${font%/*}"
+  cp "$CRAFT_FONTS_DIR/$font" "$out/$font"
+  grep -F " | $font | " "$CRAFT_FONTS_DIR/fonts/manifest.txt" > "$out/fonts/manifest.txt"
+fi
 cp NOTICE LICENSE-* ATTRIBUTION.md "$out/"
 if test -d licenses; then cp -R licenses "$out/"; fi
 cp "$CRAFT_FONTS_DIR"/{ATTRIBUTION.md,LICENSE-*} "$out/font-notices/"

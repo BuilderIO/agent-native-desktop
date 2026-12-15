@@ -317,6 +317,38 @@ it("limits package hosts to the catalog and serves PhotoCraft's split files with
   }
 });
 
+it("loads offline PhotoCraft fonts across editions without falling back to bundled code", async () => {
+  await using cache = await tempCache();
+  const bundled = NodePath.join(cache.path, "bundled");
+  const edited = NodePath.join(cache.path, "edited");
+  const fonts = NodePath.join(bundled, "fonts");
+  await NodeFSP.mkdir(fonts, { recursive: true });
+  await NodeFSP.mkdir(edited);
+  await NodeFSP.writeFile(NodePath.join(fonts, "manifest.txt"), "BIZ UDPGothic");
+  await NodeFSP.writeFile(NodePath.join(fonts, "regular.ttf"), "offline font");
+  await NodeFSP.writeFile(NodePath.join(bundled, "index.html"), "original");
+  let active = bundled;
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: active, id: "test", bundledFonts: fonts }),
+  });
+  const request = (path: string, id = "photocraft") =>
+    packages.serve(new Request(new URL(origin).protocol + "//" + id + ".artcraft.invalid/" + path));
+  try {
+    expect(await (await request("fonts/manifest.txt")).text()).toBe("BIZ UDPGothic");
+    active = edited;
+    expect(await (await request("fonts/manifest.txt")).text()).toBe("BIZ UDPGothic");
+    expect(await (await request("fonts/regular.ttf")).text()).toBe("offline font");
+    expect((await request("fonts/regular.ttf", "figcraft")).status).toBe(404);
+    expect((await request("index.html")).status).toBe(404);
+    expect((await request("fonts/..%2findex.html")).status).toBe(404);
+    await NodeFSP.mkdir(NodePath.join(edited, "fonts"));
+    await NodeFSP.writeFile(NodePath.join(edited, "fonts", "manifest.txt"), "custom");
+    expect(await (await request("fonts/manifest.txt")).text()).toBe("custom");
+  } finally {
+    packages.close();
+  }
+});
+
 it("rejects unsafe archives and rechecks the digest of cached bytes before mounting", async () => {
   await using cache = await tempCache();
   const unsafe = zip({ "web/index.html": "first", "../outside": "ignored" });
