@@ -21,6 +21,9 @@ const captures = {
   "excalidraw-code": [2720, 1588, "670 521 1380 519", "from-violet-100 to-indigo-400"],
   "pdfcraft-ocr": [1440, 900, "1010 74 378 300", "from-sky-100 to-blue-400"],
   "squoosh-batch": [2560, 1736, "129 18 1730 812", "from-fuchsia-100 to-pink-400"],
+  "super-productivity-focus3": [2880, 1800, "760 200 1860 860", "from-sky-100 to-blue-400"],
+  "super-productivity-alltasks": [2880, 1800, "820 120 1740 850", "from-indigo-100 to-violet-400"],
+  "super-productivity-freshstart": [2880, 1800, "760 275 1860 865", "from-amber-100 to-orange-400"],
 } as const;
 export type ModCapture = keyof typeof captures;
 

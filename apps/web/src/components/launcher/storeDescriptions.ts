@@ -3,7 +3,7 @@ import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
   "super-productivity": msg(
-    "Turn a backlog into a plan for today. Pick tasks from your inbox, schedule focused work and compare your estimates with the time you actually spent.",
+    "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent Native builds on your computer.",
   ),
   pixelorama: msg(
     "Build a tiny character or a whole landscape with a pixel brush. Separate the background from moving objects on layers, then test the motion in the timeline. Save a copy of your work before closing the tab.",
