@@ -145,7 +145,19 @@ export interface EditorSourceEditionsOptions {
   }) => Promise<void>;
 }
 
-function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean {
+function isEditableEditorPath(
+  spec: EditorSourceSpec,
+  filePath: string,
+  scope: "mod" | "base" = "mod",
+): boolean {
+  // The bundled Excalidraw fix updates the pinned keyboard history fixture.
+  // Never include it in a user diff or accept it from an imported mod.
+  if (
+    scope === "base" &&
+    spec.id === "excalidraw" &&
+    filePath === "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"
+  )
+    return true;
   if (!filePath || filePath.startsWith("/") || filePath.includes("\0") || filePath.includes("\\")) {
     return false;
   }
@@ -180,7 +192,11 @@ function isEditableEditorPath(spec: EditorSourceSpec, filePath: string): boolean
   return /^crates\/[\w-]+\/src\//.test(filePath);
 }
 
-export function validEditorPatch(spec: EditorSourceSpec, patch: string): boolean {
+export function validEditorPatch(
+  spec: EditorSourceSpec,
+  patch: string,
+  scope: "mod" | "base" = "mod",
+): boolean {
   if (!patch.endsWith("\n") || /(?![\t\n])\p{Cc}/u.test(patch) || patch.includes("\uFFFD")) {
     return false;
   }
@@ -188,7 +204,7 @@ export function validEditorPatch(spec: EditorSourceSpec, patch: string): boolean
   let i = 0;
   while (i < lines.length) {
     const file = /^diff --git a\/(.+) b\/\1$/.exec(lines[i++] ?? "")?.[1];
-    if (!file || !isEditableEditorPath(spec, file)) return false;
+    if (!file || !isEditableEditorPath(spec, file, scope)) return false;
     const added = lines[i] === "new file mode 100644";
     const deleted = lines[i] === "deleted file mode 100644";
     if (added || deleted) i++;
@@ -307,7 +323,7 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
     }
     const text = await NodeFSP.readFile(file, "utf8");
     if (!text) continue;
-    if (!validEditorPatch(spec, text)) {
+    if (!validEditorPatch(spec, text, "base")) {
       throw new Error(`Unsupported file in default mod patch ${name}.`);
     }
     patches.push(text);
@@ -773,7 +789,7 @@ export function createEditorSourceEditions(
           .split("\n")
           .filter(Boolean);
         for (const file of [...changed, ...untracked]) {
-          if (!isEditableEditorPath(spec, file)) {
+          if (!isEditableEditorPath(spec, file, "base")) {
             const allowedLabel =
               spec.kind === "rust-trunk"
                 ? `${spec.webDir}/ and crates/*/src/`
@@ -806,7 +822,7 @@ export function createEditorSourceEditions(
         return tree();
       }
 
-      async function patch(from: string, to: string) {
+      async function patch(from: string, to: string, scope: "mod" | "base" = "mod") {
         const text = await git([
           "diff",
           "--no-ext-diff",
@@ -816,7 +832,7 @@ export function createEditorSourceEditions(
           from,
           to,
         ]);
-        if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
+        if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text, scope))) {
           const allowedLabel =
             spec.kind === "rust-trunk"
               ? `${spec.webDir}/ and crates/*/src/`
@@ -845,7 +861,7 @@ export function createEditorSourceEditions(
       }
 
       async function replace(before: string, after: string, state?: State) {
-        const text = await patch(before, after);
+        const text = await patch(before, after, "base");
         if (state) {
           if ((await snapshot()) !== before) {
             throw new Error("The draft changed. Review it again.");
