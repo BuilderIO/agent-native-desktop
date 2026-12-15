@@ -1621,15 +1621,13 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await apps.save(id, reviewedUrl);
-          await github.keepUpdate(id);
+          await github.save(id, reviewedUrl);
           break;
         case "localDiscard":
-          await apps.discard(id);
-          await github.cancelUpdate(id);
+          await github.discard(id);
           break;
         case "localRollback":
-          await apps.rollback(id);
+          await github.rollback(id);
           break;
         case "localRemove":
           await apps.remove(id);
