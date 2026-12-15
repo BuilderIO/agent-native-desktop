@@ -263,9 +263,11 @@ describe("DBeaverApp", () => {
     await NodeFSP.writeFile(configMarker, "the running DBeaver reads this folder");
 
     await app.launch();
-    await app.launch({ assistantEnabled: true });
+    await expect(app.launch({ assistantEnabled: true })).rejects.toThrow(/Quit DBeaver/);
+    await app.launch({ assistantEnabled: false });
     expect(spawned).toHaveLength(1);
     expect(opened).toEqual([
+      ["-a", systemApp],
       ["-a", systemApp],
       ["-a", systemApp],
     ]);

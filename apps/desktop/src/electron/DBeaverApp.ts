@@ -306,11 +306,15 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   }
 
   /** The DBeaver this app started and that is still running on the private workspace, if any. */
-  async function readRunningLaunch(): Promise<{ readonly execPath: string } | null> {
+  async function readRunningLaunch(): Promise<{
+    readonly execPath: string;
+    readonly assistant: boolean;
+  } | null> {
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(launchedFilePath, "utf8")) as {
         pid?: unknown;
         execPath?: unknown;
+        assistant?: unknown;
       };
       if (typeof parsed.pid !== "number" || typeof parsed.execPath !== "string") return null;
       if (!isProcessAlive(parsed.pid)) return null;
@@ -320,7 +324,9 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         "-o",
         "command=",
       ]);
-      return stdout.includes(workspaceDir) ? { execPath: parsed.execPath } : null;
+      return stdout.includes(workspaceDir)
+        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        : null;
     } catch {
       return null;
     }
@@ -568,6 +574,9 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       const live = assistantEnabled ? await queryBridge("GET", "/health", undefined, 800) : null;
       if (running || live?.ok) {
         await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        if (running && assistantEnabled && !running.assistant) {
+          throw new Error("Quit DBeaver, then launch again to add the assistant.");
+        }
         return statusImpl();
       }
 
@@ -597,7 +606,11 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       if (child.pid) {
         await NodeFSP.writeFile(
           launchedFilePath,
-          JSON.stringify({ pid: child.pid, execPath: detected.execPath }),
+          JSON.stringify({
+            pid: child.pid,
+            execPath: detected.execPath,
+            assistant: assistantEnabled,
+          }),
           { mode: 0o600 },
         );
       }
