@@ -1,4 +1,12 @@
-# Contributing
+# Contributing to Agent-Native Desktop
+
+Builder maintains this unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). Use [Desktop issues](https://github.com/BuilderIO/agent-native-desktop/issues) for bugs in this fork. Include your app version, platform, steps to reproduce, and what happened. Remove personal data from screenshots and logs. For sensitive reports, follow the [security policy](./.github/SECURITY.md).
+
+For a Desktop fix, follow the [development guide](./docs/operations/00_development.md#first-checkout), keep the change focused on one problem, and run `vp run check:changed`. Open the pull request against `BuilderIO/agent-native-desktop` and explain how you verified the fix.
+
+## Upstream T3 Code contribution policy
+
+The following guidance is from the T3 Code maintainers for contributions to their repository. Its discussions, review rules, and contributor lists refer to upstream T3 Code.
 
 T3 Code is a project built by and for the community of agentic devs pushing the absolute limits of
 modern AI tools.

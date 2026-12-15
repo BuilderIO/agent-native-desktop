@@ -2,6 +2,9 @@ import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { showThreadTab } from "~/launcherThreadTabs";
+import { readLauncherPreview } from "~/lib/appLauncher";
 import { isAbsolutePath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -30,7 +33,7 @@ export function useSourceChat(sourceMod = false) {
   const currentHandlers = useStableCallback(() => ({ workspace, newThread }));
   const router = useRouter();
   const location = useLocation({ select: (l) => l.href });
-  const { active } = useLibrary();
+  const { active, tabs } = useLibrary();
   return async (workspacePath: string, prompt: string): Promise<DraftId> => {
     const current = () => activeEditor() === active && router.state.location.href === location;
     if (!current()) throw new Error("The active chat changed.");
@@ -57,6 +60,17 @@ export function useSourceChat(sourceMod = false) {
         const draft = await createDraft(projectRef, {
           fresh: true,
           localSource: true,
+          ...(active && readLauncherPreview()
+            ? {
+                onFreshDraft: (threadId) =>
+                  showThreadTab(
+                    scopedThreadKey({ environmentId: projectRef.environmentId, threadId }),
+                    `editor:${active}`,
+                    true,
+                    tabs.find((tab) => tab.app.id === active)?.app.name,
+                  ),
+              }
+            : {}),
           ...(sourceMod && prompt ? { sourceMod: true } : {}),
           envMode: "local",
           startFromOrigin: false,

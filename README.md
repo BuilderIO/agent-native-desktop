@@ -1,88 +1,49 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./agent-native/brand/assets/wordmark-on-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./agent-native/brand/assets/wordmark-on-light.svg" />
-    <img src="./agent-native/brand/assets/wordmark-on-light.svg" width="320" alt="Agent Native" />
-  </picture>
-</p>
+# Agent-Native Desktop
 
-<h1 align="center">Builder Agent-Native Desktop</h1>
+**Apps that adapt to every person.**
 
-<p align="center">Builder's desktop workspace uniting daily knowledge-work apps and coding agents in one fast interface.</p>
+Download free, open-source apps for your Mac. Sketch in Excalidraw, plan a budget in GridCraft, or write code in T3 Code. Install a mod someone else made, or ask an agent like Claude or Codex to change how an app works.
 
-<p align="center">
-  <a href="https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest"><strong>Download macOS DMG</strong></a> ·
-  <a href="#3-minute-daily-drive-setup">3-Minute Setup</a> ·
-  <a href="./docs/UPSTREAM-T3-SYNC.md">Upstream T3 Sync</a> ·
-  <a href="./docs/README.md">Docs</a>
-</p>
+[**Download for macOS**](https://www.agent-native.com/download/) · [Browse the Store](https://www.agent-native.com/apps/?preview=store) · [Desktop guides](./docs/README.md)
 
-## Download for macOS
+Builder maintains Agent-Native Desktop as an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). Thanks to Theo, Julius, and the T3 Code contributors for the agent runtime, conversation UI, and developer tools. This fork is unaffiliated with T3 Tools, Inc., which neither maintains nor endorses it.
 
-- **Release page:** **[`BuilderIO/agent-native-desktop-releases/releases/latest`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest)**
-- **Direct macOS Apple Silicon DMG:** [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest/download/Agent-Native-arm64.dmg)
+## Try your first mod
 
-Every commit synced from `main` to `team-dmg` (via [`.github/workflows/sync-main-into-team-dmg.yml`](./.github/workflows/sync-main-into-team-dmg.yml)) is automatically built, Apple Developer ID signed, notarized, stapled, and published to the public release feed by [`.github/workflows/desktop-team-dmg.yml`](./.github/workflows/desktop-team-dmg.yml).
+1. On an Apple silicon Mac, open the [DMG](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest/download/Agent-Native-arm64.dmg), drag **Agent-Native** to **Applications**, and open it.
+2. In **Store → Apps**, find **Excalidraw** and choose **Get**. Open it from **My Apps** and sketch a diagram.
+3. Save your drawing. In **Store → Mods**, find **Code window** for Excalidraw and choose **Add**. When it’s ready, reopen your drawing and put an editable code snippet next to the diagram.
 
-> **macOS install note:** Open `Agent-Native-arm64.dmg` (Apple Silicon), drag **Agent-Native** into `/Applications`, and launch. The DMG and app are notarized and stapled so Gatekeeper opens them cleanly without workarounds, and installed copies receive automatic in-app updates via `latest-mac.yml`. Approve Microphone and Screen Recording prompts on first launch if you use voice dictation or meeting notes.
+You can install a compatible reviewed mod without an AI account. The first build may download tools and take several minutes. [Learn how to remove a mod or undo an install.](./docs/user/launcher-mods.md#add-reviewed-changes)
 
-## What It Is
+## Make an app your own
 
-Builder Agent-Native Desktop is Builder's maintained fork of [T3 Code](https://github.com/pingdotgg/t3code) — one desktop workspace that brings your daily knowledge-work apps and your coding agents side by side:
+- **Check a scanned document.** In PdfCraft, use **Compare OCR** to compare the text embedded in a PDF with a fresh scan and choose which regions to replace.
+- **Combine mods.** In T3 Code, add **Simple Sidebar** for a compact thread list and **Inbox** to see which conversations need your attention.
+- **Ask for a change.** [Connect an agent](./docs/user/install.md#providers), open FigCraft, and choose **Mods → Make your own mod**. Try “Add a button that centers the selected shape on the canvas.” Review the diff, choose **Build preview**, and test the button. Choose **Keep** to use it next time.
+- **Work with an agent.** Open a project, ask your agent to fix a bug, and [review the changes](./docs/user/source-control.md). In a [connected workspace](./docs/user/workspace-apps.md), open Calendar and ask “When do I have an hour free tomorrow?”
 
-- **Daily knowledge-work apps with your agent always alongside you:** **Mail**, **Calendar**, **Granola Meeting Notes**, **Notion-backed Content**, **Decks**, **Analytics**, and **Fleet** (plus Tasks, CRM, Clips, and Brain) running in a unified workspace where your agent reads live context, drafts replies, and navigates views with you.
-- **Bring-your-own coding agents:** Drives the agent CLIs you are already signed in to — **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenCode**, **Grok Build**, **Kiro**, **Pi**, **Muse Code**, **fx**, and any [ACP](./docs/user/providers-acp.md) agent — with per-thread git worktrees, diff review, remote access, and one-click PR workflows.
-- **Local app forking & customization:** Fork and customize any workspace app locally while keeping your agent harness, connected tools, and memories intact.
+Source editing is in preview on Apple silicon Macs. Support varies by app.
 
-## 3-Minute Daily-Drive Setup
+![PhotoCraft’s Layers and Properties panels beside a poster as its background changes from blue to teal](https://raw.githubusercontent.com/BuilderIO/agent-native/3669e5286d67a94cefa5d28a41761948f432ff6c/.github/readme/photocraft.gif)
 
-1. **Install & sign in**
-   - Download and install [`Agent-Native-arm64.dmg`](https://github.com/BuilderIO/agent-native-desktop-releases/releases/latest) into `/Applications`, launch **Agent-Native**, and sign in to your Builder workspace.
-   - Make sure at least one local coding agent is signed in on your machine (for example, `claude auth login` for Claude Code or `codex login` for Codex CLI; see [Provider setup](./docs/user/install.md#providers)).
-2. **Connect your daily apps**
-   - Connect **Mail**, **Calendar**, **Notion**, and **Granola** from your workspace settings / app catalog so your agent can inspect threads, schedules, docs, and meeting notes directly in the app pane.
-3. **Open Fleet (`/fleet/guide`)**
-   - Open **Fleet** in the app rail and visit `/fleet/guide` to see team agents, shared workstreams, and the quick-start guide, then copy a scoped join token from `/agents`.
-4. **Connect your local coding harness to Fleet Board**
-   - Link your local environment to the shared Fleet Board using the standalone `@agent-native/fleet` CLI (prompts securely for your scoped token or single-use redeem code — never pass tokens in CLI arguments). Agent-Native Desktop automatically detects and joins any board connected via `@agent-native/fleet`:
+_Editing a poster with PhotoCraft’s built-in tools._
 
-     ```bash
-     npx @agent-native/fleet join <url> --actor <actor> --human <name>
-     ```
+## Run Desktop from source
 
-   - You can also expose Fleet heartbeats, file locks, and steering to Claude Code, Codex, Cursor, or Antigravity via MCP (`npx @agent-native/fleet mcp`), or inspect the bridge in **Settings → Connections → Fleet Board**.
+Install [Vite+](https://viteplus.dev/guide/), then run these commands from the repository root.
 
-## Local App Forking & Customization
-
-Every workspace app in Agent-Native Desktop is designed to be forked and tailored locally. When you customize an app's UI, views, or workflows with your coding agent, your underlying agent harness, connected integrations, tool permissions, and memories stay intact — so personal and team-specific improvements carry forward without rebuilding your setup.
-
-## Upstream T3 Code Sync Policy
-
-This repository intentionally tracks [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code) closely (the Cursor / VS Code fork model) so Builder continuously inherits upstream performance gains, provider adapters, and core desktop/mobile fixes without drifting into an unmaintainable fork.
-
-- Automated clean-merge checks run via [`.github/workflows/sync-upstream.yml`](./.github/workflows/sync-upstream.yml) (`scripts/sync-upstream.ts`).
-- A weekly **Fleet T3-sync** check audits commit drift against `pingdotgg/t3code`, resolves any conflicts against Builder's fork layer, and opens a clean merge-commit PR.
-- Read **[`docs/UPSTREAM-T3-SYNC.md`](./docs/UPSTREAM-T3-SYNC.md)** for commit-drift commands, conflict-resolution rules, and the full merge checklist.
-
-## Usage Analytics
-
-This fork sends nothing to upstream T3 (Theo) or to third-party telemetry services. Usage analytics go to Builder's own Agent-Native Analytics (`analytics.agent-native.com`) and are metadata only: provider, model, reasoning effort, durations, token counts, app version and platform, tied to a random per-install id. Prompts, responses, file paths, file contents, emails and credentials are never sent. Opt out with `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` or `DO_NOT_TRACK=1`; see [`docs/user/telemetry.md`](./docs/user/telemetry.md). CI runs `scripts/guard-no-upstream-egress.ts` so an upstream sync cannot bring upstream telemetry back.
-
-## Upstream Credits & Development
-
-Built on top of [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code), MIT licensed (see [`LICENSE`](./LICENSE)). We are grateful to Theo, Julius, and the T3 Code contributors for building and maintaining the open-source core.
-
-### Local development
-
-```bash
-pnpm install
-pnpm dev
+```sh
+vp i --frozen-lockfile
+vp run dev:desktop --no-seed
 ```
 
-For the Electron desktop app, run `vp run dev:desktop`. Before pushing a PR, verify formatting, lint, knip, typecheck, and affected tests with:
+Use `vp run build:desktop` for a local build and `vp run check:changed` before opening a pull request. See the [development guide](./docs/operations/00_development.md), [architecture](./docs/internals/01_architecture.md), [contributing guide](./CONTRIBUTING.md), and [upstream sync notes](./docs/UPSTREAM-T3-SYNC.md).
 
-```bash
-vp run check:changed
-```
+To build your own app, start with the [Agent-Native framework](https://github.com/BuilderIO/agent-native).
 
-See the [development runbook](./docs/operations/development.md), [architecture overview](./docs/internals/01_architecture.md), and [all docs](./docs/README.md) for deeper setup and contributor details.
+## Privacy and licensing
+
+Desktop sends usage metadata to Builder. Set `AGENT_NATIVE_TELEMETRY=0` before launch to opt out. See [what gets sent and how optional feedback works](./docs/user/telemetry.md).
+
+The original [MIT license](./LICENSE) credits T3 Tools, Inc. Its [trademark policy](./TRADEMARK.md) covers the T3 name and artwork. Bundled components and artwork have their own [licenses and credits](./third-party-licenses.config.json).

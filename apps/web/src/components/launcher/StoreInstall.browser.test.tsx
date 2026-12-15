@@ -1,4 +1,10 @@
 import "~/index.css";
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  type ShellAppEntry,
+} from "@agent-native/shell";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { GTProvider } from "gt-react";
@@ -441,12 +447,15 @@ it.each([
   }
 });
 
-const renderStore = (initialPage: "home" | "store" | "mods" | "updates") =>
+const renderStore = (
+  initialPage: "home" | "store" | "mods" | "updates",
+  entries: readonly ShellAppEntry[] = [],
+) =>
   render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <LauncherHome
-          entries={[]}
+          entries={entries}
           initialPage={initialPage}
           onOpenApp={vi.fn()}
           onOpenMods={vi.fn()}
@@ -754,4 +763,57 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
   } finally {
     source.mockResolvedValue({ apps: [] });
   }
+});
+
+it("features real workspace previews and drills into the chosen app category", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await renderStore("store", entries);
+  const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
+  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["mail-2", "t3"]);
+  for (const card of featured()) await card.querySelector("img")!.decode();
+  await screen.getByRole("button", { name: "Mail View app" }).click();
+  await expect.element(screen.getByRole("heading", { name: "About Mail" })).toBeVisible();
+  await expect.element(screen.getByText("Communication · Agent Native")).toBeVisible();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await expect.element(screen.getByRole("button", { name: "Mail Agent Native" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Calendar Agent Native" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "All apps", exact: true }).click();
+  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
+    "calendar-2",
+    "excalidraw",
+  ]);
+  for (const name of [
+    "Productivity",
+    "Communication",
+    "Developer tools",
+    "Creative tools",
+    "Data and diagrams",
+    "Audio and video",
+  ]) {
+    await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  await screen.getByRole("combobox", { name: "Sort by" }).click();
+  await page.getByRole("option", { name: "Name", exact: true }).click();
+  await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Calendar Agent Native" })).toBeVisible();
+});
+
+it("keeps a connected Mail namesake out of first-party promotions", async () => {
+  const mail = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
+    (app) => app.catalogId === "mail-2",
+  )!;
+  await using screen = await renderStore("store", [
+    { ...mail, workspaceName: "Studio", url: "https://example.org/mail-2" },
+  ]);
+  await expect
+    .element(screen.getByRole("button", { name: "Mail View app" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
 });

@@ -6,21 +6,15 @@
 
 ## How Syncing Works
 
-Two layers keep this repo current with `pingdotgg/t3code`:
+The [hourly workflow](../.github/workflows/sync-upstream.yml) opens one `sync/upstream-*` PR and leaves the branch unchanged while its checks run. Green PRs land with a merge commit. If the tip conflicts, the job can still open a PR for an earlier clean batch. The **Upstream sync conflicts** issue records the remaining conflict and stays open until the tip reaches main.
 
-1. **Automated clean-merge workflow (`.github/workflows/sync-upstream.yml`)**
-   - Runs `node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git` on a schedule (and on `workflow_dispatch` or green CI on `sync/upstream-*`).
-   - When `upstream/main` merges cleanly, it pushes a dated branch (`sync/upstream-YYYY-MM-DD`), opens **`Sync upstream YYYY-MM-DD`**, and merges it via merge commit once checks pass.
-   - When conflicts occur, it aborts cleanly without pushing and updates the single tracking issue titled **`Upstream sync conflicts`** with the exact upstream commit range and conflicting file list.
-2. **Weekly Fleet T3-sync job**
-   - Runs weekly to catch drift whenever automated merges are blocked by conflicts.
-   - Checks commit drift against `pingdotgg/t3code`, reads the open **`Upstream sync conflicts`** tracking issue, resolves conflicts in a clean worktree while preserving Builder's intentional additions, verifies CI checks locally, and opens a clean merge-commit PR to `main`.
+A separate scheduled agent checks for blocked syncs every six hours. It checks for an existing repair first, then resolves a coherent batch in a dedicated worktree when needed. The same local checks and PR requirements apply to agent and maintainer repairs. See [Development](./operations/development.md#upstream-sync) for the job's health checks.
 
 ### Branch & Release Flow
 
 ```text
 pingdotgg/t3code (main)
-  ──[merge commit via sync-upstream.yml or weekly Fleet sync PR]──▶ origin/main
+  ──[merge commit via sync-upstream.yml or conflict resolution PR]──▶ origin/main
   ──[auto-merge via sync-main-into-team-dmg.yml]──────────────────▶ origin/team-dmg
   ──[notarized macOS build via desktop-team-dmg.yml]──────────────▶ releases/tag/team-latest
 ```
@@ -46,9 +40,9 @@ To preview what the automated sync script would do (clean merge vs. exact confli
 node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --dry-run
 ```
 
-## Weekly Sync & Conflict-Resolution Checklist
+## Conflict resolution
 
-Follow this checklist whenever the weekly Fleet T3-sync job (or a maintainer) resolves upstream drift:
+Use this procedure when resolving upstream drift:
 
 - [ ] **Check open state:** Inspect the open **`Upstream sync conflicts`** issue and any existing `sync/upstream-*` PR so you do not open duplicate sync PRs.
 - [ ] **Start from a clean detached worktree off fresh `origin/main`:**
@@ -61,7 +55,7 @@ Follow this checklist whenever the weekly Fleet T3-sync job (or a maintainer) re
   git checkout -b "sync/upstream-$(date -u +%Y-%m-%d)"
   ```
 
-- [ ] **Merge upstream without rebasing:**
+- [ ] **Merge upstream without rebasing:** For a smaller batch, substitute the chosen first-parent commit for the upstream tip.
 
   ```bash
   git merge --no-ff upstream/main
@@ -93,5 +87,5 @@ Follow this checklist whenever the weekly Fleet T3-sync job (or a maintainer) re
   - Merge using **Create a merge commit** (`merge_method=merge`) — **never squash or rebase**.
 - [ ] **Verify downstream team build:**
   - Confirm [`.github/workflows/sync-main-into-team-dmg.yml`](../.github/workflows/sync-main-into-team-dmg.yml) merges `main` into `team-dmg` cleanly and triggers [`.github/workflows/desktop-team-dmg.yml`](../.github/workflows/desktop-team-dmg.yml) to refresh [`releases/tag/team-latest`](https://github.com/BuilderIO/agent-native-desktop/releases/tag/team-latest).
-  - Confirm the next `.github/workflows/sync-upstream.yml` run closes the **`Upstream sync conflicts`** tracking issue automatically.
+  - Once main contains the upstream tip, confirm the next `.github/workflows/sync-upstream.yml` run closes the **`Upstream sync conflicts`** tracking issue automatically.
 - [ ] **Clean up:** Remove the temporary worktree once merged (`git worktree remove ../wt-sync-upstream`).

@@ -23,6 +23,7 @@ function scope(app: Listing) {
   if (publisherLink(app)) return "publisher";
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
+  if (app.id === "opencode") return "reviewed";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) return "native";
   if (app.id === t3App.id) return "reviewed";

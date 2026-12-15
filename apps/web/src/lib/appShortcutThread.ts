@@ -1,0 +1,72 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { DraftId, type DraftSessionState } from "../composerDraftStore";
+import type { LauncherThread } from "../launcherThreadTabs";
+import type { ThreadRouteTarget } from "../threadRoutes";
+
+type ShortcutThread = Pick<
+  EnvironmentThreadShell,
+  | "environmentId"
+  | "id"
+  | "originApp"
+  | "pinnedAt"
+  | "lastVisitedAt"
+  | "updatedAt"
+  | "deletedAt"
+  | "archivedAt"
+  | "settledOverride"
+>;
+type ShortcutDraft = Pick<
+  DraftSessionState,
+  "environmentId" | "threadId" | "promotedTo" | "originApp" | "createdAt"
+>;
+
+export function resolveAppShortcutThread(input: {
+  environmentId: EnvironmentId;
+  appKey: string;
+  threads: readonly ShortcutThread[];
+  drafts: Readonly<Record<string, ShortcutDraft>>;
+  launcherThreads: ReadonlyMap<string, LauncherThread>;
+  lastApp: (key: string) => string | null | undefined;
+}) {
+  const { environmentId, appKey, launcherThreads } = input;
+  let best: { key: string; target: ThreadRouteTarget; pinned: boolean; visited: number } | null =
+    null;
+  const matches = (key: string, originApp: string | null | undefined) => {
+    if (originApp === appKey) return true;
+    const saved = launcherThreads.get(key);
+    return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
+  };
+  for (const thread of input.threads) {
+    if (
+      thread.environmentId !== environmentId ||
+      thread.archivedAt ||
+      thread.deletedAt ||
+      thread.settledOverride === "settled"
+    )
+      continue;
+    const pinned = thread.pinnedAt != null;
+    if (best?.pinned && !pinned) continue;
+    const threadRef = { environmentId, threadId: thread.id };
+    const key = scopedThreadKey(threadRef);
+    if (!matches(key, thread.originApp)) continue;
+    const visited = Math.max(
+      launcherThreads.get(key)?.visitedAt ?? 0,
+      Date.parse(thread.lastVisitedAt ?? thread.updatedAt),
+    );
+    if (!best || best.pinned !== pinned || visited > best.visited) {
+      best = { key, target: { kind: "server", threadRef }, pinned, visited };
+    }
+  }
+  if (best?.pinned) return best;
+  for (const [id, draft] of Object.entries(input.drafts)) {
+    if (draft.environmentId !== environmentId || draft.promotedTo) continue;
+    const key = scopedThreadKey({ environmentId, threadId: draft.threadId });
+    if (!matches(key, draft.originApp)) continue;
+    const visited = launcherThreads.get(key)?.visitedAt ?? Date.parse(draft.createdAt);
+    if (!best || visited > best.visited)
+      best = { key, target: { kind: "draft", draftId: DraftId.make(id) }, pinned: false, visited };
+  }
+  return best;
+}
