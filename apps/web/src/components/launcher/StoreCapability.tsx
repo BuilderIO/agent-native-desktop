@@ -87,14 +87,13 @@ export function StoreCapability({
       case "source":
         return gt("Source only");
       case "plan":
+      case "git":
         return gt("Local review");
       case "website":
       case "publisher":
         return gt("Website only");
       case "editor":
         return gt("Mods in Preview");
-      case "git":
-        return gt("Local only");
       default:
         return gt("Preview");
     }

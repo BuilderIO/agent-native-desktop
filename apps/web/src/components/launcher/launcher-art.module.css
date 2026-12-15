@@ -52,6 +52,10 @@
   background: linear-gradient(120deg, #c8efeb, #94d9ed);
   color: #0e3c56;
 }
+.cover[data-art="agent-native-git"] {
+  background: linear-gradient(130deg, #25236b, #5a56c4);
+  color: white;
+}
 .cover[data-art="orca"] {
   background: linear-gradient(135deg, #15356a, #4077bb);
   color: white;

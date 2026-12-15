@@ -11,6 +11,7 @@ import { m } from "~/i18n/messages";
 import gridArt from "./grid.svg";
 import guidesArt from "./guides.svg";
 import frameArt from "./frame.svg";
+import gitArt from "./previews/agent-native-git.webp";
 import styles from "./launcher-art.module.css";
 
 // Publisher links are for discovery only. A catalog entry always takes precedence.
@@ -65,8 +66,13 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
   return <StoreGallery id={app.id} name={app.name} />;
 }
 
+// Original illustrations stay out of the screenshot gallery on a detail page.
+const illustrations = new Map([["agent-native-git", gitArt]]);
+
 export function FeatureArt({ id }: { readonly id: string }) {
-  return <img className={styles.screen} src={galleryImages(id)?.[0]} alt="" />;
+  return (
+    <img className={styles.screen} src={galleryImages(id)?.[0] ?? illustrations.get(id)} alt="" />
+  );
 }
 
 export function ModArt({ id }: { readonly id: string }) {
