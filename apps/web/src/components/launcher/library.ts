@@ -1,5 +1,5 @@
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
-import { focusComposerOnceVisible } from "~/lib/revealChatPane";
+import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { exploringWithoutAI } from "../../lib/appLauncher";
 import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
 import { randomUUID } from "~/lib/utils";

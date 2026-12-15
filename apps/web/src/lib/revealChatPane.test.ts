@@ -18,8 +18,8 @@ vi.mock("./desktopSnapShot", () => ({
   dispatchSnapShotComposerFocus: () => focusDispatches.push("focus"),
 }));
 
-const { focusComposerOnceVisible, revealChatPaneForNewThread, revealPlainChat } =
-  await import("./revealChatPane");
+const { focusComposerOnceVisible } = await import("./focusComposerOnceVisible");
+const { revealChatPaneForNewThread, revealPlainChat } = await import("./revealChatPane");
 
 type FakeTimers = { frames: (() => void)[] };
 
