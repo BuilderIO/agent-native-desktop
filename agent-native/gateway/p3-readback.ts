@@ -6,8 +6,6 @@ import * as NodeNet from "node:net";
 
 const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-p3-"));
 const link = NodePath.resolve("agent-native/gateway/node_modules");
-const pi =
-  "/Users/steve/Projects/builder/agent-native/framework/.tmp/replica-home/t3-runtime/pi-proof/node_modules/.bin/pi";
 let linked = false;
 try {
   await NodeFSP.symlink(NodePath.resolve("packages/provider-pi/node_modules"), link, "dir");
@@ -15,7 +13,7 @@ try {
   const wrapper = NodePath.join(temp, "pi-wrapper");
   await NodeFSP.writeFile(
     wrapper,
-    `#!/bin/sh\nprintf '%s' "$$" > "$T3_PROOF_PID_FILE"\nexec "${pi}" "$@"\n`,
+    `#!/bin/sh\nprintf '%s' "$$" > "$T3_PROOF_PID_FILE"\nexec pi "$@"\n`,
     { mode: 0o700 },
   );
   const child = NodeChildProcess.spawn(

@@ -18,7 +18,7 @@ describe("WebSocket RPC contracts", () => {
         tool: "invite-event-participants",
         arguments: {
           eventId: "demo-nonexistent-event-000",
-          emails: ["sewell.steve@gmail.com"],
+          emails: ["guest@example.com"],
           sendUpdates: "all",
         },
         decision: "deny",

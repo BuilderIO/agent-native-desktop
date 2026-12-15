@@ -17,8 +17,11 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
-  if (isNativeApp(app))
-    return app.id === "appflowy" ? "documents" : app.id === "dbeaver" ? "sql" : "native";
+  if (isNativeApp(app)) {
+    if (app.id === "dbeaver") return "sql";
+    if (app.id === "appflowy") return "documents";
+    return app.id === "mailspring" ? "mailspring" : "native";
+  }
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.url && !localPackage(app)) {
@@ -116,6 +119,8 @@ export function StoreCapability({
         return gt(
           "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
         );
+      case "mailspring":
+        return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
       case "sql":
         return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":
