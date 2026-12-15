@@ -116,7 +116,7 @@ export function StoreCapability({
     switch (kind) {
       case "github":
         return gt(
-          "Your agent will read the source and prepare a local web build. Review it before saving.",
+          "GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.",
         );
       case "workspace":
         return gt(
@@ -151,7 +151,13 @@ export function StoreCapability({
         return gt("Use the original app. Source editing isn’t available here.");
       case "reviewed":
       case "editor":
-        return gt("Mods apply to a local copy of the app.");
+        if ("id" in app && app.id === t3App.id)
+          return gt(
+            "The embedded preview uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+          );
+        if ("id" in app && app.id === "opencode")
+          return gt("OpenCode runs a local server and web client with a separate profile.");
+        return gt("Mods run in a local web build. Desktop-only features may be unavailable.");
       case "plan":
         return null;
     }

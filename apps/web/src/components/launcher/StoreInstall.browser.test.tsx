@@ -573,10 +573,10 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps the limits for each Store listing visible on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Reviewed mods/, /prompt edits and sharing are in Preview/],
-    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods apply to a local copy/],
+    ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
+    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
     ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
-    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods apply to a local copy/],
+    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
     ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
     ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
   ] as const) {

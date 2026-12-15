@@ -968,7 +968,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   </Button>
                 ) : null}
                 {hasSource && inStore && (tab === "discover" || tab === "apps") ? (
-                  <GitHubImport />
+                  <GitHubImport showInstaller={setDetail} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
                   <div className="w-52 max-w-full">
