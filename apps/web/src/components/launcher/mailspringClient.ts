@@ -14,6 +14,7 @@ export interface MailspringStatus {
   readonly modVersion: string;
   readonly agentsEnabled: boolean;
   readonly agentsPort: number | null;
+  readonly agentsConnected: boolean;
   readonly restartNeeded: boolean;
   readonly sourceChanged: boolean;
 }
