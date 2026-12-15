@@ -283,7 +283,18 @@ it("acknowledges parent teardown after a failed FigCraft load without restarting
   expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", id: 9, result: {} });
 });
 
-function loadView(editionId: string, bytes: Buffer) {
+// What window.top.document does in a real browser: it throws across origins.
+const otherOrigin = {
+  get document(): object {
+    throw new Error("cross-origin");
+  },
+};
+
+function loadView(
+  editionId: string,
+  bytes: Buffer,
+  host: { origin?: string; top?: { document: object } } = {},
+) {
   const html = renderFigcraftView({
     editionId,
     prefix: "fixture:",
@@ -300,7 +311,8 @@ function loadView(editionId: string, bytes: Buffer) {
   };
   const loading = { textContent: "" };
   const frame = {
-    origin: "null",
+    origin: host.origin ?? "null",
+    top: host.top ?? otherOrigin,
     figcraftBytes: undefined as Uint8Array | undefined,
     addEventListener: (_: string, handler: (event: unknown) => void) => {
       receive = handler;
@@ -322,7 +334,7 @@ function loadView(editionId: string, bytes: Buffer) {
       body: { append: () => appended++, replaceChildren: () => {} },
     },
   });
-  const host = (data: object) => receive({ source: parent, data: { jsonrpc: "2.0", ...data } });
+  const reply = (data: object) => receive({ source: parent, data: { jsonrpc: "2.0", ...data } });
   const flush = async () => {
     for (let tick = 0; tick < 20; tick++) await Promise.resolve();
   };
@@ -330,12 +342,12 @@ function loadView(editionId: string, bytes: Buffer) {
     for (let wait = 0; sent.length < count && wait < 100; wait++) await flush();
   };
   const open = async () => {
-    host({
+    reply({
       id: sent[0]!.id,
       result: { protocolVersion: "2026-01-26", hostCapabilities: { serverResources: {} } },
     });
     await flush();
-    host({
+    reply({
       method: "ui/notifications/tool-result",
       params: { structuredContent: { appId: "figcraft", editionId } },
     });
@@ -353,7 +365,8 @@ function loadView(editionId: string, bytes: Buffer) {
     sent,
     loading,
     open,
-    host,
+    host: reply,
+    frame,
     flush,
     until,
     chunk,
@@ -403,4 +416,22 @@ it("ignores a late host reply that belongs to an earlier view while initializing
   });
   await fresh.flush();
   expect(fresh.sent).toHaveLength(1);
+});
+
+it("loads behind a spec sandbox proxy, which gives the view a real origin", async () => {
+  const view = loadView(id, Buffer.alloc(4, 65), { origin: "https://sandbox.example" });
+  await view.open();
+  expect(view.sent.map((m) => m.method)).toEqual(["ui/initialize", "resources/read"]);
+  // Crash-recovery copies on that origin would reach the next view.
+  expect((view.frame as { localStorage?: unknown }).localStorage).toBeNull();
+});
+
+it("refuses a FigCraft view that can reach the host page", async () => {
+  const view = loadView(id, Buffer.alloc(4), {
+    origin: "https://host.example",
+    top: { document: {} },
+  });
+  await view.flush();
+  expect(view.sent).toHaveLength(0);
+  expect(view.loading.textContent).toContain("could not open");
 });

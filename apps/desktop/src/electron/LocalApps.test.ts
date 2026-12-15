@@ -111,6 +111,40 @@ it("promotes only reviewed bytes and keeps the saved app independent of ongoing 
   expect(await NodeFSP.readFile(index, "utf8")).toBe("unfinished");
 });
 
+it.each(["source", "before commit", "after commit"])(
+  "recovers an interrupted edition swap at %s on first access",
+  async (cut) => {
+    await using root = await temp();
+    const { apps, id, workspace, index } = await setup(root.path);
+    const dir = NodePath.dirname(workspace);
+    const stage = join(dir, "edition-change");
+    const old = join(stage, "old");
+    const committed = cut === "after commit";
+    const current = committed ? "first" : "second";
+    await NodeFSP.writeFile(index, current);
+    await apps.save(id, await apps.preview(id));
+    await NodeFSP.mkdir(old, { recursive: true });
+    // A quit after the final rename leaves backups but no uncommitted state.
+    if (!committed) await NodeFSP.writeFile(join(stage, "next"), "{}");
+    await NodeFSP.mkdir(join(old, "source"));
+    await NodeFSP.writeFile(join(old, "source/feature.txt"), "second");
+    await NodeFSP.mkdir(join(workspace, "source"));
+    if (cut !== "source") {
+      await NodeFSP.mkdir(join(old, "public"));
+      await NodeFSP.writeFile(join(old, "public/index.html"), "second");
+      await NodeFSP.writeFile(index, "first");
+    }
+    const cold = launcher(root.path);
+    const [url] = await Promise.all([cold.open(id), cold.workspace(id), cold.list()]);
+    expect(await (await cold.serve(new Request(url))).text()).toBe(current);
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(current);
+    expect(await NodeFSP.readdir(join(workspace, "source"))).toEqual(
+      committed ? [] : ["feature.txt"],
+    );
+    await expect(NodeFSP.lstat(stage)).rejects.toThrow();
+  },
+);
+
 it("rejects a previous preview even when another window has previewed the latest draft", async () => {
   await using root = await temp();
   const { apps, id, index } = await setup(root.path);

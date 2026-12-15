@@ -62,6 +62,7 @@ import {
   createPreviewTeamService,
   TeamModError,
   type TeamListing,
+  type TeamEntry,
   type TeamModService,
 } from "./TeamModClient.ts";
 import {
@@ -973,6 +974,10 @@ export function createSourceLauncher(
       throw new TeamModError("not-found");
     return { team: { available: true as const, preview, submitted } };
   }
+  const teamUpdate = (entry: TeamEntry) => ({
+    lineage: `${entry.author.email}\n${entry.id}`,
+    supersedesKey: entry.supersedesKey,
+  });
   async function handleTeam(
     action: "teamList" | "teamSubmit" | "teamInstall" | "teamWithdraw",
     input: {
@@ -1037,11 +1042,9 @@ export function createSourceLauncher(
     if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
     const { package: pkg, entry } = await service.get(key);
     let item = requireMod(pkg);
-    if (entry.supersedesKey) {
-      const patch = await editions.teamUpdatePatch(item.patch, entry.supersedesKey);
-      if (patch !== item.patch)
-        item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
-    }
+    const patch = await editions.teamUpdatePatch(item.patch, teamUpdate(entry));
+    if (patch !== item.patch)
+      item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
@@ -1620,15 +1623,13 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await apps.save(id, reviewedUrl);
-          await github.keepUpdate(id);
+          await github.save(id, reviewedUrl);
           break;
         case "localDiscard":
-          await apps.discard(id);
-          await github.cancelUpdate(id);
+          await github.discard(id);
           break;
         case "localRollback":
-          await apps.rollback(id);
+          await github.rollback(id);
           break;
         case "localRemove":
           await apps.remove(id);
@@ -1823,22 +1824,27 @@ export function createSourceLauncher(
           if (!service) throw new Error("Team mods are not available.");
           const editorBase = await editorEditions.base(id);
           const key = teamKey ?? "";
-          const current = await service.list({
-            app: id as SourceModAppId,
-            base: editorBase.base,
-          });
-          if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+          const requireCurrent = async () => {
+            const current = await service.list({
+              app: id as SourceModAppId,
+              base: editorBase.base,
+            });
+            if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
+          };
+          await requireCurrent();
           const { package: pkg, entry } = await service.get(key);
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
+          // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
+          await requireCurrent();
           const patch = await editorEditions.stageImported(
             id,
             pkg.patch,
             pkg.base,
-            entry.supersedesKey,
+            teamUpdate(entry),
           );
           return { item: pkg, patch, source: "team" as const };
         }

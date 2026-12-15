@@ -228,7 +228,7 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
     [arrow, left, label],
     [arrow, left, label, right, { ...left }],
     [{ ...arrow, y: 100 }, left, label, right],
-    [{ ...arrow, x: 200, y: 0, width: -100 }, left, label, right],
+    [{ ...arrow, x: 200, y: -5, width: -100 }, left, label, right],
     [{ ...arrow, x: 0, width: 100 }, left, label],
   ]) {
     const [free, shape, text] = paste(...batch);
@@ -249,6 +249,54 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
   expect(note).toMatchObject({ type: "text", x: 201, y: 1 });
   const [node] = paste(left, right, arrow, label, { ...label, text: "Also" });
   expect(node.label).toBeUndefined();
+});
+
+it("connects arrows that stop short of a shape only as far as a drag would bind", () => {
+  const { send, target, setData } = drawingGuest();
+  const top = { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: "#abcdee" };
+  const text = { ...top, type: "text", text: "Step", x: 50, y: 23, width: 100, height: 24 };
+  const paste = (...items: object[]) => {
+    send(target(), Number.MAX_SAFE_INTEGER, items);
+    return JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  };
+  const arrow = (x: number, from: number, width: number, to: number) => {
+    return { ...top, type: "arrow", x, y: from, width, height: to - from };
+  };
+  // Two labelled steps of one height, with an arrow drawn between two y positions.
+  const flow = (height: number, pitch: number, from: number, to: number) => {
+    const first = { ...top, height };
+    const second = { ...first, y: pitch };
+    const caption = { ...text, y: pitch + 23 };
+    return paste(first, text, second, caption, arrow(100, from, 0, to));
+  };
+
+  // A 70px-tall shape reaches 17.5px. The binding keeps the drawn direction.
+  for (const [from, to, source] of [
+    [86, 154, 0],
+    [154, 86, 1],
+  ] as const) {
+    const [first, second, link] = flow(70, 170, from, to);
+    const ends = [first, second];
+    expect(link.start).toEqual({ id: ends[source].id });
+    expect(link.end).toEqual({ id: ends[1 - source].id });
+    expect([first.label?.text, second.label?.text]).toEqual(["Step", "Step"]);
+  }
+  expect(flow(70, 170, 88, 152).at(-1).start).toBeUndefined();
+  // A 200px-tall shape reaches the 32px ceiling.
+  expect(flow(200, 300, 232, 268).at(-1).start).toBeDefined();
+  expect(flow(200, 300, 233, 267).at(-1).start).toBeUndefined();
+  // Ends drawn 40px from steps 60px apart cross over. Don't connect them backwards.
+  const reversed = flow(70, 130, 110, 90).at(-1);
+  expect(reversed.start).toBeUndefined();
+  expect(reversed.end).toBeUndefined();
+
+  // A shape the end touches wins over one that is merely within reach.
+  const far = { ...top, x: 400 };
+  const [touched, , aside, joined] = paste(top, { ...top, y: 90 }, far, arrow(200, 75, 200, 35));
+  expect(joined).toMatchObject({ start: { id: touched.id }, end: { id: aside.id } });
+  // Two shapes equally out of touch but within reach stay ambiguous.
+  const between = paste(top, { ...top, y: 98 }, far, arrow(200, 85, 200, 45));
+  expect(between.at(-1).start).toBeUndefined();
 });
 
 it("requires the direct focused drawing and fresh shell input throughout clipboard authorization", async () => {

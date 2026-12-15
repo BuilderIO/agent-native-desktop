@@ -54,6 +54,7 @@ import { useLocalTab } from "./useLocalTab";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { EditorFrame } from "./FigcraftTabs";
+import { ExcalidrawEditions } from "./ExcalidrawEditions";
 import { T3Editor } from "./T3Editor";
 const DesignMods = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).DesignMods,
@@ -322,10 +323,15 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           ? `${gt("Switch {name} to your local edition?", { name: currentTab.app.name })}\n${
               id === "squoosh"
                 ? gt("Download any images you want to keep before leaving {host}.", { host })
-                : gt(
-                    "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
-                    { host },
-                  )
+                : id === "excalidraw"
+                  ? gt(
+                      "Your drawing stays open on {host}. In the local edition, choose Copy website drawing to bring it into an empty board.",
+                      { host },
+                    )
+                  : gt(
+                      "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
+                      { host },
+                    )
             }`
           : `${gt("Switch {name} back to the website?", { name: currentTab.app.name })}\n${gt(
               "Export any unsaved local work first before leaving your local edition for {host}.",
@@ -434,6 +440,12 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     key={editions[app.id] ?? 0}
                     id={app.id}
                     name={app.name}
+                    visible={show && !listing && !pickerOpen && active === app.id}
+                  />
+                ) : app.id === "excalidraw" ? (
+                  <ExcalidrawEditions
+                    url={url}
+                    edition={editions[app.id] ?? 0}
                     visible={show && !listing && !pickerOpen && active === app.id}
                   />
                 ) : app.id === "t3" ? (

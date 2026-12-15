@@ -811,6 +811,26 @@ export function runningRun(threadId: ThreadId, id: string, ordinal: number, user
   };
 }
 
+/** Registers a launched thread in the fake shell and returns a valid launchThread response. */
+export function launchFakeThread(thread: FakeThread) {
+  threads = [...threads.filter((candidate) => candidate.id !== thread.id), thread];
+  sequence += 1;
+  if (shellSubscriber !== null) {
+    Queue.offerUnsafe(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(thread),
+    });
+  }
+  return {
+    threadId: thread.id,
+    projection: projectionOf(thread),
+    resumed: false,
+    sequence,
+  };
+}
+
 export { userItem };
 
 export async function emitVcsStatus(event: VcsStatusStreamEvent): Promise<void> {

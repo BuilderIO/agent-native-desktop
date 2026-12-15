@@ -92,8 +92,19 @@ async function setup(root: string, initial = "body {}\n") {
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
   async function update(css: string, script: string | null = builder) {
     await NodeFSP.writeFile(NodePath.join(web, "src/index.css"), css);
-    if (script === null) await NodeFSP.rm(NodePath.join(bin, "vp"));
-    else await NodeFSP.writeFile(NodePath.join(bin, "vp"), script, { mode: 0o755 });
+    if (script === null) {
+      await NodeFSP.rm(NodePath.join(bin, "vp"));
+      await NodeFSP.rm(NodePath.join(web, "node_modules/vite-plus"), { recursive: true });
+    } else {
+      await NodeFSP.writeFile(NodePath.join(bin, "vp"), script, { mode: 0o755 });
+      const target = NodePath.join(web, "node_modules/vite-plus/bin");
+      await NodeFSP.mkdir(target, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(target, "../package.json"),
+        '{"bin":{"vp":"./bin/vp"}}',
+      );
+      await NodeFSP.writeFile(NodePath.join(target, "vp"), script);
+    }
     git(origin, "add", "--force", "apps");
     git(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
     return git(origin, "rev-parse", "HEAD");
@@ -172,8 +183,11 @@ it("replaces a kept team revision through review and restores it on rollback", a
   const reopened = createSourceEditions(root.path, pin);
   const second = addition().replace("First", "Second");
   const key = sourceModKey({ app: "t3", base: pin, patch: first });
-  expect(await reopened.teamUpdatePatch(second, "0".repeat(64))).toBe(second);
-  const review = await reopened.teamUpdatePatch(second, key);
+  const lineage = "author@example.test\ntitle";
+  expect(await reopened.teamUpdatePatch(second, { lineage, supersedesKey: "0".repeat(64) })).toBe(
+    second,
+  );
+  const review = await reopened.teamUpdatePatch(second, { lineage, supersedesKey: key });
   expect(await reopened.diff()).toBe("");
   const change = await reopened.apply(review, true);
   expect(change).toBe(review);
@@ -184,6 +198,30 @@ it("replaces a kept team revision through review and restores it on rollback", a
   expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Second");
   await reopened.rollback();
   expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
+});
+
+it("reviews a team release after a skipped one against the revision actually kept", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-skip-"));
+  const { engine, pin } = await setup(root.path);
+  const lineage = "author@example.test\ntitle";
+  // A shared package carries the author's normalized diff, so install that exact text.
+  const first = await engine.apply(addition(), true);
+  expect(await engine.teamUpdatePatch(first, { lineage })).toBe(first);
+  await engine.preview(first);
+  await engine.save();
+  const reopened = createSourceEditions(root.path, pin);
+  const third = addition().replace("First", "Third");
+  const skipped = sourceModKey({ app: "t3", base: pin, patch: addition().replace("First", "2nd") });
+  // Another mod never inherits this one's history.
+  expect(
+    await reopened.teamUpdatePatch(third, {
+      lineage: "author@example.test\nother",
+      supersedesKey: skipped,
+    }),
+  ).toBe(third);
+  const review = await reopened.teamUpdatePatch(third, { lineage, supersedesKey: skipped });
+  expect(review).toContain('-export const title = "First"');
+  expect(review).toContain('+export const title = "Third"');
 });
 
 it("rejects mixed, out-of-scope and link edits before writing files or executing the builder", async () => {
@@ -412,6 +450,9 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
     builder.trimEnd(),
     "BUILDER",
     `chmod +x ${bin}`,
+    "mkdir -p apps/web/node_modules/vite-plus/bin",
+    `echo '{"bin":{"vp":"./bin/vp"}}' > apps/web/node_modules/vite-plus/package.json`,
+    "touch apps/web/node_modules/vite-plus/bin/vp",
   ].join("\n");
   await NodeFSP.writeFile(NodePath.join(fixture.origin, "fixture-pnpm"), script, { mode: 0o755 });
   const nextPin = await update("body {}\n", null);
@@ -440,6 +481,28 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
   );
   const preview = await resumed.preview(await resumed.diff());
   expect(await NodeFSP.readFile(NodePath.join(preview, "index.html"), "utf8")).toContain("green");
+  await resumed.save();
+
+  // Damage after a successful install leaves no pending marker and an executable shim.
+  const saved = await resumed.current();
+  const target = NodePath.join(workspace, "apps/web/node_modules/vite-plus/bin/vp");
+  await NodeFSP.unlink(target);
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/web/src/index.css"),
+    "body { color: blue; }\n",
+  );
+  const draft = await resumed.diff();
+  const reopened = createSourceEditions(empty, nextPin);
+  expect((await reopened.status()).prepared).toBe(false);
+  await expect(reopened.preview(draft)).rejects.toThrow("Confirm T3 setup");
+  expect(await reopened.current()).toBe(saved);
+  expect(await reopened.diff()).toBe(draft);
+  await reopened.ensureTools(async () => true);
+  const repaired = await reopened.preview(draft);
+  expect(await NodeFSP.readFile(NodePath.join(repaired, "index.html"), "utf8")).toContain("blue");
+  expect((await reopened.status()).prepared).toBe(true);
+  expect(await reopened.current()).toBe(saved);
+  expect(await reopened.diff()).toBe(draft);
 });
 
 it("recognizes saved mods across draft drift and failed preview retries", async () => {

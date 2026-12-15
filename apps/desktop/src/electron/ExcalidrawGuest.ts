@@ -27,6 +27,7 @@ function installDrawing(origin: string, url: string) {
     startBinding?: { elementId: string } | null;
     endBinding?: { elementId: string } | null;
     points?: readonly (readonly [number, number])[];
+    fileId?: string | null;
     customData?: { drawingBatch?: string } | undefined;
   };
   let batchTag: string | undefined;
@@ -87,7 +88,9 @@ function installDrawing(origin: string, url: string) {
       actionManager?: { actions?: Record<string, Shortcut> };
       setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
+      files?: Record<string, unknown>;
       state: {
+        isLoading?: boolean;
         zoom: { value: number };
         scrollX: number;
         scrollY: number;
@@ -101,6 +104,9 @@ function installDrawing(origin: string, url: string) {
       };
       addElementsFromPasteOrLibrary?(options: {
         elements: SceneElement[];
+        files?: Record<string, unknown>;
+        fitToContent?: boolean;
+        retainSeed?: boolean;
         position: "cursor" | "center" | { clientX: number; clientY: number };
       }): void;
       store: { scheduleCapture?(): void; shouldCaptureIncrement?(): void };
@@ -191,6 +197,57 @@ function installDrawing(origin: string, url: string) {
         editor.setToast?.({ message: "Couldn't save " + format + ". Try again." });
     });
 
+    // Only the shell can initiate a one-way copy from the retained website frame.
+    window.addEventListener("message", (event) => {
+      const reply = event.ports?.[0];
+      if (
+        event.source !== window.parent ||
+        event.origin !== origin ||
+        event.data?.channel !== "excalidraw:preview" ||
+        !reply ||
+        location.href !== url ||
+        board() !== root
+      )
+        return;
+      const respond = (result: boolean | string) => reply.postMessage(result, []);
+      try {
+        if (editor.state.isLoading || document.querySelector(".Modal, .excalidraw-wysiwyg"))
+          return respond(false);
+        const elements = editor.scene.getNonDeletedElements();
+        if (url === "https://excalidraw.com/") {
+          if (event.data.action !== "read" || !elements.length) return respond(false);
+          const files = new Map<string, unknown>();
+          for (const { fileId } of elements) {
+            if (!fileId) continue;
+            const file = editor.files?.[fileId];
+            if (!file) return respond(false);
+            files.set(fileId, file);
+          }
+          respond(JSON.stringify({ elements, files: Object.fromEntries(files) }));
+          return;
+        }
+        if (!available() || typeof insert !== "function") return respond(false);
+        if (event.data.action === "empty") return respond(elements.length ? "occupied" : true);
+        if (event.data.action !== "insert") return respond(false);
+        const drawing = JSON.parse(event.data.drawing);
+        if (!Array.isArray(drawing?.elements) || !drawing.elements.length) return respond(false);
+        // The user may have drawn while deciding. Check and insert in one synchronous turn.
+        if (editor.scene.getNonDeletedElements().length) return respond("occupied");
+        insert.call(editor, {
+          elements: drawing.elements,
+          files: drawing.files,
+          position: "center",
+          fitToContent: true,
+          retainSeed: true,
+        });
+        respond(editor.scene.getNonDeletedElements().length > 0);
+      } catch {
+        respond(false);
+      } finally {
+        reply.close();
+      }
+    });
+
     if (url !== "https://excalidraw.com/") return;
     const capture = editor.store?.scheduleCapture ?? editor.store?.shouldCaptureIncrement;
     if (typeof capture !== "function" || typeof editor.scene?.getSelectedElements !== "function")
@@ -273,22 +330,26 @@ function installDrawing(origin: string, url: string) {
       return { id };
     };
     const endpoint = (x: number, y: number) => {
-      const nearby = nodes.filter((node) => {
-        const rx = node.width / 2;
-        const ry = node.height / 2;
-        const dx = Math.abs(x - node.x - rx);
-        const dy = Math.abs(y - node.y - ry);
-        // Allow a small gap for arrowheads, but don't snap through a shape.
-        const gap = 12;
-        if (node.type === "ellipse")
+      // Arrows often stop short of their shapes. A shape within the arrowhead gap
+      // wins; otherwise reach as far as dragging an arrow onto that shape would
+      // bind. Either way, never snap through a shape or choose between two.
+      for (const drag of [false, true]) {
+        const nearby = nodes.filter((node) => {
+          const gap = drag ? Math.max(16, Math.min(node.width / 4, node.height / 4, 32)) : 12;
+          const rx = node.width / 2;
+          const ry = node.height / 2;
+          const dx = Math.abs(x - node.x - rx);
+          const dy = Math.abs(y - node.y - ry);
+          if (node.type === "ellipse")
+            return (
+              Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            );
           return (
-            Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
           );
-        return (
-          (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
-        );
-      });
-      return nearby.length === 1 ? nearby[0] : undefined;
+        });
+        if (nearby.length) return nearby.length === 1 ? nearby[0] : undefined;
+      }
     };
     for (const item of elements) {
       if (item.type !== "arrow") continue;

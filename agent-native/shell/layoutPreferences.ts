@@ -1,3 +1,5 @@
+import { LABS_ORIGIN } from "./appProfile";
+
 export const LAYOUT_PREFERENCES_KEY = "agent-native:layout-preferences";
 
 const LEGACY_LAYOUT_KEYS = [
@@ -135,6 +137,14 @@ export function savedAppPage(saved: string | null, entryUrl: string): string | n
       (page.pathname !== base && !page.pathname.startsWith(`${base}/`)) ||
       /\/(?:oauth|auth|sign-in|signin|login|callback)(?:\/|$)/i.test(page.pathname) ||
       ["code", "token", "access_token", "id_token"].some((key) => page.searchParams.has(key))
+    )
+      return null;
+    // Only an explicit Desktop signup link should reopen the temporary Dispatch resume screen.
+    if (
+      target.origin === LABS_ORIGIN &&
+      base === "/dispatch" &&
+      page.pathname === "/dispatch/connect-agent" &&
+      page.searchParams.get("step") === "resume"
     )
       return null;
     // Layout is shared across sign-ins. Let Mail choose its current mailbox
