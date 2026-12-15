@@ -1105,6 +1105,79 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   }
 });
 
+it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));
+  const upstream = NodePath.join(tmp.path, "upstream");
+  const bin = NodePath.join(tmp.path, "bin");
+  await NodeFSP.mkdir(bin);
+  const writeExe = (name: string, script: string) =>
+    NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\nset -eu\n${script}\n`, { mode: 0o755 });
+  await writeExe("git", `exec "${(await execFile("which", ["git"])).stdout.trim()}" "$@"`);
+  await writeExe(
+    "yarn",
+    `
+    if [ "$1" = "--version" ]; then echo 1.22.22; exit; fi
+    test ! -e examples/next/package.json || { echo "install included example apps" >&2; exit 1; }
+    test -f yarn.lock && test -f package.json && test -f excalidraw-app/package.json && test -f packages/utils/package.json || exit 1
+    /bin/mkdir -p node_modules/vite/bin packages/utils/node_modules
+    : > node_modules/vite/bin/vite.js
+    : > packages/utils/node_modules/needed
+    : > node_modules/.yarn-integrity
+    if [ ! -e "$INSTALL_LOG" ]; then
+      echo interrupted > "$INSTALL_LOG"
+      echo "install interrupted" >&2
+      exit 1
+    fi
+    echo installed >> "$INSTALL_LOG"
+  `,
+  );
+  await writeExe(
+    "node",
+    `
+    if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
+    test -f ../packages/utils/node_modules/needed
+    while [ "$1" != "--outDir" ]; do shift; done
+    /bin/mkdir -p "$2"
+    /bin/cp index.html "$2/index.html"
+  `,
+  );
+  const revision = await makeFixtureRepo(upstream, {
+    "package.json": "{}",
+    "yarn.lock": "# lockfile\n",
+    "examples/next/package.json": "{}",
+    "packages/utils/package.json": "{}",
+    "packages/excalidraw/package.json": "{}",
+    "excalidraw-app/package.json": "{}",
+    "excalidraw-app/index.html": "Excalidraw stock\n",
+  });
+  const log = NodePath.join(tmp.path, "installs");
+  const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+    resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
+    env: { PATH: bin, INSTALL_LOG: log },
+    basePatchesDir: () => undefined,
+  });
+  await editions.ensureTools("excalidraw", async () => true);
+  const workspace = await editions.prepare("excalidraw");
+  const entry = NodePath.join(workspace, "excalidraw-app/index.html");
+  await NodeFSP.writeFile(entry, "Excalidraw pending\n");
+  const pending = await editions.diff("excalidraw");
+  await expect(editions.preview("excalidraw", pending)).rejects.toThrow("install interrupted");
+  expect(await editions.diff("excalidraw")).toBe(pending);
+  expect((await editions.status("excalidraw")).coldBuild).toBe(true);
+
+  for (const title of ["Excalidraw first", "Excalidraw second"]) {
+    await NodeFSP.writeFile(entry, title + "\n");
+    const patch = await editions.diff("excalidraw");
+    const { distDir } = await editions.preview("excalidraw", patch);
+    expect(await NodeFSP.readFile(NodePath.join(distDir, "index.html"), "utf8")).toContain(title);
+    expect(await editions.diff("excalidraw")).toBe(patch);
+  }
+  expect(await NodeFSP.readFile(log, "utf8")).toBe("interrupted\ninstalled\n");
+  expect(
+    await NodeFSP.readFile(NodePath.join(workspace, "examples/next/package.json"), "utf8"),
+  ).toBe("{}");
+});
+
 it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
   const spec = editorSourceById("excalidraw")!;
   const bundled = await NodeFSP.readFile(
