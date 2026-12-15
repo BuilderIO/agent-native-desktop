@@ -216,6 +216,14 @@ function compatiblePnpm(version: string) {
   return major !== undefined && Number(major) >= 10;
 }
 
+// Skyline's upstream accepts Node 24.15 and newer even releases. Only an installed Node is used.
+function compatibleSkylineNode(version: string, minMinor: number) {
+  const match = /^v(\d+)\.(\d+)\.\d+$/.exec(version.trim());
+  if (!match) return false;
+  const major = Number(match[1]);
+  return (major === 24 && Number(match[2]) >= minMinor) || (major >= 26 && major % 2 === 0);
+}
+
 function compatibleYarn(version: string, expected: string) {
   return version.trim() === expected;
 }
@@ -599,6 +607,30 @@ export function createEditorBuildTools(
     return undefined;
   }
 
+  async function findNpmNode(minMinor: number) {
+    const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
+    const nvmBins: string[] = [];
+    if ((await exists(nvmRoot))?.isDirectory()) {
+      const entries = await NodeFSP.readdir(nvmRoot).catch(() => [] as string[]);
+      for (const entry of entries.sort().reverse())
+        nvmBins.push(NodePath.join(nvmRoot, entry, "bin"));
+    }
+    for (const bin of [...search, ...nvmBins]) {
+      const file = NodePath.join(bin, "node");
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        if (
+          compatibleSkylineNode(await probeExec(file, ["-v"]), minMinor) &&
+          (await exists(npmCli(file)))?.isFile()
+        )
+          return file;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
   async function findYarn(
     expectedVersion: string,
   ): Promise<
@@ -659,6 +691,27 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    if (spec.kind === "npm-vite") {
+      const [git, node] = await Promise.all([findGit(), findNpmNode(spec.nodeMinMinor)]);
+      if (!node)
+        throw new Error(
+          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
+        );
+      if (git) return;
+      if (!canAutoInstall())
+        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: [gitRelease.title],
+        downloadBytes: gitRelease.bytes,
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      await installGit(root, gitDir());
+      return;
+    }
+
     if (spec.kind === "node-vite" || spec.kind === "node-rollup") {
       const withNpm = spec.kind === "node-rollup";
       const [git, node, yarn] = await Promise.all([
@@ -852,6 +905,23 @@ export function createEditorBuildTools(
           ...(NodePath.dirname(git) === gitDir()
             ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
             : {}),
+        },
+      };
+    }
+    if (spec.kind === "npm-vite" && (program === "npm" || program === "node")) {
+      const node = await findNpmNode(spec.nodeMinMinor);
+      if (!node)
+        throw new Error(
+          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
+        );
+      return {
+        program: node,
+        ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
+        env: {
+          ...env,
+          PATH: [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
         },
       };
     }

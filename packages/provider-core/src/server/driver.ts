@@ -5,11 +5,13 @@ import type {
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
+  ModelSelection,
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
+  TextGenerationError,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -63,6 +65,14 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  /**
+   * One reply to one typed message with no tools, MCP servers, files, history or project context.
+   * A driver that cannot guarantee that leaves it out, and the request is refused.
+   */
+  readonly privateReply?: (input: {
+    readonly text: string;
+    readonly modelSelection: ModelSelection;
+  }) => Effect.Effect<string, TextGenerationError>;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

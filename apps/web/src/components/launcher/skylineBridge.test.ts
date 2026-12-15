@@ -5,7 +5,7 @@ import {
   isSkylineUrl,
   SKYLINE_ID,
   type SkylineDeps,
-  type SkylineMentionTarget,
+  type SkylineRoster,
 } from "./skylineBridge";
 
 const ENV = "env-test" as EnvironmentId;
@@ -26,31 +26,29 @@ function setup(overrides: Partial<SkylineDeps> = {}, recipients = true) {
     postMessage: (message: unknown, _origin: string, ports: MessagePort[] = []) =>
       posted.push({ message, ports }),
   } as unknown as Window;
-  const delivered: unknown[] = [];
+  const asked: { editorProvider: ProviderInstanceId; prompt: string; signal: AbortSignal }[] = [];
+  const answers: { resolve: (text: string | null) => void; reject: (error: Error) => void }[] = [];
   let notify = () => {};
-  const sendReply: { current?: (text: string) => void } = {};
-  const target: SkylineMentionTarget = {
+  const roster: SkylineRoster = {
     editorRecipients: recipients
       ? [
-          { handle: "editor-codex", name: "Codex", editorProvider: "codex" as ProviderInstanceId },
-          { handle: "editor-claude", name: "Claude", editorProvider: PROVIDER },
+          { name: "Codex", editorProvider: "codex" as ProviderInstanceId },
+          { name: "Claude", editorProvider: PROVIDER },
         ]
       : [],
-    deliver: async (appId, appKey, mention) => {
-      delivered.push({ appId, appKey, mention });
-      sendReply.current = mention.response.send;
-      return true;
-    },
   };
-  let counter = 0;
   const deps: SkylineDeps = {
     environment: () => ENV,
-    roster: () => target,
+    roster: () => roster,
     subscribe: (listener) => {
       notify = listener;
       return () => {};
     },
-    newId: () => "id-" + ++counter,
+    reply: (editorProvider, prompt, signal) =>
+      new Promise((resolve, reject) => {
+        asked.push({ editorProvider, prompt, signal });
+        answers.push({ resolve, reject });
+      }),
     ...overrides,
   };
   const disconnect = attachSkylineBridge(guest, URL, () => true, deps)!;
@@ -65,7 +63,7 @@ function setup(overrides: Partial<SkylineDeps> = {}, recipients = true) {
     port.onmessage = ({ data }) => received.push(data);
     return port;
   };
-  return { posted, delivered, received, connect, notify: () => notify(), sendReply, disconnect };
+  return { posted, asked, answers, received, connect, notify: () => notify(), disconnect };
 }
 
 // A round trip over a second channel drains every message queued before it
@@ -112,35 +110,15 @@ describe("skylineBridge", () => {
     expect(without.received).toEqual([{ type: "availability", available: false }]);
   });
 
-  it("delivers a fresh request with nothing but the prompt and a fixed discussion label", async () => {
-    const { delivered, connect, received, sendReply } = setup();
+  it("sends a fresh request as one stateless private reply request, with nothing but the prompt", async () => {
+    const { asked, answers, connect, received } = setup();
     const port = connect();
     port.postMessage({ type: "request", id: "r1", prompt: "  Draft a polite no  " });
     await flush();
-    expect(delivered).toHaveLength(1);
-    const { appId, appKey, mention } = delivered[0] as {
-      appId: string;
-      appKey: string;
-      mention: Record<string, unknown>;
-    };
-    expect(appId).toBe("skyline");
-    expect(appKey).toBe("editor:skyline");
-    expect(Object.keys(mention).sort()).toEqual([
-      "deliveryId",
-      "editorProvider",
-      "handle",
-      "prompt",
-      "response",
-      "source",
-    ]);
-    expect(mention).toMatchObject({
-      handle: "editor-claude",
-      editorProvider: PROVIDER,
-      prompt: "Draft a polite no",
-      source: { label: "Private Claude" },
-    });
-    expect(JSON.stringify(mention)).not.toContain(SECRET_CHAT);
-    sendReply.current!("Thanks, but I can't make it.");
+    expect(asked).toHaveLength(1);
+    expect(Object.keys(asked[0]!).sort()).toEqual(["editorProvider", "prompt", "signal"]);
+    expect(asked[0]).toMatchObject({ editorProvider: PROVIDER, prompt: "Draft a polite no" });
+    answers[0]!.resolve("Thanks, but I can't make it.");
     await flush();
     expect(received.at(-1)).toEqual({
       type: "reply",
@@ -149,8 +127,21 @@ describe("skylineBridge", () => {
     });
   });
 
+  it("never opens an Agent-Native chat or reaches the shared mention path", async () => {
+    const mention = vi.fn();
+    const roster = {
+      editorRecipients: [{ name: "Claude", editorProvider: PROVIDER }],
+      deliver: mention,
+    } as SkylineRoster;
+    const { asked, connect } = setup({ roster: () => roster });
+    connect().postMessage({ type: "request", id: "r1", prompt: "hello" });
+    await flush();
+    expect(asked).toHaveLength(1);
+    expect(mention).not.toHaveBeenCalled();
+  });
+
   it("ignores guest-supplied recipients, labels, sources and selections", async () => {
-    const { delivered, connect } = setup();
+    const { asked, connect } = setup();
     const port = connect();
     port.postMessage({
       type: "request",
@@ -163,13 +154,12 @@ describe("skylineBridge", () => {
       chat: { title: SECRET_CHAT },
     });
     await flush();
-    const text = JSON.stringify((delivered[0] as { mention: unknown }).mention);
-    expect(text).toContain("editor-claude");
-    expect(text).not.toContain("editor-codex");
-    expect(text).not.toContain(SECRET_CHAT);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ editorProvider: PROVIDER, prompt: "hello" });
+    expect(JSON.stringify(asked[0]!.prompt)).not.toContain(SECRET_CHAT);
   });
 
-  it("answers an empty reply, without delivering, when it cannot send", async () => {
+  it("answers an empty reply, without asking, when it cannot send", async () => {
     const inactive = setup();
     const port = inactive.connect();
     for (const bad of [
@@ -181,7 +171,7 @@ describe("skylineBridge", () => {
     ])
       port.postMessage(bad);
     await flush();
-    expect(inactive.delivered).toHaveLength(0);
+    expect(inactive.asked).toHaveLength(0);
     expect(inactive.received.filter((m) => (m as { type: string }).type === "reply")).toEqual([
       { type: "reply", id: "a" },
       { type: "reply", id: "b" },
@@ -191,20 +181,50 @@ describe("skylineBridge", () => {
     const offlinePort = offline.connect();
     offlinePort.postMessage({ type: "request", id: "d", prompt: "hi" });
     await flush();
-    expect(offline.delivered).toHaveLength(0);
+    expect(offline.asked).toHaveLength(0);
     expect(offline.received.at(-1)).toEqual({ type: "reply", id: "d" });
   });
 
-  it("stays silent after the environment changes or the tab closes", async () => {
+  it("answers an empty reply when the server refuses or fails, and allows one request at a time", async () => {
+    const { asked, answers, connect, received } = setup();
+    const port = connect();
+    port.postMessage({ type: "request", id: "r1", prompt: "first" });
+    port.postMessage({ type: "request", id: "r2", prompt: "second" });
+    await flush();
+    expect(asked).toHaveLength(1);
+    expect(received.at(-1)).toEqual({ type: "reply", id: "r2" });
+    answers[0]!.reject(new Error("refused: " + SECRET_CHAT));
+    await flush();
+    expect(received.at(-1)).toEqual({ type: "reply", id: "r1" });
+    expect(JSON.stringify(received)).not.toContain(SECRET_CHAT);
+    port.postMessage({ type: "request", id: "r3", prompt: "third" });
+    await flush();
+    answers[1]!.resolve(null);
+    await flush();
+    expect(received.at(-1)).toEqual({ type: "reply", id: "r3" });
+  });
+
+  it("cancels the request and stays silent after the environment changes or the tab closes", async () => {
     let environment: EnvironmentId | null = ENV;
-    const { connect, received, sendReply, disconnect } = setup({ environment: () => environment });
+    const { asked, answers, connect, received, disconnect } = setup({
+      environment: () => environment,
+    });
     const port = connect();
     port.postMessage({ type: "request", id: "r3", prompt: "hello" });
     await flush();
     environment = "env-other" as EnvironmentId;
-    sendReply.current!("late");
+    answers[0]!.resolve("late");
     await flush();
     expect(received.find((m) => (m as { text?: string }).text === "late")).toBeUndefined();
+
+    environment = ENV;
+    port.postMessage({ type: "request", id: "r4", prompt: "again" });
+    await flush();
+    expect(asked[1]!.signal.aborted).toBe(false);
     disconnect();
+    expect(asked[1]!.signal.aborted).toBe(true);
+    answers[1]!.resolve("after close");
+    await flush();
+    expect(received.find((m) => (m as { text?: string }).text === "after close")).toBeUndefined();
   });
 });
