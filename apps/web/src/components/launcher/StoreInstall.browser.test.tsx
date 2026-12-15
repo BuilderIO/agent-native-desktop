@@ -574,7 +574,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
 it("shows the reviewed T3 cards before Get without expanding or syncing the catalog", async () => {
   const pending = Promise.withResolvers<void>();
   const items = [
-    ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
+    ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "Inbox"],
     ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
     ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
   ].map(([digest, name]) => ({
