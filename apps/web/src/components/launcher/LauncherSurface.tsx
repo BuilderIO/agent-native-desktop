@@ -41,6 +41,7 @@ import {
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
+import { MailspringSurface } from "./MailspringSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
@@ -405,7 +406,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface visible={show && !listing && active === app.id} />
+                  app.id === "mailspring" ? (
+                    <MailspringSurface visible={show && !listing && active === app.id} />
+                  ) : (
+                    <BlenderSurface visible={show && !listing && active === app.id} />
+                  )
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}

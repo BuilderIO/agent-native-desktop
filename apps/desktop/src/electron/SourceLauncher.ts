@@ -10,6 +10,7 @@ import { captureAppView } from "./AppViewCapture.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
@@ -291,6 +292,14 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
+    "mailspringStatus",
+    "mailspringInstall",
+    "mailspringLaunch",
+    "mailspringSetMod",
+    "mailspringSetAgents",
+    "mailspringRevertSource",
+    "mailspringRevealSource",
+    "mailspringRemove",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -385,6 +394,11 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const mailspring = createMailspringApp(
+    root,
+    t3Supported,
+    defaultMailspringRunner(() => resolveBundledEditorDir("editor-mods", "mailspring")),
+  );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -825,6 +839,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
+      case "mailspringStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner));
@@ -1040,6 +1055,25 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "mailspringStatus") return { mailspring: await mailspring.status() };
+    if (action === "mailspringInstall") return { mailspring: await mailspring.install() };
+    if (action === "mailspringLaunch")
+      return {
+        mailspring: await mailspring.launch(enabled === undefined ? {} : { modEnabled: enabled }),
+      };
+    if (action === "mailspringSetMod")
+      return { mailspring: await mailspring.setMod(enabled === true) };
+    if (action === "mailspringSetAgents")
+      return { mailspring: await mailspring.setAgents(enabled === true) };
+    if (action === "mailspringRevertSource") return { mailspring: await mailspring.revertSource() };
+    if (action === "mailspringRevealSource") {
+      const { shell } = await import("electron");
+      if (await shell.openPath(mailspring.sourceDir))
+        throw new Error("Could not open the source folder.");
+      return { mailspring: await mailspring.status() };
+    }
+    if (action === "mailspringRemove")
+      return { mailspring: await mailspring.remove({ deleteData: enabled === true }) };
     if (action === "modDirectory")
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),

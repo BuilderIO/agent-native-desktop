@@ -1,0 +1,647 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Local native app install, source build and launch run inside Electron main.
+// @effect-diagnostics globalDate:off -- Imperative Electron process launch records timestamps.
+// @effect-diagnostics globalTimers:off -- Imperative Electron process launch waits briefly for the child to settle.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeUtil from "node:util";
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+/**
+ * Mailspring is GPL-3.0 and so is its sync engine. This build clones the pinned upstream
+ * tag, applies one reviewed patch that removes first-party services, and builds on device.
+ * The engine binary is upstream's own prebuilt `mailsync` for that tag's Mailspring-Sync
+ * commit. It refuses to run from a path that does not contain "mailspring".
+ */
+const MAILSPRING_RELEASE: MailspringRelease = {
+  version: "1.26.2",
+  repo: "https://github.com/Foundry376/Mailspring.git",
+  commit: "4de23b01338843c07615238d12de1931ff54680c",
+  license: "GPL-3.0",
+  electron: "44.9.1",
+  syncRepo: "https://github.com/Foundry376/Mailspring-Sync",
+  syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
+  syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
+  basePatchSha256: "d5245a28086026c298ce9c3f9591fb3608108c8f73c3d22ef497c61812b8adf0",
+} as const;
+
+export interface MailspringRelease {
+  readonly version: string;
+  readonly repo: string;
+  readonly commit: string;
+  readonly license: string;
+  readonly electron: string;
+  readonly syncRepo: string;
+  readonly syncCommit: string;
+  readonly syncBinarySha256: string;
+  readonly basePatchSha256: string;
+}
+
+/** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
+const NODE_RELEASE = {
+  version: "22.24.0",
+  url: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+  sha256: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+  bytes: 50_034_294,
+} as const;
+
+const MOD_PACKAGE = "keyboard-triage";
+const MOD_VERSION = "1.0.0";
+const BASE_PATCH = "001-standalone.patch";
+
+export interface MailspringStatus {
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly version: string;
+  readonly commit: string;
+  readonly license: string;
+  readonly sourcePath: string | null;
+  readonly profilePath: string;
+  readonly running: boolean;
+  readonly engineVerified: boolean;
+  readonly modEnabled: boolean;
+  readonly modVersion: string;
+  readonly agentsEnabled: boolean;
+  readonly agentsPort: number | null;
+  /** The profile changed in a way that only a restart picks up. */
+  readonly restartNeeded: boolean;
+  readonly sourceChanged: boolean;
+}
+
+interface StoredState {
+  installedAt?: number | undefined;
+  modEnabled: boolean;
+  /** The mod or agent state the running process was started with. */
+  launchedWith?: { readonly mod: boolean; readonly agents: boolean } | undefined;
+  pid?: number | undefined;
+}
+
+export interface MailspringRunner {
+  readonly execFile: (
+    file: string,
+    args: readonly string[],
+    options?: {
+      readonly cwd?: string;
+      readonly env?: NodeJS.ProcessEnv;
+      readonly timeoutMs?: number;
+    },
+  ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
+  readonly spawn: (
+    file: string,
+    args: readonly string[],
+    options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  ) => { readonly pid?: number | undefined };
+  readonly fetchImpl: typeof fetch;
+  /** Node 22 directories (containing bin/node and bin/npm) found on this Mac, best first. */
+  readonly nodeSearch: () => Promise<readonly string[]>;
+  /** The bundled mod directory: 001-standalone.patch and keyboard-triage/. */
+  readonly modsDir: () => string | undefined;
+  readonly freePort: () => Promise<number>;
+  readonly settleMs?: number | undefined;
+}
+
+const defaultRunner: Omit<MailspringRunner, "modsDir"> = {
+  execFile: (file, args, options) =>
+    execFileAsync(file, [...args], {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: options?.timeoutMs ?? 120_000,
+      ...(options?.cwd ? { cwd: options.cwd } : {}),
+      ...(options?.env ? { env: options.env } : {}),
+    }),
+  spawn: (file, args, options) => {
+    const child = NodeChildProcess.spawn(file, [...args], {
+      cwd: options.cwd,
+      env: options.env,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+    return child;
+  },
+  fetchImpl: fetch,
+  nodeSearch: async () => {
+    const home = NodeOS.homedir();
+    const found: string[] = [];
+    const nvm = NodePath.join(home, ".nvm", "versions", "node");
+    for (const entry of (await NodeFSP.readdir(nvm).catch(() => [])).toSorted().toReversed()) {
+      if (entry.startsWith("v22.")) found.push(NodePath.join(nvm, entry, "bin"));
+    }
+    found.push("/opt/homebrew/opt/node@22/bin", "/usr/local/opt/node@22/bin");
+    return found;
+  },
+  freePort: () =>
+    new Promise((resolve, reject) => {
+      const server = NodeNet.createServer();
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        server.close(() => {
+          if (address && typeof address === "object") resolve(address.port);
+          else reject(new Error("No free local port."));
+        });
+      });
+    }),
+};
+
+export function defaultMailspringRunner(modsDir: MailspringRunner["modsDir"]): MailspringRunner {
+  return { ...defaultRunner, modsDir };
+}
+
+async function sha256File(filePath: string) {
+  const hash = NodeCrypto.createHash("sha256");
+  await NodeStreamPromises.pipeline(NodeFS.createReadStream(filePath), hash);
+  return hash.digest("hex");
+}
+
+function isProcessAlive(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function exists(path: string) {
+  return NodeFSP.stat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function isNode22(dir: string, runner: MailspringRunner) {
+  const node = NodePath.join(dir, "node");
+  if (!(await exists(node)) || !(await exists(NodePath.join(dir, "npm")))) return false;
+  try {
+    const { stdout } = await runner.execFile(node, ["--version"], { timeoutMs: 20_000 });
+    return /^v22\.(?:1[2-9]|[2-9]\d)\./.test(stdout.trim());
+  } catch {
+    return false;
+  }
+}
+
+type JsonObject = Record<string, unknown>;
+
+function asObject(value: unknown): JsonObject {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
+}
+
+export function createMailspringApp(
+  root: string,
+  supported: boolean,
+  runner: MailspringRunner,
+  release: MailspringRelease = MAILSPRING_RELEASE,
+) {
+  // The sync engine only starts from a path that contains "mailspring", so the managed root keeps it.
+  const base = NodePath.join(NodePath.resolve(root), "mailspring");
+  const sourceDir = NodePath.join(base, "source");
+  const stagingDir = NodePath.join(base, "source-staging");
+  const profileDir = NodePath.join(base, "profile");
+  const statePath = NodePath.join(base, "state.json");
+  const configPath = NodePath.join(profileDir, "config.json");
+  const modTarget = NodePath.join(profileDir, "packages", MOD_PACKAGE);
+  const nodeDir = NodePath.join(base, `tool-node-${NODE_RELEASE.version}`);
+  let busy: Promise<unknown> | null = null;
+
+  async function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
+    busy = task;
+    try {
+      return await task;
+    } finally {
+      if (busy === task) busy = null;
+    }
+  }
+
+  async function readState(): Promise<StoredState> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
+      return {
+        modEnabled: parsed.modEnabled === true,
+        installedAt: parsed.installedAt,
+        launchedWith: parsed.launchedWith,
+        pid: parsed.pid,
+      };
+    } catch {
+      return { modEnabled: false };
+    }
+  }
+
+  async function writeState(next: StoredState) {
+    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+    const temp = NodePath.join(base, `.state-${NodeCrypto.randomUUID()}.tmp`);
+    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+    await NodeFSP.rename(temp, statePath);
+  }
+
+  // Upstream copies its default config only when the file is missing, so start from that template.
+  async function readConfig(): Promise<JsonObject> {
+    for (const path of [
+      configPath,
+      NodePath.join(sourceDir, "app", "dot-mailspring", "config.json"),
+    ]) {
+      try {
+        return asObject(JSON.parse(await NodeFSP.readFile(path, "utf8")));
+      } catch {
+        continue;
+      }
+    }
+    return {};
+  }
+
+  async function writeConfig(config: JsonObject) {
+    await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
+    const temp = NodePath.join(profileDir, `.config-${NodeCrypto.randomUUID()}.tmp`);
+    await NodeFSP.writeFile(temp, JSON.stringify(config, null, 2), { flag: "wx", mode: 0o600 });
+    await NodeFSP.rename(temp, configPath);
+  }
+
+  async function updateCore(change: (core: JsonObject) => void) {
+    const config = await readConfig();
+    const global = asObject(config["*"]);
+    const core = asObject(global.core);
+    change(core);
+    await writeConfig({ ...config, "*": { ...global, core } });
+  }
+
+  async function agents() {
+    const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
+    const port = typeof mcp.port === "number" ? mcp.port : null;
+    return { enabled: mcp.enabled === true && port !== null, port };
+  }
+
+  async function isRunning(state: StoredState) {
+    return state.pid !== undefined && isProcessAlive(state.pid);
+  }
+
+  async function engineVerified() {
+    const engine = NodePath.join(sourceDir, "app", "mailsync");
+    try {
+      if ((await sha256File(engine)) !== release.syncBinarySha256) return false;
+      await runner.execFile("/usr/bin/codesign", ["--verify", engine]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function installedSource() {
+    return (
+      (await exists(NodePath.join(sourceDir, "app", "mailsync"))) &&
+      (await exists(
+        NodePath.join(sourceDir, "node_modules", "electron", "dist", "Electron.app"),
+      )) &&
+      (await exists(NodePath.join(sourceDir, "app", "node_modules")))
+    );
+  }
+
+  async function sourceChanged() {
+    try {
+      const patch = (await readPatch()) ?? "";
+      const tracked = await runner.execFile(
+        "git",
+        ["diff", "--", "app/src", "app/internal_packages"],
+        {
+          cwd: sourceDir,
+        },
+      );
+      const untracked = await runner.execFile(
+        "git",
+        ["ls-files", "--others", "--exclude-standard", "--", "app/src", "app/internal_packages"],
+        { cwd: sourceDir },
+      );
+      return tracked.stdout.trim() !== patch.trim() || untracked.stdout.trim() !== "";
+    } catch {
+      return false;
+    }
+  }
+
+  async function readPatch() {
+    const dir = runner.modsDir();
+    if (!dir) return undefined;
+    return NodeFSP.readFile(NodePath.join(dir, BASE_PATCH), "utf8").catch(() => undefined);
+  }
+
+  async function status(): Promise<MailspringStatus> {
+    const state = await readState();
+    const installed = supported && (await installedSource());
+    const running = await isRunning(state);
+    const live = await agents();
+    const modPresent = await exists(modTarget);
+    const launched = state.launchedWith;
+    return {
+      supported,
+      installed,
+      version: release.version,
+      commit: release.commit,
+      license: release.license,
+      sourcePath: installed ? sourceDir : null,
+      profilePath: profileDir,
+      running,
+      engineVerified: installed ? await engineVerified() : false,
+      modEnabled: modPresent,
+      modVersion: MOD_VERSION,
+      agentsEnabled: live.enabled,
+      agentsPort: live.enabled ? live.port : null,
+      restartNeeded:
+        running &&
+        launched !== undefined &&
+        (launched.mod !== modPresent || launched.agents !== live.enabled),
+      sourceChanged: installed ? await sourceChanged() : false,
+    };
+  }
+
+  function requireSupported() {
+    if (!supported) throw new Error("Mailspring is available on Apple silicon Macs.");
+  }
+
+  async function run(
+    file: string,
+    args: readonly string[],
+    options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+  ) {
+    try {
+      return await runner.execFile(file, args, options);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      throw new Error(`${NodePath.basename(file)} ${args[0] ?? ""} failed: ${text.slice(0, 500)}`, {
+        cause: error,
+      });
+    }
+  }
+
+  async function ensureNode(): Promise<string> {
+    for (const dir of [NodePath.join(nodeDir, "bin"), ...(await runner.nodeSearch())]) {
+      if (await isNode22(dir, runner)) return dir;
+    }
+    const archive = NodePath.join(base, `.node-${NodeCrypto.randomUUID()}.tgz`);
+    const stage = NodePath.join(base, `.node-stage-${NodeCrypto.randomUUID()}`);
+    try {
+      await NodeFSP.mkdir(stage, { recursive: true });
+      const response = await runner.fetchImpl(NODE_RELEASE.url);
+      if (!response.ok || !response.body)
+        throw new Error(`Node.js download failed (${response.status}).`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length !== NODE_RELEASE.bytes)
+        throw new Error("Node.js download was the wrong size.");
+      if (NodeCrypto.createHash("sha256").update(bytes).digest("hex") !== NODE_RELEASE.sha256) {
+        throw new Error("Node.js download did not match its pinned checksum.");
+      }
+      await NodeFSP.writeFile(archive, bytes);
+      await run("/usr/bin/tar", ["-xzf", archive, "-C", stage, "--strip-components=1"], {
+        timeoutMs: 300_000,
+      });
+      await NodeFSP.rm(nodeDir, { recursive: true, force: true });
+      await NodeFSP.rename(stage, nodeDir);
+    } finally {
+      await NodeFSP.rm(archive, { force: true });
+      await NodeFSP.rm(stage, { recursive: true, force: true });
+    }
+    const bin = NodePath.join(nodeDir, "bin");
+    if (!(await isNode22(bin, runner))) throw new Error("Node.js 22 setup did not finish.");
+    return bin;
+  }
+
+  function buildEnv(nodeBin: string): NodeJS.ProcessEnv {
+    return {
+      ...process.env,
+      PATH: [nodeBin, "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin"].join(
+        NodePath.delimiter,
+      ),
+      // npm 11 refuses git dependencies unless allowed. Upstream lists a few as ssh URLs.
+      npm_config_allow_git: "all",
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "url.https://github.com/.insteadOf",
+      GIT_CONFIG_VALUE_0: "ssh://git@github.com/",
+      GIT_CONFIG_KEY_1: "url.https://github.com/.insteadOf",
+      GIT_CONFIG_VALUE_1: "git@github.com:",
+      GIT_TERMINAL_PROMPT: "0",
+    };
+  }
+
+  function launchEnv(): NodeJS.ProcessEnv {
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    return env;
+  }
+
+  async function buildSource() {
+    const dir = runner.modsDir();
+    const patchPath = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
+    if (!patchPath || !(await exists(patchPath)))
+      throw new Error("The Mailspring patch is missing from this build.");
+    if ((await sha256File(patchPath)) !== release.basePatchSha256) {
+      throw new Error("The Mailspring patch does not match its reviewed checksum.");
+    }
+    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+    await NodeFSP.rm(stagingDir, { recursive: true, force: true });
+    try {
+      await run(
+        "git",
+        [
+          "clone",
+          "--depth",
+          "1",
+          "--branch",
+          release.version,
+          "--no-tags",
+          release.repo,
+          stagingDir,
+        ],
+        { env: buildEnv("/usr/bin"), timeoutMs: 600_000 },
+      );
+      const head = (await run("git", ["rev-parse", "HEAD"], { cwd: stagingDir })).stdout.trim();
+      if (head !== release.commit) {
+        throw new Error("Mailspring source did not match the pinned release commit.");
+      }
+      await run("git", ["apply", "--check", patchPath], { cwd: stagingDir });
+      await run("git", ["apply", patchPath], { cwd: stagingDir });
+      const nodeBin = await ensureNode();
+      const env = buildEnv(nodeBin);
+      // The upstream postinstall installs and rebuilds app dependencies for Electron and
+      // downloads the prebuilt sync engine for the pinned Mailspring-Sync commit.
+      await run(NodePath.join(nodeBin, "npm"), ["install", "--no-audit", "--no-fund"], {
+        cwd: stagingDir,
+        env,
+        timeoutMs: 1_800_000,
+      });
+      await run(NodePath.join(nodeBin, "node"), ["node_modules/electron/install.js"], {
+        cwd: stagingDir,
+        env,
+        timeoutMs: 900_000,
+      });
+      await run("git", ["checkout", "--", "package-lock.json", "app/package-lock.json"], {
+        cwd: stagingDir,
+      }).catch(() => {});
+      const engine = NodePath.join(stagingDir, "app", "mailsync");
+      if ((await sha256File(engine)) !== release.syncBinarySha256) {
+        throw new Error("The Mailspring sync engine did not match its pinned checksum.");
+      }
+      await run("/usr/bin/codesign", ["--verify", engine]);
+      await NodeFSP.rm(NodePath.join(stagingDir, "app", "mailsync.tar.gz"), { force: true });
+      await NodeFSP.rm(sourceDir, { recursive: true, force: true });
+      await NodeFSP.rename(stagingDir, sourceDir);
+    } finally {
+      await NodeFSP.rm(stagingDir, { recursive: true, force: true });
+    }
+  }
+
+  async function install(): Promise<MailspringStatus> {
+    requireSupported();
+    return serialize(async () => {
+      if (!(await installedSource())) await buildSource();
+      const state = await readState();
+      await writeState({ ...state, installedAt: state.installedAt ?? Date.now() });
+      return status();
+    });
+  }
+
+  async function writeMod(enabled: boolean) {
+    if (!enabled) {
+      await NodeFSP.rm(modTarget, { recursive: true, force: true });
+      return;
+    }
+    const dir = runner.modsDir();
+    const from = dir ? NodePath.join(dir, MOD_PACKAGE) : undefined;
+    if (!from || !(await exists(from)))
+      throw new Error("The keyboard mod is missing from this build.");
+    await NodeFSP.rm(modTarget, { recursive: true, force: true });
+    await NodeFSP.mkdir(NodePath.dirname(modTarget), { recursive: true, mode: 0o700 });
+    await NodeFSP.cp(from, modTarget, { recursive: true });
+  }
+
+  async function setMod(enabled: boolean): Promise<MailspringStatus> {
+    requireSupported();
+    return serialize(async () => {
+      await writeMod(enabled);
+      const state = await readState();
+      await writeState({ ...state, modEnabled: enabled });
+      return status();
+    });
+  }
+
+  async function setAgents(enabled: boolean): Promise<MailspringStatus> {
+    requireSupported();
+    return serialize(async () => {
+      const state = await readState();
+      if (await isRunning(state)) {
+        throw new Error("Close Mailspring before changing local agent access, then open it again.");
+      }
+      await updateCore((core) => {
+        const previous = asObject(core.mcp);
+        if (!enabled) {
+          core.mcp = { ...previous, enabled: false };
+          return;
+        }
+        core.mcp = {
+          ...previous,
+          enabled: true,
+          accessLevel: "read-only",
+          port: typeof previous.port === "number" ? previous.port : 0,
+          token:
+            typeof previous.token === "string" && previous.token
+              ? previous.token
+              : NodeCrypto.randomUUID(),
+        };
+      });
+      if (enabled) {
+        const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
+        if (mcp.port === 0) {
+          const port = await runner.freePort();
+          await updateCore((core) => {
+            core.mcp = { ...asObject(core.mcp), port };
+          });
+        }
+      }
+      return status();
+    });
+  }
+
+  async function launch(options: { modEnabled?: boolean } = {}): Promise<MailspringStatus> {
+    requireSupported();
+    return serialize(async () => {
+      if (!(await installedSource())) throw new Error("Get Mailspring before opening it.");
+      const state = await readState();
+      if (await isRunning(state)) return status();
+      const mod = options.modEnabled ?? state.modEnabled;
+      await writeMod(mod);
+      const live = await agents();
+      const electron = NodePath.join(
+        sourceDir,
+        "node_modules",
+        "electron",
+        "dist",
+        "Electron.app",
+        "Contents",
+        "MacOS",
+        "Electron",
+      );
+      const child = runner.spawn(
+        electron,
+        [NodePath.join(sourceDir, "app"), "--dev", "--config-dir-path", profileDir],
+        { cwd: sourceDir, env: launchEnv() },
+      );
+      const pid = child.pid;
+      if (!pid) throw new Error("Mailspring did not start.");
+      await new Promise((resolve) => setTimeout(resolve, runner.settleMs ?? 1500));
+      if (!isProcessAlive(pid)) throw new Error("Mailspring closed right after starting.");
+      await writeState({
+        ...state,
+        modEnabled: mod,
+        pid,
+        launchedWith: { mod, agents: live.enabled },
+      });
+      return status();
+    });
+  }
+
+  /** Restores the pinned source and the reviewed patch, discarding other local edits. */
+  async function revertSource(): Promise<MailspringStatus> {
+    requireSupported();
+    return serialize(async () => {
+      const state = await readState();
+      if (await isRunning(state)) throw new Error("Close Mailspring before reverting its source.");
+      if (!(await installedSource())) throw new Error("Get Mailspring first.");
+      const patch = runner.modsDir() ? NodePath.join(runner.modsDir()!, BASE_PATCH) : undefined;
+      if (!patch) throw new Error("The Mailspring patch is missing from this build.");
+      await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
+      await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
+        cwd: sourceDir,
+      });
+      await run("git", ["apply", patch], { cwd: sourceDir });
+      return status();
+    });
+  }
+
+  /** Removes the source build. The mail profile stays unless `deleteData` is set. */
+  async function remove(options: { deleteData?: boolean } = {}): Promise<MailspringStatus> {
+    return serialize(async () => {
+      const state = await readState();
+      if (await isRunning(state)) throw new Error("Close Mailspring before removing it.");
+      await NodeFSP.rm(sourceDir, { recursive: true, force: true });
+      await NodeFSP.rm(stagingDir, { recursive: true, force: true });
+      if (options.deleteData) await NodeFSP.rm(profileDir, { recursive: true, force: true });
+      await writeState({ modEnabled: false });
+      return status();
+    });
+  }
+
+  return {
+    status,
+    install,
+    launch,
+    setMod,
+    setAgents,
+    revertSource,
+    remove,
+    sourceDir,
+    profileDir,
+  };
+}

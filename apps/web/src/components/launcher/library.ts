@@ -109,8 +109,20 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+const mailspringApp: ArtcraftApp = {
+  id: "mailspring",
+  name: "Mailspring",
+  get summary() {
+    return m(msg("Read mail from several accounts with a keyboard-first inbox."));
+  },
+  get category() {
+    return m(msg("Mail", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/Foundry376/Mailspring",
+};
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id;
+  return app.id === blenderApp.id || app.id === mailspringApp.id;
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -118,6 +130,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  mailspringApp,
   studioApp,
   plannotator,
   skylineApp,
@@ -154,7 +167,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
+  if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -166,7 +179,7 @@ export function canGet(app: ArtcraftApp) {
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||
-    app.id === blenderApp.id ||
+    isNativeApp(app) ||
     app.id === studioApp.id ||
     app.id === plannotator.id
   )
@@ -698,6 +711,10 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeMailspring =
+      app.id === mailspringApp.id
+        ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
+        : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
@@ -720,16 +737,22 @@ export async function acquire(
             version: nativeBlender.blender?.version ?? "5.3.1",
             checkedAt: Date.now(),
           }
-        : app.web && runtime
-          ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-          : managedSourceEdition?.editionUrl
-            ? {
-                url: managedSourceEdition.editionUrl,
-                version:
-                  managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
-                checkedAt: Date.now(),
-              }
-            : { url: app.url, version: "web", checkedAt: Date.now() };
+        : nativeMailspring
+          ? {
+              url: "",
+              version: nativeMailspring.mailspring?.version ?? "1.26.2",
+              checkedAt: Date.now(),
+            }
+          : app.web && runtime
+            ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
+            : managedSourceEdition?.editionUrl
+              ? {
+                  url: managedSourceEdition.editionUrl,
+                  version:
+                    managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                  checkedAt: Date.now(),
+                }
+              : { url: app.url, version: "web", checkedAt: Date.now() };
     rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
@@ -907,6 +930,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

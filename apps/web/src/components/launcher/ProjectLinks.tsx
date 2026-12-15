@@ -14,6 +14,7 @@ const websites = new Map([
   ["hyperframes", "https://hyperframes.studio/"],
   ["orca", "https://orca.dev/"],
   ["blender", "https://www.blender.org/"],
+  ["mailspring", "https://getmailspring.com/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],
   ["mailcraft", "https://mailcraft.work/"],

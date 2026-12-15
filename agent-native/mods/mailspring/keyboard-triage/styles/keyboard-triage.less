@@ -1,0 +1,52 @@
+// Modals ignore the active theme, so this palette uses fixed colors on the white modal surface.
+.keyboard-triage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px;
+  box-sizing: border-box;
+  color: #2b2f36;
+
+  .keyboard-triage-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: #2b2f36;
+    background: #fff;
+  }
+
+  .keyboard-triage-list {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .keyboard-triage-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: default;
+    color: #2b2f36;
+
+    &.selected {
+      background: #3478f6;
+      color: #fff;
+
+      .hint {
+        opacity: 0.85;
+      }
+    }
+
+    .hint {
+      opacity: 0.55;
+      font-size: 12px;
+    }
+  }
+
+  .keyboard-triage-empty {
+    padding: 12px 10px;
+    color: #6b7280;
+  }
+}
