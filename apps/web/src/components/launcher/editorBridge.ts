@@ -67,6 +67,14 @@ export function editorForSend(threadId: string | undefined, environment: string)
   };
 }
 
+// Hiding the app keeps the chat, selection chip and guest port mounted.
+function visibleEditorFrame(key: string) {
+  const frame = currentAppCaptureTarget(key);
+  return frame?.kind === "editor-frame" && frame.getElement?.()?.getClientRects().length
+    ? frame
+    : null;
+}
+
 export async function createVisibleContent(
   input: Creation,
   threadId: string,
@@ -88,8 +96,7 @@ export async function createVisibleContent(
     grant.threadId === threadId &&
     grant.target === input.target &&
     grant.expires > Date.now() &&
-    grant.capture === currentAppCaptureTarget(grant.capture.key) &&
-    !!grant.capture.getElement?.()?.getClientRects().length;
+    grant.capture === visibleEditorFrame(grant.capture.key);
   if (grant.confirming || !live()) return false;
   if (input.confirm) {
     grant.confirming = true;
@@ -123,8 +130,10 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   if (!id || !visible()) return false;
   const send = editors.get(id)?.send;
   const item = currentAppSelection("editor:" + id);
+  const frame = visibleEditorFrame("editor:" + id);
   if (
     !send ||
+    !frame ||
     !item ||
     !hasSelectionChip(item) ||
     item.metadata.count !== 1 ||
@@ -151,6 +160,7 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
       !visible() ||
       id !== activeEditorChat() ||
       send !== editors.get(id)?.send ||
+      frame !== visibleEditorFrame(item.key) ||
       !hasSelectionChip(item) ||
       item !== currentAppSelection(item.key)
     )
