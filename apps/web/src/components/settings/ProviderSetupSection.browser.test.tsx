@@ -25,6 +25,7 @@ const setup = vi.hoisted(() => ({
   cancelInstall: vi.fn(),
   removeInstall: vi.fn(),
   confirm: vi.fn(),
+  openExternal: vi.fn(),
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -75,7 +76,8 @@ const publish = () =>
   });
 vi.mock(import("../../localApi"), async (original) => ({
   ...(await original()),
-  ensureLocalApi: () => ({ dialogs: { confirm: setup.confirm } }) as never,
+  ensureLocalApi: () =>
+    ({ dialogs: { confirm: setup.confirm }, shell: { openExternal: setup.openExternal } }) as never,
 }));
 
 import { ProviderSetupSection } from "./ProviderSetupSection";
@@ -177,6 +179,7 @@ function resetSetup() {
   ]) {
     command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   }
+  setup.openExternal.mockReset().mockResolvedValue(undefined);
   setup.confirm.mockReset().mockResolvedValue(false);
 }
 
@@ -282,3 +285,43 @@ describe("Antigravity setup", () => {
     expect(setup.startAuth).not.toHaveBeenCalled();
   });
 });
+
+it.each(["claudeAgent", "antigravity"])(
+  "keeps the %s callback draft across blocked Open and Copy retries",
+  async (driver) => {
+    resetSetup();
+    const url = "https://example.invalid/sign-in";
+    setup.auth = authState({
+      authorizationUrl: url,
+      interaction: {
+        type: "browser",
+        id: "flow-1",
+        url,
+        requiresConsent: false,
+        acceptsCallback: true,
+      },
+    });
+    setup.openExternal.mockRejectedValueOnce(new Error("blocked"));
+    using write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
+      .mockResolvedValue(undefined);
+    await using screen = await renderSetup({
+      provider: { ...provider, driver: ProviderDriverKind.make(driver) },
+    });
+    const draft = "http://127.0.0.1/callback";
+    await userEvent.fill(screen.callbackInput(), draft);
+    await screen.click("Open browser");
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await screen.click("Copy sign-in link");
+    await expect.element(screen.getByText("Could not copy the sign-in link.")).toBeVisible();
+    await screen.click("Copy sign-in link");
+    expect(write.mock.calls).toEqual([[url], [url]]);
+    expect(screen.callbackInput().value).toBe(draft);
+    expect(screen.getByRole("alert").query()).toBeNull();
+    await screen.click("Open browser");
+    expect(setup.openExternal.mock.calls).toEqual([[url], [url]]);
+    expect(screen.callbackInput().value).toBe(draft);
+    expect(setup.completeAuth).not.toHaveBeenCalled();
+  },
+);

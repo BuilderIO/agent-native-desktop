@@ -350,10 +350,17 @@ function ManagedCodexSetup({
     operation.current = controller;
     return controller.signal;
   };
+  const receivingCallback = useRef<{ url: string; cancel: () => void } | null>(null);
   const abortOperation = () => operation.current?.abort();
   // Once the card unmounts, nothing may start a sign-in or open a page on its behalf.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the in-flight setup or sign-in AbortController on unmount
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(
+    () => () => {
+      operation.current?.abort();
+      receivingCallback.current?.cancel();
+    },
+    [],
+  );
   const [autoStartHandled, setAutoStartHandled] = useState(false);
   const installed = installation?.installedVersion != null;
   const authenticated = provider?.auth.status === "authenticated";
@@ -470,6 +477,7 @@ function ManagedCodexSetup({
     setHandoff(null);
   }
   const cancelSignIn = () => {
+    receivingCallback.current?.cancel();
     setAwaitingProvider(null);
     if (handoff) {
       setHandoff(null);
@@ -478,30 +486,42 @@ function ManagedCodexSetup({
     return run(() => cancelAuth({ environmentId, input: { instanceId, flowId: auth!.flowId! } }));
   };
 
-  const receivingCallback = useRef<string | null>(null);
   const openPage = async (
     authorizationUrl: string,
     flowId: string | null,
     viaClientCallback: boolean,
   ) => {
-    try {
-      const receive = window.desktopBridge?.receiveProviderAuthCallback;
-      if (receive && viaClientCallback && flowId) {
-        if (receivingCallback.current === authorizationUrl) {
-          await ensureLocalApi().shell.openExternal(authorizationUrl);
-          return;
-        }
-        receivingCallback.current = authorizationUrl;
-        const callbackUrl = await receive(authorizationUrl);
-        if (receivingCallback.current !== authorizationUrl) return;
-        receivingCallback.current = null;
-        await run(() =>
-          completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
-        );
-      } else {
+    setError(null);
+    const receive = window.desktopBridge?.receiveProviderAuthCallback;
+    const previous = receivingCallback.current;
+    if (!receive || !viaClientCallback || !flowId || previous?.url === authorizationUrl) {
+      try {
         await ensureLocalApi().shell.openExternal(authorizationUrl);
+      } catch {
+        if (receivingCallback.current === previous)
+          setError(gt("Could not finish sign-in on this computer. Try again."));
       }
+      return;
+    }
+    receivingCallback.current?.cancel();
+    const listener = {
+      url: authorizationUrl,
+      cancel: () => {
+        receivingCallback.current = null;
+        void window.desktopBridge
+          ?.cancelProviderAuthCallback(authorizationUrl)
+          .catch(() => undefined);
+      },
+    };
+    receivingCallback.current = listener;
+    try {
+      const callbackUrl = await receive(authorizationUrl);
+      if (receivingCallback.current !== listener) return;
+      receivingCallback.current = null;
+      await run(() => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }));
     } catch {
+      if (receivingCallback.current !== listener) return;
+      receivingCallback.current = null;
       setError(gt("Could not finish sign-in on this computer. Try again."));
     }
   };
@@ -621,10 +641,9 @@ function ManagedCodexSetup({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the desktop bridge provider auth callback when the URL changes or the card unmounts
   useEffect(() => {
-    if (!clientCallback || !url || !window.desktopBridge) return;
+    if (!clientCallback || !url) return;
     return () => {
-      if (receivingCallback.current === url) receivingCallback.current = null;
-      void window.desktopBridge?.cancelProviderAuthCallback(url).catch(() => undefined);
+      if (receivingCallback.current?.url === url) receivingCallback.current.cancel();
     };
   }, [clientCallback, url]);
 
@@ -779,11 +798,7 @@ function ManagedCodexSetup({
         </form>
         {!remoteWeb ? (
           <div>
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              onClick={() => void ensureLocalApi().shell.openExternal(url)}
-            >
+            <Button size="xs" variant="ghost-muted" onClick={() => void openPage(url, null, false)}>
               <T>Try sign-in in your browser</T>
               <ExternalLinkIcon className="size-3.5" />
             </Button>

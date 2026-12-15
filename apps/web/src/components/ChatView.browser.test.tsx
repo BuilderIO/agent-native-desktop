@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   IssueTrackerKind,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationDispatchCommandError,
   RunId,
   ThreadId,
   WS_METHODS,
@@ -17,7 +18,6 @@ import {
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
 import type * as Context from "effect/Context";
-import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -91,8 +91,6 @@ function acceptAttachmentUploads(): Disposable {
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
 /** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
-class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
-
 function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -440,7 +438,12 @@ it("a failed image-only first send of a new thread keeps the new draft", async (
   // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
   using launch = holdRpc(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
+    Effect.fail(
+      new OrchestrationDispatchCommandError({
+        message: "Launch refused",
+        bootstrapThreadDisposition: "deleted",
+      }),
+    ),
   );
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
@@ -725,7 +728,8 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);
-  using _environment = installFakeEnvironment([thread], {
+  const other = threadWithHistory("other", 1);
+  using _environment = installFakeEnvironment([thread, other], {
     acceptCommands: true,
     holdCommand: (command) => command.type === "message.dispatch",
   });
@@ -757,6 +761,37 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   await expect.element(page.getByText("Attachment 'sample.png' cannot be sent.")).toBeVisible();
   await expect.element(page.getByText("Failed prompt")).not.toBeInTheDocument();
   expect(editor.element().textContent).toContain("Next draft");
+  const notifications = page.getByRole("region", { name: "Notifications" });
+  const copy = notifications.getByRole("button", { name: "Copy message", exact: true });
+  using write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
+    .mockResolvedValue(undefined);
+  await copy.click();
+  await expect.element(notifications.getByText("Could not copy the request")).toBeVisible();
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: other.id },
+    }),
+  );
+  await expect.element(page.getByText("Answer 0 for other.")).toBeVisible();
+  await expect.element(copy).not.toBeInTheDocument();
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+    }),
+  );
+  await expect.element(editor).toHaveTextContent("Next draft");
+  await notifications.getByRole("button", { name: "Show details" }).click();
+  await expect.element(notifications.getByText("Failed prompt")).toBeVisible();
+  await copy.click();
+  expect(write.mock.calls).toEqual([["Failed prompt"], ["Failed prompt"]]);
+  await expect.element(editor).toHaveTextContent("Next draft");
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(1);
 });
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
