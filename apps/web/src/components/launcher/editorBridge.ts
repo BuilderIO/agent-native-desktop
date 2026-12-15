@@ -48,21 +48,25 @@ export function editorForSend(threadId: string | undefined, environment: string)
   if (!bridge?.canvas || bridge.environment !== environment || !capture) return editor;
   const { canvas, grant } = bridge;
   const expires = Date.now() + 300_000;
+  const current = () =>
+    bridge.canvas === canvas &&
+    bridge.grant === grant &&
+    editors.get(editor.id) === bridge &&
+    currentAppCaptureTarget(capture.key) === capture &&
+    Date.now() < expires;
   return {
     ...editor,
-    // A retry already carries the original target. Only a new context may replace it.
-    issueCreateTarget() {
-      if (
-        bridge.canvas !== canvas ||
-        bridge.grant !== grant ||
-        editors.get(editor.id) !== bridge ||
-        currentAppCaptureTarget(capture.key) !== capture ||
-        Date.now() >= expires
-      )
-        return;
+    prepareCreateTarget() {
+      if (!current()) return;
       const target = randomUUID();
-      bridge.grant = { target, threadId, capture, expires };
-      return target;
+      // Preparing a follow-up can still fail validation or upload. Keep the live
+      // request intact until the composer actually dispatches its replacement.
+      return {
+        target,
+        activate() {
+          if (current()) bridge.grant = { target, threadId, capture, expires };
+        },
+      };
     },
   };
 }
