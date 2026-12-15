@@ -12,8 +12,8 @@ import {
   posthogContentSecurityPolicy,
   posthogPreflight,
   posthogTarget,
-  type PosthogClientIds,
 } from "./PosthogShell.ts";
+import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
@@ -91,7 +91,7 @@ export interface LauncherPackageHooks {
     id: string,
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
-  readonly posthogClientIds?: () => PosthogClientIds;
+  readonly posthogHost?: PosthogHost;
 }
 
 type Release = LauncherPackageRelease;
@@ -973,6 +973,8 @@ export function createLauncherPackages(
         mounted.get(id)?.zip.close();
         mounted.delete(id);
         served.delete(id);
+        // Removing the app ends its PostHog session instead of leaving a token behind.
+        if (id === "posthog") await hooks?.posthogHost?.signOut();
         await NodeFSP.rm(directory, { recursive: true, force: true });
       });
     },
@@ -981,7 +983,8 @@ export function createLauncherPackages(
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
       if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
-      if (request.method !== "GET" && request.method !== "HEAD")
+      // PostHog's page also posts to its API, which the host proxies. Everything else is read-only.
+      if (request.method !== "GET" && request.method !== "HEAD" && id !== "posthog")
         return new Response(null, { status: 405 });
       const app = mounted.get(id);
       const edition = await hooks?.resolveEdition?.(id, app?.version ?? "");
@@ -1025,11 +1028,18 @@ export function createLauncherPackages(
           ...headers,
           "Content-Security-Policy": posthogContentSecurityPolicy(policyFor(id)),
         };
+        const hostTarget = hooks?.posthogHost ? posthogHostTarget(url.pathname) : undefined;
+        if (hostTarget && hooks?.posthogHost) {
+          const { "Content-Type": _type, ...hostHeaders } = posthogHeaders;
+          return hooks.posthogHost.handle(request, hostTarget, hostHeaders);
+        }
+        if (request.method !== "GET" && request.method !== "HEAD")
+          return new Response(null, { status: 405 });
         if (target.kind === "missing") return new Response(null, { status: 404 });
         if (target.kind === "config" || target.kind === "preflight") {
           const body =
             target.kind === "config"
-              ? posthogConfigScript(hooks?.posthogClientIds?.() ?? {})
+              ? posthogConfigScript((await hooks?.posthogHost?.config())?.signedIn ?? null)
               : JSON.stringify(posthogPreflight);
           return new Response(request.method === "HEAD" ? null : body, {
             headers: {

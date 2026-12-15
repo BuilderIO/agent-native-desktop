@@ -1,4 +1,9 @@
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
+import { createPosthogAuth } from "../../electron/PosthogAuth.ts";
+import { createPosthogHost } from "../../electron/PosthogHost.ts";
+import { createPosthogSecretStore } from "../../electron/PosthogSecretStore.ts";
+import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
+import * as ElectronShell from "../../electron/ElectronShell.ts";
 import type { CommunityTransport } from "../../electron/CommunityApps.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
@@ -120,8 +125,31 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     ...artcraftCatalog,
     ...(skylineRelease ? [{ id: skylineSource.id, web: skylineRelease }] : []),
   ];
+  // PostHog sign-in runs here, in the main process. The page it draws never receives a token.
+  const hostContext = yield* Effect.context<never>();
+  const runHost = Effect.runPromiseWith(hostContext);
+  const safeStorage = yield* Effect.serviceOption(ElectronSafeStorage.ElectronSafeStorage);
+  const shell = yield* Effect.serviceOption(ElectronShell.ElectronShell);
+  const posthogAuth = createPosthogAuth({
+    store: createPosthogSecretStore(
+      directory,
+      Option.isSome(safeStorage)
+        ? {
+            available: () => runHost(safeStorage.value.isEncryptionAvailable),
+            encrypt: (value) => runHost(safeStorage.value.encryptString(value)),
+            decrypt: (value) => runHost(safeStorage.value.decryptString(value)),
+          }
+        : undefined,
+    ),
+    openExternal: (url) =>
+      Option.isSome(shell) ? runHost(shell.value.openExternal(url)) : Promise.resolve(false),
+    configuredClients: () => readPosthogClientIds(process.env),
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => posthogAuth.close()));
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
-    posthogClientIds: () => readPosthogClientIds(process.env),
+    posthogHost: createPosthogHost(posthogAuth, {
+      origin: `${new URL(origin).protocol}//posthog.artcraft.invalid`,
+    }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
@@ -284,9 +312,19 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         payload: sourceRequest,
         result: Schema.Unknown,
         handler: (request, event) =>
-          invoke(event, () =>
-            launcher.handle(request, event?.sender as Electron.WebContents | undefined),
-          ),
+          invoke(event, async () => {
+            // The source build is large. Do not start it for an app whose sign-in cannot work.
+            if (
+              request.action === "editorInstall" &&
+              request.id === "posthog" &&
+              !(await posthogAuth.available())
+            ) {
+              throw new Error(
+                "PostHog sign-in is not available right now, so nothing was downloaded. Check your connection and try again.",
+              );
+            }
+            return launcher.handle(request, event?.sender as Electron.WebContents | undefined);
+          }),
       }),
     );
     const serve = (request: Request) =>
