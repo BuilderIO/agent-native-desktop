@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { listenDesktop } from "./desktopSocket.ts";
-import { parseHostConnectorArgs } from "./cli.ts";
+import { manageDesktopGrants, parseHostConnectorArgs, stableNodePath } from "./cli.ts";
 import { buildHostConnectorManifests } from "./hostManifests.ts";
 import {
   MCP_APP_EXTENSION_ID,
@@ -190,6 +190,7 @@ describe("Experimental unified host MCP Apps connector", () => {
       expect(openTool?._meta?.["openai/outputTemplate"]).toBe("ui://agent-native/app/blender");
 
       const manifests = buildHostConnectorManifests({
+        nodePath: "/opt/homebrew/bin/node",
         cliScriptPath: "/tmp/cli.ts",
         launcherRoot: dir,
         consentFilePath: NodePath.join(dir, "consent.json"),
@@ -246,4 +247,58 @@ it("keeps local Desktop requests off HTTP, isolated by profile and cancelled on 
   } finally {
     await close();
   }
+});
+
+it("prints a stdio config that GUI hosts can spawn without the login shell PATH", async () => {
+  const bin = await makeTempDir();
+  await NodeFSP.symlink(process.execPath, NodePath.join(bin, NodePath.basename(process.execPath)));
+  const shim = NodePath.join(bin, NodePath.basename(process.execPath));
+  expect(stableNodePath(process.execPath, ["relative", bin].join(NodePath.delimiter))).toBe(shim);
+  expect(stableNodePath(process.execPath, "")).toBe(process.execPath);
+
+  const root = await makeTempDir();
+  const [spec] = buildHostConnectorManifests({
+    nodePath: shim,
+    cliScriptPath: "/checkout/cli.ts",
+    desktop: true,
+    launcherRoot: root,
+    consentFilePath: NodePath.join(root, "host-consent.json"),
+    httpEndpointUrl: "http://127.0.0.1:1/mcp",
+  });
+  const server = JSON.parse(spec!.snippet).mcpServers["agent-native-apps"];
+  expect(server.command).toBe(shim);
+  expect(server.args).toContain("--desktop");
+});
+
+it("grants, lists and revokes exact Desktop app access from the terminal only", async () => {
+  const root = await makeTempDir();
+  const grants = (...argv: string[]) => manageDesktopGrants(argv, root);
+  await expect(grants("--list-grants")).resolves.toEqual([]);
+  await expect(grants("--grant", "figcraft", "--scopes", "launch,modify")).resolves.toEqual([
+    { appId: "figcraft", scopes: ["read", "launch", "modify"], expiresAt: null },
+  ]);
+  await grants("--grant", "vectorcraft");
+  await expect(grants("--grant", "*", "--scopes", "read")).rejects.toThrow("Unknown app id");
+  await expect(grants("--grant", "blender")).rejects.toThrow("Unknown app id");
+  await expect(grants("--grant", "figcraft", "--scopes", "admin")).rejects.toThrow("Scopes");
+  await expect(grants("--grant", "figcraft", "--revoke", "figcraft")).rejects.toThrow(
+    "exactly one",
+  );
+  await expect(
+    manageDesktopGrants(["--list-grants"], NodePath.join(root, "missing")),
+  ).rejects.toThrow();
+
+  const core = createHostConnectorCore({
+    desktop: true,
+    hostId: "claude-desktop",
+    launcherRoot: root,
+    consentFilePath: NodePath.join(root, "host-consent.json"),
+  });
+  expect(await core.consent.check("claude-desktop", "figcraft", "modify")).toBe(true);
+  await expect(grants("--revoke", "figcraft")).resolves.toEqual([
+    { appId: "vectorcraft", scopes: ["read"], expiresAt: null },
+  ]);
+  expect(await core.consent.check("claude-desktop", "figcraft", "read")).toBe(false);
+  await expect(grants("--revoke-all")).resolves.toEqual([]);
+  expect((await NodeFSP.stat(NodePath.join(root, "host-consent.json"))).mode & 0o777).toBe(0o600);
 });

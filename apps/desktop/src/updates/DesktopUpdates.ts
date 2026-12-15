@@ -910,13 +910,6 @@ export const make = Effect.gen(function* () {
     { discard: true },
   ).pipe(Effect.timeoutOption("5 seconds"));
 
-  const resetInstallAction = Effect.gen(function* () {
-    yield* Ref.set(desktopState.quitting, false);
-    yield* Ref.set(installRunningBackendsRef, []);
-    yield* clearInstallMarkers;
-    yield* cancelForcedQuit;
-  }).pipe(Effect.ensuring(finishUpdateAction("install")));
-
   const recoverInstall = Effect.fn("desktop.updates.recoverInstall")(function* (message?: string) {
     const ownsRecovery = yield* Ref.modify(activeUpdateActionRef, (activeAction) =>
       Option.isSome(activeAction) && activeAction.value === "install"
@@ -932,6 +925,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* clearInstallMarkers;
           const runningInstances = yield* Ref.getAndSet(installRunningBackendsRef, []);
+          if (runningInstances.length === 0) return;
           const instances = (yield* pool.list).filter((instance) =>
             runningInstances.includes(instance),
           );
@@ -948,6 +942,8 @@ export const make = Effect.gen(function* () {
           Effect.catchCause(() =>
             logUpdaterError("Desktop update install recovery failed unexpectedly."),
           ),
+          // The auto-apply deadline can expire while restoring backends after a late deferral.
+          Effect.uninterruptible,
         ),
       ],
       { concurrency: "unbounded", discard: true },
@@ -1010,7 +1006,7 @@ export const make = Effect.gen(function* () {
           }).pipe(Effect.timeoutOption("5 seconds"));
           if (Option.isNone(marked)) yield* logUpdaterWarning("Update marker writes timed out.");
           if (automatic && localModWorkActive()) {
-            yield* resetInstallAction;
+            yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
           yield* prepareForcedQuit("update").pipe(
@@ -1024,7 +1020,7 @@ export const make = Effect.gen(function* () {
             ),
           );
           if (automatic && localModWorkActive()) {
-            yield* resetInstallAction;
+            yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
           const stopped = yield* Effect.gen(function* () {
@@ -1088,7 +1084,7 @@ export const make = Effect.gen(function* () {
               },
             ),
           }),
-          Effect.onInterrupt(() => resetInstallAction),
+          Effect.onInterrupt(() => recoverInstall()),
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
               if (Cause.hasInterruptsOnly(cause)) {
