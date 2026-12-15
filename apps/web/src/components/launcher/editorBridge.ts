@@ -13,7 +13,6 @@ import {
   type SelectedItem,
   publishAppSelection,
   reportWorkspaceAppError,
-  clearWorkspaceAppError,
   currentAppSelection,
   currentAppCaptureTarget,
   subscribeWorkspaceAppAssistantMentions,
@@ -220,7 +219,6 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const key = "editor:" + id;
   const lifetime = new AbortController();
   const linkAttempts = new Map<string, Promise<boolean>>();
-  let failedLink: string | undefined;
   const channel = new MessageChannel();
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
@@ -370,14 +368,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           if (linkAttempts.get(link) !== attempt) return;
           linkAttempts.delete(link);
           if (editors.get(id) !== bridge || activeEditor() !== id) return;
-          const message = m(msg("Unable to open link."));
-          if (!opened) {
-            failedLink = link;
-            reportWorkspaceAppError(message);
-          } else if (failedLink === link) {
-            failedLink = undefined;
-            clearWorkspaceAppError(message);
-          }
+          reportWorkspaceAppError(opened ? null : m(msg("Unable to open link.")), link);
         });
       }
       return;

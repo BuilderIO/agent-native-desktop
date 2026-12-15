@@ -539,7 +539,10 @@ export function startWorkspaceAppPreload(): () => void {
   return stop;
 }
 let cacheError: string | null = null;
-function setCacheError(message: string | null) {
+let cacheErrorSource: string | undefined;
+function setCacheError(message: string | null, source?: string) {
+  // A different request can report the same text, including after a guest reload.
+  cacheErrorSource = message === null ? undefined : source;
   if (cacheError === message) return;
   cacheError = message;
   notify();
@@ -554,7 +557,7 @@ function reportPaneReadError(message: string) {
 export function clearWorkspaceAppPaneError(): void {
   const message = paneReadError;
   paneReadError = null;
-  if (message !== null) clearWorkspaceAppError(message);
+  if (message !== null && cacheError === message) setCacheError(null);
 }
 type PaneErrorGuest = {
   executeJavaScript?: (code: string) => Promise<unknown>;
@@ -2583,20 +2586,16 @@ export async function openWorkspaceAppSettings(
   }
 }
 
+/** A scoped retry may clear only the error reported by that source. */
+export function reportWorkspaceAppError(message: string | null, source?: string): void {
+  if (message === null && source !== undefined && source !== cacheErrorSource) return;
+  setCacheError(message, source);
+}
+
 /**
  * Consumes the armed request exactly once. Called by the pane it targets (and by the pane's
  * expiry path), so no other mount can pick the same request up later.
  */
-/** Reports a reason to the host error line, for a caller whose request cannot be honoured here. */
-export function reportWorkspaceAppError(message: string | null): void {
-  setCacheError(message);
-}
-
-/** A successful retry must not dismiss a different error shown in the meantime. */
-export function clearWorkspaceAppError(message: string): void {
-  if (cacheError === message) setCacheError(null);
-}
-
 export function consumeWorkspaceAppSettingsRequest(token: number): void {
   if (settingsRequest?.token !== token) return;
   settingsRequest = null;

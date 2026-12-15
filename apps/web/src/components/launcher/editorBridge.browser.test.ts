@@ -524,12 +524,11 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
     document.body.append(frame);
     const guest = frame.contentWindow!;
     let port!: MessagePort;
-    guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
-      if (ports?.[0] instanceof MessagePort) port = ports[0];
-    };
-    const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
-    try {
-      setEditor("excalidraw");
+    const attach = () => {
+      guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+        if (ports?.[0] instanceof MessagePort) port = ports[0];
+      };
+      const disconnect = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
       window.dispatchEvent(
         new MessageEvent("message", {
           origin,
@@ -537,6 +536,22 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
           data: { channel: "excalidraw:ready" },
         }),
       );
+      return disconnect;
+    };
+    let detach = attach();
+    const reload = async () => {
+      const loaded = new Promise<void>((resolve) => {
+        frame.addEventListener("load", () => resolve(), { once: true });
+      });
+      frame.srcdoc = "<!doctype html><title>Drawing</title>";
+      await loaded;
+      detach();
+      port.close();
+      expect(frame.contentWindow).toBe(guest);
+      detach = attach();
+    };
+    try {
+      setEditor("excalidraw");
       const send = (url: string) => port.postMessage({ type: "openLink", url });
       const plus = "https://plus.excalidraw.com/plus";
       const library = "https://libraries.excalidraw.com/";
@@ -607,7 +622,23 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
         });
         expect(screen.container.textContent).toBe("");
       }
+      for (const link of destinations) {
+        await result(link, false);
+        expect(screen.container.textContent).toBe("Unable to open link.");
+        await reload();
+        await result(link, true);
+        expect.soft(screen.container.textContent, link).toBe("");
+      }
+      const oldSuccess = Promise.withResolvers<boolean>();
+      openExternal.mockClear().mockReturnValueOnce(oldSuccess.promise);
+      send(library);
+      await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+      await reload();
       await result(library, false);
+      await act(async () => {
+        oldSuccess.resolve(true);
+        await oldSuccess.promise;
+      });
       expect(screen.container.textContent).toBe("Unable to open link.");
       await result(plus, true);
       expect(screen.container.textContent).toBe("Unable to open link.");
@@ -615,8 +646,13 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       expect(screen.container.textContent).toBe("");
       await result(library, false);
       await act(() => reportWorkspaceAppError("Another error"));
+      await reload();
       await result(library, true);
       expect(screen.container.textContent).toBe("Another error");
+      await result(library, false);
+      await act(() => reportWorkspaceAppError("Unable to open link."));
+      await result(library, true);
+      expect(screen.container.textContent).toBe("Unable to open link.");
     } finally {
       reportWorkspaceAppError(null);
       approve.mockRestore();
