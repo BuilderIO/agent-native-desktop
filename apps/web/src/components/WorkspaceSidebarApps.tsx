@@ -20,7 +20,7 @@ import { IconDeviceLaptop, IconPlus, IconSettings, IconWorld } from "@tabler/ico
 import { useGT } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 
-import { hasDesktopStore, setLauncherPreview } from "../lib/appLauncher";
+import { hasDesktopStore } from "../lib/appLauncher";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useClientSettings } from "../hooks/useSettings";
 import { ConnectWorkspaceDialog } from "./ConnectWorkspaceDialog";
@@ -54,7 +54,6 @@ function OpenStoreItem() {
     <Menu.Item
       className="menu-item"
       onClick={() => {
-        setLauncherPreview(true);
         void home("store");
       }}
     >

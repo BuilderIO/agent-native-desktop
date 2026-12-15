@@ -1,7 +1,7 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { setLauncherPreview, readLauncherPreview } from "../lib/appLauncher";
+import { enableLauncherPreview } from "../lib/appLauncher";
 import { selectLauncherPage } from "./launcher/library";
 import { render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -130,12 +130,14 @@ describe("sidebar apps section", () => {
   });
 
   it("keeps pinned and recent conversations accessible while switching store pages", async () => {
-    const wasEnabled = readLauncherPreview();
-    setLauncherPreview(true);
+    const key = "agent-native:launcher-preview";
+    const previous = localStorage.getItem(key);
+    enableLauncherPreview();
     using stack = new DisposableStack();
     stack.defer(() => {
       selectLauncherPage("home");
-      setLauncherPreview(wasEnabled);
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
     });
     await using screen = await renderSidebar(stack, 2, true);
     await expect

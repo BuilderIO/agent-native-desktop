@@ -1,6 +1,6 @@
 # Review and install launcher mods
 
-Enable **Settings → Labs → App launcher** on an Apple silicon Mac. Open the App Store, get T3, FigCraft, or PhotoCraft, then choose **Mods → Make your own mod**. The first edit prepares a private source checkout. Have the agent make a real code change, review the diff, then choose **Build preview**. Check the exact screen or behavior you changed. **Keep** promotes the running build across relaunches. **Roll back** restores the previous edition (or returns to stock).
+On an Apple silicon Mac, open the App Store, get T3, FigCraft, or PhotoCraft, then choose **Mods → Make your own mod**. The first edit prepares a private source checkout. Have the agent make a real code change, review the diff, then choose **Build preview**. Check the exact screen or behavior you changed. **Keep** promotes the running build across relaunches. **Roll back** restores the previous edition (or returns to stock).
 
 For T3, **Share mod** offers the latest independently applicable change. A second change that depends on an earlier mod may be unavailable to share.
 

@@ -3,7 +3,7 @@ import { use } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
-import { LauncherSideChatContext, setLauncherPreview } from "~/lib/appLauncher";
+import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
@@ -38,7 +38,7 @@ function setup() {
   vi.clearAllMocks();
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
-  setLauncherPreview(true);
+  enableLauncherPreview();
   const state = { ready: false, saved: 0, changed: false, broken: false };
   mocks.source.mockImplementation(async ({ action, id }) => {
     if (action === "create") return { workspace: "/projects/reading", id: "reading" };

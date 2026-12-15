@@ -35,50 +35,25 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
 exposeClerkBridge({ passkeys: true });
 
 if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.origin}/`)) {
-  // Check on each call so a Labs change takes effect without restarting.
-  // Closing and detaching must still work after the user switches it off.
   const enabledByDefault =
     process.argv.includes("--launcher-mode=default") ||
     process.argv.includes("--launcher-mode=preview");
   const t3ShortcutSupported = process.argv.includes("--launcher-t3-shortcut");
-  function launcherEnabled() {
-    try {
-      const value = window.localStorage.getItem("agent-native:launcher-preview");
-      return value === "1" || (value === null && enabledByDefault);
-    } catch {
-      return false;
-    }
-  }
   if (t3ShortcutSupported) {
-    let last: boolean | undefined;
-    function report(force: boolean) {
-      const enabled = launcherEnabled();
-      if (!force && enabled === last) return;
-      last = enabled;
-      void ipcRenderer
-        .invoke(IpcChannels.LAUNCHER_SOURCE_CHANNEL, {
-          action: "shortcutPreference",
-          enabled,
-        })
-        .catch(() => {
-          last = undefined;
-        });
-    }
-    // Read after legacy local storage has migrated. Never trust preference values from DOM events.
-    window.addEventListener("DOMContentLoaded", () => report(true), { once: true });
-    window.addEventListener("storage", () => report(false));
-    window.addEventListener("t3code:local_storage_change", () => report(false));
-    ipcRenderer.on(IpcChannels.LAUNCHER_SOURCE_CHANNEL, () => report(true));
+    // The launcher is always on in this window. A saved "0" from the removed Labs switch is ignored.
+    const report = () =>
+      void ipcRenderer.invoke(IpcChannels.LAUNCHER_SOURCE_CHANNEL, {
+        action: "shortcutPreference",
+        enabled: true,
+      });
+    window.addEventListener("DOMContentLoaded", report, { once: true });
+    ipcRenderer.on(IpcChannels.LAUNCHER_SOURCE_CHANNEL, report);
   }
   function invokeLauncher(channel: string, payload: unknown) {
     const operation =
       channel === IpcChannels.LAUNCHER_SOURCE_CHANNEL
         ? (payload as { action?: string; rect?: unknown })
         : undefined;
-    const allowedWithoutLauncher =
-      operation?.action === "close" ||
-      operation?.action === "captureView" ||
-      (operation?.action === "bounds" && operation.rect === null);
     if (
       operation?.action === "shortcutPreference" ||
       ((operation?.action === "shortcut" ||
@@ -86,10 +61,9 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         operation?.action === "standaloneStatus" ||
         operation?.action === "standaloneInstall" ||
         operation?.action === "standaloneOpen") &&
-        !t3ShortcutSupported) ||
-      (!allowedWithoutLauncher && !launcherEnabled())
+        !t3ShortcutSupported)
     )
-      return Promise.reject(new Error("Enable the app launcher in Settings."));
+      return Promise.reject(new Error("The T3 shortcut is not available here."));
     return ipcRenderer.invoke(channel, payload);
   }
   contextBridge.exposeInMainWorld("launcherPackages", {
@@ -103,7 +77,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         const port = event.ports[0];
         if (!port) return;
         try {
-          port.postMessage(launcherEnabled() ? listener(request) : null);
+          port.postMessage(listener(request));
         } finally {
           port.close();
         }
@@ -113,7 +87,6 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     onAppTabStopped: (listener: (id: string, feedback?: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, id: unknown, feedback?: unknown) => {
-        if (!launcherEnabled()) return;
         if (id === "plannotator") listener(id, typeof feedback === "string" ? feedback : undefined);
         else if (id === "hyperframes" || id === "worldmonitor" || id === "drawdb") listener(id);
       };
@@ -122,18 +95,14 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     onT3Update: (listener: (phase: "running" | "succeeded" | "failed") => void) => {
       const handler = (_event: Electron.IpcRendererEvent, phase: unknown) => {
-        if (
-          launcherEnabled() &&
-          (phase === "running" || phase === "succeeded" || phase === "failed")
-        )
-          listener(phase);
+        if (phase === "running" || phase === "succeeded" || phase === "failed") listener(phase);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
     },
     onT3WindowChange: (listener: (separate: boolean) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, separate: unknown) => {
-        if (launcherEnabled() && typeof separate === "boolean") listener(separate);
+        if (typeof separate === "boolean") listener(separate);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
