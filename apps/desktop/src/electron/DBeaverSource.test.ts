@@ -74,6 +74,11 @@ async function fixture(options: { withCheckout?: boolean } = {}) {
         );
         return { stdout: "", stderr: "" };
       }
+      if (file === "/usr/bin/ditto") {
+        const [from, to] = args;
+        await NodeFSP.cp(from!, to!, { recursive: true, verbatimSymlinks: true });
+        return { stdout: "", stderr: "" };
+      }
       return execFile(file, [...args], {
         cwd: options.cwd,
         env: { ...process.env, ...options.env },
