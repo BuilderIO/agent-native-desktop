@@ -69,6 +69,18 @@ const studioApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
 };
+export const posthogApp: ArtcraftApp = {
+  id: "posthog",
+  name: "PostHog",
+  get summary() {
+    return m(msg("Explore product analytics and dashboards from your PostHog Cloud project."));
+  },
+  get category() {
+    return m(msg("Analytics", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/PostHog/posthog",
+};
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
@@ -108,6 +120,7 @@ export const editors = [
   blenderApp,
   studioApp,
   plannotator,
+  posthogApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -142,6 +155,8 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
+  // PostHog has no packaged build. It is built from its pinned source on this device.
+  if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -674,7 +689,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && sourceEditable) {
+    if (action === "get" && app.id === posthogApp.id) {
+      const installed = await source({ action: "editorInstall", id: app.id });
+      if (installed.setupIssue === "cancelled") {
+        patch({ busy: null });
+        return;
+      }
+      if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
+    } else if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {

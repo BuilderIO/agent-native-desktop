@@ -245,6 +245,7 @@ export const sourceRequest = Schema.Struct({
     "styleEnable",
     "editorStatus",
     "editorPrepare",
+    "editorInstall",
     "editorReview",
     "sourceDraft",
     "editorStageReviewed",
@@ -1265,6 +1266,11 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
+        case "editorInstall": {
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          return withEditionUrl(await editorEditions.installBase(id!));
+        }
         case "editorStageReviewed": {
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;

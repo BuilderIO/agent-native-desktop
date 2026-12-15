@@ -21,7 +21,8 @@ import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./Worksp
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
-import { StoreCapability } from "./StoreCapability";
+import { AppDetailAgents } from "./AppDetailAgents";
+import { RequiresAccount, StoreCapability } from "./StoreCapability";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -58,6 +59,7 @@ import {
   preferences,
   recordLaunch,
   removeEditor,
+  posthogApp,
   t3App,
   togglePin,
   useLibrary,
@@ -487,6 +489,7 @@ function Detail({
           </Button>
         ) : null}
       </div>
+      <RequiresAccount app={app} />
       <StoreCapability
         app={app}
         placement="detail"
@@ -495,6 +498,7 @@ function Detail({
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
+        agents={app.id === posthogApp.id ? <AppDetailAgents name={app.name} /> : undefined}
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -522,11 +526,13 @@ function Detail({
                       ? gt("Desktop download · {version}", {
                           version: installed?.version ?? app.web!.version,
                         })
-                      : app.url
-                        ? editionLabel
-                        : app.web
-                          ? gt("Requires Agent Native desktop")
-                          : gt("Source only")}
+                      : app.id === posthogApp.id
+                        ? gt("Built on this device")
+                        : app.url
+                          ? editionLabel
+                          : app.web
+                            ? gt("Requires Agent Native desktop")
+                            : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (
@@ -761,6 +767,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
               </span>
               {showScope && <StoreCapability id={description} app={app} placement="row" />}
+              <RequiresAccount app={app} />
             </span>
           </span>
         </button>

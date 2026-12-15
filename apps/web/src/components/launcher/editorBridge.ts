@@ -15,6 +15,7 @@ import {
   reportWorkspaceAppError,
   currentAppSelection,
   currentAppCaptureTarget,
+  scopedPrompt,
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
@@ -212,7 +213,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    ((app !== "figcraft" && app !== "photocraft") ||
+    ((app !== "figcraft" && app !== "photocraft" && app !== "posthog") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
@@ -251,12 +252,20 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       prompt.length > 8000
     )
       return false;
-    const layer = app === "photocraft" ? currentAppSelection(key) : null;
+    const layer = app === "photocraft" || app === "posthog" ? currentAppSelection(key) : null;
     if (
       app === "photocraft" &&
       (!layer ||
         layer.kind !== "layer" ||
         !source.endsWith(":" + layer.documentId + ":layer-" + layer.id))
+    )
+      return false;
+    if (
+      app === "posthog" &&
+      (!layer ||
+        prompt.length > 4000 ||
+        layer.kind !== "insight" ||
+        !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
     )
       return false;
     const label = layer ? name + " · " + layer.title : name;
@@ -271,7 +280,16 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     return target.deliver(app, key, {
       ...message,
       ...(provider ? { editorProvider: provider.editorProvider } : {}),
-      prompt: prompt.trim(),
+      prompt:
+        app === "posthog" && layer
+          ? scopedPrompt(
+              prompt.trim(),
+              label,
+              Object.entries(layer.metadata)
+                .map(([key, value]) => `${key}: ${value}`)
+                .join("\n"),
+            )
+          : prompt.trim(),
       response: {
         signal: lifetime.signal,
         send(text) {

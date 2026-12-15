@@ -54,11 +54,35 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
+// A pnpm monorepo that is checked out without its non-MIT directories, built with Node and
+// esbuild, and served from the local app shell.
+export interface PnpmEsbuildEditorSourceSpec {
+  readonly kind: "pnpm-esbuild";
+  readonly id: "posthog";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 26;
+  readonly pnpmVersion: string;
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+  /** Sparse-checkout rules. Directories under another license are never written to disk. */
+  readonly sparseRules: readonly string[];
+  /** Workspace packages that must be built before the web bundle, in order. */
+  readonly workspacePrereqs: readonly {
+    readonly dir: string;
+    readonly filters?: readonly string[];
+  }[];
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | BunViteEditorSourceSpec
+  | PnpmEsbuildEditorSourceSpec
 ) & {
   readonly reviewedPatchSha256?: string;
   readonly additionalReviewedPatches?: readonly {
@@ -170,6 +194,42 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       "@hyperframes/{player,shader-transitions,sdk}",
     ],
   },
+  {
+    kind: "pnpm-esbuild",
+    id: "posthog",
+    name: "PostHog",
+    source: "https://github.com/PostHog/posthog",
+    version: "2026-12-15",
+    revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
+    reviewedPatchSha256: "46c1372b91e722e22ae091ee85e9fcb417f8a1783fa5784082f4e2b80ffe7f44",
+    webDir: "frontend",
+    nodeMajor: 26,
+    pnpmVersion: "11.28.5",
+    entryMarker: "root",
+    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    sparseRules: [
+      "/*",
+      "!/ee/",
+      "!/rust/",
+      "!/services/",
+      "!/nodejs/",
+      "!/terraform/",
+      "!/cli/",
+      "!/livestream/",
+      "!/clickhouse-udfs/",
+      "!/funnel-udf/",
+      "!/posthog/",
+      "!/hog/",
+      "!/tools/",
+      "!/playwright/",
+      "!/docs/*",
+      "/docs/onboarding/",
+    ],
+    workspacePrereqs: [
+      { dir: "", filters: ["@posthog/quill...", "@posthog/quill-charts..."] },
+      { dir: "common/hogvm/typescript" },
+    ],
+  },
 ];
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
@@ -194,4 +254,6 @@ export const editorPatchIntents = {
     "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
   excalidraw:
     "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
+  posthog:
+    "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
 } as const;

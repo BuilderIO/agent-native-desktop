@@ -153,6 +153,7 @@ type Request = {
     | "styleEnable"
     | "editorStatus"
     | "editorPrepare"
+    | "editorInstall"
     | "editorReview"
     | "sourceDraft"
     | "editorStageReviewed"

@@ -1142,3 +1142,6 @@ Classic tools, History wipe, Compare OCR, Code window, Linked narration and
 Batch compression are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
+
+PostHog icon
+Original artwork drawn for this listing. It does not use the PostHog logo or mascot.

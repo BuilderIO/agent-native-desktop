@@ -1,0 +1,26 @@
+diff --git a/products/dashboards/frontend/DashboardItems.tsx b/products/dashboards/frontend/DashboardItems.tsx
+index a84d5ab93..f3e87ccba 100644
+--- a/products/dashboards/frontend/DashboardItems.tsx
++++ b/products/dashboards/frontend/DashboardItems.tsx
+@@ -57,7 +57,7 @@ import { DashboardErrorTileItem } from './items/DashboardErrorTileItem'
+ import { QuillDashboardEmptyGroupAddButton } from './QuillDashboardEmptyGroupAddButton'
+ import { getDashboardWidgetFetchDisplayError } from './widgets/constants'
+ 
+-const ROW_HEIGHT = 80
++const ROW_HEIGHT = 60
+ const CONTAINER_PADDING: [number, number] = [0, 0]
+ 
+ interface DashboardItemsProps {
+diff --git a/products/dashboards/frontend/dashboardCustomization.ts b/products/dashboards/frontend/dashboardCustomization.ts
+index ec90bdf8d..35a2b72cd 100644
+--- a/products/dashboards/frontend/dashboardCustomization.ts
++++ b/products/dashboards/frontend/dashboardCustomization.ts
+@@ -15,7 +15,7 @@ export type DashboardGridCompaction = (typeof DashboardGridCompaction)[keyof typ
+ export const DASHBOARD_TILE_SPACING_GAPS: Record<DashboardTileSpacing, number> = {
+     tight: 8,
+     condensed: 12,
+-    standard: 16,
++    standard: 10,
+     relaxed: 32,
+     wide: 48,
+ }

@@ -1,3 +1,4 @@
+import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
 import type { CommunityTransport } from "../../electron/CommunityApps.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
@@ -115,6 +116,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       >)
     | undefined;
   const packages = createLauncherPackages(directory, origin, artcraftCatalog, Date.now, {
+    posthogClientIds: () => readPosthogClientIds(process.env),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),

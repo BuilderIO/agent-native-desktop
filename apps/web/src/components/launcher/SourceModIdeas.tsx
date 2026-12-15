@@ -92,6 +92,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.hyperframes,
       },
     ],
+    posthog: [
+      {
+        name: msg("Dense dashboards"),
+        patchSummary: msg(
+          "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
+        ),
+        icon: LayersIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+    ],
     squoosh: [
       {
         name: msg("Batch compression"),
