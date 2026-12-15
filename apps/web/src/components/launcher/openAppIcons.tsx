@@ -16,6 +16,7 @@ import notecraft from "./icons/hosted/notecraft.svg";
 import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
 import pixelorama from "./icons/hosted/pixelorama.png";
+import posthog from "./icons/hosted/posthog.svg";
 import plannotator from "./icons/hosted/plannotator.png";
 import readest from "./icons/hosted/readest.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
@@ -50,6 +51,7 @@ const artwork = new Map([
   ["opencode", opencode],
   ["opencut", opencut],
   ["plannotator", plannotator],
+  ["posthog", posthog],
   ["solidcraft", solidcraft],
   ["skyline", skyline],
   ["squoosh", squoosh],

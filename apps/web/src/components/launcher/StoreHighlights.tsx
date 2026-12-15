@@ -876,6 +876,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  posthog: [
+    [
+      msg("Product analytics"),
+      msg("Open dashboards and insights from your own PostHog Cloud project."),
+      msg("Filter a chart by date range or breakdown the way you do on the PostHog website."),
+    ],
+    [
+      msg("Local customization"),
+      msg(
+        "Change how this window looks, such as a denser dashboard layout, with mods you can turn off.",
+      ),
+      msg("Mods change only this window on this device. They never edit your PostHog project."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Mention @Claude on a selected chart to ask about the numbers it shows."),
+      msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
+    ],
+  ],
   opencode: [
     [
       msg("Coding agent"),

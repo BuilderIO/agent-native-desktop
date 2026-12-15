@@ -254,6 +254,77 @@ it.each(["figcraft", "photocraft"])(
   },
 );
 
+it("scopes a PostHog mention to the selected insight and rejects mismatches", async () => {
+  const deliver = vi.fn(async () => true);
+  const stop = registerWorkspaceAppAssistantMentions({
+    environmentId: EnvironmentId.make("local"),
+    editorsOnly: true,
+    assistants: [],
+    editorRecipients: [
+      { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+    ],
+    deliver,
+  });
+  let port!: MessagePort;
+  const received: unknown[] = [];
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => received.push(data);
+    },
+  } as unknown as Window;
+  const detach = attachEditorBridge(
+    guest,
+    "posthog",
+    "PostHog",
+    location.protocol + "//posthog.artcraft.invalid/",
+  )!;
+  const mention = (source: string, deliveryId: string) => ({
+    handle: "editor-pi",
+    prompt: "Why did signups drop?",
+    source,
+    deliveryId,
+  });
+  try {
+    setEditor("posthog");
+    await vi.waitFor(() =>
+      expect(received).toContainEqual(expect.objectContaining({ type: "assistants" })),
+    );
+    port.postMessage({ type: "mention", mention: mention("session:7:insight-2", "a"), id: 1 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: false }));
+    port.postMessage({
+      type: "selection",
+      documentId: "7",
+      item: {
+        id: "2",
+        documentId: "7",
+        title: "Weekly signups",
+        kind: "insight",
+        metadata: { interval: "week", dateFrom: "-30d" },
+      },
+    });
+    port.postMessage({ type: "mention", mention: mention("session:7:layer-2", "b"), id: 2 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+    port.postMessage({ type: "mention", mention: mention("session:7:insight-2", "c"), id: 3 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 3, ok: true }));
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      "posthog",
+      "editor:posthog",
+      expect.objectContaining({
+        editorProvider: "pi",
+        prompt: expect.stringMatching(
+          /^Why did signups drop\?[\s\S]*PostHog · Weekly signups\ninterval: week/,
+        ),
+      }),
+    );
+  } finally {
+    detach();
+    stop();
+    port.close();
+    setEditor(null);
+  }
+});
+
 it.each([
   ["figcraft", "figcraft", true, true, 1],
   ["a click that is no longer fresh", "figcraft", false, true, 0],
