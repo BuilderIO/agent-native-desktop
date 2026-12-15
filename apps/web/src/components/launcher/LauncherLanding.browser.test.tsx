@@ -1,5 +1,8 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { layoutStorage } from "@agent-native/shell/layoutPreferences";
+import { appThread, launchTab } from "./appThread";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -30,6 +33,8 @@ import {
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
+  dispatchedCommands,
+  setFakeProviders,
   answerRpc,
   installFakeEnvironment,
   type FakeDriver,
@@ -65,7 +70,7 @@ vi.mock("~/hooks/useScratchProject", () => ({
 }));
 
 it("lets me type in a new Docs chat before its guest loads and keeps the draft when hidden", async () => {
-  using _environment = installFakeEnvironment([], { providers: [CODEX_PROVIDER] });
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -80,28 +85,30 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
       exists: false,
     }),
   );
-  const sent: string[] = [];
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  const launches: string[] = [];
   using _send = answerRpc(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     (input: { initialMessage?: { text: string } }) => {
-      sent.push(input.initialMessage?.text ?? "");
+      launches.push(input.initialMessage?.text ?? "");
       return Effect.never;
     },
   );
   enableLauncherPreview();
   try {
-    applyDispatchCatalog({
+    const catalog = {
       builder: true,
       apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
         path: app.startPath,
         name: app.displayName,
       })),
-    });
+    };
+    applyDispatchCatalog(catalog);
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
     await router.load();
     await page.viewport(1240, 800);
     await using app = await render(<AppRoot router={router} />, { router: false });
-    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     const docs = workspaceAppEntries().find((app) => app.displayName === "Docs")!;
     expect(docs).toBeDefined();
     const pending = Promise.withResolvers<typeof project | null>();
@@ -116,11 +123,20 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     expect(app.container.textContent).not.toContain("Start a chat");
     await act(() => pending.resolve(null));
     await expect.element(page.getByText("Couldn’t start a new thread")).toBeVisible();
+    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
+      0,
+    );
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     const editor = page.getByTestId("composer-editor");
     await expect.element(editor).toBeVisible();
     const path = router.state.location.pathname;
-    expect(path).toMatch(/^\/draft\//);
+    const created = dispatchedCommands().filter((command) => command.type === "thread.create");
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ originApp: shellAppKey(docs), title: "Docs" });
+    expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
+    expect(sent()).toEqual([]);
+    expect(launches).toEqual([]);
+    await act(() => setFakeProviders([CODEX_PROVIDER]));
     expect([...useLauncherThreads.getState().values()]).toMatchObject([
       { active: "workspace:" + shellAppKey(docs), chat: true },
     ]);
@@ -137,10 +153,81 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     await expect.element(editor).toHaveTextContent("Summarize this document");
     expect(router.state.location.pathname).toBe(path);
     expect(openScratchProject).toHaveBeenCalledTimes(2);
-    expect(sent).toEqual([]);
+    expect(sent()).toEqual([]);
+    expect(launches).toEqual([]);
+    const docsRef = { environmentId: ENVIRONMENT_ID, threadId: created[0]!.threadId };
+    const key = scopedThreadKey(docsRef);
+    // Drop the whole window-local tab strip, then revisit the original route.
+    await act(async () => {
+      hideWorkspaceApp();
+      await router.navigate({ to: "/", search: {} });
+      useLauncherThreads.setState(new Map(), true);
+      applyDispatchCatalog({ ...catalog, apps: catalog.apps.filter((app) => app.name !== "Docs") });
+      await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
+    });
+    expect(workspaceAppEntries().some((app) => app.displayName === "Docs")).toBe(false);
+    expect(useLauncherThreads.getState().has(key)).toBe(false);
+    expect(
+      app.container.querySelectorAll('[data-thread-item="' + key + '"] [data-app-icon]'),
+    ).toHaveLength(1);
+    await act(() => {
+      applyDispatchCatalog(catalog);
+    });
+    await vi.waitFor(() =>
+      expect(useLauncherThreads.getState().get(key)?.active).toBe("workspace:" + shellAppKey(docs)),
+    );
+    await expect.element(editor).toHaveTextContent("Summarize this document");
+    expect(
+      await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
+    ).toEqual(docsRef);
     await userEvent.click(editor);
     await userEvent.keyboard("{End}{Enter}");
-    await vi.waitFor(() => expect(sent).toEqual(["Summarize this document"]), { timeout: 4000 });
+    await vi.waitFor(
+      () =>
+        expect(sent()).toMatchObject([
+          { text: "Summarize this document", threadId: created[0]!.threadId },
+        ]),
+      { timeout: 4000 },
+    );
+    expect(launches).toEqual([]);
+    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
+      1,
+    );
+    const [first, second] = await Promise.all([
+      appThread(scratch, "editor:figcraft", "FigCraft", null),
+      appThread(scratch, "editor:figcraft", "FigCraft", null),
+    ]);
+    expect(first).toEqual(second);
+    expect(launchTab(scopedThreadKey(first))).toBe("editor:figcraft");
+    const persisted = JSON.parse(layoutStorage.getItem("agent-native:app-chats:v1")!);
+    expect(persisted.state.launchByThread[scopedThreadKey(first)]).toEqual({ editor: "figcraft" });
+    expect(persisted.state.launchByThread[key].workspace).not.toHaveProperty("url");
+    expect(await appThread(scratch, "editor:figcraft", "FigCraft", null)).toEqual(first);
+    const clips = workspaceAppEntries().find((app) => app.displayName === "Clips")!;
+    const draftId = DraftId.make("older-clips");
+    const store = useComposerDraftStore.getState();
+    store.setLogicalProjectDraftThreadId(
+      "old-clips",
+      scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+      draftId,
+      { originApp: shellAppKey(clips) },
+    );
+    store.setPrompt(draftId, "Keep this older note");
+    const oldId = store.getDraftSession(draftId)!.threadId;
+    const restored = await appThread(
+      scratch,
+      `workspace:${shellAppKey(clips)}`,
+      clips.displayName,
+      clips,
+    );
+    expect(restored.threadId).toBe(oldId);
+    expect(store.getComposerDraft(restored)?.prompt).toBe("Keep this older note");
+    expect(store.getDraftSession(draftId)).toBeNull();
+    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
+      3,
+    );
+    expect(sent()).toHaveLength(1);
+    store.clearDraftThread(restored);
   } finally {
     hideWorkspaceApp();
     applyDispatchCatalog(null);

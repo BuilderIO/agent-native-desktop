@@ -233,6 +233,7 @@ function run(
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
+  readonly originApp?: string | null;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
@@ -327,6 +328,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     id: thread.id,
     projectId: PROJECT_ID,
     title: thread.title,
+    originApp: thread.originApp ?? null,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
@@ -381,6 +383,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       id: shell.id,
       projectId: shell.projectId,
       title: shell.title,
+      originApp: shell.originApp ?? null,
       providerInstanceId: shell.providerInstanceId,
       modelSelection: shell.modelSelection,
       runtimeMode: shell.runtimeMode,
@@ -484,22 +487,38 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
+        if (
+          shellSubscriber === null ||
+          !(
+            command.type === "thread.create" ||
+            (command.type === "thread.fork" && command.sideChat)
+          )
+        )
           return Effect.succeed({ sequence: sequence + 1 });
-        const fork: FakeThread = {
-          id: command.targetThreadId,
-          title: command.title ?? "Side chat",
-          sideChatOf: command.sourceThreadId,
-          runs: [],
-          items: [],
-        };
-        threads = [...threads, fork];
+        const created: FakeThread =
+          command.type === "thread.create"
+            ? {
+                id: command.threadId,
+                title: command.title,
+                modelSelection: command.modelSelection,
+                originApp: command.originApp ?? null,
+                runs: [],
+                items: [],
+              }
+            : {
+                id: command.targetThreadId,
+                title: command.title ?? "Side chat",
+                sideChatOf: command.sourceThreadId,
+                runs: [],
+                items: [],
+              };
+        threads = [...threads, created];
         sequence += 1;
         return Queue.offer(shellSubscriber, {
           kind: "thread.updated",
           sequence,
           location: "active",
-          thread: shellOf(fork),
+          thread: shellOf(created),
         }).pipe(Effect.as({ sequence }));
       }
       const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();

@@ -492,6 +492,16 @@ export function setEditor(
   });
 }
 export function restoreEditorTab(id: string, chat: boolean) {
+  if (!session.tabs.some((tab) => tab.app.id === id)) {
+    const app = editors.find((entry) => entry.id === id);
+    if (!app || !session.library.installed[id]) return;
+    void acquire(app, "open").then(() => {
+      if (session.active === id && session.tabs.some((tab) => tab.app.id === id)) {
+        restoreEditorTab(id, chat);
+      }
+    });
+    return;
+  }
   // A Store launch can open its review before the scratch draft finishes routing.
   if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
     patch({ sideChat: true });
