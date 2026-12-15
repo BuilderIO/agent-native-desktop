@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { didReloadT3 } from "./library";
 import { Button } from "../ui/button";
 import { source, type SourceStatus } from "./sourceClient";
 
@@ -45,6 +46,7 @@ export function SourceUpdate() {
         setIssue(next.setupIssue === "failed");
       } else {
         setStatus(next);
+        if (!next.updatePending && !next.updating && !next.updateError) didReloadT3();
         window.dispatchEvent(new Event("launcher-source-updated"));
       }
     } catch {
