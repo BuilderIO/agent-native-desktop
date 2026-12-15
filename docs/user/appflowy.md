@@ -8,7 +8,7 @@ AppFlowy is a free, open-source workspace for notes, documents and databases. In
 
 AppFlowy asks for an account unless its saved settings say local. Open sets that one setting, only when AppFlowy has not yet made a choice on this Mac. If your own AppFlowy already uses an account, Open stops and leaves it alone.
 
-Removing AppFlowy deletes the app and the setting Open created. Your pages stay in the private folder.
+Removing AppFlowy deletes the app and the setting Open created. Your pages stay in the private folder. macOS keeps a few AppFlowy preferences, such as window size, in your normal preferences under AppFlowy's own name. Remove clears them.
 
 ## Notion
 
