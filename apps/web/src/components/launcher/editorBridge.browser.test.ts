@@ -436,3 +436,63 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
     }
   },
 );
+
+it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.invalid"])(
+  "opens only approved Excalidraw links from the active frame after input on %s",
+  async (origin) => {
+    const openExternal = vi.fn(async () => true);
+    vi.stubGlobal("desktopBridge", { openExternal });
+    const isActive = vi.fn(() => false);
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: {
+        get isActive() {
+          return isActive();
+        },
+      },
+    });
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    let port!: MessagePort;
+    guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+      if (ports?.[0] instanceof MessagePort) port = ports[0];
+    };
+    const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+    try {
+      setEditor("excalidraw");
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin,
+          source: guest,
+          data: { channel: "excalidraw:ready" },
+        }),
+      );
+      const send = (url: string) => port.postMessage({ type: "openLink", url });
+      const plus = "https://plus.excalidraw.com/plus";
+      const library = "https://libraries.excalidraw.com/";
+      send(plus);
+      await vi.waitFor(() => expect(isActive).toHaveBeenCalledOnce());
+      isActive.mockReturnValue(true);
+      send("https://libraries.excalidraw.com.example/");
+      send(plus + "?redirect=elsewhere");
+      send("https://app.excalidraw.com/other");
+      send(plus);
+      send("https://app.excalidraw.com/sign-up");
+      send(library);
+      await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(library));
+      expect(openExternal.mock.calls).toEqual([
+        [plus],
+        ["https://app.excalidraw.com/sign-up"],
+        [library],
+      ]);
+    } finally {
+      detach();
+      port?.close();
+      frame.remove();
+      setEditor(null);
+      Reflect.deleteProperty(navigator, "userActivation");
+      vi.unstubAllGlobals();
+    }
+  },
+);
