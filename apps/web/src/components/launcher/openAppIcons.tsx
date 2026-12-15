@@ -7,6 +7,7 @@ import graphviz from "./icons/hosted/graphviz.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
+import mailspring from "./icons/hosted/mailspring.svg";
 import marimo from "./icons/hosted/marimo.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
@@ -41,6 +42,7 @@ const artwork = new Map([
   ["hyperframes", hyperframes],
   ["jsoncrack", jsoncrack],
   ["jspaint", jspaint],
+  ["mailspring", mailspring],
   ["markmap", markmap],
   ["mermaid", mermaid],
   ["notecraft", notecraft],

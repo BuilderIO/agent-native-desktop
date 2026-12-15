@@ -60,7 +60,7 @@ No nonce pairing or real host chat is wired. In particular the placeholder does 
 - `node --test agent-native/chrome/scripts/check-chrome-baseline.test.ts agent-native/chrome/scripts/check-extension-source.test.ts agent-native/chrome/scripts/check-extension-disposition.test.ts` — 3 passed.
 - `node agent-native/chrome/scripts/check-chrome-baseline.ts` — passed.
 - `node agent-native/chrome/scripts/check-extension-source.ts` — passed after build.
-- `node agent-native/chrome/scripts/check-extension-disposition.ts /Users/steve/Projects/re/labs-wt/packaging-integrator` — passed, four manifests listed.
+- `node agent-native/chrome/scripts/check-extension-disposition.ts "$REVIEWED_CHECKOUT"` — passed, four manifests listed.
 - `npm install --ignore-scripts --no-audit --no-fund --cache /private/tmp/t3-chrome-npm-cache --prefix agent-native/chrome/extension` — passed.
 - `npm run build --prefix agent-native/chrome/extension` — passed; output is ignored under `.output/chrome-mv3`.
 - Framework's `vitest run` for reviewed-core test paths, `--maxWorkers=2` — reported 10 files and 300 tests passing; not parity evidence.

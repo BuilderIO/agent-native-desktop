@@ -1,17 +1,19 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePerfHooks from "node:perf_hooks";
-import { chromium } from "/Users/steve/Projects/builder/agent-native/framework/node_modules/.pnpm/playwright-core@1.61.1/node_modules/playwright-core/index.mjs";
+import * as NodeModule from "node:module";
 import { BrowserControlService } from "/private/tmp/t3-c2-fixture/reviewed/browser-control.ts";
 import { BrowserControlLoopbackBridge } from "/private/tmp/t3-c2-fixture/reviewed/bridge.ts";
 import { Controller } from "/private/tmp/t3-c2-fixture/nano/core/controller.ts";
 
-const endpoint = JSON.parse(
-  NodeFS.readFileSync(
-    "/Users/steve/Projects/builder/agent-native/framework/.tmp/replica-home/t3-cli-workers/headless-c2-endpoint.json",
-    "utf8",
-  ),
-).endpoint;
+const endpointFile = process.argv[2];
+if (!endpointFile)
+  throw new Error("Pass the isolated browser endpoint JSON file as the first argument.");
+const requireDesktop = NodeModule.createRequire(
+  new URL("../../../apps/desktop/package.json", import.meta.url),
+);
+const { chromium } = requireDesktop("playwright-core");
+const endpoint = JSON.parse(NodeFS.readFileSync(endpointFile, "utf8")).endpoint;
 const server = NodeHttp.createServer((req, res) => {
   res.setHeader("content-type", "text/html");
   res.end(

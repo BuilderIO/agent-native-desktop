@@ -1,5 +1,6 @@
 import type { ModListing } from "./submitListing";
 import type { BlenderStatus } from "./blenderClient";
+import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
@@ -207,6 +208,14 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "mailspringStatus"
+    | "mailspringInstall"
+    | "mailspringLaunch"
+    | "mailspringSetMod"
+    | "mailspringSetAgents"
+    | "mailspringRevertSource"
+    | "mailspringRevealSource"
+    | "mailspringRemove"
     | "dbeaverStatus"
     | "dbeaverInstall"
     | "dbeaverLaunch"
@@ -336,6 +345,7 @@ type Reply = Partial<SourceStatus> & {
   item?: SourceMod;
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
+  mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;

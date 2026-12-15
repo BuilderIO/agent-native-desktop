@@ -517,7 +517,8 @@ function Detail({
                     : nativeApp
                       ? canLaunch(app)
                         ? gt("Native desktop app · {version}", {
-                            version: installed?.version ?? "5.3.1",
+                            version:
+                              installed?.version ?? (app.id === "mailspring" ? "1.26.2" : "5.3.1"),
                           })
                         : gt("Requires Agent Native on an Apple silicon Mac")
                       : localPackage(app)

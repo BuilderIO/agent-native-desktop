@@ -11,6 +11,7 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
@@ -298,6 +299,14 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
+    "mailspringStatus",
+    "mailspringInstall",
+    "mailspringLaunch",
+    "mailspringSetMod",
+    "mailspringSetAgents",
+    "mailspringRevertSource",
+    "mailspringRevealSource",
+    "mailspringRemove",
     "dbeaverStatus",
     "dbeaverInstall",
     "dbeaverLaunch",
@@ -435,6 +444,11 @@ export function createSourceLauncher(
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
     ),
+  );
+  const mailspring = createMailspringApp(
+    root,
+    t3Supported,
+    defaultMailspringRunner(() => resolveBundledEditorDir("editor-mods", "mailspring")),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
@@ -880,6 +894,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
+      case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
         return dispatch(request, owner);
@@ -1100,6 +1115,25 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "mailspringStatus") return { mailspring: await mailspring.status() };
+    if (action === "mailspringInstall") return { mailspring: await mailspring.install() };
+    if (action === "mailspringLaunch")
+      return {
+        mailspring: await mailspring.launch(enabled === undefined ? {} : { modEnabled: enabled }),
+      };
+    if (action === "mailspringSetMod")
+      return { mailspring: await mailspring.setMod(enabled === true) };
+    if (action === "mailspringSetAgents")
+      return { mailspring: await mailspring.setAgents(enabled === true) };
+    if (action === "mailspringRevertSource") return { mailspring: await mailspring.revertSource() };
+    if (action === "mailspringRevealSource") {
+      const { shell } = await import("electron");
+      if (await shell.openPath(mailspring.sourceDir))
+        throw new Error("Could not open the source folder.");
+      return { mailspring: await mailspring.status() };
+    }
+    if (action === "mailspringRemove")
+      return { mailspring: await mailspring.remove({ deleteData: enabled === true }) };
     if (action === "dbeaverStatus") return { dbeaver: await dbeaver.status() };
     if (action === "dbeaverInstall") return { dbeaver: await dbeaver.install() };
     if (action === "dbeaverLaunch")
