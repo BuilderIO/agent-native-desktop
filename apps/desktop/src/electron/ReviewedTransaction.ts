@@ -57,6 +57,8 @@ export async function commitReviewed<
     verify(edition: E | undefined): Promise<void>;
     publish(old: S, next: S): Promise<void>;
     retire(edition: E): Promise<void>;
+    /** The unmodified source has no packaged stock build, so it needs an edition of its own. */
+    stockless?: boolean;
   },
 ) {
   const { operation, patches, signal } = change;
@@ -119,7 +121,7 @@ export async function commitReviewed<
   try {
     await repo.replace(before, after, pending);
     signal.throwIfAborted();
-    if (!undo && after !== base) {
+    if (!undo && (after !== base || ops.stockless)) {
       candidate = await ops.build(after, delta);
       await ops.verify(candidate);
     }

@@ -192,7 +192,11 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   const workspaceDir = NodePath.join(profileDir, "workspace");
   const pluginDir = NodePath.join(profileDir, "plugins");
   const runtimeDir = NodePath.join(profileDir, "runtime");
+  // DBeaver resolves its global data folder (secure storage, settings, drivers) from DBEAVER_DATA.
+  const dataRootDir = NodePath.join(profileDir, "data");
+  const secureDir = NodePath.join(dataRootDir, "DBeaverData", "secure");
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
+  const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const signatureCache = new Map<
     string,
     { mtimeMs: number; verified: boolean; teamId: string | null }
@@ -300,6 +304,33 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         return null;
       }
       return parsed as BridgeDescriptor;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The DBeaver this app started and that is still running on the private workspace, if any. */
+  async function readRunningLaunch(): Promise<{
+    readonly execPath: string;
+    readonly assistant: boolean;
+  } | null> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(launchedFilePath, "utf8")) as {
+        pid?: unknown;
+        execPath?: unknown;
+        assistant?: unknown;
+      };
+      if (typeof parsed.pid !== "number" || typeof parsed.execPath !== "string") return null;
+      if (!isProcessAlive(parsed.pid)) return null;
+      const { stdout } = await runner.execFile("/bin/ps", [
+        "-p",
+        String(parsed.pid),
+        "-o",
+        "command=",
+      ]);
+      return stdout.includes(workspaceDir)
+        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        : null;
     } catch {
       return null;
     }
@@ -535,6 +566,24 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     await NodeFSP.writeFile(NodePath.join(bundlesDir, "bundles.info"), bundles, { mode: 0o600 });
   }
 
+  /**
+   * Points DBeaver at a data root inside the profile instead of ~/Library/DBeaverData. The launcher
+   * copies the shared Eclipse secure storage into a missing secure_storage, so create it empty
+   * first; appending never truncates passwords this profile already saved.
+   */
+  async function prepareDataRoot() {
+    await NodeFSP.mkdir(secureDir, { recursive: true, mode: 0o700 });
+    const handle = await NodeFSP.open(
+      NodePath.join(secureDir, "secure_storage"),
+      NodeFS.constants.O_WRONLY |
+        NodeFS.constants.O_CREAT |
+        NodeFS.constants.O_APPEND |
+        NodeFS.constants.O_NOFOLLOW,
+      0o600,
+    );
+    await handle.close();
+  }
+
   async function launch(options?: {
     readonly assistantEnabled?: boolean;
     readonly preview?: boolean;
@@ -553,24 +602,34 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         await writeState({ ...state, assistantEnabled });
       }
 
+      // A second process on the same workspace would also wipe the configuration the first one is using.
+      const running = await readRunningLaunch();
+      if (running && running.execPath !== detected.execPath) {
+        throw new Error("Quit DBeaver before launching a different edition.");
+      }
       const live = assistantEnabled ? await queryBridge("GET", "/health", undefined, 800) : null;
-      if (live?.ok) {
+      if (running || live?.ok) {
         await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        if (running && assistantEnabled && !running.assistant) {
+          throw new Error("Quit DBeaver, then launch again to add the assistant.");
+        }
         return statusImpl();
       }
 
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
       await prepareProfile(detected.appPath, assistantEnabled);
+      await prepareDataRoot();
 
-      const env: NodeJS.ProcessEnv = { ...process.env };
+      const env: NodeJS.ProcessEnv = { ...process.env, DBEAVER_DATA: dataRootDir };
+      delete env.DBEAVER_WORKSPACE;
       delete env.AGENT_NATIVE_DBEAVER_TOKEN;
       delete env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE;
       if (assistantEnabled) {
         env.AGENT_NATIVE_DBEAVER_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
         env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE = bridgeFilePath;
       }
-      runner.spawn(
+      const child = runner.spawn(
         detected.execPath,
         [
           ...(detected.vm ? ["-vm", detected.vm] : []),
@@ -582,6 +641,17 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         ],
         env,
       );
+      if (child.pid) {
+        await NodeFSP.writeFile(
+          launchedFilePath,
+          JSON.stringify({
+            pid: child.pid,
+            execPath: detected.execPath,
+            assistant: assistantEnabled,
+          }),
+          { mode: 0o600 },
+        );
+      }
 
       if (assistantEnabled) {
         // DBeaver's own first-run wizard can keep the bridge down for a while; status polling picks it up.
@@ -613,7 +683,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
   async function remove(): Promise<DBeaverStatus> {
     return serialize(async () => {
-      // The workspace holds the user's own connections and scripts; only the app and its wiring go.
+      // The workspace and data root hold the user's connections, scripts and saved passwords; only the app and its wiring go.
       await setBridgeEnabled(false);
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});

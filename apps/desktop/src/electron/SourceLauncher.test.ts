@@ -295,6 +295,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "excalidraw",
       "squoosh",
       "hyperframes",
+      "posthog",
       "opencode",
     ],
     installedPatches: [],

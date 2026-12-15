@@ -7,6 +7,13 @@ import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as Mime from "effect/http/Mime";
+import {
+  posthogConfigScript,
+  posthogContentSecurityPolicy,
+  posthogPreflight,
+  posthogTarget,
+  type PosthogClientIds,
+} from "./PosthogShell.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
@@ -84,6 +91,7 @@ export interface LauncherPackageHooks {
     id: string,
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
+  readonly posthogClientIds?: () => PosthogClientIds;
 }
 
 type Release = LauncherPackageRelease;
@@ -1011,6 +1019,35 @@ export function createLauncherPackages(
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
+      if (edition && id === "posthog") {
+        const target = posthogTarget(url.pathname);
+        const posthogHeaders = {
+          ...headers,
+          "Content-Security-Policy": posthogContentSecurityPolicy(policyFor(id)),
+        };
+        if (target.kind === "missing") return new Response(null, { status: 404 });
+        if (target.kind === "config" || target.kind === "preflight") {
+          const body =
+            target.kind === "config"
+              ? posthogConfigScript(hooks?.posthogClientIds?.() ?? {})
+              : JSON.stringify(posthogPreflight);
+          return new Response(request.method === "HEAD" ? null : body, {
+            headers: {
+              ...posthogHeaders,
+              "Content-Type": target.kind === "config" ? "text/javascript" : "application/json",
+            },
+          });
+        }
+        const file = target.kind === "file" ? target.name : "index.html";
+        const data = await readEditionFile(edition.dir, file);
+        if (!data) return new Response(null, { status: 404 });
+        return new Response(request.method === "HEAD" ? null : data, {
+          headers: {
+            ...posthogHeaders,
+            "Content-Type": Option.getOrElse(Mime.getType(file), () => "application/octet-stream"),
+          },
+        });
+      }
       if (edition) {
         let data = await readEditionFile(edition.dir, name);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {

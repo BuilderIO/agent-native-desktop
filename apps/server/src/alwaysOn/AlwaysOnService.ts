@@ -500,7 +500,7 @@ const make = Effect.gen(function* () {
         if (
           !input.source ||
           input.senderIsOwner !== true ||
-          (input.app !== "figcraft" && input.app !== "photocraft")
+          (input.app !== "figcraft" && input.app !== "photocraft" && input.app !== "posthog")
         ) {
           return yield* failure("Provider mentions require an editor discussion.");
         }
