@@ -9563,6 +9563,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           ) task
         WHERE json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
           OR json_extract(task.value, '$.awaited') = 1
+      ) OR EXISTS (
+        -- A native subagent can outlive its parent run, has no run of its own and is not on
+        -- that roster. Session release and startup recovery end the ones a lost process
+        -- leaves. App-owned tasks count through their child runs.
+        SELECT 1 FROM orchestration_v2_projection_subagents
+        WHERE origin = 'provider_native' AND status IN ('pending', 'running', 'waiting')
       ) AS busy
     `.pipe(
       Effect.map((rows) => rows[0]?.busy !== 0),
