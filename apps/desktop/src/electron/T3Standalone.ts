@@ -453,8 +453,8 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
   return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
 }
 
-// A standalone bundle embeds its own main script. Earlier copies need an explicit
-// install to pick up edition switching, even when the pinned T3 version is unchanged.
+// Native bundles bake in the kept edition. The standalone shell switches editions
+// on reopen. Earlier copies of either still own their shortcuts.
 export async function isT3Standalone(
   appPath: string,
   bundleId: string = standaloneBundleId,
@@ -462,7 +462,12 @@ export async function isT3Standalone(
 ) {
   if (!NodePath.isAbsolute(appPath) || !appPath.endsWith(".app")) return false;
   const plist = await assertReplaceable(appPath, bundleId).catch(() => undefined);
-  return !!plist && (mode === "include-legacy" || plist["T3StandaloneEditionSwitch"] === true);
+  return (
+    !!plist &&
+    (mode === "include-legacy" ||
+      plist["T3NativeDesktop"] === nativeBuild ||
+      plist["T3StandaloneEditionSwitch"] === true)
+  );
 }
 
 /** Removes a standalone build and its LaunchServices record. Refuses anything that is not one of our builds. */
