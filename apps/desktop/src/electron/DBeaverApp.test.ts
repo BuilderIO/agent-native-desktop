@@ -561,6 +561,121 @@ describe("DBeaverApp", () => {
     }
   });
 
+  it("turns the open plugin off at once, refuses further actions, and turns it back on without a relaunch", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    let pluginOn = true;
+    const bridge = await startBridge((path, body) => {
+      if (body.action === "set_enabled") {
+        pluginOn = body.enabled === true;
+        return { ok: true };
+      }
+      return path === "/health"
+        ? { ok: true, modVersion: DBEAVER_ASSISTANT.version, enabled: pluginOn }
+        : { ok: true, mentions: [] };
+    });
+    try {
+      const data = NodePath.join(root, "data");
+      await writeDescriptor(data, bridge.port);
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({ systemSearchPaths: [systemApp], fetchImpl: fetch }),
+      );
+      await app.setAssistant(true);
+      expect((await app.status()).running).toBe(true);
+
+      expect((await app.setAssistant(false)).running).toBe(false);
+      expect(pluginOn).toBe(false);
+      expect(
+        await NodeFSP.stat(NodePath.join(data, "profile", "runtime", "bridge.json")),
+      ).toBeTruthy();
+      const before = bridge.received.length;
+      await expect(app.action("claim_pending_mentions")).rejects.toThrow(/turned off/);
+      await expect(app.action("sync_assistants")).rejects.toThrow(/turned off/);
+      expect(bridge.received).toHaveLength(before);
+
+      expect((await app.setAssistant(true)).running).toBe(true);
+      expect(pluginOn).toBe(true);
+      await app.action("claim_pending_mentions");
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("says so when the open plugin will not turn off, and brings a disagreeing plugin back in line", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    let refuse = true;
+    let pluginOn = true;
+    const bridge = await startBridge((path, body) => {
+      if (body.action === "set_enabled") {
+        if (refuse) return { ok: false, error: "no" };
+        pluginOn = body.enabled === true;
+        return { ok: true };
+      }
+      return { ok: true, modVersion: DBEAVER_ASSISTANT.version, enabled: pluginOn };
+    });
+    try {
+      const data = NodePath.join(root, "data");
+      await writeDescriptor(data, bridge.port);
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({ systemSearchPaths: [systemApp], fetchImpl: fetch }),
+      );
+      await expect(app.setAssistant(false)).rejects.toThrow(/Quit DBeaver/);
+      await expect(app.action("claim_pending_mentions")).rejects.toThrow(/turned off/);
+      refuse = false;
+      expect((await app.status()).running).toBe(false);
+      expect(pluginOn).toBe(false);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("never turns the plugin back on because a status check read the choice before it changed", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const data = NodePath.join(root, "data");
+    const turnedOn: unknown[] = [];
+    const bridge = await startBridge((path, body) => {
+      if (body.action === "set_enabled") {
+        turnedOn.push(body.enabled);
+        return { ok: true };
+      }
+      // The user opts out while this probe is in flight.
+      NodeFS.writeFileSync(
+        NodePath.join(data, "state.json"),
+        JSON.stringify({ assistantEnabled: false }),
+      );
+      return { ok: true, modVersion: DBEAVER_ASSISTANT.version, enabled: false };
+    });
+    try {
+      await writeDescriptor(data, bridge.port);
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({ systemSearchPaths: [systemApp], fetchImpl: fetch }),
+      );
+      await app.setAssistant(true);
+      await app.status();
+      expect(turnedOn).not.toContain(true);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("turns the assistant off without a word when DBeaver is not running", async () => {
+    const data = await makeTempDir();
+    const app = createDBeaverApp(data, true, makeRunner());
+    await app.setAssistant(true);
+    expect((await app.setAssistant(false)).assistantEnabled).toBe(false);
+  });
+
   it("ignores a bridge from another assistant version", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");

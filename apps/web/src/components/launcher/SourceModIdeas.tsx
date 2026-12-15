@@ -15,6 +15,7 @@ import {
   RefreshCwIcon,
   ScanLineIcon,
   ScanTextIcon,
+  StarIcon,
   TableIcon,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -141,12 +142,48 @@ const ideas = new Map(
           "Let me highlight just a phrase inside a text box. Keep the highlight anchored to the words as I type before them or wrap across lines. Support undo and export while preserving stock-readable text.",
       },
     ],
+    "super-productivity": [
+      {
+        name: msg("Daily Focus 3"),
+        patchSummary: msg(
+          "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+        ),
+        icon: StarIcon,
+        instructions: editorPatchIntents["super-productivity"],
+      },
+      {
+        name: msg("All Tasks"),
+        patchSha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+        patchSummary: msg(
+          "See every task across Inbox, projects and backlog in one filterable master list.",
+        ),
+        icon: ListChecksIcon,
+        instructions:
+          "Add an All Tasks view in the left navigation that brings Inbox, every project and backlog tasks into one master list with Overdue, Deadlines, Today, Unscheduled and High Priority filter chips, project pills, search and one-click Plan Today.",
+      },
+      {
+        name: msg("Overdue Fresh Start"),
+        patchSha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+        patchSummary: msg(
+          "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
+        ),
+        icon: RefreshCwIcon,
+        instructions:
+          "Add a Fresh Start triage bar for overdue tasks that defaults bulk actions to soft-planned tasks only, never silently changes hard deadlines, scheduled times, reminders or repeat rules, lets me explicitly select tasks with clear counts and provides instant Undo.",
+      },
+    ],
   }),
 );
 
-export function editorPatchIdea(appId: string) {
-  for (const idea of ideas.get(appId) ?? []) {
-    if ("patchSummary" in idea) return idea;
+export function editorPatchIdea(appId: string, sha256?: string) {
+  const entries = ideas.get(appId) ?? [];
+  if (sha256) {
+    for (const idea of entries) {
+      if ("patchSha256" in idea && idea.patchSha256 === sha256) return idea;
+    }
+  }
+  for (const idea of entries) {
+    if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
   }
   return null;
 }

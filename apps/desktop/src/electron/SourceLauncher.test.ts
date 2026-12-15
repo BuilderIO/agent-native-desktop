@@ -294,6 +294,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "pdfcraft",
       "excalidraw",
       "squoosh",
+      "super-productivity",
       "hyperframes",
       "posthog",
       "opencode",

@@ -138,7 +138,7 @@ type Request = {
     | "localExport"
     | "modProposal"
     | "modSubmit"
-    | "modRepository"
+    | "modPublish"
     | "modDirectory"
     | "modDownload"
     | "githubImport"
@@ -320,7 +320,10 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
 export type ReviewReceipt = {
+  repo?: string;
+  revision?: string;
   id: string;
   status: "pending" | "approved" | "rejected" | "blocked";
   reason?: string;
@@ -331,9 +334,8 @@ type Reply = Partial<SourceStatus> & {
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
-  publicMods?: (ProposedMod & { digest: string })[];
+  publicMods?: PublishedMod[];
   downloaded?: boolean;
-  repository?: string;
   github?: {
     repo: string;
     revision: string;

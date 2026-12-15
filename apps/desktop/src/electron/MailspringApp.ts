@@ -10,6 +10,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import {
+  resolveMailspringAgentLink,
+  type MailspringProbe,
+} from "@t3tools/shared/mailspringLocalAgents";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -26,7 +30,7 @@ const treeFs =
  * The engine binary is upstream's own prebuilt `mailsync` for that tag's Mailspring-Sync
  * commit. It refuses to run from a path that does not contain "mailspring".
  */
-const MAILSPRING_RELEASE: MailspringRelease = {
+export const MAILSPRING_RELEASE: MailspringRelease = {
   version: "1.26.2",
   repo: "https://github.com/Foundry376/Mailspring.git",
   commit: "4de23b01338843c07615238d12de1931ff54680c",
@@ -35,7 +39,8 @@ const MAILSPRING_RELEASE: MailspringRelease = {
   syncRepo: "https://github.com/Foundry376/Mailspring-Sync",
   syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
-  basePatchSha256: "d5245a28086026c298ce9c3f9591fb3608108c8f73c3d22ef497c61812b8adf0",
+  basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
+  supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
 } as const;
 
 export interface MailspringRelease {
@@ -48,6 +53,8 @@ export interface MailspringRelease {
   readonly syncCommit: string;
   readonly syncBinarySha256: string;
   readonly basePatchSha256: string;
+  /** Hashes of the trimmed source diff of earlier reviewed patches. A build that still matches one is moved to the current patch. */
+  readonly supersededPatchSha256: readonly string[];
 }
 
 /** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
@@ -74,8 +81,11 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly modVersion: string;
+  /** The user's choice. Mailspring's own config can disagree after its Preferences change it. */
   readonly agentsEnabled: boolean;
   readonly agentsPort: number | null;
+  /** Agent Native's agents can reach the running Mailspring right now. */
+  readonly agentsConnected: boolean;
   /** The profile changed in a way that only a restart picks up. */
   readonly restartNeeded: boolean;
   readonly sourceChanged: boolean;
@@ -84,6 +94,8 @@ export interface MailspringStatus {
 interface StoredState {
   installedAt?: number | undefined;
   modEnabled: boolean;
+  /** Only Desktop writes this, so Mailspring rewriting its config can never switch agents back on. */
+  agentsEnabled?: boolean | undefined;
   /** The mod or agent state the running process was started with. */
   launchedWith?: { readonly mod: boolean; readonly agents: boolean } | undefined;
   pid?: number | undefined;
@@ -251,6 +263,7 @@ export function createMailspringApp(
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
         modEnabled: parsed.modEnabled === true,
+        agentsEnabled: parsed.agentsEnabled === true,
         installedAt: parsed.installedAt,
         launchedWith: parsed.launchedWith,
         pid: parsed.pid,
@@ -297,11 +310,42 @@ export function createMailspringApp(
     await writeConfig({ ...config, "*": { ...global, core } });
   }
 
-  async function agents() {
+  async function agentsPort() {
     const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
-    const port = typeof mcp.port === "number" ? mcp.port : null;
-    return { enabled: mcp.enabled === true && port !== null, port };
+    return typeof mcp.port === "number" ? mcp.port : null;
   }
+
+  /** Profile config follows the user's choice at every launch: fresh port, read-only, new token. */
+  async function applyAgentConfig(enabled: boolean) {
+    if (!enabled) {
+      if (!(await exists(configPath))) return;
+      await updateCore((core) => {
+        core.mcp = { ...asObject(core.mcp), enabled: false, token: NodeCrypto.randomUUID() };
+      });
+      return;
+    }
+    const port = await runner.freePort();
+    await updateCore((core) => {
+      core.mcp = {
+        ...asObject(core.mcp),
+        enabled: true,
+        accessLevel: "read-only",
+        port,
+        token: NodeCrypto.randomUUID(),
+      };
+    });
+  }
+
+  const probe: MailspringProbe = {
+    join: (...parts) => NodePath.join(...parts),
+    readText: (path) => NodeFSP.readFile(path, "utf8").catch(() => undefined),
+    exists,
+    run: (file, args) =>
+      runner.execFile(file, args, { timeoutMs: 10_000 }).then(
+        (result) => result.stdout,
+        () => undefined,
+      ),
+  };
 
   async function isRunning(state: StoredState) {
     return state.pid !== undefined && isProcessAlive(state.pid);
@@ -328,22 +372,40 @@ export function createMailspringApp(
     );
   }
 
+  async function sourceDiff() {
+    const tracked = await runner.execFile(
+      "git",
+      ["diff", "--", "app/src", "app/internal_packages"],
+      {
+        cwd: sourceDir,
+      },
+    );
+    const untracked = await runner.execFile(
+      "git",
+      ["ls-files", "--others", "--exclude-standard", "--", "app/src", "app/internal_packages"],
+      { cwd: sourceDir },
+    );
+    return { tracked: tracked.stdout.trim(), untracked: untracked.stdout.trim() };
+  }
+
   async function sourceChanged() {
     try {
       const patch = (await readPatch()) ?? "";
-      const tracked = await runner.execFile(
-        "git",
-        ["diff", "--", "app/src", "app/internal_packages"],
-        {
-          cwd: sourceDir,
-        },
+      const { tracked, untracked } = await sourceDiff();
+      return tracked !== patch.trim() || untracked !== "";
+    } catch {
+      return false;
+    }
+  }
+
+  /** True only for an untouched build of an earlier reviewed patch, so a user's own edits are never discarded. */
+  async function runsSupersededPatch() {
+    try {
+      const { tracked, untracked } = await sourceDiff();
+      if (untracked !== "") return false;
+      return release.supersededPatchSha256.includes(
+        NodeCrypto.createHash("sha256").update(tracked).digest("hex"),
       );
-      const untracked = await runner.execFile(
-        "git",
-        ["ls-files", "--others", "--exclude-standard", "--", "app/src", "app/internal_packages"],
-        { cwd: sourceDir },
-      );
-      return tracked.stdout.trim() !== patch.trim() || untracked.stdout.trim() !== "";
     } catch {
       return false;
     }
@@ -359,7 +421,7 @@ export function createMailspringApp(
     const state = await readState();
     const installed = supported && (await installedSource());
     const running = await isRunning(state);
-    const live = await agents();
+    const agentsOn = state.agentsEnabled === true;
     const modPresent = await exists(modTarget);
     const launched = state.launchedWith;
     return {
@@ -374,12 +436,13 @@ export function createMailspringApp(
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
       modVersion: MOD_VERSION,
-      agentsEnabled: live.enabled,
-      agentsPort: live.enabled ? live.port : null,
+      agentsEnabled: agentsOn,
+      agentsPort: agentsOn ? await agentsPort() : null,
+      agentsConnected: installed && running && (await resolveMailspringAgentLink(base, probe)).ok,
       restartNeeded:
         running &&
         launched !== undefined &&
-        (launched.mod !== modPresent || launched.agents !== live.enabled),
+        (launched.mod !== modPresent || launched.agents !== agentsOn),
       sourceChanged: installed ? await sourceChanged() : false,
     };
   }
@@ -559,35 +622,12 @@ export function createMailspringApp(
     requireSupported();
     return serialize(async () => {
       const state = await readState();
-      if (await isRunning(state)) {
-        throw new Error("Close Mailspring before changing local agent access, then open it again.");
+      // Turning off applies at once. Turning on needs a launch to start the server read-only.
+      if (enabled && (await isRunning(state))) {
+        throw new Error("Close Mailspring before turning on local agents, then open it again.");
       }
-      await updateCore((core) => {
-        const previous = asObject(core.mcp);
-        if (!enabled) {
-          core.mcp = { ...previous, enabled: false };
-          return;
-        }
-        core.mcp = {
-          ...previous,
-          enabled: true,
-          accessLevel: "read-only",
-          port: typeof previous.port === "number" ? previous.port : 0,
-          token:
-            typeof previous.token === "string" && previous.token
-              ? previous.token
-              : NodeCrypto.randomUUID(),
-        };
-      });
-      if (enabled) {
-        const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
-        if (mcp.port === 0) {
-          const port = await runner.freePort();
-          await updateCore((core) => {
-            core.mcp = { ...asObject(core.mcp), port };
-          });
-        }
-      }
+      await writeState({ ...state, agentsEnabled: enabled });
+      await applyAgentConfig(enabled);
       return status();
     });
   }
@@ -598,9 +638,11 @@ export function createMailspringApp(
       if (!(await installedSource())) throw new Error("Get Mailspring before opening it.");
       const state = await readState();
       if (await isRunning(state)) return status();
+      if (await runsSupersededPatch()) await restoreReviewedSource();
       const mod = options.modEnabled ?? state.modEnabled;
       await writeMod(mod);
-      const live = await agents();
+      const agentsOn = state.agentsEnabled === true;
+      await applyAgentConfig(agentsOn);
       const electron = NodePath.join(
         sourceDir,
         "node_modules",
@@ -624,10 +666,24 @@ export function createMailspringApp(
         ...state,
         modEnabled: mod,
         pid,
-        launchedWith: { mod, agents: live.enabled },
+        launchedWith: { mod, agents: agentsOn },
       });
       return status();
     });
+  }
+
+  async function restoreReviewedSource() {
+    const dir = runner.modsDir();
+    const patch = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
+    if (!patch || !(await exists(patch)))
+      throw new Error("The Mailspring patch is missing from this build.");
+    if ((await sha256File(patch)) !== release.basePatchSha256)
+      throw new Error("The Mailspring patch does not match its reviewed checksum.");
+    await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
+    await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
+      cwd: sourceDir,
+    });
+    await run("git", ["apply", patch], { cwd: sourceDir });
   }
 
   /** Restores the pinned source and the reviewed patch, discarding other local edits. */
@@ -637,17 +693,7 @@ export function createMailspringApp(
       const state = await readState();
       if (await isRunning(state)) throw new Error("Close Mailspring before reverting its source.");
       if (!(await installedSource())) throw new Error("Get Mailspring first.");
-      const dir = runner.modsDir();
-      const patch = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
-      if (!patch || !(await exists(patch)))
-        throw new Error("The Mailspring patch is missing from this build.");
-      if ((await sha256File(patch)) !== release.basePatchSha256)
-        throw new Error("The Mailspring patch does not match its reviewed checksum.");
-      await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
-      await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
-        cwd: sourceDir,
-      });
-      await run("git", ["apply", patch], { cwd: sourceDir });
+      await restoreReviewedSource();
       return status();
     });
   }
@@ -659,8 +705,9 @@ export function createMailspringApp(
       if (await isRunning(state)) throw new Error("Close Mailspring before removing it.");
       await removeTree(sourceDir);
       await removeTree(stagingDir);
+      await writeState({ modEnabled: false, agentsEnabled: false });
       if (options.deleteData) await removeTree(profileDir);
-      await writeState({ modEnabled: false });
+      else await applyAgentConfig(false);
       return status();
     });
   }

@@ -166,6 +166,15 @@ const desktopTools = [
     source: "https://github.com/mermaid-js/mermaid-live-editor",
   },
   {
+    id: "super-productivity",
+    name: "Super Productivity",
+    category: "Productivity",
+    get summary() {
+      return m(msg("Plan tasks, block out time and track what you finish."));
+    },
+    source: "https://github.com/super-productivity/super-productivity",
+  },
+  {
     id: "squoosh",
     name: "Squoosh",
     category: "Photography",

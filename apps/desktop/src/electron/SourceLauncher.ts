@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
-import { saveModRepository } from "./ModRepository.ts";
+import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
@@ -261,7 +261,7 @@ export const sourceRequest = Schema.Struct({
     "localExport",
     "modProposal",
     "modSubmit",
-    "modRepository",
+    "modPublish",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -1425,7 +1425,7 @@ export function createSourceLauncher(
       action === "teamSubmit" ||
       action === "modProposal" ||
       action === "modSubmit" ||
-      action === "modRepository"
+      action === "modPublish"
     ) {
       if (!id || !expectedWorkspace || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
         throw new Error("Open the app's source chat.");
@@ -1455,10 +1455,12 @@ export function createSourceLauncher(
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
-      if (action === "modRepository") {
-        if ((await modReview.status(proposal))?.status !== "approved")
-          throw new Error("Only approved mods can be saved to GitHub.");
-        return { repository: await saveModRepository(proposal, reviewedDigest) };
+      if (action === "modPublish") {
+        return {
+          receipt: await modReview.publish(proposal, reviewedDigest, () =>
+            publishModRepository(proposal, reviewedDigest),
+          ),
+        };
       }
       return { receipt: await modReview.submit(proposal, reviewedDigest) };
     }

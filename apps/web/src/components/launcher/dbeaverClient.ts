@@ -19,6 +19,7 @@ export interface DBeaverPendingMention {
 export interface DBeaverBridgeContext {
   readonly ok: boolean;
   readonly modVersion?: string;
+  readonly enabled?: boolean;
   readonly dbeaverVersion?: string;
   readonly pendingMentionCount?: number;
   readonly assistants?: readonly DBeaverAssistant[];

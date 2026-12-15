@@ -164,9 +164,17 @@ export function useReviewedMods(enabled = true): ReviewedMods {
     ...actions,
     ...current,
     items: (enabled ? current.items : []).map((item) => {
-      const pinned = editorSourceById(item.appId)?.reviewedPatchSha256;
+      const spec = editorSourceById(item.appId);
+      const pinned = spec?.reviewedPatchSha256;
+      const digest = item.id.startsWith(item.appId + ":")
+        ? item.id.slice(item.appId.length + 1)
+        : "";
       const idea =
-        pinned && item.id === item.appId + ":" + pinned ? editorPatchIdea(item.appId) : undefined;
+        pinned && digest === pinned
+          ? editorPatchIdea(item.appId)
+          : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
+            ? editorPatchIdea(item.appId, digest)
+            : undefined;
       return idea
         ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
         : item;
