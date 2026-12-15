@@ -8,7 +8,7 @@ import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
-import { GitHubGet, AppListingPane } from "./CommunityApps";
+import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
 import { LauncherHome } from "./LauncherHome";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { closeEditor, removeEditor, t3App, useLibrary } from "./library";
@@ -120,6 +120,49 @@ it("imports a public URL with the selected connected agent after checking the ho
         input: expect.objectContaining({
           runtimeMode: "auto",
           message: expect.objectContaining({ text: "Build the local app." }),
+        }),
+      }),
+    );
+  } finally {
+    closeEditor("local:studio");
+  }
+});
+it("retries an unavailable GitHub update after reopening the saved app", async () => {
+  const start = setup();
+  let available = false;
+  source.mockImplementation(async ({ action }) => {
+    if (action === "githubStatus")
+      return {
+        github: {
+          repo: listing.repo,
+          revision: listing.revision,
+          isPrivate: false,
+          retryUpdate: true,
+        },
+      };
+    if (action === "githubUpdate") {
+      if (!available) throw new Error("Repository unavailable");
+      return { workspace: "/local/studio", prompt: "Review the restored revision." };
+    }
+    return {};
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppPublishing id="studio" disabled={false} onPublish={vi.fn()} />
+    </GTProvider>,
+  );
+  try {
+    await screen.getByRole("button", { name: "Retry update" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
+    expect(start).not.toHaveBeenCalled();
+    available = true;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          message: expect.objectContaining({ text: "Review the restored revision." }),
         }),
       }),
     );

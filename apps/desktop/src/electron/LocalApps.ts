@@ -50,9 +50,23 @@ interface Edition {
   name: string;
 }
 
+export interface GitHubImport {
+  repo: string;
+  revision: string;
+  pinned: boolean;
+  isPrivate: boolean;
+  update?: string | undefined;
+  retryUpdate?: boolean | undefined;
+  // Fetched and placed in source/ but not yet kept. `revision` stays the last kept one until Save.
+  pending?: string | undefined;
+  draftDigest?: string | undefined;
+}
+
 interface State {
+  github?: GitHubImport | undefined;
   saved?: Edition | undefined;
   previous?: Edition | undefined;
+  rollbackRevision?: string | undefined;
   preview?: Edition | undefined;
   updatedAt: number;
   removed?: boolean;
@@ -140,6 +154,8 @@ async function readState(dir: string): Promise<State> {
   const data = await readFile(join(dir, "editions.json"), 16 * 1024);
   const state: State = JSON.parse(data.toString());
   if (!Number.isSafeInteger(state.updatedAt)) throw new Error("Invalid local app state.");
+  if (state.rollbackRevision !== undefined && !/^[a-f0-9]{40}$/.test(state.rollbackRevision))
+    throw new Error("Invalid app rollback revision.");
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
     if (
@@ -329,6 +345,19 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return directory(join(dir, "workspace"));
     },
 
+    async github(id: string) {
+      return (await project(id)).state.github;
+    },
+
+    setGithub: change((dir, state, _id, github: GitHubImport) =>
+      publish(dir, state, { ...state, github }),
+    ),
+
+    async draftDigest(id: string) {
+      const { dir } = await project(id);
+      return (await snapshot(join(dir, "workspace"))).digest;
+    },
+
     preview: change(async (dir, state, id) => {
       const version = "v" + token();
       const stage = join(dir, version);
@@ -352,17 +381,30 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       }
     }),
 
-    save: change(async (dir, state, id, reviewedUrl: string) => {
+    save: change(async (dir, state, id, reviewedUrl: string, update?: GitHubImport) => {
       const { preview, saved } = state;
       if (!preview || reviewedUrl !== url(id, preview.id))
         throw new Error("Preview the app again before saving.");
+      const unchanged = saved?.digest === preview.digest;
+      if (update?.pending && (unchanged || preview.digest === update.draftDigest))
+        throw new Error("Build and preview the updated app before saving.");
       for (const folder of [preview.id, "workspace"]) {
         if ((await snapshot(join(dir, folder))).digest !== preview.digest)
           throw new Error("App or preview changed. Preview again before saving.");
       }
       await publish(dir, state, {
+        github: update?.pending
+          ? {
+              ...update,
+              revision: update.pending,
+              pending: undefined,
+              draftDigest: undefined,
+              update: undefined,
+            }
+          : state.github,
         saved: preview,
-        previous: saved?.digest === preview.digest ? state.previous : saved,
+        previous: unchanged ? state.previous : saved,
+        rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
         updatedAt: now(),
       });
     }),
@@ -377,17 +419,31 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return url(id, "saved");
     },
 
-    discard: change(async (dir, state) => {
-      const next = { ...state, preview: undefined };
+    discard: change(async (dir, state, _id, github?: GitHubImport) => {
+      const next = { ...state, github: github ?? state.github, preview: undefined };
       if (state.saved) await restore(dir, state, state.saved, next);
       else await publish(dir, state, next);
     }),
 
-    rollback: change(async (dir, state) => {
-      const { saved, previous } = state;
-      if (!saved || !previous) throw new Error("There is no previous version.");
-      await restore(dir, state, previous, { saved: previous, updatedAt: now() });
-    }),
+    rollback: change(
+      async (
+        dir,
+        state,
+        _id,
+        restoreSource?: (
+          revision: string,
+          apply: (github: GitHubImport) => Promise<void>,
+        ) => Promise<void>,
+      ) => {
+        const { saved, previous } = state;
+        if (!saved || !previous) throw new Error("There is no previous version.");
+        const apply = (github = state.github) =>
+          restore(dir, state, previous, { saved: previous, github, updatedAt: now() });
+        if (!state.rollbackRevision) return apply();
+        if (!restoreSource) throw new Error("Restore the GitHub source with this version.");
+        return restoreSource(state.rollbackRevision, apply);
+      },
+    ),
 
     // Exports the saved edition, never the draft, into a new folder inside `parent`. Never overwrites.
     export: change(async (dir, state, _id, parent: string) => {

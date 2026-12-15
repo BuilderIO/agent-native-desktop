@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
-import type { createLocalApps } from "./LocalApps.ts";
+import type { createLocalApps, GitHubImport as Meta } from "./LocalApps.ts";
 
 const join = NodePath.join;
 const commit = /^[a-f0-9]{40}$/;
@@ -23,16 +23,6 @@ export type GitHubConnectCode = "gh-missing" | "gh-signed-out" | "no-access";
 // The step is in the message because only the message survives IPC; `connect` serves in-process callers.
 function connectError(code: GitHubConnectCode, message: string, connect: string) {
   return Object.assign(new Error(`${message} ${connect}`), { code, connect });
-}
-
-interface Meta {
-  repo: string;
-  revision: string;
-  pinned: boolean;
-  isPrivate: boolean;
-  update?: string | undefined;
-  // Fetched and placed in source/ but not yet kept. `revision` stays the last kept one until keepUpdate.
-  pending?: string | undefined;
 }
 
 export interface GitHubAppsOptions {
@@ -414,10 +404,14 @@ export function createGitHubApps(
     await treeFits(destination);
   }
 
-  async function readMeta(dir: string): Promise<Meta | undefined> {
-    const data = await readRegular(join(dir, "github.json"), 16 * 1024);
-    if (!data) return undefined;
-    const meta = JSON.parse(data.toString()) as Meta;
+  async function readMeta(id: string): Promise<Meta | undefined> {
+    let meta = await apps.github(id);
+    // Older installations used a separate file. The next mutation folds it into editions.json.
+    if (!meta) {
+      const data = await readRegular(join(base, id, "github.json"), 16 * 1024);
+      if (!data) return undefined;
+      meta = JSON.parse(data.toString()) as Meta;
+    }
     if (
       typeof meta.repo !== "string" ||
       parseRepo(meta.repo) !== meta.repo ||
@@ -425,16 +419,17 @@ export function createGitHubApps(
       typeof meta.pinned !== "boolean" ||
       typeof meta.isPrivate !== "boolean" ||
       (meta.update !== undefined && !commit.test(meta.update)) ||
+      (meta.retryUpdate !== undefined && typeof meta.retryUpdate !== "boolean") ||
+      (meta.draftDigest !== undefined && !/^[a-f0-9]{64}$/.test(meta.draftDigest)) ||
       (meta.pending !== undefined && !commit.test(meta.pending))
     )
       throw new Error("Invalid GitHub import state.");
     return meta;
   }
 
-  async function writeMeta(dir: string, meta: Meta) {
-    const temp = join(dir, `github.json.${token()}`);
-    await NodeFSP.writeFile(temp, JSON.stringify(meta), { flag: "wx", flush: true });
-    await NodeFSP.rename(temp, join(dir, "github.json"));
+  // The advertised commit is no longer confirmed. Only a new user action may fetch HEAD.
+  async function forgetUpdate(id: string, meta: Meta) {
+    if (meta.update) await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: true });
   }
 
   const pending = new Map<string, Promise<unknown>>();
@@ -476,6 +471,26 @@ export function createGitHubApps(
     } finally {
       await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  async function clearUpdate(workspace: string) {
+    for (const name of ["source-previous", "update.diff"])
+      await NodeFSP.rm(join(workspace, name), { recursive: true, force: true }).catch(() => {});
+  }
+
+  async function restoreSource(workspace: string, revision: string, apply: () => Promise<void>) {
+    await withStage(async (stage, move) => {
+      await materialize(
+        join(NodePath.dirname(workspace), "github", "repo.git"),
+        revision,
+        join(stage, "source"),
+        stage,
+      );
+      const current = join(workspace, "source");
+      if (await stat(current)) await move(current, join(stage, "stale"));
+      await move(join(stage, "source"), current);
+      await apply();
+    });
   }
 
   async function isStaticApp(source: string) {
@@ -531,7 +546,7 @@ export function createGitHubApps(
         await NodeFSP.mkdir(join(dir, "github"), { mode: 0o700 });
         await NodeFSP.rename(gitDir, join(dir, "github", "repo.git"));
         const meta: Meta = { repo, revision: sha, pinned: revision !== undefined, isPrivate };
-        await writeMeta(dir, meta);
+        await apps.setGithub(id, meta);
         return {
           id,
           workspace,
@@ -550,9 +565,7 @@ export function createGitHubApps(
 
     async metadata(id: string) {
       if (!appId.test(id)) return undefined;
-      const workspace = await apps.workspace(id).catch(() => undefined);
-      const meta =
-        workspace && (await readMeta(NodePath.dirname(workspace)).catch(() => undefined));
+      const meta = await readMeta(id).catch(() => undefined);
       if (!meta) return undefined;
       return {
         repo: meta.repo,
@@ -560,6 +573,7 @@ export function createGitHubApps(
         isPrivate: meta.isPrivate,
         ...(meta.update && !meta.pending ? { update: meta.update } : {}),
         ...(meta.pending ? { pending: meta.pending } : {}),
+        ...(meta.retryUpdate && !meta.pending && !meta.pinned ? { retryUpdate: true } : {}),
       };
     },
 
@@ -569,18 +583,16 @@ export function createGitHubApps(
       if (!(await stat(base))) return found;
       for (const id of (await NodeFSP.readdir(base)).filter((name) => appId.test(name))) {
         await locked(id, async () => {
-          const workspace = await apps.workspace(id).catch(() => undefined);
-          if (!workspace) return;
-          const dir = NodePath.dirname(workspace);
-          const meta = await readMeta(dir).catch(() => undefined);
+          const meta = await readMeta(id).catch(() => undefined);
           if (!meta || meta.pinned || meta.pending) return;
           const latest = await access(meta.repo, meta.isPrivate, lsRemote).then(
             (result) => result.value,
             () => undefined,
           );
-          if (!latest) return;
+          if (!latest) return forgetUpdate(id, meta);
           const update = latest === meta.revision ? undefined : latest;
-          if (update !== meta.update) await writeMeta(dir, { ...meta, update });
+          if (update !== meta.update || meta.retryUpdate)
+            await apps.setGithub(id, { ...meta, update, retryUpdate: undefined });
           if (update) found.push({ id, repo: meta.repo, revision: meta.revision, update });
         }).catch(() => {});
       }
@@ -594,7 +606,7 @@ export function createGitHubApps(
       locked(id, async () => {
         const workspace = await apps.workspace(id);
         const dir = NodePath.dirname(workspace);
-        const meta = await readMeta(dir);
+        const meta = await readMeta(id);
         if (!meta) throw new Error("This app was not imported from GitHub.");
         if (meta.pinned)
           throw new Error(
@@ -605,9 +617,12 @@ export function createGitHubApps(
         return withStage(async (stage, move, undo) => {
           const { value: target } = await access(meta.repo, meta.isPrivate, (url, env) =>
             fetchCommit(gitDir, url, env, meta.update ?? "HEAD"),
-          );
+          ).catch(async (error) => {
+            await forgetUpdate(id, meta);
+            throw error;
+          });
           if (target === meta.revision) {
-            await writeMeta(dir, { ...meta, update: undefined });
+            await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
           await materialize(gitDir, target, join(stage, "source"), stage);
@@ -637,54 +652,55 @@ export function createGitHubApps(
           if (await stat(patchFile)) await move(patchFile, join(stage, "stale-diff"));
           await NodeFSP.writeFile(patchFile, patch, { flag: "wx" });
           undo.push(() => NodeFSP.rm(patchFile, { force: true }));
-          const next: Meta = { ...meta, update: undefined, pending: target };
-          await writeMeta(dir, next);
+          const next: Meta = {
+            ...meta,
+            update: undefined,
+            retryUpdate: undefined,
+            pending: target,
+            draftDigest: await apps.draftDigest(id).catch(() => undefined),
+          };
+          await apps.setGithub(id, next);
           return { id, workspace, prompt: updatePrompt(next, target) };
         });
       }),
 
-    // Call after the user keeps (saves) the app while an update is pending. Returns false when nothing was pending,
-    // so it is safe to call after every save.
-    keepUpdate: (id: string) =>
+    // Commit the reviewed edition and its revision in a single editions.json rename.
+    save: (id: string, reviewedUrl: string) =>
       locked(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta?.pending) return apps.save(id, reviewedUrl);
         const workspace = await apps.workspace(id);
-        const dir = NodePath.dirname(workspace);
-        const meta = await readMeta(dir);
-        if (!meta?.pending) return false;
-        await writeMeta(dir, {
-          ...meta,
-          revision: meta.pending,
-          pending: undefined,
-          update: undefined,
-        });
-        for (const name of ["source-previous", "update.diff"])
-          await NodeFSP.rm(join(workspace, name), { recursive: true, force: true }).catch(() => {});
-        return true;
+        await apps.save(id, reviewedUrl, meta);
+        await clearUpdate(workspace);
       }),
 
-    // Call when the user discards an update. Restores source/ from the kept revision's exact commit,
-    // not from files the agent may have changed. Returns false when nothing was pending.
-    cancelUpdate: (id: string) =>
+    rollback: (id: string) =>
       locked(id, async () => {
+        const meta = await readMeta(id);
+        if (meta?.pending) throw new Error("Save or discard the pending GitHub update first.");
         const workspace = await apps.workspace(id);
-        const dir = NodePath.dirname(workspace);
-        const meta = await readMeta(dir);
-        if (!meta?.pending) return false;
-        await withStage(async (stage, move) => {
-          await materialize(
-            join(dir, "github", "repo.git"),
-            meta.revision,
-            join(stage, "source"),
-            stage,
-          );
-          const current = join(workspace, "source");
-          if (await stat(current)) await move(current, join(stage, "stale"));
-          await move(join(stage, "source"), current);
-          await writeMeta(dir, { ...meta, pending: undefined });
+        return apps.rollback(id, async (revision, apply) => {
+          if (!meta || meta.pinned) throw new Error("Cannot restore the GitHub source.");
+          // Use the retained commit even when upstream was removed or rewritten.
+          const update = meta.update === revision ? undefined : (meta.update ?? meta.revision);
+          await restoreSource(workspace, revision, () => apply({ ...meta, revision, update }));
         });
-        for (const name of ["source-previous", "update.diff"])
-          await NodeFSP.rm(join(workspace, name), { recursive: true, force: true }).catch(() => {});
-        return true;
+      }),
+
+    discard: (id: string) =>
+      locked(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta?.pending) return apps.discard(id);
+        const workspace = await apps.workspace(id);
+        await restoreSource(workspace, meta.revision, () =>
+          apps.discard(id, {
+            ...meta,
+            pending: undefined,
+            draftDigest: undefined,
+            update: meta.pending,
+          }),
+        );
+        await clearUpdate(workspace);
       }),
   };
 }

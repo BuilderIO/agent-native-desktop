@@ -223,7 +223,9 @@ function AgentSetup({ task, close }: { task: Task; close: () => void }) {
                 ? gt("Preparing…")
                 : task.action === "githubImport"
                   ? gt("Import")
-                  : gt("Continue")}
+                  : task.action === "githubUpdate" && error
+                    ? gt("Retry")
+                    : gt("Continue")}
             </Button>
           ) : (
             <Button onClick={() => void nav({ to: "/settings/providers" })}>
@@ -366,6 +368,7 @@ export function AppPublishing({
   const [status, setStatus] = useState<Awaited<ReturnType<typeof source>>["github"]>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh upstream metadata when the editor regains focus.
   useEffect(() => {
+    if (open) return;
     let live = true;
     const refresh = () =>
       void source({ action: "githubStatus", id }).then(
@@ -380,12 +383,12 @@ export function AppPublishing({
       live = false;
       window.removeEventListener("focus", refresh);
     };
-  }, [id]);
+  }, [id, open]);
   return (
     <>
-      {(status?.update || status?.pending) && (
+      {(status?.update || status?.pending || status?.retryUpdate) && (
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => setOpen("update")}>
-          {gt("Update from GitHub")}
+          {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
         </Button>
       )}
       {!status?.isPrivate && (
