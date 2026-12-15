@@ -13,6 +13,7 @@ async function boot(
   options?: {
     realpathSync?: (path: string) => string;
     mkdirSync?: (path: string) => void;
+    lstatSync?: (path: string) => { isDirectory: () => boolean } | undefined;
     env?: Record<string, string>;
     execPath?: string;
     platform?: string;
@@ -111,6 +112,7 @@ async function boot(
       if (id === "node:fs")
         return {
           mkdirSync: options?.mkdirSync ?? (() => {}),
+          lstatSync: options?.lstatSync,
           realpathSync: options?.realpathSync ?? ((path: string) => path),
           existsSync: () => false,
         };
@@ -554,6 +556,34 @@ NodeTest.test(
       NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
     NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
     NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test(
+  "only a synthetic Team fixture inside an explicit proof root survives boot",
+  async () => {
+    const root = "/private/tmp/team-proof";
+    const args = [`--agent-native-proof-root=${root}`, "--agent-native-proof-profile=recipient"];
+    const directory = NodePath.join(root, "team-mods");
+    const actor = "recipient@example.test|Fixture Recipient";
+    const preview = { AGENT_NATIVE_TEAM_MODS_DIR: directory, AGENT_NATIVE_TEAM_MODS_AS: actor };
+    const lstatSync = (path: string) => ({ isDirectory: () => path === directory });
+    const { env } = await boot(args, undefined, { env: preview, lstatSync });
+    NodeAssert.equal(env.AGENT_NATIVE_TEAM_MODS_DIR, directory);
+    NodeAssert.equal(env.AGENT_NATIVE_TEAM_MODS_AS, actor);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+
+    for (const options of [
+      { env: { AGENT_NATIVE_TEAM_MODS_DIR: directory } },
+      { env: { ...preview, AGENT_NATIVE_TEAM_MODS_DIR: "/outside" } },
+      { env: { ...preview, AGENT_NATIVE_TEAM_MODS_AS: "other@example.org" } },
+      { env: preview, lstatSync: () => undefined },
+      { env: preview, lstatSync: () => ({ isDirectory: () => false }) },
+    ]) {
+      const blocked = await boot(args, undefined, { lstatSync, ...options });
+      NodeAssert.equal(blocked.env.AGENT_NATIVE_TEAM_MODS_DIR, undefined);
+      NodeAssert.equal(blocked.env.AGENT_NATIVE_TEAM_MODS_AS, undefined);
+    }
   },
 );
 
