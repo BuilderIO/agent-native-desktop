@@ -313,6 +313,7 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
+
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -3029,6 +3030,17 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
+  // Only where the space under the composer would otherwise be empty. The preview itself waits for the
+  // desktop's apps and an empty library, so the Store never shows and then gives way to them.
+  const showStorePreview =
+    IS_AGENT_NATIVE &&
+    isElectron &&
+    launcherPreview &&
+    !embedded &&
+    !launcherChat &&
+    isDraftHeroState &&
+    shellAppEntries.length === 0 &&
+    composerBannerItems.length === 0;
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4480,6 +4492,14 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
+                      {showStorePreview ? (
+                        // Out of flow, so the Store never moves the centered composer. A short window scrolls to it.
+                        <div className="@container absolute inset-x-0 top-full pt-8 pb-4">
+                          <Suspense fallback={null}>
+                            <StorePreview />
+                          </Suspense>
+                        </div>
+                      ) : null}
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows pin the composer to the bottom, where an out-of-flow notice
@@ -4737,6 +4757,7 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
   return null;
 }
 
+const StorePreview = lazy(() => import("./launcher/StorePreview"));
 const SourceTurnStatus = lazy(async () => ({
   default: (await import("./launcher/SourceTurnStatus")).SourceTurnStatus,
 }));

@@ -5,7 +5,7 @@ import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -35,6 +35,7 @@ import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { storeCollections } from "./storeCollections";
+import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
@@ -47,6 +48,7 @@ import {
   canLaunch,
   canOpenSourceEdition,
   clearError,
+  clearRequestedDetail,
   selectLauncherPage,
   editors,
   isLocalApp,
@@ -642,7 +644,9 @@ function FeaturedRail({ children }: { children: ReactNode }) {
 
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
-  const { library, busy, error, active, retry } = useLibrary();
+  const resolveMessage = useMessages();
+  const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
+  const { library, busy, error, active, retry, requestedDetail } = useLibrary();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
@@ -691,7 +695,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [tab, setTab] = useState<StoreTab>(
     page === "mods" ? "mods" : page === "updates" ? "installed" : "discover",
   );
-  const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(null);
+  // A link from elsewhere (the New chat Store preview) opens this app's page first.
+  const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(
+    () => editors.find((app) => app.id === requestedDetail) ?? null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
+  useEffect(() => {
+    clearRequestedDetail();
+  }, []);
   const detail =
     selection && "appId" in selection
       ? entries.find(
@@ -836,9 +847,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     sort === "category" ? builtin.filter((app) => !isWorkspaceApp(app)) : builtin;
   const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
   const selected = groups.find(({ id }) => id === collection);
-  const featuredIds =
+  const featuredIds: readonly string[] =
     !inStore || (!workspace.length && tab === "discover")
-      ? ["excalidraw", "t3", "agent-native-git", "photocraft", "hyperframes", "figcraft"]
+      ? emptyDiscoverIds
       : tab === "apps"
         ? ["calendar-2", "excalidraw", "agent-native-git", "content-2", "t3"]
         : [
@@ -867,17 +878,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .slice(0, 3),
     }))
     .filter(({ items }) => items.length > 0);
-  const pitches: Record<string, string> = {
-    "mail-2": gt("Catch up on conversations and follow up on replies."),
-    "calendar-2": gt("Plan your week and find time to meet."),
-    "content-2": gt("Write notes and build a team wiki."),
-    excalidraw: gt("Sketch a diagram and share it with your team."),
-    t3: gt("Run coding agents side by side in one workspace."),
-    "agent-native-git": gt("Ask an agent about any diff line, then review only what changed."),
-    photocraft: gt("Retouch photos and edit layered PSD files."),
-    hyperframes: gt("Preview motion graphics built with HTML."),
-    figcraft: gt("Design screens with reusable components."),
-  };
   const cards = (
     <>
       {picks.map(({ app, id }) => (
@@ -895,7 +895,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {label(app)}
               </span>
               <span id={`feature-pitch-${id}`} className={styles.coverPitch}>
-                {pitches[id]}
+                {pitch(featuredPitch(id))}
               </span>
               <span
                 id={`feature-action-${id}`}

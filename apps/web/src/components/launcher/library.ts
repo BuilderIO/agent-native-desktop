@@ -351,6 +351,8 @@ type Session = {
   proposalMessage?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
+  // An app page the Store opens with, set by a link from outside the Store.
+  requestedDetail: string | null;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
@@ -397,6 +399,7 @@ let session: Session = {
   sourceChat: false,
   panel: null,
   requestedMod: null,
+  requestedDetail: null,
   pickerOpen: false,
   appPaneHidden: false,
 };
@@ -539,7 +542,20 @@ export function setAppPaneHidden(hidden: boolean) {
   patch({ appPaneHidden: hidden, ...(hidden && session.sideChat ? { panel: "chat" } : {}) });
 }
 export function selectLauncherPage(page: LauncherPage) {
-  patch({ page, visit: session.visit + 1, error: "", pickerOpen: false });
+  patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
+}
+// The Store opens on this app's page. Navigating to the launcher index shows it.
+export function requestStoreDetail(id: string | null) {
+  patch({
+    page: "store",
+    visit: session.visit + 1,
+    error: "",
+    pickerOpen: false,
+    requestedDetail: id,
+  });
+}
+export function clearRequestedDetail() {
+  if (session.requestedDetail !== null) patch({ requestedDetail: null });
 }
 export function setPickerOpen(open: boolean) {
   if (session.pickerOpen && !open && session.busy) selection++;

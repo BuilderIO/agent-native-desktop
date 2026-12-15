@@ -15062,5 +15062,6 @@
   "cfbbc04aa465abb2": "GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.",
   "e90532648b333ec9": "The embedded preview uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
   "0796200f95a9be9f": "OpenCode runs a local server and web client with a separate profile.",
-  "2a360e09a433032d": "Mods run in a local web build. Desktop-only features may be unavailable."
+  "2a360e09a433032d": "Mods run in a local web build. Desktop-only features may be unavailable.",
+  "a7430f4be06543d5": "Featured apps"
 }

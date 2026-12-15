@@ -15061,5 +15061,6 @@
   "cfbbc04aa465abb2": "Importer från GitHub körs som lokala webbplatser. Skrivbordsintegration och bakgrundstjänster kräver ett inbyggt installationsprogram. Granska versionen innan du sparar.",
   "e90532648b333ec9": "Den inbäddade förhandsvisningen använder en separat lokal profil. Välj Fönsteralternativ → Installera som Mac-app för att logga in med T3 Connect och hitta datorer automatiskt.",
   "0796200f95a9be9f": "OpenCode kör en lokal server och en webbklient med en separat profil.",
-  "2a360e09a433032d": "Moddar körs i en lokal webbversion. Vissa skrivbordsfunktioner kanske saknas."
+  "2a360e09a433032d": "Moddar körs i en lokal webbversion. Vissa skrivbordsfunktioner kanske saknas.",
+  "a7430f4be06543d5": "Featured apps"
 }

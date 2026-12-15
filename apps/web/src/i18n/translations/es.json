@@ -15050,5 +15050,6 @@
   "cfbbc04aa465abb2": "Las importaciones de GitHub se ejecutan como sitios web locales. La integración con el escritorio y los servicios en segundo plano requieren un instalador nativo. Revisa la compilación antes de guardarla.",
   "e90532648b333ec9": "La vista previa integrada usa un perfil local independiente. Elige Opciones de ventana → Instalar como aplicación de Mac para iniciar sesión en T3 Connect y detectar equipos automáticamente.",
   "0796200f95a9be9f": "OpenCode ejecuta un servidor local y un cliente web con un perfil independiente.",
-  "2a360e09a433032d": "Los mods se ejecutan en una versión web local. Algunas funciones de escritorio podrían no estar disponibles."
+  "2a360e09a433032d": "Los mods se ejecutan en una versión web local. Algunas funciones de escritorio podrían no estar disponibles.",
+  "a7430f4be06543d5": "Featured apps"
 }

@@ -216,6 +216,10 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
 }
 const listeners = new Set<() => void>();
 setWorkspaceAppUrlOverrides(urlOverrides);
+// Local workspace apps arrive after the first paint. Without a desktop bridge there is nothing to wait for.
+let observed = !(
+  globalThis as typeof globalThis & { desktopBridge?: { workspaces?: WorkspaceBridge } }
+).desktopBridge?.workspaces;
 let stop: (() => void) | undefined;
 export function workspaceAppEntries(): readonly ShellAppEntry[] {
   return entries;
@@ -256,6 +260,7 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
         }
       localEntries = local;
       baseEntries = [...defaults, ...filterObservedWorkspaceApps(local)];
+      observed = true;
       setWorkspaceAppUrlOverrides(urlOverrides);
     });
   return () => {
@@ -268,6 +273,12 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
 }
 export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
   return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, workspaceAppEntries);
+}
+
+/** False until the desktop has reported its local workspace apps, so an empty list is not yet final. */
+export function useWorkspaceAppEntriesSettled(): boolean {
+  const read = () => observed;
+  return useSyncExternalStore(subscribeWorkspaceApps, read, read);
 }
 
 export function useInstalledWorkspaceAppEntries(): readonly ShellAppEntry[] {
