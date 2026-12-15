@@ -267,7 +267,7 @@ it("acknowledges parent teardown after a failed FigCraft load without restarting
     source: parent,
     data: {
       jsonrpc: "2.0",
-      id: 0,
+      id: (sent[0] as { id: string }).id,
       result: { protocolVersion: "2026-01-26", hostCapabilities: {} },
     },
   });
@@ -281,4 +281,124 @@ it("acknowledges parent teardown after a failed FigCraft load without restarting
   receive({ source: parent, data });
   expect(cleared).toBe(true);
   expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", id: 9, result: {} });
+});
+
+function loadView(editionId: string, bytes: Buffer) {
+  const html = renderFigcraftView({
+    editionId,
+    prefix: "fixture:",
+    size: bytes.length,
+    chunkSize: 4,
+    module: "",
+  });
+  const script = html.split('<script type="module">')[1]!.split("</script>")[0]!;
+  const sent: { id: string; method: string; params: { uri?: string } }[] = [];
+  const parent = {
+    postMessage: (message: { id?: string }) => {
+      if (message.id !== undefined) sent.push(message as (typeof sent)[number]);
+    },
+  };
+  const loading = { textContent: "" };
+  const frame = {
+    origin: "null",
+    figcraftBytes: undefined as Uint8Array | undefined,
+    addEventListener: (_: string, handler: (event: unknown) => void) => {
+      receive = handler;
+    },
+  };
+  let receive!: (event: unknown) => void;
+  let appended = 0;
+  NodeVM.runInNewContext(script, {
+    parent,
+    self: frame,
+    window: frame,
+    setTimeout,
+    clearTimeout,
+    atob,
+    WebAssembly,
+    document: {
+      getElementById: () => loading,
+      createElement: () => ({}),
+      body: { append: () => appended++, replaceChildren: () => {} },
+    },
+  });
+  const host = (data: object) => receive({ source: parent, data: { jsonrpc: "2.0", ...data } });
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 25));
+  const until = async (count: number) => {
+    for (let wait = 0; sent.length < count && wait < 100; wait++) await flush();
+  };
+  const open = async () => {
+    host({
+      id: sent[0]!.id,
+      result: { protocolVersion: "2026-01-26", hostCapabilities: { serverResources: {} } },
+    });
+    await flush();
+    host({
+      method: "ui/notifications/tool-result",
+      params: { structuredContent: { appId: "figcraft", editionId } },
+    });
+    await until(2);
+  };
+  const chunk = (index: number) => ({
+    contents: [
+      {
+        uri: "fixture:" + index,
+        blob: bytes.subarray(index * 4, index * 4 + 4).toString("base64"),
+      },
+    ],
+  });
+  return {
+    sent,
+    loading,
+    open,
+    host,
+    flush,
+    until,
+    chunk,
+    appended: () => appended,
+    loaded: () => frame.figcraftBytes && Buffer.from(frame.figcraftBytes),
+  };
+}
+
+it("ignores a late host reply that belongs to an earlier FigCraft view", async () => {
+  const oldBytes = Buffer.alloc(10, 65);
+  const newBytes = Buffer.alloc(10, 66);
+  for (const sameEdition of [false, true]) {
+    const stale = loadView(id, oldBytes);
+    await stale.open();
+    expect(stale.sent.map((m) => m.method)).toEqual(["ui/initialize", "resources/read"]);
+    const late = { id: stale.sent[1]!.id, result: stale.chunk(0) };
+
+    const fresh = loadView(sameEdition ? id : "edition-other1", newBytes);
+    expect(fresh.sent[0]!.id).not.toBe(stale.sent[0]!.id);
+    await fresh.open();
+    expect(fresh.sent[1]!.id).not.toBe(late.id);
+    fresh.host(late);
+    await fresh.flush();
+    expect(fresh.sent).toHaveLength(2);
+    expect(fresh.loading.textContent).not.toContain("could not open");
+    for (let index = 0; index < 3; index++) {
+      fresh.host({ id: fresh.sent[index + 1]!.id, result: fresh.chunk(index) });
+      if (index < 2) await fresh.until(index + 3);
+    }
+    await fresh.flush();
+    expect(fresh.appended()).toBe(1);
+    expect(fresh.loaded()).toEqual(newBytes);
+  }
+});
+
+it("ignores a late host reply that belongs to an earlier view while initializing", async () => {
+  const stale = loadView(id, Buffer.alloc(4));
+  const fresh = loadView(id, Buffer.alloc(4));
+  fresh.host({
+    id: stale.sent[0]!.id,
+    result: { protocolVersion: "2026-01-26", hostCapabilities: { serverResources: {} } },
+  });
+  await fresh.flush();
+  fresh.host({
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { appId: "figcraft", editionId: id } },
+  });
+  await fresh.flush();
+  expect(fresh.sent).toHaveLength(1);
 });
