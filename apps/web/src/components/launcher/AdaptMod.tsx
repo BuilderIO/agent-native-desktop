@@ -12,7 +12,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import type { ProviderInstanceEntry } from "~/providerInstances";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -195,9 +195,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
                 <ModPatchReview patch={patch} />
               </div>
               <p>
-                {gt(
-                  "This package contains runnable code. Only install mods from people you trust.",
-                )}
+                <T>This package contains runnable code. Only install mods from people you trust.</T>
               </p>
               <Button
                 size="sm"

@@ -1,5 +1,5 @@
 import * as Hex from "effect/encoding/Hex";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -82,7 +82,7 @@ export function SourceDraftReview({
           <DialogHeader>
             <DialogTitle>{gt("Review changes")}</DialogTitle>
             <DialogDescription>
-              {gt("This package contains runnable code. Only install mods from people you trust.")}
+              <T>This package contains runnable code. Only install mods from people you trust.</T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>{patch && <ModPatchReview patch={patch} />}</DialogPanel>
