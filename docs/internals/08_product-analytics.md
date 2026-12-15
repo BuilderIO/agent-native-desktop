@@ -35,9 +35,15 @@ an authenticated connection does not count as product use.
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
   explicitly previews and sends them.
-- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) posts each
-  event as its own request to Agent-Native Analytics (`analytics.agent-native.com/track`), retries a
-  failed event on its own so a delivered event is never sent again, backs off on failure, and drops
-  an event after bounded retries so a stuck one cannot loop forever.
+- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
+  event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
+  configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
+  / `AGENT_NATIVE_POSTHOG_HOST`) and Amplitude (`AGENT_NATIVE_AMPLITUDE_API_KEY` /
+  `AGENT_NATIVE_AMPLITUDE_ENDPOINT`). Each sink retries failed batches independently with backoff and
+  idempotent event IDs (`eventId` / `$insert_id` / `insert_id`), and drops a batch after bounded retries
+  so one sink failing never blocks or duplicates events to another.
+- Client product events (onboarding, app installs/opens, mod installs/toggles, and sanitized renderer
+  errors) flow through the typed `telemetry.track` WebSocket RPC (`packages/contracts/src/telemetry.ts`)
+  so the server enforces closed event names, opt-out, identity, and multi-sink delivery.
 - Dev-runner servers and CI smoke tests disable telemetry (and relay tracing) by default so they do
   not inflate install counts; set `T3CODE_TELEMETRY_ENABLED=true` to test locally.

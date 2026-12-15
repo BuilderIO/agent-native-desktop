@@ -2761,6 +2761,13 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
+        [WS_METHODS.telemetryTrack]: (input) =>
+          analytics
+            .record(input.event, {
+              ...originProps,
+              ...input.properties,
+            })
+            .pipe(Effect.map((recorded) => ({ recorded }))),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(

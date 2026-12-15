@@ -1,4 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -11,9 +12,11 @@ import {
   type EnvironmentId,
   type ProviderAuthState,
   type ProviderInstanceConfig,
+  ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -72,6 +75,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
+const isProviderSetupError = Schema.is(ProviderSetupError);
 
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
@@ -202,6 +206,16 @@ export function SimpleOnboardingPage({
   );
   const [stage, setStage] = useState<OnboardingStage>("plan");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
+  const trackedStartRef = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
+  useEffect(() => {
+    if (!trackedStartRef.current) {
+      trackedStartRef.current = true;
+      trackDesktopEvent("onboarding.started", { stage, directToStore }, environmentId);
+    }
+    trackDesktopEvent("onboarding.stage_viewed", { stage, directToStore }, environmentId);
+  }, [stage, directToStore, environmentId]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
     () => new Set(),
@@ -234,6 +248,11 @@ export function SimpleOnboardingPage({
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
+    if (plan !== undefined) {
+      trackDesktopEvent("onboarding.plan_connected", { plan, directToStore }, environmentId);
+    } else {
+      trackDesktopEvent("onboarding.skipped", { stage: "plan", directToStore }, environmentId);
+    }
     if (directToStore) {
       if (finishing) return;
       setFinishing(true);
@@ -246,6 +265,15 @@ export function SimpleOnboardingPage({
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
+    trackDesktopEvent(
+      "onboarding.plan_selected",
+      {
+        plan: summary.id,
+        alreadyConnected: summary.status === "connected",
+        directToStore,
+      },
+      environmentId,
+    );
     if (summary.status === "connected") {
       advanceAfterPlan(summary.id);
       return;
@@ -802,7 +830,9 @@ function CliPlanConnectStep({
 
   const installation = installQuery.data;
   const [startedAuth, setStartedAuth] = useState<ProviderAuthState | null>(null);
-  const auth = currentOnboardingAuth(startedAuth, authQuery.data);
+  const [seenAuth, setSeenAuth] = useState<ProviderAuthState | null>(null);
+  const auth = currentOnboardingAuth(startedAuth, authQuery.data, seenAuth);
+  if (auth !== startedAuth && auth !== seenAuth) setSeenAuth(auth);
   const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
@@ -1080,14 +1110,15 @@ function CliPlanConnectStep({
       setStep("finishing");
       return;
     }
-    if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(
-        failure instanceof Error
-          ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
-          : gt("Sign-in did not finish. Please try again."),
-      );
+    if (isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    // The server never used this paste and is still waiting, so keep the code box up.
+    if (isProviderSetupError(failure) && failure.operation === "validate") {
+      setError(failure.detail);
+      return;
     }
+    setError(gt("Sign-in did not finish. Please try again."));
+    setStep("error");
   };
 
   if (summary.status === "connected") {

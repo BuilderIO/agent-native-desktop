@@ -410,18 +410,48 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       tool.name === name && (tool.sourceInfo?.path === path || tool.sourceInfo?.path === "<" + path + ">"));
   };
 
+  const withinRoot = (root: string, candidate: string) => {
+    const relative = NodePath.relative(root, candidate);
+    return !NodePath.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + NodePath.sep);
+  };
+
   const inCheckout = async (cwd: string, path: unknown = ".") => {
     // Pi expands special paths before searching. Ask for approval when we cannot
     // establish the same local target, including symlinks leaving the checkout.
     if (typeof path !== "string" || /^(?:@|~|file:)/.test(path) || /[^\\S ]/.test(path)) return false;
+    let root: string;
     try {
-      const root = await NodeFSP.realpath(cwd);
-      const target = await NodeFSP.realpath(NodePath.resolve(cwd, path));
-      const relative = NodePath.relative(root, target);
-      return !NodePath.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + NodePath.sep);
+      root = await NodeFSP.realpath(cwd);
     } catch {
       return false;
     }
+    try {
+      return withinRoot(root, await NodeFSP.realpath(NodePath.resolve(cwd, path)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return false;
+    }
+    // Let missing paths inside the checkout fail cleanly in ls/grep without prompting,
+    // provided no raw ".." segment or dangling/escaping symlink sits on the path.
+    if (path.split(/[\\\\/]+/).includes("..")) return false;
+    const rawRelative = NodePath.isAbsolute(path)
+      ? (withinRoot(root, path) ? NodePath.relative(root, path) : withinRoot(cwd, path) ? NodePath.relative(cwd, path) : undefined)
+      : path;
+    if (rawRelative === undefined) return false;
+    const segments = rawRelative.split(/[\\\\/]+/).filter((segment) => segment.length > 0 && segment !== ".");
+    if (segments.includes("..")) return false;
+    let current = root;
+    for (const segment of segments) {
+      const next = NodePath.join(current, segment);
+      try {
+        current = await NodeFSP.realpath(next);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return false;
+        const existsAsLink = await NodeFSP.lstat(next).then(() => true, () => false);
+        return !existsAsLink;
+      }
+      if (!withinRoot(root, current)) return false;
+    }
+    return withinRoot(root, current);
   };
 
   const readOnlyMcpTools = new Set<string>();
@@ -440,7 +470,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(event.toolName)) {
-      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input.path)) return;
+      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input?.path)) return;
     } else if ((event.toolName === "tool_search" ? hasBuiltin("tool_search") : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
       return;
     }

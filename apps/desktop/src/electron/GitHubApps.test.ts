@@ -68,6 +68,7 @@ const png = (size = 40) =>
   Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.alloc(size),
+    Buffer.from("0000000049454e44ae426082", "hex"),
   ]);
 
 it("parses only GitHub repositories", () => {

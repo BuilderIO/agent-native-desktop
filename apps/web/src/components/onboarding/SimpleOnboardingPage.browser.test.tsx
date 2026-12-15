@@ -23,8 +23,9 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
+import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
@@ -325,7 +326,7 @@ it("ignores a stale ChatGPT return after a fresh retry and keeps manual paste op
       Exit.fail(
         new ProviderSetupError({
           instanceId: codexId,
-          operation: "complete",
+          operation: "validate",
           detail: "This redirect URL does not belong to the active ChatGPT sign-in.",
         }),
       ),
@@ -376,6 +377,84 @@ it("ignores a stale ChatGPT return after a fresh retry and keeps manual paste op
     environmentId,
     input: { instanceId: codexId, flowId: "flow-2", callbackUrl: freshCallback },
   });
+});
+
+it("keeps the ChatGPT paste box open after a rejected paste, then retires the live listener on a good paste", async () => {
+  const bridge = setup();
+  mocks.complete.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  mocks.complete.mockResolvedValueOnce(
+    Exit.fail(
+      new ProviderSetupError({
+        instanceId: codexId,
+        operation: "validate",
+        detail: "This redirect URL does not belong to the active ChatGPT sign-in.",
+      }),
+    ),
+  );
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await screen.getByRole("button", { name: "Having trouble signing in?" }).click();
+  const paste = screen.getByPlaceholder("Paste the browser address");
+  await paste.fill("http://127.0.0.1:1/auth/callback?state=wrong&code=bad");
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+
+  await paste.fill(callbackUrl);
+  await screen.getByRole("button", { name: "Continue" }).click();
+  expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
+
+  await act(() => bridge.callback.resolve(callbackUrl));
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the Claude code box open after a partial code and accepts the full one", async () => {
+  const bridge = setup();
+  mocks.complete.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  mocks.complete.mockResolvedValueOnce(
+    AsyncResult.failure(
+      Cause.fail(
+        new ProviderSetupError({
+          instanceId: claudeId,
+          operation: "validate",
+          detail: "That isn't the full code.",
+        }),
+      ),
+    ),
+  );
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: "Have a sign-in code?" }).click();
+  const code = screen.getByPlaceholder("Paste sign-in code");
+  await code.fill("abc123");
+  await screen.getByRole("button", { name: "Continue" }).click();
+
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("That isn't the full code.");
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+
+  await code.fill("abc123#state");
+  await screen.getByRole("button", { name: "Continue" }).click();
+
+  await expect.element(screen.getByRole("heading", { name: "Finishing sign-in..." })).toBeVisible();
+  expect(mocks.complete).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId, callbackUrl: "abc123#state" },
+  });
+  expect(mocks.start).toHaveBeenCalledOnce();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
 it("keeps app readiness separate from agent setup", async () => {

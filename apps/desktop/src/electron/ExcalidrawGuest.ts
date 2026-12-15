@@ -97,6 +97,7 @@ function installDrawing(origin: string, url: string) {
       scene: {
         getSelectedElements(state: unknown): Position[];
         getNonDeletedElements(): SceneElement[];
+        onUpdate?(callback: () => void): void;
       };
       addElementsFromPasteOrLibrary?(options: {
         elements: SceneElement[];
@@ -109,6 +110,17 @@ function installDrawing(origin: string, url: string) {
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    // A file picker can finish after the last trusted input, in the same frame.
+    // Both editions replace the scene array on load, even for files with identical IDs.
+    if (typeof editor.scene?.getNonDeletedElements === "function") {
+      let elements = editor.scene.getNonDeletedElements();
+      editor.scene.onUpdate?.(() => {
+        const next = editor.scene.getNonDeletedElements();
+        if (next === elements) return;
+        elements = next;
+        if (target) refresh();
+      });
+    }
     // Native paste centers the entire batch at the cursor. Override only our
     // tagged inserts, after text measurement and before the single history entry.
     const insert = editor.addElementsFromPasteOrLibrary;
@@ -261,22 +273,26 @@ function installDrawing(origin: string, url: string) {
       return { id };
     };
     const endpoint = (x: number, y: number) => {
-      const nearby = nodes.filter((node) => {
-        const rx = node.width / 2;
-        const ry = node.height / 2;
-        const dx = Math.abs(x - node.x - rx);
-        const dy = Math.abs(y - node.y - ry);
-        // Allow a small gap for arrowheads, but don't snap through a shape.
-        const gap = 12;
-        if (node.type === "ellipse")
+      // Arrows often stop short of their shapes. A shape within the arrowhead gap
+      // wins; otherwise reach as far as dragging an arrow onto that shape would
+      // bind. Either way, never snap through a shape or choose between two.
+      for (const drag of [false, true]) {
+        const nearby = nodes.filter((node) => {
+          const gap = drag ? Math.max(16, Math.min(node.width / 4, node.height / 4, 32)) : 12;
+          const rx = node.width / 2;
+          const ry = node.height / 2;
+          const dx = Math.abs(x - node.x - rx);
+          const dy = Math.abs(y - node.y - ry);
+          if (node.type === "ellipse")
+            return (
+              Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            );
           return (
-            Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
           );
-        return (
-          (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
-        );
-      });
-      return nearby.length === 1 ? nearby[0] : undefined;
+        });
+        if (nearby.length) return nearby.length === 1 ? nearby[0] : undefined;
+      }
     };
     for (const item of elements) {
       if (item.type !== "arrow") continue;

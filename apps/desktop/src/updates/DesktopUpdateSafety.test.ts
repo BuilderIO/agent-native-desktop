@@ -45,3 +45,47 @@ it.effect("releases the first backend at the pause deadline when a second stalls
     assert.deepEqual(requests, atDeadline);
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
+
+it.effect.each([
+  { answer: "the same lease", reply: () => Response.json({ token: "lease" }), confirmed: true },
+  { answer: "waiting work", reply: () => Response.json({ token: null }), confirmed: false },
+  { answer: "no such route", reply: () => new Response(null, { status: 404 }), confirmed: true },
+  { answer: "a server error", reply: () => new Response(null, { status: 500 }), confirmed: false },
+])("confirms a held pause when the backend answers with $answer", ({ reply, confirmed }) => {
+  const requests: string[] = [];
+  const backend = {
+    id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
+    snapshot: Effect.succeed({ ready: true, desiredRunning: true }),
+    currentConfig: Effect.succeedSome({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
+  } as DesktopBackendPool.DesktopBackendInstance;
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      requests.push(`${request.method} ${request.headers["x-t3-update-token"]}`);
+      return HttpClientResponse.fromWeb(
+        request,
+        request.method === "PUT" ? reply() : Response.json({ token: "lease" }),
+      );
+    }),
+  );
+  const layer = DesktopUpdateSafety.layer.pipe(
+    Layer.provide(DesktopBackendPool.layerTest([backend])),
+    Layer.provide(
+      Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
+        getBearerTokenFor: () => Effect.succeed("fixture"),
+      }),
+    ),
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+  );
+  return Effect.gen(function* () {
+    const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        assert.isTrue(yield* safety.pauseBackends);
+        assert.equal(yield* safety.confirmPause, confirmed);
+      }),
+    );
+    // A released pause is never confirmed again.
+    yield* safety.confirmPause;
+    assert.deepEqual(requests, ["POST ", "PUT lease", "DELETE lease"]);
+  }).pipe(Effect.provide(layer));
+});

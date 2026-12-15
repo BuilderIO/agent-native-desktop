@@ -1,0 +1,71 @@
+import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+const bounded = (maxLength: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(maxLength));
+const NonNegativeNumber = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const ClientTelemetryEventName = Schema.Literals([
+  "onboarding.started",
+  "onboarding.stage_viewed",
+  "onboarding.plan_selected",
+  "onboarding.plan_connected",
+  "onboarding.plan_failed",
+  "onboarding.account_action",
+  "onboarding.app_connect_clicked",
+  "onboarding.app_connect_failed",
+  "onboarding.completed",
+  "onboarding.skipped",
+  "desktop.app.install_started",
+  "desktop.app.installed",
+  "desktop.app.install_cancelled",
+  "desktop.app.install_failed",
+  "desktop.app.opened",
+  "desktop.app.open_failed",
+  "desktop.app.pinned",
+  "desktop.app.removed",
+  "desktop.mod.install_started",
+  "desktop.mod.install_finished",
+  "desktop.mod.toggled",
+  "desktop.mod.batch_applied",
+  "desktop.mod.action",
+  "desktop.mod.custom_action",
+  "desktop.mod.waitlist_submitted",
+  "desktop.error",
+]);
+export type ClientTelemetryEventName = typeof ClientTelemetryEventName.Type;
+
+export const ClientTelemetryProperties = Schema.Struct({
+  stage: Schema.optionalKey(bounded(64)),
+  plan: Schema.optionalKey(bounded(32)),
+  alreadyConnected: Schema.optionalKey(Schema.Boolean),
+  directToStore: Schema.optionalKey(Schema.Boolean),
+  exploredWithoutAi: Schema.optionalKey(Schema.Boolean),
+  connectedAppsCount: Schema.optionalKey(NonNegativeNumber),
+  appId: Schema.optionalKey(bounded(128)),
+  appKind: Schema.optionalKey(bounded(32)),
+  version: Schema.optionalKey(bounded(64)),
+  modId: Schema.optionalKey(bounded(160)),
+  modKind: Schema.optionalKey(bounded(32)),
+  modCount: Schema.optionalKey(NonNegativeNumber),
+  jobKind: Schema.optionalKey(bounded(32)),
+  action: Schema.optionalKey(bounded(64)),
+  outcome: Schema.optionalKey(bounded(32)),
+  source: Schema.optionalKey(bounded(64)),
+  pinned: Schema.optionalKey(Schema.Boolean),
+  durationMs: Schema.optionalKey(NonNegativeNumber),
+  errorCategory: Schema.optionalKey(bounded(64)),
+  errorName: Schema.optionalKey(bounded(64)),
+  isChunkError: Schema.optionalKey(Schema.Boolean),
+});
+export type ClientTelemetryProperties = typeof ClientTelemetryProperties.Type;
+
+export const TelemetryTrackInput = Schema.Struct({
+  event: ClientTelemetryEventName,
+  properties: Schema.optionalKey(ClientTelemetryProperties),
+});
+export type TelemetryTrackInput = typeof TelemetryTrackInput.Type;
+
+export const TelemetryTrackResult = Schema.Struct({
+  recorded: Schema.Boolean,
+});
+export type TelemetryTrackResult = typeof TelemetryTrackResult.Type;

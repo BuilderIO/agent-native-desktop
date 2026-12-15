@@ -93,14 +93,9 @@ function installRuntime(
 // a private fallback for rg, without writing to the signed app or Pi's tool cache.
 async function bundledSearchBin(runtimeDir: string, entry: string): Promise<string | undefined> {
   const resources = NodePath.dirname(entry.slice(0, -BUILDER_RUNTIME_ENTRY.length));
-  const sdkTool = NodePath.join(
-    "node_modules",
-    "@cursor",
-    `sdk-darwin-${HostProcess.Architecture.defaultValue()}`,
-    "bin",
-    "rg",
-  );
-  const rg = NodePath.join(resources, sdkTool);
+  const sdkTool = (arch: string) =>
+    NodePath.join("node_modules", "@cursor", `sdk-darwin-${arch}`, "bin", "rg");
+  const rg = NodePath.join(resources, sdkTool(HostProcess.Architecture.defaultValue()));
   const bin = NodePath.join(runtimeDir, "search-bin");
   if (bin.includes(NodePath.delimiter)) return undefined;
   const link = NodePath.join(bin, "rg");
@@ -115,7 +110,9 @@ async function bundledSearchBin(runtimeDir: string, entry: string): Promise<stri
       // The app may have moved since the previous launch. Never replace a regular file.
       const previous = await NodeFSP.readlink(link);
       if (previous === rg) return bin;
-      if (!previous.endsWith(NodePath.sep + sdkTool)) return undefined;
+      // The link may be for the other architecture, e.g. after replacing an Intel build.
+      const ours = ["arm64", "x64"].some((arch) => previous.endsWith(NodePath.sep + sdkTool(arch)));
+      if (!ours) return undefined;
       await NodeFSP.unlink(link);
     }
     await NodeFSP.symlink(rg, link);

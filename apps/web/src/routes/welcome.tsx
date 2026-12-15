@@ -1,4 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
@@ -66,7 +67,17 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
   const handleDone = async (connectedPlan?: OnboardingPlanId) => {
-    if (hasDesktopStore() && readLauncherPreview()) {
+    const directToStore = hasDesktopStore() && readLauncherPreview();
+    trackDesktopEvent(
+      "onboarding.completed",
+      {
+        ...(connectedPlan !== undefined ? { plan: connectedPlan } : {}),
+        exploredWithoutAi: connectedPlan === undefined,
+        directToStore,
+      },
+      environmentId,
+    );
+    if (directToStore) {
       setExploringWithoutAI(connectedPlan === undefined);
       markStoreStep(connectedPlan ? "ai-connected" : "explore");
     }

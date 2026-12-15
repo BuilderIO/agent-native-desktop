@@ -173,6 +173,122 @@ describe("ensureBuilderRuntime", () => {
     },
   );
 
+  describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("after the app moves", () => {
+    const arch = HostProcess.Architecture.defaultValue();
+    const sdkBin = (resources: string, sdkArch: string = arch) =>
+      NodePath.join(resources, "node_modules", "@cursor", `sdk-darwin-${sdkArch}`, "bin");
+
+    const writeApp = async (location: string, options: { rg?: boolean; sdkArch?: string } = {}) => {
+      const resources = NodePath.join(dir, location, "Contents", "Resources");
+      const entry = bundledBuilderRuntimeEntry(resources, "darwin");
+      if (!entry) throw new Error("Expected a packaged entry");
+      const sdk = sdkBin(resources, options.sdkArch);
+      await NodeFSP.mkdir(NodePath.dirname(entry), { recursive: true });
+      await NodeFSP.mkdir(sdk, { recursive: true });
+      await NodeFSP.writeFile(
+        entry,
+        `
+          const run = (tool) => require("node:child_process").spawnSync(tool, ["--version"], { encoding: "utf8" });
+          const search = run("rg");
+          console.log(JSON.stringify([search.stdout?.trim() ?? search.error.code, run("cursorsandbox").error?.code]));
+        `,
+      );
+      await NodeFSP.writeFile(NodePath.join(sdk, "cursorsandbox"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      if (options.rg !== false) {
+        await NodeFSP.writeFile(NodePath.join(sdk, "rg"), "#!/bin/sh\necho packaged\n", {
+          mode: 0o755,
+        });
+      }
+      return { entry, rg: NodePath.join(sdk, "rg"), root: NodePath.join(dir, location) };
+    };
+
+    const install = (entry: string) =>
+      ensureBuilderRuntime(
+        NodePath.join(dir, "app state"),
+        "darwin",
+        fakeNpm({ code: 1 }).spawn,
+        entry,
+      );
+    const link = () => NodePath.join(dir, "app state", "search-bin", "rg");
+    const probe = (binary: string, path: string) =>
+      JSON.parse(
+        NodeChildProcess.execFileSync(binary, [], {
+          env: { PATH: path, HOME: dir, PI_CODING_AGENT_DIR: NodePath.join(dir, "builder-pi") },
+          encoding: "utf8",
+        }),
+      );
+
+    it("repoints a dangling rg link at the app's new location", async () => {
+      const before = await writeApp("Location A");
+      await install(before.entry);
+      await NodeFSP.rm(before.root, { recursive: true });
+      const after = await writeApp(`Builder's "Café アプリ" $HOME`);
+
+      const binary = await install(after.entry);
+
+      expect(await NodeFSP.readlink(link())).toBe(after.rg);
+      expect(probe(binary, "")).toEqual(["packaged", "ENOENT"]);
+      // A system rg, where one exists, still wins over the packaged one.
+      const systemRg = await NodeFSP.access("/usr/bin/rg").then(
+        () => true,
+        () => false,
+      );
+      expect(probe(binary, "/usr/bin:/bin")).toEqual([
+        systemRg ? expect.any(String) : "packaged",
+        "ENOENT",
+      ]);
+    });
+
+    it("replaces the link a build for the other architecture left", async () => {
+      const otherArch = arch === "arm64" ? "x64" : "arm64";
+      const before = await writeApp("Other", { sdkArch: otherArch });
+      const state = NodePath.dirname(link());
+      await NodeFSP.mkdir(state, { recursive: true });
+      await NodeFSP.symlink(before.rg, link());
+      const after = await writeApp("Native");
+
+      const binary = await install(after.entry);
+
+      expect(await NodeFSP.readlink(link())).toBe(after.rg);
+      expect(probe(binary, "")).toEqual(["packaged", "ENOENT"]);
+    });
+
+    it.each(["regular file", "foreign symlink"])("never replaces a %s", async (kind) => {
+      const app = await writeApp("App");
+      const foreign = NodePath.join(dir, "elsewhere", "rg");
+      await NodeFSP.mkdir(NodePath.dirname(link()), { recursive: true });
+      if (kind === "regular file") {
+        await NodeFSP.writeFile(link(), "#!/bin/sh\necho mine\n", { mode: 0o755 });
+      } else {
+        await NodeFSP.symlink(foreign, link());
+      }
+
+      const binary = await install(app.entry);
+
+      expect(await NodeFSP.readFile(binary, "utf8")).not.toContain("search_bin");
+      expect(probe(binary, "")).toEqual(["ENOENT", "ENOENT"]);
+      if (kind === "regular file") {
+        expect(await NodeFSP.readFile(link(), "utf8")).toContain("echo mine");
+      } else {
+        expect(await NodeFSP.readlink(link())).toBe(foreign);
+      }
+    });
+
+    it("drops the search fallback when the new bundle has no rg", async () => {
+      const before = await writeApp("With rg");
+      await install(before.entry);
+      const after = await writeApp("Without rg", { rg: false });
+
+      // The old copy is still on disk, so the stale link would resolve if it were exported.
+      const binary = await install(after.entry);
+
+      expect(await NodeFSP.readFile(binary, "utf8")).not.toContain("search_bin");
+      expect(probe(binary, "")).toEqual(["ENOENT", "ENOENT"]);
+    });
+  });
+
   it("ignores a bundled entry that the app does not actually carry", async () => {
     const npm = fakeNpm({ code: 0 });
     const bundled = NodePath.join(
