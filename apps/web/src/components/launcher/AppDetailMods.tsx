@@ -143,7 +143,7 @@ function ReviewedCard({
           role="status"
           className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
         >
-          {working ? (
+          {working || item.submitting ? (
             phase === "waiting" ? (
               gt("Queued")
             ) : (

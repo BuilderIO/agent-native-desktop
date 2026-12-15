@@ -19,6 +19,7 @@ export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods)
   const gt = useGT();
   if (!item || !controller) return;
   const { id, phase } = item;
+  if (item.submitting) return { label: gt("Preparing…") };
   if (item.canAdapt) return { label: gt("Review changes") };
   if (phase === "failed" || phase === "cancelled")
     return { label: gt("Retry"), run: () => void controller.retry(id) };
