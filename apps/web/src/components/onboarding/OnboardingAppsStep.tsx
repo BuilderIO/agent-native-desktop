@@ -16,6 +16,7 @@ import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { useAssistantConnectionQuery } from "../alwaysOn/useAlwaysOnConnections";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -59,13 +60,22 @@ export function OnboardingAppsStep({
 
   function connect(entry: ShellAppEntry) {
     setOpenError(false);
+    const appId = entry.catalogId ?? entry.appId;
+    trackDesktopEvent("onboarding.app_connect_clicked", { appId }, environmentId);
     const path = alwaysOnConnectionDestination(entry.appId)?.path;
     if (window.desktopBridge?.preview) {
       setActiveApp({ entry, path });
     } else {
       void ensureLocalApi()
         .shell.openExternal(resolveWorkspaceAppPath(entry.url, path))
-        .catch(() => setOpenError(true));
+        .catch(() => {
+          trackDesktopEvent(
+            "onboarding.app_connect_failed",
+            { appId, errorCategory: "open_failed" },
+            environmentId,
+          );
+          setOpenError(true);
+        });
     }
   }
 
@@ -173,7 +183,18 @@ export function OnboardingAppsStep({
           size="lg"
           variant={connectedCount >= 3 ? "default" : "outline"}
           disabled={busy}
-          onClick={onContinue}
+          onClick={() => {
+            if (connectedCount === 0) {
+              trackDesktopEvent("onboarding.skipped", { stage: "apps" }, environmentId);
+            } else {
+              trackDesktopEvent(
+                "onboarding.completed",
+                { stage: "apps", connectedAppsCount: connectedCount },
+                environmentId,
+              );
+            }
+            onContinue();
+          }}
         >
           {connectedCount === 0 ? <T>Skip for now</T> : <T>Open workspace</T>}
         </Button>

@@ -22,6 +22,7 @@ import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { toastManager } from "../ui/toast";
 import { changeModStatus, allowsRemoteActivation, modStatus, type ModState } from "./modState";
 
@@ -206,10 +207,61 @@ export function useStarterModInstaller({ observe = false } = {}) {
         if (
           result._tag !== "Success" ||
           !confirmed.every(({ id, status }) => modStatus(result.value, id) === status)
-        )
+        ) {
+          trackDesktopEvent(
+            updates.length === 1 ? "desktop.mod.toggled" : "desktop.mod.batch_applied",
+            {
+              ...(updates.length === 1
+                ? { modId: updates[0]!.id, action: updates[0]!.status }
+                : {}),
+              modCount: updates.length,
+              modKind: "starter",
+              outcome: "failed",
+              errorCategory: error ?? "persist_failed",
+            },
+            environmentId,
+          );
           return fail(error);
+        }
       }
-      return error ? fail(error) : true;
+      if (error) {
+        trackDesktopEvent(
+          updates.length === 1 ? "desktop.mod.toggled" : "desktop.mod.batch_applied",
+          {
+            ...(updates.length === 1 ? { modId: updates[0]!.id, action: updates[0]!.status } : {}),
+            modCount: updates.length,
+            modKind: "starter",
+            outcome: "failed",
+            errorCategory: error,
+          },
+          environmentId,
+        );
+        return fail(error);
+      }
+      for (const { id, status } of updates) {
+        trackDesktopEvent(
+          "desktop.mod.toggled",
+          {
+            modId: id,
+            modKind: "starter",
+            action: status,
+            outcome: "succeeded",
+          },
+          environmentId,
+        );
+      }
+      if (updates.length > 1) {
+        trackDesktopEvent(
+          "desktop.mod.batch_applied",
+          {
+            modCount: updates.length,
+            modKind: "starter",
+            outcome: "succeeded",
+          },
+          environmentId,
+        );
+      }
+      return true;
     };
     return applyAndConfirm()
       .catch(() => fail())

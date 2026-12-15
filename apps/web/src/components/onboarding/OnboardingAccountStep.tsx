@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { OnboardingAppPane } from "./OnboardingAppPane";
 
 type AccountState = DesktopPreviewAccount | { readonly status: "checking" };
@@ -75,6 +76,7 @@ export function OnboardingAccountStep({
   async function switchAccount() {
     if (!bridge?.signOutAgentNativeAccount || !DISPATCH_ENTRY || switchState === "busy") return;
     setSwitchState("busy");
+    trackDesktopEvent("onboarding.account_action", { action: "switch_started" }, environmentId);
     const { profileId, url } = DISPATCH_ENTRY;
     try {
       // The logout response only confirms the POST. Verify the shared session before opening login.
@@ -92,6 +94,7 @@ export function OnboardingAccountStep({
     } catch {
       // A bridge failure must not open the previous account's Apps page.
     }
+    trackDesktopEvent("onboarding.account_action", { action: "switch_failed" }, environmentId);
     setSwitchState("failed");
   }
 
@@ -178,7 +181,18 @@ export function OnboardingAccountStep({
           {gt("Signed in as {email}.", { email: account.email })}
         </p>
         <div className="mt-6 flex w-full flex-col gap-2">
-          <Button size="lg" className="w-full" onClick={onContinue}>
+          <Button
+            size="lg"
+            className="w-full"
+            onClick={() => {
+              trackDesktopEvent(
+                "onboarding.account_action",
+                { action: "continued" },
+                environmentId,
+              );
+              onContinue();
+            }}
+          >
             <T>Continue</T>
           </Button>
           {bridge?.signOutAgentNativeAccount ? (
@@ -205,7 +219,14 @@ export function OnboardingAccountStep({
         size="lg"
         className="w-full"
         disabled={!DISPATCH_ENTRY}
-        onClick={() => setSigningIn(true)}
+        onClick={() => {
+          trackDesktopEvent(
+            "onboarding.account_action",
+            { action: "sign_in_started" },
+            environmentId,
+          );
+          setSigningIn(true);
+        }}
       >
         <T>Sign in or create account</T>
       </Button>
@@ -215,7 +236,14 @@ export function OnboardingAccountStep({
             <T>Retry</T>
           </Button>
         ) : null}
-        <Button size="xs" variant="ghost-subtle" onClick={onSkip}>
+        <Button
+          size="xs"
+          variant="ghost-subtle"
+          onClick={() => {
+            trackDesktopEvent("onboarding.account_action", { action: "skipped" }, environmentId);
+            onSkip();
+          }}
+        >
           <T>Skip for now</T>
         </Button>
       </div>

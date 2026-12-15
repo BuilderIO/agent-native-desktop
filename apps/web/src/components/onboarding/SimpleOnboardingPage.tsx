@@ -1,4 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -201,6 +202,16 @@ export function SimpleOnboardingPage({
   );
   const [stage, setStage] = useState<OnboardingStage>("plan");
   const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
+  const trackedStartRef = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
+  useEffect(() => {
+    if (!trackedStartRef.current) {
+      trackedStartRef.current = true;
+      trackDesktopEvent("onboarding.started", { stage, directToStore }, environmentId);
+    }
+    trackDesktopEvent("onboarding.stage_viewed", { stage, directToStore }, environmentId);
+  }, [stage, directToStore, environmentId]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
     () => new Set(),
@@ -233,6 +244,11 @@ export function SimpleOnboardingPage({
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
+    if (plan !== undefined) {
+      trackDesktopEvent("onboarding.plan_connected", { plan, directToStore }, environmentId);
+    } else {
+      trackDesktopEvent("onboarding.skipped", { stage: "plan", directToStore }, environmentId);
+    }
     if (directToStore) {
       if (finishing) return;
       setFinishing(true);
@@ -245,6 +261,15 @@ export function SimpleOnboardingPage({
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
+    trackDesktopEvent(
+      "onboarding.plan_selected",
+      {
+        plan: summary.id,
+        alreadyConnected: summary.status === "connected",
+        directToStore,
+      },
+      environmentId,
+    );
     if (summary.status === "connected") {
       advanceAfterPlan(summary.id);
       return;
