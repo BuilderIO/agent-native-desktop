@@ -178,7 +178,7 @@ it.each([
         environmentId: "local",
         input: expect.objectContaining({
           modelSelection: { instanceId: "chosen", model },
-          runtimeMode: "approval-required",
+          runtimeMode: "auto",
           message: expect.objectContaining({
             text: expect.stringMatching(/^\[Inbox\]\(/),
             context: {
@@ -196,6 +196,7 @@ it.each([
           bootstrap: {
             createThread: expect.objectContaining({
               projectId: "scratch",
+              runtimeMode: "auto",
               modelSelection: { instanceId: "chosen", model },
             }),
           },

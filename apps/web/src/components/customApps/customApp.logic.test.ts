@@ -129,7 +129,7 @@ describe("Edit with agent", () => {
     expect(editWithAgentAvailable(customAppRecordId(other), record, true)).toBe(false);
   });
 
-  it("opens a supervised source draft bound to the prepared app without an app-data scope", () => {
+  it("opens a local source draft bound to the prepared app without an app-data scope", () => {
     const draft = editWithAgentDraft("Tasks", appPath);
     expect(draft).toMatchObject({
       fresh: true,

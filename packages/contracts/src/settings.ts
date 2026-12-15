@@ -44,7 +44,7 @@ import {
   AlwaysOnSettingsPatch,
 } from "./alwaysOn.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
-import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
   BrowserRecordingFrameRate,
@@ -1473,9 +1473,7 @@ export const ServerSettings = Schema.Struct({
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  defaultRuntimeMode: RuntimeMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
-  ),
+  defaultRuntimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
 
   projectSettingsOverrides: Schema.Record(
     ProjectId,
