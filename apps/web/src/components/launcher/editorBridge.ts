@@ -97,6 +97,8 @@ export async function createVisibleContent(
   if (!bridge || !bridge.canvas || !bridge.grant) return false;
   if (id !== "excalidraw" && input.elements.some((element) => element.type === "arrow"))
     return false;
+  const frames = input.elements.filter((element) => element.type === "frame");
+  if (frames.length && id !== "figcraft") return false;
   const { grant, canvas } = bridge;
   const live = () =>
     visible() &&
@@ -117,12 +119,14 @@ export async function createVisibleContent(
     const message =
       id === "excalidraw"
         ? m(msg("Add editable objects to this Excalidraw board?"))
-        : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
+        : frames.length
+          ? m(msg("Add frames to this FigCraft page?"))
+          : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
     const approved = await requestConfirmDialog(
       message +
         "\n" +
-        input.elements
-          .map((e) => e.text)
+        (frames.length ? frames : input.elements)
+          .map((e) => e.name ?? e.text)
           .filter(Boolean)
           .join(" · ")
           .slice(0, 180),

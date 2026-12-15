@@ -466,6 +466,61 @@ describe("agent_native_screenshot", () => {
 });
 
 describe("agent_native_create_content", () => {
+  it.effect("sends three named screens and their layers in one bounded request", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const target = "12345678-abcd-4000-8012-123456789012";
+          const frame = {
+            type: "frame",
+            name: "Home",
+            x: 0,
+            y: 0,
+            width: 390,
+            height: 844,
+            color: "#ffffff",
+          };
+          const title = {
+            type: "text",
+            text: "Welcome",
+            x: 16,
+            y: 24,
+            width: 260,
+            height: 32,
+            color: "#222222",
+          };
+          const elements = ["Home", "Search", "Profile"].flatMap((name, i) => [
+            { ...frame, name, x: i * 420 },
+            { ...title, text: name },
+          ]);
+          const result = yield* call("agent_native_create_content", { target, elements });
+          expect(result.structuredContent).toMatchObject({ applied: true });
+          expect(invocations[0]).toMatchObject({
+            input: { target, elements, operation: "createContent" },
+          });
+          for (const invalid of [
+            [{ ...frame, name: " " }],
+            [{ ...frame, name: "bad\nname" }],
+            [title, frame],
+            [frame, { ...title, x: 380 }],
+            [frame, { ...title, name: "nested" }],
+            [frame, { ...title, type: "arrow", text: undefined }],
+          ]) {
+            const rejected = yield* call("agent_native_create_content", {
+              target,
+              elements: invalid,
+            }).pipe(Effect.option);
+            expect(Option.isNone(rejected) || rejected.value.isError).toBe(true);
+          }
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: true }) },
+    ),
+  );
+
   it.effect("creates native content without connecting an app and rejects invalid geometry", () =>
     run(
       ["preview"],

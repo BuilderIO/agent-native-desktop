@@ -345,3 +345,58 @@ it.each(editors)("%s admits one bounded creation for the current visible documen
     expect.objectContaining({ type: "editResult" }),
   );
 });
+
+it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas", (id) => {
+  const { api, receive, postMessage } = editor(id).connect();
+  const send = (elements: unknown[]) =>
+    receive({
+      type: "createContent",
+      id: "screens",
+      expires: Number.MAX_SAFE_INTEGER,
+      elements,
+      target: postMessage.mock.calls.filter(([message]) => message.type === "canvas").at(-1)?.[0]
+        .target,
+    });
+  const frame = {
+    type: "frame",
+    name: "Welcome",
+    x: 0,
+    y: 0,
+    width: 390,
+    height: 844,
+    color: "#ffffff",
+  };
+  const title = {
+    type: "text",
+    text: "Hello",
+    x: 10,
+    y: 10,
+    width: 120,
+    height: 30,
+    color: "#000000",
+  };
+  const screens = ["Home", "Search", "Profile"].flatMap((name, i) => [
+    { ...frame, name, x: i * 420 },
+    title,
+  ]);
+  api.takeContent("true:0:1:1:1");
+  send(screens);
+  expect(api.takeContent("true:0:1:1:1")).toBeUndefined();
+  const canvas = "false:0:1:1:1";
+  api.takeContent(canvas);
+  for (const invalid of [
+    [{ ...frame, name: " " }],
+    [{ ...frame, command: "file.new" }],
+    [title, frame],
+    [frame, { ...title, x: 380 }],
+  ]) {
+    send(invalid);
+    expect(api.takeContent(canvas)).toBeUndefined();
+  }
+  send(screens);
+  expect(api.takeContent("false:0:2:1:1")).toBeUndefined();
+  send(screens);
+  const raw = api.takeContent("false:0:2:1:1");
+  if (id === "photocraft") expect(raw).toBeUndefined();
+  else expect(JSON.parse(raw!)).toMatchObject(screens);
+});
