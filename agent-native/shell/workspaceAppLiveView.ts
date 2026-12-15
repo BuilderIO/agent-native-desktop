@@ -162,10 +162,17 @@ export function attachLivePaneView(
   snapshotScreen: string,
   readSelection: string,
   receive: (view: LivePaneSnapshot) => void,
+  clear: () => void,
 ) {
   const base = new URL(baseUrl);
   const mount = base.pathname.replace(/\/$/, "");
-  let token: string | undefined;
+  // Reads belong to one page, even when navigating back to the very same URL.
+  type Page = { token: string; reading: boolean; queued: boolean };
+  let page: Page | undefined;
+  const invalidate = () => {
+    page = undefined;
+    clear();
+  };
   const current = () => {
     try {
       const url = new URL(guest.getURL());
@@ -178,8 +185,10 @@ export function attachLivePaneView(
     }
   };
   const ready = () => {
+    invalidate();
     if (!current()) return;
-    token = "agent-native:live-pane:" + crypto.randomUUID();
+    const token = "agent-native:live-pane:" + crypto.randomUUID();
+    page = { token, reading: false, queued: false };
     void guest
       .executeJavaScript(
         "(" +
@@ -192,26 +201,23 @@ export function attachLivePaneView(
       )
       .catch(() => undefined);
   };
-  let reading = false;
-  let queued = false;
-  const wake = async () => {
-    if (reading) {
-      queued = true;
+  const wake = async (source: Page) => {
+    if (source.reading) {
+      source.queued = true;
       return;
     }
-    reading = true;
+    source.reading = true;
     try {
       do {
-        queued = false;
-        const expected = token;
-        if (!expected || !current()) return;
+        source.queued = false;
+        if (source !== page || !current()) return;
         const view = (await guest.executeJavaScript(
           "window.__agentNativeLivePane?.token === " +
-            JSON.stringify(expected) +
+            JSON.stringify(source.token) +
             " ? window.__agentNativeLivePane.take() : undefined",
         )) as LivePaneSnapshot | undefined;
         if (
-          expected !== token ||
+          source !== page ||
           !view ||
           view.url !== current() ||
           typeof view.title !== "string" ||
@@ -221,22 +227,42 @@ export function attachLivePaneView(
         )
           continue;
         receive(view);
-      } while (queued);
+      } while (source.queued);
     } catch {
       // A document in flight loses its guest execution context.
     } finally {
-      reading = false;
+      source.reading = false;
     }
   };
   const message = (event: Event) => {
-    if (token && (event as Event & { message?: string }).message === token) void wake();
+    if (page && (event as Event & { message?: string }).message === page.token) void wake(page);
   };
+  const starting = (event: Event) => {
+    const { isMainFrame, isInPlace } = event as Event & {
+      isMainFrame?: boolean;
+      isInPlace?: boolean;
+    };
+    if (isMainFrame && !isInPlace) invalidate();
+  };
+  const inPage = (event: Event) => {
+    if ((event as Event & { isMainFrame?: boolean }).isMainFrame !== false) ready();
+  };
+  // An aborted load may leave the old document in place without another dom-ready.
+  const stopped = () => {
+    if (!page) ready();
+  };
+  guest.addEventListener("did-start-navigation", starting);
+  guest.addEventListener("did-navigate-in-page", inPage);
+  guest.addEventListener("did-stop-loading", stopped);
   guest.addEventListener("dom-ready", ready);
   guest.addEventListener("console-message", message);
   ready();
   return () => {
-    const previous = token;
-    token = undefined;
+    const previous = page?.token;
+    invalidate();
+    guest.removeEventListener("did-start-navigation", starting);
+    guest.removeEventListener("did-navigate-in-page", inPage);
+    guest.removeEventListener("did-stop-loading", stopped);
     guest.removeEventListener("dom-ready", ready);
     guest.removeEventListener("console-message", message);
     if (previous && current())
