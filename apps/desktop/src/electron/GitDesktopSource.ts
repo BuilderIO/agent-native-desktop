@@ -87,7 +87,7 @@ export interface GitDesktopSourceOptions {
   readonly spec?: GithubDesktopSourceSpec;
   readonly git?: string;
   readonly env?: NodeJS.ProcessEnv;
-  /** Why source editing is off here (preview flag, platform). Everything but reading state throws it. */
+  /** Why source editing is off here (unsupported platform). Everything but reading state throws it. */
   readonly unavailable?: string | null;
 }
 

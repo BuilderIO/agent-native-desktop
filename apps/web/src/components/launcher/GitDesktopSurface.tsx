@@ -152,15 +152,13 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
               <h1 className="text-xl font-semibold tracking-tight">
                 <T>Agent Native Git</T>
               </h1>
-              <Badge variant="outline">
-                <T>Preview</T>
-              </Badge>
             </div>
             <p className="text-sm text-muted-foreground">
               <T>
-                An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. Ask
-                an agent about any hunk or line, and review only what changed since its last look.
-                Nothing is posted to GitHub.
+                An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. It
+                works with local repositories and does not sign in to GitHub; pushes use your own
+                Git credentials. Ask an agent about any hunk or line, and review only what changed
+                since its last look. Nothing is posted to GitHub.
               </T>
             </p>
           </div>

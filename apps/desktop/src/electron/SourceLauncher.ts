@@ -159,6 +159,11 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
           "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
         ),
       ),
+      m(
+        msg(
+          "If Node.js 22 or 24 is not installed, it also downloads a checked copy of Node.js 22 (about 50 MB).",
+        ),
+      ),
       m(msg("It does not sign in to GitHub or share any credentials.")),
     ].join(" "),
     buttons: [m(msg("Set up")), m(msg("Cancel"))],
@@ -505,7 +510,7 @@ export function createSourceLauncher(
     root: NodePath.join(gitRoot, "source"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
-    unavailable: gitDesktopUnavailable(t3Supported, defaultGitDesktopRunner.enabled),
+    unavailable: gitDesktopUnavailable(t3Supported),
   }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(

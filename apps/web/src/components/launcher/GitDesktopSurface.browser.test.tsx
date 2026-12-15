@@ -78,7 +78,7 @@ function resetMocks() {
   });
 }
 
-it("offers setup first, and says why when the preview is off", async () => {
+it("offers setup first, and says why when this Mac is unsupported", async () => {
   resetMocks();
   source.mockResolvedValue({
     git: {
@@ -90,8 +90,7 @@ it("offers setup first, and says why when the preview is off", async () => {
       revision: null,
       appPath: null,
       outdated: false,
-      unavailable:
-        "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it.",
+      unavailable: "Agent Native Git is available on Apple silicon Macs for now.",
     },
   });
 
@@ -102,7 +101,7 @@ it("offers setup first, and says why when the preview is off", async () => {
   );
 
   await expect
-    .element(screen.getByText("Agent Native Git is a preview.", { exact: false }))
+    .element(screen.getByText("Agent Native Git is available on Apple silicon", { exact: false }))
     .toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Set up Agent Native Git" }))
