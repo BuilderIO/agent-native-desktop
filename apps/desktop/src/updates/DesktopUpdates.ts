@@ -1,5 +1,6 @@
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
+import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
@@ -1197,7 +1198,7 @@ export const make = Effect.gen(function* () {
       if (
         !shouldAutoApplyUpdate({
           enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
-          busy: false,
+          busy: localModWorkActive(),
           idleSeconds: yield* powerMonitor.getSystemIdleTime,
         })
       )

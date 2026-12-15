@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { trackLocalModWork } from "./LocalModActivity.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 
 const isReviewedConflict = Schema.is(ReviewedConflict);
@@ -41,6 +42,7 @@ export function createReviewedInstaller(driver: {
   let closed = false;
   const pending = (task: Task) => task.phase !== "cancelled" && task.phase !== "failed";
   const busy = () => running.size > 0 || [...tasks.values()].some(pending);
+  const untrack = trackLocalModWork(busy);
   const find = (id: string) => items.find((item) => item.id === id);
   function refresh() {
     refreshing ??= driver
@@ -240,6 +242,7 @@ export function createReviewedInstaller(driver: {
     active: (id: string) => running.has(id),
     close() {
       closed = true;
+      untrack();
       for (const batch of running.values()) batch.controller.abort();
     },
   };
