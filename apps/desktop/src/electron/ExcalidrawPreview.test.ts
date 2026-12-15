@@ -1,0 +1,88 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Run the serialized frame adapter in a separate realm.
+import * as NodeVM from "node:vm";
+import { expect, it, vi } from "vite-plus/test";
+import { excalidrawGuestScript } from "./ExcalidrawGuest.ts";
+
+const shell = "t3code-dev://app";
+const website = "https://excalidraw.com/";
+const preview = "t3code-dev://excalidraw.artcraft.invalid/";
+
+function drawing(url: string) {
+  const parent = { postMessage: vi.fn() };
+  const frame = Object.assign(new EventTarget(), { parent });
+  const root = { querySelector: () => ({}) };
+  const elements: Array<{ id: string; fileId?: string }> = [];
+  const insert = vi.fn((options: { elements: typeof elements }) =>
+    elements.push(...options.elements),
+  );
+  const editor = {
+    excalidrawContainerRef: { current: root },
+    state: { isLoading: false },
+    scene: { getNonDeletedElements: () => elements },
+    files: { used: { id: "used" }, other: { id: "other" } },
+    addElementsFromPasteOrLibrary: insert,
+  };
+  Object.assign(root, { __reactFiber$test: { return: { stateNode: editor } } });
+  NodeVM.runInNewContext(excalidrawGuestScript(shell, url)!, {
+    window: frame,
+    location: { href: url },
+    document: { querySelector: (selector: string) => (selector === ".excalidraw" ? root : null) },
+    crypto,
+    IntersectionObserver: class {
+      constructor(report: (entries: object[]) => void) {
+        report([{ isIntersecting: true }]);
+      }
+      observe() {}
+    },
+  });
+  function request(action: string, data?: unknown, origin = shell) {
+    const port = { postMessage: vi.fn(), close: vi.fn() };
+    frame.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        ports: [port],
+        data: { channel: "excalidraw:preview", action, drawing: data },
+      }),
+    );
+    return port.postMessage.mock.calls[0]?.[0];
+  }
+  return { elements, request, insert, state: editor.state };
+}
+
+it("copies the current website drawing only while the preview is still empty", () => {
+  const original = drawing(website);
+  const local = drawing(preview);
+  const squares = [{ id: "first" }, { id: "second" }];
+  original.elements.push(...squares);
+  expect(local.request("empty")).toBe(true);
+  const snapshot = original.request("read");
+  local.elements.push({ id: "drawn while waiting" });
+  expect(local.request("insert", snapshot)).toBe("occupied");
+  expect(local.insert).not.toHaveBeenCalled();
+  expect(local.elements).toEqual([{ id: "drawn while waiting" }]);
+  local.elements.pop();
+  local.state.isLoading = true;
+  expect(local.request("insert", snapshot)).toBe(false);
+  local.state.isLoading = false;
+  expect(local.request("insert", snapshot)).toBe(true);
+  expect(local.request("insert", snapshot)).toBe("occupied");
+  expect(local.insert).toHaveBeenCalledOnce();
+  expect(local.elements).toEqual(squares);
+  expect(original.elements).toEqual(squares);
+});
+
+it("allows only a shell-initiated website to local copy with referenced files", () => {
+  const original = drawing(website);
+  const local = drawing(preview);
+  original.elements.push({ id: "photo", fileId: "missing" });
+  expect(original.request("read")).toBe(false);
+  original.elements[0] = { id: "photo", fileId: "used" };
+  expect(original.request("read", undefined, "https://other.invalid")).toBeUndefined();
+  const snapshot = original.request("read");
+  expect(JSON.parse(snapshot).files).toEqual({ used: { id: "used" } });
+  expect(original.request("insert", snapshot)).toBe(false);
+  expect(local.request("read")).toBe(false);
+  expect(local.request("insert", "malformed")).toBe(false);
+  expect(local.elements).toEqual([]);
+});

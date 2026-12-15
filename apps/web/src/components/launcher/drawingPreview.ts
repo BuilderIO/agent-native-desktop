@@ -1,0 +1,43 @@
+// A fresh port per request keeps drawing data out of the shell's persistent editor state.
+function exchange(frame: HTMLIFrameElement, origin: string, request: object) {
+  return new Promise<unknown>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = (result: unknown) => {
+      clearTimeout(timeout);
+      port1.close();
+      resolve(result);
+    };
+    const timeout = setTimeout(() => finish(false), 4000);
+    port1.onmessage = (event) => finish(event.data);
+    try {
+      frame.contentWindow?.postMessage({ channel: "excalidraw:preview", ...request }, origin, [
+        port2,
+      ]);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export async function copyWebsiteDrawing(
+  website: HTMLIFrameElement,
+  preview: HTMLIFrameElement,
+  confirm: () => Promise<boolean> | undefined,
+) {
+  const local = window.location.protocol + "//excalidraw.artcraft.invalid";
+  const current = () =>
+    website.isConnected &&
+    website.src === "https://excalidraw.com/" &&
+    preview.src === local + "/" &&
+    preview.getClientRects().length > 0;
+  if (!current()) return;
+  const check = () => exchange(preview, local, { action: "empty" });
+  const initial = await check();
+  if (initial !== true) return initial === "occupied" ? "occupied" : false;
+  if (!current() || !(await confirm()) || !current()) return;
+  const empty = await check();
+  if (!current() || empty !== true) return empty === "occupied" ? "occupied" : false;
+  const drawing = await exchange(website, "https://excalidraw.com", { action: "read" });
+  if (!current() || typeof drawing !== "string") return false;
+  return exchange(preview, local, { action: "insert", drawing });
+}
