@@ -741,6 +741,71 @@ describe("resolveComposerProviderSelection", () => {
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 
+  describe("seeded draft selection", () => {
+    const strandedPi = () =>
+      entry("pi", "pi", { status: "warning", auth: { status: "unauthenticated" } });
+    const readyBuilder = () => entry("pi", "builder");
+
+    it("moves a seeded unhealthy instance to a healthy one once it appears", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [strandedPi(), readyBuilder()],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("builder");
+    });
+
+    it("keeps an explicit pick of the same unhealthy instance", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [strandedPi(), readyBuilder()],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("keeps a seeded instance that is healthy", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [entry("pi"), readyBuilder()],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("keeps a seeded unhealthy instance when nothing else is healthy", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [strandedPi(), entry("pi", "builder", { status: "error" })],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("does not move a started thread off its locked provider", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [strandedPi(), readyBuilder(), entry("codex")],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: ProviderDriverKind.make("codex"),
+        lockedInstanceId: ProviderInstanceId.make("codex"),
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("codex");
+    });
+  });
+
   it("blocks a saved model that a ready catalog no longer lists", () => {
     const provider = entry("antigravity", "google_work", {
       status: "ready",
