@@ -55,6 +55,8 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
       .toBeVisible();
     expect(review.query()).toBeNull();
     await screen.rerender(view(true));
+    await expect.element(review).toBeEnabled();
+    expect(source).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Source changes detected. Review before building.").query()).toBeNull();
     await review.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();

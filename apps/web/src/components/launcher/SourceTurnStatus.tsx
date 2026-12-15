@@ -41,7 +41,7 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
-  const [check, setCheck] = useState<{ digest: string | null; problem?: string | undefined }>();
+  const [check, setCheck] = useState<{ digest: string | null; detail?: string }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
@@ -58,17 +58,13 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
         }
       },
       (error) => {
-        if (current)
-          setCheck({
-            digest: null,
-            problem: unsupportedSourceChange(formatLauncherError(error, ""), gt),
-          });
+        if (current) setCheck({ digest: null, detail: formatLauncherError(error, "") });
       },
     );
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId, baseline, gt]);
+  }, [id, workspace, messageId, baseline]);
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;
@@ -79,7 +75,8 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
     after === undefined
       ? gt("Checking source changes…")
       : after === null
-        ? (check?.problem ?? gt("Could not check source changes."))
+        ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
+          gt("Could not check source changes."))
         : !after
           ? before
             ? gt("Earlier edits were cleared. No source changes remain.")
