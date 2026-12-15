@@ -15,6 +15,7 @@ import pixelorama from "./icons/hosted/pixelorama.png";
 import plannotator from "./icons/hosted/plannotator.png";
 import readest from "./icons/hosted/readest.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
+import skyline from "./icons/hosted/skyline.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
 import superproductivity from "./icons/hosted/super-productivity.png";
@@ -42,6 +43,7 @@ const artwork = new Map([
   ["opencut", opencut],
   ["plannotator", plannotator],
   ["solidcraft", solidcraft],
+  ["skyline", skyline],
   ["squoosh", squoosh],
   ["stackedit", stackedit],
   ["svgedit", svgedit],
