@@ -323,6 +323,18 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+export const AgentNativeAppsToolkit = Toolkit.make(
+  CreateContentTool,
+  EditSelectionTool,
+  AppsTool,
+  AppToolsTool,
+  ToolSearchTool,
+  AppCallTool,
+  AppOpenTool,
+);
+
+// Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog
+// chart mention opened lists it, so none of the tool lists AgentContextBudget.test.ts measures does.
 const SelectedChartTool = Tool.make("agent_native_selected_chart", {
   ...shared,
   description:
@@ -335,15 +347,6 @@ const SelectedChartTool = Tool.make("agent_native_selected_chart", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideAppDiscussions);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsidePosthogDiscussions);
 
-export const AgentNativeAppsToolkit = Toolkit.make(
-  SelectedChartTool,
-  CreateContentTool,
-  EditSelectionTool,
-  AppsTool,
-  AppToolsTool,
-  ToolSearchTool,
-  AppCallTool,
-  AppOpenTool,
-);
+export const PosthogChartToolkit = Toolkit.make(SelectedChartTool);

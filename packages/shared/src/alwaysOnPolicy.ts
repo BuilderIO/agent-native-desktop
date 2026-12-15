@@ -18,10 +18,18 @@ export const ALWAYS_ON_DEFAULT_THREAD_ID = `always-on-${ALWAYS_ON_DEFAULT_BOT_ID
 /** Every bot's chat is `always-on-<botId>`, so a thread id alone says it belongs to a bot. */
 export const isAlwaysOnThreadId = (threadId: string) => threadId.startsWith("always-on-");
 
-/** A mention from an app's editor or discussion opens a chat whose id starts with this. */
-export const ASSISTANT_DISCUSSION_THREAD_PREFIX = "assistant-discussion-";
-export const isAssistantDiscussionThreadId = (threadId: string) =>
-  threadId.startsWith(ASSISTANT_DISCUSSION_THREAD_PREFIX);
+/**
+ * A mention from an app's editor or discussion opens a chat whose id starts with this. A PostHog
+ * chart mention's chat is `assistant-discussion-posthog-<hash>`: the server derives the id, so
+ * a page cannot claim it, and the chart tool is listed to that chat alone.
+ */
+const ASSISTANT_DISCUSSION_THREAD_PREFIX = "assistant-discussion-";
+export const assistantDiscussionThreadPrefix = (app: string) =>
+  app === "posthog"
+    ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
+    : ASSISTANT_DISCUSSION_THREAD_PREFIX;
+export const isPosthogDiscussionThreadId = (threadId: string) =>
+  threadId.startsWith(assistantDiscussionThreadPrefix("posthog"));
 
 const ALWAYS_ON_FRIENDLY_NAMES = [
   "Nova",

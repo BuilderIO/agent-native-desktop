@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   ALWAYS_ON_DEFAULT_THREAD_ID,
-  isAssistantDiscussionThreadId,
+  isPosthogDiscussionThreadId,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -245,13 +245,13 @@ export const mainAssistantOnly = (): boolean => {
   return scope?.thread?.threadId === ALWAYS_ON_DEFAULT_THREAD_ID;
 };
 
-/** Listed only to an app discussion chat whose credential may look at the app beside it. */
-export const hiddenOutsideAppDiscussions = (): boolean => {
+/** Listed only to the chat a PostHog chart mention opened, when its credential may look at the app pane. */
+export const hiddenOutsidePosthogDiscussions = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return (
     scope?.thread !== undefined &&
-    isAssistantDiscussionThreadId(scope.thread.threadId) &&
+    isPosthogDiscussionThreadId(scope.thread.threadId) &&
     scope.capabilities.has("preview")
   );
 };

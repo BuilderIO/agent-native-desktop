@@ -3,7 +3,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import { ASSISTANT_DISCUSSION_THREAD_PREFIX } from "@t3tools/shared/alwaysOnPolicy";
+import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,13 +19,14 @@ import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpSessionRegistry from "../../McpSessionRegistry.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
-import * as Handlers from "./handlers.ts";
-import { AgentNativeAppsToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment-selected-chart-test");
 const TOOL = "agent_native_selected_chart";
 const codex = ProviderInstanceId.make("codex");
-const discussion = (name: string) => ThreadId.make(ASSISTANT_DISCUSSION_THREAD_PREFIX + name);
+const discussion = (name: string) =>
+  ThreadId.make(assistantDiscussionThreadPrefix("posthog") + name);
+const otherAppDiscussion = (name: string) =>
+  ThreadId.make(assistantDiscussionThreadPrefix("figcraft") + name);
 const chart = {
   selected: true,
   title: "Weekly signups",
@@ -92,6 +93,7 @@ it.effect(
         const ownerToken = yield* tokenFor(owner, ["preview"]);
         const otherToken = yield* tokenFor(discussion("chart-b"), ["preview"]);
         const plainToken = yield* tokenFor(ThreadId.make("thread-ordinary"), ["preview"]);
+        const otherAppToken = yield* tokenFor(otherAppDiscussion("canvas"), ["preview"]);
         const blindToken = yield* tokenFor(discussion("chart-blind"), []);
 
         const brokerContext = yield* Layer.build(
@@ -99,7 +101,7 @@ it.effect(
         );
         const settingsContext = yield* Layer.build(ServerSettings.layerTest());
         const serverLayer = McpHttpServer.layerMcpTransport(
-          McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, Handlers.layer),
+          McpHttpServer.layerPosthogChartToolkit,
         ).pipe(
           Layer.provide(Layer.succeedContext(settingsContext)),
           Layer.provide(Layer.succeedContext(brokerContext)),
@@ -169,10 +171,11 @@ it.effect(
             Effect.map((r) => ("body" in r ? r.body : r.status)),
           );
 
-        // Discovery: only a discussion that may look at the app beside it is offered the tool.
+        // Discovery: only the chat a PostHog mention opened, and only if it may look at the pane.
         expect(yield* names(ownerToken)).toContain(TOOL);
         expect(yield* names(otherToken)).toContain(TOOL);
         expect(yield* names(plainToken)).not.toContain(TOOL);
+        expect(yield* names(otherAppToken)).not.toContain(TOOL);
         expect(yield* names(blindToken)).not.toContain(TOOL);
 
         // No desktop is connected: an unanswered read is "nothing selected", never an error leak.
@@ -203,6 +206,9 @@ it.effect(
           result: { structuredContent: { selected: false } },
         });
         expect(yield* read(plainToken)).toMatchObject({
+          error: { message: `Tool '${TOOL}' not found` },
+        });
+        expect(yield* read(otherAppToken)).toMatchObject({
           error: { message: `Tool '${TOOL}' not found` },
         });
         expect(yield* read(blindToken)).toMatchObject({

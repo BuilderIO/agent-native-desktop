@@ -20,6 +20,7 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
+import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   activeCraftChat,
@@ -142,20 +143,40 @@ export async function createVisibleContent(
   return bridge.send({ ...input, target: canvas });
 }
 
-// A mention on a chart lets that discussion read the chart back, only while it stays selected.
-// Nothing outlives the guest frame, a new mention for the thread, or five minutes.
-const chartReadGrants = new Map<string, { key: string; source: string; expires: number }>();
+// A mention on a chart lets the chat it opens read that chart back, only while the same chart
+// stays selected with what the mention shared. Nothing outlives the guest frame, a new mention for
+// the chat, or five minutes.
+type SharedChart = { key: string; source: string; shared: string };
+const pendingCharts = new Map<string, SharedChart & { signal: AbortSignal }>();
+const chartReadGrants = new Map<string, SharedChart & { expires: number }>();
 
-export function grantSelectedChartRead(
-  key: string,
-  threadId: string,
-  source: string,
-  signal: AbortSignal,
-) {
-  if (key !== "editor:posthog" || signal.aborted) return;
-  const grant = { key, source, expires: Date.now() + 300_000 };
+const sharedChartOf = (item: SelectedItem) =>
+  JSON.stringify([item.title, Object.entries(item.metadata).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
+const isGrantedChart = (grant: SharedChart, item: SelectedItem | null) =>
+  item?.kind === "insight" &&
+  grant.source.endsWith(":" + item.documentId + ":insight-" + item.id) &&
+  grant.shared === sharedChartOf(item);
+
+// The server answers a mention with the chat it opened; the grant binds that chat to what was shared.
+export function grantSelectedChartRead(key: string, threadId: string, deliveryId: string) {
+  const pending = pendingCharts.get(deliveryId);
+  if (
+    !pending ||
+    pending.key !== key ||
+    pending.signal.aborted ||
+    !isPosthogDiscussionThreadId(threadId)
+  )
+    return;
+  pendingCharts.delete(deliveryId);
+  const grant = {
+    key,
+    source: pending.source,
+    shared: pending.shared,
+    expires: Date.now() + 300_000,
+  };
   chartReadGrants.set(threadId, grant);
-  signal.addEventListener(
+  pending.signal.addEventListener(
     "abort",
     () => {
       if (chartReadGrants.get(threadId) === grant) chartReadGrants.delete(threadId);
@@ -164,14 +185,12 @@ export function grantSelectedChartRead(
   );
 }
 
-const isGrantedChart = (source: string, item: SelectedItem | null) =>
-  item?.kind === "insight" && source.endsWith(":" + item.documentId + ":insight-" + item.id);
-
-// Deselecting or changing chart ends every grant for the old one; selecting it again needs a new mention.
+// Deselecting, another chart or other shared details end every grant for the old one; reselecting
+// needs a new mention.
 function revokeStaleChartReads(key: string) {
   const item = currentAppSelection(key);
   for (const [threadId, grant] of chartReadGrants)
-    if (grant.key === key && !isGrantedChart(grant.source, item)) chartReadGrants.delete(threadId);
+    if (grant.key === key && !isGrantedChart(grant, item)) chartReadGrants.delete(threadId);
 }
 
 export function readSelectedChart(threadId: string): EditorChartReadResult {
@@ -184,7 +203,7 @@ export function readSelectedChart(threadId: string): EditorChartReadResult {
     activeEditor() !== "posthog" ||
     editors.get("posthog")?.environment !== readPrimaryEnvironmentId() ||
     !visibleEditorFrame(grant.key) ||
-    !isGrantedChart(grant.source, item)
+    !isGrantedChart(grant, item)
   )
     return { selected: false };
   return { selected: true, title: item.title, kind: "insight", metadata: item.metadata };
@@ -327,34 +346,45 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
     const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
     if (!assistant) return false;
-    return target.deliver(app, key, {
-      ...message,
-      ...(provider ? { editorProvider: provider.editorProvider } : {}),
-      prompt:
-        app === "posthog" && layer
-          ? scopedPrompt(
-              prompt.trim(),
-              label,
-              Object.entries(layer.metadata)
-                .map(([key, value]) => `${key}: ${value}`)
-                .join("\n"),
-            )
-          : prompt.trim(),
-      response: {
+    if (app === "posthog" && layer)
+      pendingCharts.set(message.deliveryId, {
+        key,
+        source,
+        shared: sharedChartOf(layer),
         signal: lifetime.signal,
-        send(text) {
-          if (environment === readPrimaryEnvironmentId() && !lifetime.signal.aborted)
-            port.postMessage(
-              {
-                type: "reply",
-                deliveryId: message.deliveryId,
-                text,
-              },
-              [],
-            );
+      });
+    try {
+      return await target.deliver(app, key, {
+        ...message,
+        ...(provider ? { editorProvider: provider.editorProvider } : {}),
+        prompt:
+          app === "posthog" && layer
+            ? scopedPrompt(
+                prompt.trim(),
+                label,
+                Object.entries(layer.metadata)
+                  .map(([key, value]) => `${key}: ${value}`)
+                  .join("\n"),
+              )
+            : prompt.trim(),
+        response: {
+          signal: lifetime.signal,
+          send(text) {
+            if (environment === readPrimaryEnvironmentId() && !lifetime.signal.aborted)
+              port.postMessage(
+                {
+                  type: "reply",
+                  deliveryId: message.deliveryId,
+                  text,
+                },
+                [],
+              );
+          },
         },
-      },
-    });
+      });
+    } finally {
+      pendingCharts.delete(message.deliveryId);
+    }
   }
   let inFlight: { id: string; finish: (ok: boolean) => void } | undefined;
   const edit = (input: SelectionEdit | Creation) =>

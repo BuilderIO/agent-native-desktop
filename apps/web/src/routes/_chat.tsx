@@ -201,15 +201,15 @@ function useAppAssistantMentions(
         ),
       );
       if (appKey.startsWith("editor:")) {
-        if (source && response)
-          grantSelectedChartRead(appKey, threadId, source.conversationId, response.signal);
-        if (response)
+        if (response) {
+          grantSelectedChartRead(appKey, threadId, deliveryId);
           watchEditorAnswer(
             { environmentId: activeEnvironmentId, threadId },
             deliveryId,
             response.signal,
             response.send,
           );
+        }
         return true;
       }
       rememberThreadApp(scopedThreadKey({ environmentId: activeEnvironmentId, threadId }), appKey);
