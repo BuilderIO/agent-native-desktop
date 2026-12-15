@@ -37,19 +37,36 @@ it("retries the same editor after a failed first download without installing ext
     checkedAt: 1000,
   });
   try {
+    await page.viewport(960, 520);
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
-          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+          <div style={{ height: 500 }}>
+            <LauncherHome
+              entries={[]}
+              initialPage="store"
+              onOpenApp={vi.fn()}
+              onOpenMods={vi.fn()}
+            />
+          </div>
         </TooltipProvider>
       </GTProvider>,
     );
     await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    const list = screen.getByRole("main").element();
+    list.scrollTop = list.scrollHeight;
+    expect(list.scrollTop).toBeGreaterThan(200);
+    const progress = screen.getByText("Preparing FigCraft…").element().getBoundingClientRect();
+    expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
     await expect.element(screen.getByText("Editor download interrupted")).toBeVisible();
+    const retry = screen.getByRole("button", { name: "Retry", exact: true });
+    const bounds = retry.element().getBoundingClientRect();
+    expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
+    expect(bounds.bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom);
     expect(activeEditor()).toBeNull();
-    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    await retry.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(ensure.mock.calls).toEqual([
       [app.id, "weekly"],

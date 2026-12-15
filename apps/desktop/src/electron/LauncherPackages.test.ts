@@ -52,6 +52,51 @@ const origin = "t3code-dev://app";
 const day = 86_400_000;
 const tempCache = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
 
+it("retries a blocked install without exposing the local path or replacing the file", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "installed" });
+  const app = { id: "editor", web: pin(data, "1") };
+  const blocked = NodePath.join(cache.path, app.id);
+  await NodeFSP.writeFile(blocked, "keep me");
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  try {
+    for (const frequency of ["weekly", "now"] as const) {
+      await expect(packages.ensure(app.id, frequency)).rejects.toThrow(
+        /^A file named "editor" blocks installation\. Move it out of launcher-packages and try again\.$/,
+      );
+    }
+    expect(download).not.toHaveBeenCalled();
+    expect(await NodeFSP.readFile(blocked, "utf8")).toBe("keep me");
+    await NodeFSP.rename(blocked, blocked + ".saved");
+    const { url } = await packages.ensure(app.id, "now");
+    expect(await (await packages.serve(new Request(url))).text()).toBe("installed");
+    expect(download).toHaveBeenCalledTimes(1);
+  } finally {
+    packages.close();
+  }
+});
+
+it.each([
+  ["ENOSPC", "Free up disk space and try again."],
+  ["EACCES", "Check write permissions for the app folder and try again."],
+])("explains %s during installation", async (code, message) => {
+  await using cache = await tempCache();
+  const app = { id: "editor", web: pin(zip({ "index.html": "first" }), "1") };
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(
+      Object.assign(new Error(code + " " + cache.path), { code, path: cache.path }),
+    );
+  try {
+    await expect(packages.ensure(app.id, "weekly")).rejects.toMatchObject({ message });
+    expect(download).toHaveBeenCalledTimes(1);
+  } finally {
+    packages.close();
+  }
+});
+
 it("serializes installs, respects update cadence across restarts and keeps a verified copy on failure", async () => {
   await using cache = await tempCache();
   const first = zip({ "editor-v1/index.html": "first", "editor-v1/editor.wasm": "binary" });
@@ -199,7 +244,7 @@ it("recovers verified bytes offline after an interrupted index write and checks 
     await NodeFSP.mkdir(metadata);
     now += day;
     expect(await packages.ensure(app.id, "daily")).toEqual({ ...installed, checkedAt: now - day });
-    await expect(packages.ensure(app.id, "now")).rejects.toThrow();
+    await expect(packages.ensure(app.id, "now")).rejects.toThrow("Check for conflicting files");
     expect(await (await packages.serve(new Request(installed.url))).text()).toBe("editor");
     expect(await NodeFSP.readdir(dir)).toHaveLength(2);
     expect(download).toHaveBeenCalledTimes(1);
