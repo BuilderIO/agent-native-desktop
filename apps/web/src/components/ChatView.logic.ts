@@ -547,17 +547,33 @@ export function resolveComposerProviderSelection(input: {
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
   // A seeded default is a guess made before newly connected providers were probed. Once it is
-  // unhealthy and a healthy instance exists, follow the healthy one; explicit picks always stay.
+  // unhealthy, follow a healthy instance of its driver. Once its sign-in is known to be missing,
+  // follow a healthy instance of any driver, or an installed one of its driver still being
+  // checked, such as a just-connected Builder.io. Explicit picks always stay.
   const seededEntry =
     input.seededInstanceId != null
       ? compatibleEntries.find((entry) => entry.instanceId === input.seededInstanceId)
       : undefined;
-  const abandonSeeded =
-    seededEntry !== undefined &&
-    !isProviderInstanceHealthy(seededEntry) &&
-    compatibleEntries.some(
-      (entry) => entry.instanceId !== seededEntry.instanceId && isProviderInstanceHealthy(entry),
-    );
+  const alternatives =
+    seededEntry === undefined || isProviderInstanceHealthy(seededEntry)
+      ? []
+      : compatibleEntries.filter((entry) => entry.instanceId !== seededEntry.instanceId);
+  const seededSignedOut = seededEntry?.snapshot.auth.status === "unauthenticated";
+  const sameDriver = (entry: ProviderInstanceEntry) => entry.driverKind === requestedDriverKind;
+  const seededReplacement =
+    alternatives.find((entry) => sameDriver(entry) && isProviderInstanceHealthy(entry)) ??
+    (seededSignedOut
+      ? (alternatives.find(isProviderInstanceHealthy) ??
+        alternatives.find(
+          (entry) =>
+            sameDriver(entry) &&
+            entry.enabled &&
+            entry.isAvailable &&
+            entry.installed &&
+            entry.status !== "error" &&
+            entry.snapshot.auth.status !== "unauthenticated",
+        ))
+      : undefined);
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
@@ -566,10 +582,11 @@ export function resolveComposerProviderSelection(input: {
             entry.instanceId === candidate &&
             entry.enabled &&
             entry.isAvailable &&
-            !(abandonSeeded && entry.instanceId === seededEntry.instanceId),
+            !(seededReplacement !== undefined && entry.instanceId === seededEntry?.instanceId),
         ),
       )
       .find((entry) => entry !== undefined) ??
+    seededReplacement ??
     resolveSelectableProviderInstanceEntry(
       compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
       undefined,
