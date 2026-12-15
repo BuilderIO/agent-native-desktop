@@ -1,5 +1,17 @@
-import type { ShellAppEntry } from "@agent-native/shell";
-import { SidebarRecentApps } from "./sidebar/SidebarRecentApps";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  createRootRoute,
+  createMemoryHistory,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  useParams,
+} from "@tanstack/react-router";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { copyTabsForNewChat, showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { SidebarDraftBlock, useSidebarDrafts } from "./sidebar/SidebarDraftBlock";
+import { restoreThreadTab } from "./launcher/ThreadTabs";
 import { MessageId } from "@t3tools/contracts";
 import {
   subscribeConfirmDialogHost,
@@ -23,7 +35,6 @@ import { TooltipProvider } from "./ui/tooltip";
 import "~/index.css";
 import {
   acquire,
-  recordLaunch,
   activeEditor,
   closeEditor,
   removeEditor,
@@ -397,42 +408,71 @@ it("offers visual changes only in the matching style workspace and returns to Mo
   }
 });
 
-it("switches Excalidraw tabs and recent workspace apps without losing the canvas or draft", async () => {
+it("gives each Recent its own tabs and keeps a shared canvas when the copy closes its tab", async () => {
   using _launcher = enableLauncher();
   await page.viewport(1280, 800);
-  const design: ShellAppEntry = {
-    appId: "design",
-    profileId: "design",
-    displayName: "Design",
-    url: "https://design.example.invalid/",
-    description: "",
-    workspaceId: "workspace",
-    workspaceName: "Workspace",
-    source: "workspace-app",
-    capabilities: [],
+  const project = {
+    environmentId: EnvironmentId.make("local"),
+    projectId: ProjectId.make("scratch"),
   };
-  const openWorkspace = vi.fn(() => activeEditor());
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <TooltipProvider>
-        <AppSidebarLayout>
-          <ul>
-            <SidebarRecentApps
-              entries={[design]}
-              openWorkspaceApp={null}
-              onOpenWorkspaceApp={openWorkspace}
-            />
-          </ul>
-          <LauncherSurface>
-            <textarea aria-label="Chat draft" />
-          </LauncherSurface>
-        </AppSidebarLayout>
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  const unregister = registerMenuAction("chat.new", () => {
-    void screen.router!.navigate({ to: "/", search: { newThread: true } });
+  const store = useComposerDraftStore.getState();
+  const created: DraftId[] = [];
+  const create = () => {
+    const id = DraftId.make("recent-" + created.length);
+    store.setProjectDraftThreadId(project, id);
+    created.push(id);
+    return id;
+  };
+  const key = (id: DraftId) =>
+    scopedThreadKey({
+      environmentId: project.environmentId,
+      threadId: store.getDraftSession(id)!.threadId,
+    });
+  const select = async (draftId: DraftId) => {
+    const saved = useLauncherThreads.getState().get(key(draftId));
+    restoreThreadTab(key(draftId), saved?.active ?? null, saved?.chat ?? true);
+    await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  };
+  const labels = new Map<string, string>();
+  function Recents() {
+    const routeDraftId = useParams({ strict: false }).draftId ?? null;
+    const rows = useSidebarDrafts(null, routeDraftId, labels);
+    return (
+      <ul className="w-56 shrink-0">
+        <SidebarDraftBlock
+          {...rows}
+          routeDraftId={routeDraftId}
+          terminalLabels={labels}
+          jumpLabelByDraftId={null}
+          projectByKey={new Map()}
+          projectDisplayNameByKey={labels}
+          onDraftContextMenu={() => {}}
+          onNavigateToDraft={(id) => void select(id)}
+        />
+      </ul>
+    );
+  }
+  const root = createRootRoute({
+    component: () => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TooltipProvider>
+          <AppSidebarLayout>
+            <Recents />
+            <LauncherSurface>
+              <textarea aria-label="Chat draft" />
+            </LauncherSurface>
+          </AppSidebarLayout>
+        </TooltipProvider>
+      </GTProvider>
+    ),
   });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren(
+      ["/", "/draft/$draftId"].map((path) => createRoute({ getParentRoute: () => root, path })),
+    ),
+  });
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
   const photo = {
     id: "photocraft",
     name: "PhotoCraft",
@@ -442,48 +482,89 @@ it("switches Excalidraw tabs and recent workspace apps without losing the canvas
     url: "about:blank",
   };
   const draw = { ...photo, id: "excalidraw", name: "Excalidraw" };
-  const click = (name: string) =>
+  const tab = (name: string) =>
     screen
       .getByRole("navigation", { name: "Open apps" })
-      .getByRole("button", { name, exact: true })
-      .click();
-  const frame = (id: string) =>
-    screen.container.querySelector<HTMLIFrameElement>(`[data-style-tab="${id}"] iframe`)!;
+      .getByRole("button", { name, exact: true });
+  const strip = () =>
+    Array.from(
+      screen.container.querySelectorAll("[data-launcher-tab-target]"),
+      (node) => node.textContent,
+    );
+  const current = () => screen.container.querySelectorAll("[data-sidebar-row][aria-current]");
+  const frame = () =>
+    screen.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
   try {
-    await act(() => acquire(photo, "open"));
     await act(() => acquire(draw, "open"));
-    const board = frame(draw.id).contentDocument!;
+    const original = create();
+    await act(async () => {
+      showThreadTab(key(original), "editor:excalidraw", false, draw.name);
+      await select(original);
+    });
+    const board = frame().contentDocument!;
     const canvas = board.createElement("canvas");
     board.body.append(canvas);
     canvas.getContext("2d")!.fillRect(0, 0, 10, 10);
-    await click(photo.name);
-    expect(frame(photo.id).checkVisibility()).toBe(true);
-    await click(draw.name);
-    await click("Chat");
-    const draft = screen.getByLabelText("Chat draft");
-    await draft.fill("Unsent note");
-    await click(photo.name);
-    expect(frame(photo.id).checkVisibility()).toBe(true);
-    await expect.element(draft).toBeVisible();
-    await click(draw.name);
-    await act(() => recordLaunch(design.profileId));
-    await screen.getByRole("button", { name: "Design", exact: true }).click();
-    expect(openWorkspace.mock.results[0]?.value).toBeNull();
-    expect(frame(draw.id).checkVisibility()).toBe(false);
-    await screen.getByRole("list").getByRole("button", { name: draw.name, exact: true }).click();
-    await vi.waitFor(() => expect(frame(draw.id).checkVisibility()).toBe(true));
-    expect(frame(draw.id).contentDocument).toBe(board);
+    const second = create();
+    expect(store.getDraftSession(original)).not.toBeNull();
+    await act(async () => {
+      showThreadTab(key(second), "editor:excalidraw", false, draw.name);
+      await select(second);
+    });
+    await expect.element(screen.getByTestId("sidebar-draft-row")).toHaveLength(2);
+    expect(current()).toHaveLength(1);
+    await act(async () => {
+      await acquire(photo, "open");
+      showThreadTab(key(second), "editor:photocraft", true);
+      await select(second);
+      store.setPrompt(second, "Unsaved note");
+    });
+    expect(strip()).toEqual([draw.name, photo.name]);
+    const activeTab = tab(photo.name).element();
+    const tabStrip = activeTab.closest<HTMLElement>(".overflow-x-auto")!;
+    tabStrip.style.maxWidth = "180px";
+    await vi.waitFor(() => {
+      expect(tabStrip.scrollWidth).toBeGreaterThan(tabStrip.clientWidth);
+      expect(activeTab.getBoundingClientRect().right).toBeLessThanOrEqual(
+        tabStrip.getBoundingClientRect().right + 1,
+      );
+    });
+    tabStrip.style.removeProperty("max-width");
+    await tab(draw.name).click();
+    const copy = copyTabsForNewChat(key(second), project.environmentId);
+    const third = create();
+    await act(async () => {
+      copy.onFreshDraft!(store.getDraftSession(third)!.threadId);
+      await select(third);
+    });
+    expect(store.getComposerDraft(third)?.prompt ?? "").toBe("");
+    expect(strip()).toEqual([draw.name, photo.name]);
+    await expect.element(tab(draw.name)).toHaveAttribute("aria-current", "page");
+    await tab("Close Excalidraw").click();
+    expect(activeEditor()).toBe(photo.id);
+    expect(strip()).toEqual([photo.name]);
+    await screen.getByTestId("sidebar-draft-row").last().click();
+    await vi.waitFor(() => expect(strip()).toEqual([draw.name]));
+    expect(current()).toHaveLength(1);
+    expect(frame().checkVisibility()).toBe(true);
+    expect(frame().contentDocument).toBe(board);
     expect(canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3]).toBe(255);
-    await expect.element(draft).toHaveValue("Unsent note");
-    await expect.element(draft).not.toBeVisible();
-    await screen.getByRole("button", { name: "Design", exact: true }).click();
-    expect(openWorkspace).toHaveBeenCalledTimes(2);
-    expect(openWorkspace.mock.results[1]?.value).toBeNull();
+    await act(() => select(second));
+    expect(strip()).toEqual([draw.name, photo.name]);
+    expect(activeEditor()).toBe(draw.id);
+    expect(store.getComposerDraft(second)?.prompt).toBe("Unsaved note");
+    await act(() => select(create()));
+    expect(activeEditor()).toBeNull();
+    expect(current()).toHaveLength(0);
+    expect(frame().checkVisibility()).toBe(false);
   } finally {
-    unregister();
-    await act(() => {
-      removeEditor(draw);
-      removeEditor(photo);
+    await act(async () => {
+      useLauncherThreads.setState(new Map(), true);
+      for (const id of created) store.clearDraftThread(id);
+      for (const app of [draw, photo]) {
+        closeEditor(app.id);
+        await removeEditor(app);
+      }
     });
   }
 });

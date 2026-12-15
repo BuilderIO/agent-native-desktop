@@ -58,6 +58,8 @@ describe("Sidebar", () => {
     const rail = screen.getByRole("button", { name: "Resize Sidebar" });
     const width = () => sidebar.getBoundingClientRect().width;
     const initialWidth = width();
+    await userEvent.hover(rail);
+    expect(getComputedStyle(rail.element()).cursor).toBe("ew-resize");
     const drag = async (delta: number) => {
       await userEvent.dragAndDrop(rail, wrapper, {
         sourcePosition: { x: 8, y: 100 },

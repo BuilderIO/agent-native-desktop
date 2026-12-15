@@ -6,7 +6,9 @@ import {
   shellAppKey,
   workspaceAppEntries,
 } from "@agent-native/shell";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -314,7 +316,7 @@ describe("preview commands", () => {
 
 describe("Agent-Native New Chat", () => {
   it.each(["chat.new", "chat.newLocal", "chat.newWithoutProject", "menu", "beside-app"] as const)(
-    "opens a fresh general chat from %s with a remembered project",
+    "starts a fresh chat from %s and copies tabs only for the inner button",
     async (entry) => {
       using cleanup = new DisposableStack();
       edition.agentNative = true;
@@ -334,7 +336,16 @@ describe("Agent-Native New Chat", () => {
         startScratchThread,
       });
       using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
-      const router = { state: { matches: [] } } as unknown as AnyRouter;
+      const environmentId = EnvironmentId.make("local");
+      const threadId = ThreadId.make("original");
+      const original = scopedThreadKey({ environmentId, threadId });
+      const initial = useLauncherThreads.getState();
+      cleanup.defer(() => useLauncherThreads.setState(initial, true));
+      showThreadTab(original, "editor:photocraft", true);
+      showThreadTab(original, "editor:figcraft", true);
+      const router = {
+        state: { matches: [{ params: { environmentId, threadId } }] },
+      } as unknown as AnyRouter;
       cleanup.defer(installChatRouteCommands(router));
 
       if (entry === "menu" || entry === "beside-app") {
@@ -351,7 +362,17 @@ describe("Agent-Native New Chat", () => {
       expect(startScratchThread).toHaveBeenCalledExactlyOnceWith("local", {
         fresh: true,
         originApp: null,
+        ...(entry === "beside-app" ? { onFreshDraft: expect.any(Function) } : {}),
       });
+      const next = ThreadId.make("next");
+      startScratchThread.mock.calls[0]![1].onFreshDraft?.(next);
+      const copy = useLauncherThreads
+        .getState()
+        .get(scopedThreadKey({ environmentId, threadId: next }));
+      if (entry === "beside-app") {
+        expect(copy?.tabs).toEqual(["editor:photocraft", "editor:figcraft"]);
+        expect(copy?.active).toBe("editor:figcraft");
+      } else expect(copy).toBeUndefined();
       expect(projects).not.toHaveBeenCalled();
       expect(openPicker).not.toHaveBeenCalled();
     },

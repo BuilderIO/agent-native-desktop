@@ -570,6 +570,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  skyline: [
+    [
+      msg("Messaging"),
+      msg("Sign in with your Telegram account to read and send messages as usual."),
+      msg("Sponsored messages stay visible, as Telegram requires of every client."),
+    ],
+    [
+      msg("Ask Claude privately"),
+      msg("Open the Claude panel beside the message box to ask a question in private."),
+      msg("It sees only what you type there. Nothing is posted to the chat or saved as a draft."),
+    ],
+    [
+      msg("Open source"),
+      msg("Skyline is a modified copy of Telegram Web A under the GPL-3.0 license."),
+      msg("It is an unofficial client that Telegram does not make, endorse or support."),
+    ],
+  ],
   squoosh: [
     [
       msg("Image optimization"),

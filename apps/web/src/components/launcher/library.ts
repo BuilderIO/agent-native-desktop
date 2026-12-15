@@ -81,6 +81,18 @@ export const posthogApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/PostHog/posthog",
 };
+const skylineApp: ArtcraftApp = {
+  id: "skyline",
+  name: "Skyline",
+  get summary() {
+    return m(msg("Chat on Telegram and ask Claude privately. Unofficial client."));
+  },
+  get category() {
+    return m(msg("Messaging"));
+  },
+  url: "",
+  source: "https://github.com/Ajaxy/telegram-tt",
+};
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
@@ -121,6 +133,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  skylineApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -394,6 +407,15 @@ export function setEditor(
     error: "",
   });
 }
+export function restoreEditorTab(id: string, chat: boolean) {
+  // A Store launch can open its review before the scratch draft finishes routing.
+  if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
+    patch({ sideChat: true });
+    return;
+  }
+  setEditor(id, true);
+  if (!chat) toggleEditorChat();
+}
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
   if (session.active === app.id) patch({ panel: "mods" });
@@ -426,6 +448,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false });
 }
 export function setPickerOpen(open: boolean) {
+  if (session.pickerOpen && !open && session.busy) selection++;
   if (session.pickerOpen !== open) patch({ pickerOpen: open });
 }
 export function clearError() {
@@ -459,6 +482,7 @@ export async function localAppUrl(action: "localOpen" | "localPreview", id: stri
 
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
+  const requestedFrom = selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
     patch({ busy: app.id, error: "" });
     try {
@@ -469,6 +493,7 @@ export async function openLocalApp(app: LocalApp) {
             return "";
           })
         : "";
+      if (requestedFrom !== selection) return patch({ busy: null });
       patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
     } catch {
       patch({ busy: null, error: m(msg("Could not open this app. Try again.")) });
@@ -739,6 +764,7 @@ export async function acquire(
       openTab(app, result);
     }
   } catch (error) {
+    if (requestedFrom !== selection) return patch({ busy: null });
     patch({
       busy: null,
       error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
