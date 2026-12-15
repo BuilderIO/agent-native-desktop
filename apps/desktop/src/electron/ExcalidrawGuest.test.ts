@@ -194,7 +194,7 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
     [arrow, left, label],
     [arrow, left, label, right, { ...left }],
     [{ ...arrow, y: 100 }, left, label, right],
-    [{ ...arrow, x: 200, y: 0, width: -100 }, left, label, right],
+    [{ ...arrow, x: 200, y: -25, width: -100 }, left, label, right],
     [{ ...arrow, x: 0, width: 100 }, left, label],
   ]) {
     const [free, shape, text] = paste(...batch);
@@ -215,6 +215,37 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
   expect(note).toMatchObject({ type: "text", x: 201, y: 1 });
   const [node] = paste(left, right, arrow, label, { ...label, text: "Also" });
   expect(node.label).toBeUndefined();
+});
+
+it("connects a flow whose arrows stop short of their shapes, as far as the editor binds", () => {
+  const { send, target, setData } = drawingGuest();
+  const top = { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: "#abcdee" };
+  const bottom = { ...top, y: 170 };
+  const text = { ...top, type: "text", text: "Step", x: 50, y: 23, width: 100, height: 24 };
+  const below = { ...text, y: 193 };
+  const link = (from: number, to: number) => {
+    const arrow = { ...top, type: "arrow", x: 100, y: from, width: 0, height: to - from };
+    send(target(), Number.MAX_SAFE_INTEGER, [top, text, bottom, below, arrow]);
+    return JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  };
+  for (const gap of [16, 32]) {
+    const [first, second, arrow] = link(70 + gap, 170 - gap);
+    expect(arrow).toMatchObject({ start: { id: first.id }, end: { id: second.id } });
+    expect([first.label?.text, second.label?.text]).toEqual(["Step", "Step"]);
+  }
+  // 33px from the lower shape is out of reach, so nothing is connected.
+  expect(link(86, 137).at(-1).start).toBeUndefined();
+  // A shape the end touches wins over one that is merely within reach.
+  const near = { ...top, y: 90 };
+  const far = { ...top, x: 400, y: 0 };
+  const across = { ...top, type: "arrow", x: 200, y: 75, width: 200, height: -40 };
+  send(target(), Number.MAX_SAFE_INTEGER, [top, near, far, across]);
+  const [touched, , aside, joined] = JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  expect(joined).toMatchObject({ start: { id: touched.id }, end: { id: aside.id } });
+  // Two shapes equally out of touch but within reach stay ambiguous.
+  const between = { ...top, type: "arrow", x: 200, y: 85, width: 200, height: -40 };
+  send(target(), Number.MAX_SAFE_INTEGER, [top, { ...top, y: 98 }, far, between]);
+  expect(JSON.parse(setData.mock.calls.at(-1)?.[1]).elements.at(-1).start).toBeUndefined();
 });
 
 it("requires the direct focused drawing and fresh shell input throughout clipboard authorization", async () => {

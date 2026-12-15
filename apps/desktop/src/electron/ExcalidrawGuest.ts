@@ -261,22 +261,25 @@ function installDrawing(origin: string, url: string) {
       return { id };
     };
     const endpoint = (x: number, y: number) => {
-      const nearby = nodes.filter((node) => {
-        const rx = node.width / 2;
-        const ry = node.height / 2;
-        const dx = Math.abs(x - node.x - rx);
-        const dy = Math.abs(y - node.y - ry);
-        // Allow a small gap for arrowheads, but don't snap through a shape.
-        const gap = 12;
-        if (node.type === "ellipse")
+      // Arrows often stop short of their shapes. A shape within the arrowhead gap
+      // wins; otherwise accept the farthest the editor binds by dragging (32px).
+      // Either way, never snap through a shape or choose between two.
+      for (const gap of [12, 32]) {
+        const nearby = nodes.filter((node) => {
+          const rx = node.width / 2;
+          const ry = node.height / 2;
+          const dx = Math.abs(x - node.x - rx);
+          const dy = Math.abs(y - node.y - ry);
+          if (node.type === "ellipse")
+            return (
+              Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            );
           return (
-            Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+            (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
           );
-        return (
-          (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
-        );
-      });
-      return nearby.length === 1 ? nearby[0] : undefined;
+        });
+        if (nearby.length) return nearby.length === 1 ? nearby[0] : undefined;
+      }
     };
     for (const item of elements) {
       if (item.type !== "arrow") continue;
