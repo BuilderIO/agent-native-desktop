@@ -285,3 +285,18 @@ it("scopes TeamShare checks and submissions to a managed editor appId", async ()
     reviewedDigest: digest,
   });
 });
+
+it("makes no team request when the share control mounts, only when the author clicks it", async () => {
+  using _source = freshSource();
+  mocks.source.mockResolvedValue({ team: { available: true, preview: true, items: [] } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare workspace="/local/app" digest={"c".repeat(64)} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Share with team" })).toBeVisible();
+  expect(mocks.source).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Share with team" }).click();
+  await expect.element(screen.getByText(/local team preview/)).toBeVisible();
+  expect(mocks.source).toHaveBeenCalledExactlyOnceWith({ action: "teamList", id: "t3" });
+});

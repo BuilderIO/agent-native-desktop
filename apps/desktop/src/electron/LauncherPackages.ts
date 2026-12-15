@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The desktop cache streams verified zip entries directly into Electron responses.
+import { withLocalModWork } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -532,7 +533,7 @@ export function createLauncherPackages(
       !release.url.startsWith("https://")
     )
       throw new Error("Unknown launcher package");
-    return enqueue(id, () => work(NodePath.join(base, id), release));
+    return withLocalModWork(() => enqueue(id, () => work(NodePath.join(base, id), release)));
   }
 
   async function hasVerifiedPrevious(
@@ -647,7 +648,9 @@ export function createLauncherPackages(
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
           const controller = new AbortController();
-          const done = download(directory, release, id, hooks?.verifyArchive, controller.signal)
+          const done = withLocalModWork(() =>
+            download(directory, release, id, hooks?.verifyArchive, controller.signal),
+          )
             .then((archive) => archive.zip.close())
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.

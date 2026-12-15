@@ -17,6 +17,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -4868,6 +4869,34 @@ it.layer(
   });
 
   describe("checkClaudeProviderStatus", () => {
+    it.effect.each([
+      { reason: "PermissionDenied", binaryPath: "claude", installed: false },
+      { reason: "BadResource", binaryPath: "claude", installed: false },
+      { reason: "NotFound", binaryPath: "claude", installed: false },
+      { reason: "PermissionDenied", binaryPath: "/opt/tools/claude", installed: true },
+      { reason: "PermissionDenied", binaryPath: "claude-wrapper", installed: true },
+      { reason: "Busy", binaryPath: "claude", installed: true },
+    ] as const)("handles $reason starting $binaryPath during Claude setup", (row) =>
+      Effect.gen(function* () {
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: row.reason,
+              module: "ChildProcess",
+              method: "spawn",
+            }),
+          ),
+        );
+        const status = yield* checkClaudeProviderStatus({
+          ...defaultClaudeSettings,
+          binaryPath: row.binaryPath,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+        assert.strictEqual(status.installed, row.installed);
+        assert.strictEqual(status.status, "error");
+        assert.strictEqual(status.auth.status, "unknown");
+      }),
+    );
+
     it.effect("adds models Claude Code reports that the catalog does not know", () =>
       Effect.gen(function* () {
         const status = yield* checkClaudeProviderStatus(
