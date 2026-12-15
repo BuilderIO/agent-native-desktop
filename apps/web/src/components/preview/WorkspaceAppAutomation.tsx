@@ -100,7 +100,10 @@ export function WorkspaceAppAutomation({
               };
             } else if (input.operation === "editSelection") {
               response = {
-                applied: await editVisibleSelection(input, () => isVisible(request.threadId)),
+                applied: await editVisibleSelection(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
               };
             } else if (input.operation === "liveContext") {
               const visiblePane = () =>
