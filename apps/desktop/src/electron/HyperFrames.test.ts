@@ -210,3 +210,23 @@ it("returns local review feedback to the owner once, then removes only the idle 
   expect(remove).toHaveBeenCalledOnce();
   expect(server.stop).toHaveBeenCalledOnce();
 });
+
+it("reopens kept Studio builds with the same web storage and bound origin", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-reopen-"));
+  const dir = NodePath.join(root.path, "dist");
+  await NodeFSP.mkdir(dir);
+  await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "<html>studio</html>");
+  const open = async () => {
+    const { owner } = fixture();
+    const studio = createHyperFrames(root.path, {
+      activeFrontendDist: async () => ({ dir, id: "kept", preview: false }),
+    });
+    await studio.open(owner);
+    const call = vi.mocked(createLocalTab).mock.calls.at(-1);
+    await studio.close();
+    return call;
+  };
+  const first = await open();
+  expect(first?.[2]?.storage).toBe(NodePath.join(root.path, "web"));
+  expect(await open()).toEqual(first);
+});

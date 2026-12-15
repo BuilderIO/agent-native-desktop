@@ -794,7 +794,9 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("kept");
   await app.handle({ action: "standaloneInstall" });
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledWith(
+    expect.objectContaining({ native: { clientDir: "kept" } }),
+  );
   expect(desktop.syncMac).toHaveBeenCalledWith("/fixture/app-data", {
     clientDir: "kept",
   });
@@ -803,7 +805,7 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   desktop.macExists.mockResolvedValueOnce(true);
   await app.handle({ action: "standaloneOpen" });
   expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 (Custom).app");
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledTimes(2);
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
 

@@ -145,5 +145,7 @@
   "1d160d4ad1e53219": "Autoriser une fois",
   "83ba8980ee48938f": "Un processus local a demandé cette modification via le connecteur Claude Desktop.",
   "9c1b20fbc881de5d": "Configuration du bureau",
-  "1b14230874f19eb9": "Images"
+  "1b14230874f19eb9": "Images",
+  "7607c3ebcdc47641": "Impossible de charger la version sélectionnée de {name}.",
+  "db038b047f9babbd": "Le lanceur va essayer une version antérieure ou l’application d’origine. Vérifiez vos modifications dans Mods avant de continuer."
 }

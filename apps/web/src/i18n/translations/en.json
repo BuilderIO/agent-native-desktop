@@ -6735,7 +6735,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7146,7 +7145,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "Edit one local project. Rendering and export aren’t available here.",
   "10ee5f312e08a366": "Use the original app. Source editing isn’t available here.",
-  "5eafe2769a1851cb": "Mods apply to a local copy of the app.",
   "d9c427b8eee47ebd": "About {name}",
   "4da52d5ad32af71c": "{name} screenshot {number} of {count}",
   "7779d3262e25fcdb": "Previous screenshot",
@@ -15050,5 +15048,12 @@
   "28302b03fe8bfd13": "Could not load mods.",
   "a9008638969c73eb": "First setup needs about {size} GB of free space.",
   "c0d49d5d3cb7ce2d": "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
-  "560f798d3f652b53": "Pin a state in History, then drag the divider to compare it with your current image."
+  "560f798d3f652b53": "Pin a state in History, then drag the divider to compare it with your current image.",
+  "59a271473dde2ae2": "Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.",
+  "925025ad7ed75c6c": "Use the dedicated {name} installer to get its supported runtime and updates.",
+  "fa0d6c456a14934a": "View {name} in Store",
+  "cfbbc04aa465abb2": "GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.",
+  "e90532648b333ec9": "The embedded preview uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+  "0796200f95a9be9f": "OpenCode runs a local server and web client with a separate profile.",
+  "2a360e09a433032d": "Mods run in a local web build. Desktop-only features may be unavailable."
 }
