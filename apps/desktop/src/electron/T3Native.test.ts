@@ -1,0 +1,85 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Test the packaged app directory and archive layout.
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
+import { expect, it } from "vite-plus/test";
+import { nativeArchive } from "./T3Native.ts";
+import { buildT3Standalone } from "./T3Standalone.ts";
+
+function fixture() {
+  const boot = Buffer.from('require("./main.cjs")');
+  const main = Buffer.from('current: "t3code-v2"');
+  const desktop = {
+    files: {
+      "boot.cjs": { offset: "0", size: boot.length },
+      "main.cjs": { offset: String(boot.length), size: main.length },
+      "preload.cjs": { offset: "0", size: 5 },
+    },
+  };
+  const apps = {
+    files: {
+      desktop: { files: { "dist-electron": desktop } },
+      server: { files: { dist: { files: { client: { files: {} } } } } },
+    },
+  };
+  const json = Buffer.from(JSON.stringify({ files: { apps } }));
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(json.length + 8, 4);
+  prefix.writeUInt32LE(json.length, 12);
+  return Buffer.concat([prefix, json, boot, main]);
+}
+it("retains upstream preload and boot, scopes M2 data and includes the kept client", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "native-edition-"),
+  );
+  await NodeFSP.writeFile(NodePath.join(dir.path, "index.html"), "custom");
+  const { archive, headerHash } = await nativeArchive(fixture(), dir.path, dir.path);
+  const header = archive.subarray(16, 16 + archive.readUInt32LE(12));
+  expect(NodeCrypto.createHash("sha256").update(header).digest("hex")).toBe(headerHash);
+  const apps = JSON.parse(header.toString()).files.apps.files;
+  const desktop = apps.desktop.files["dist-electron"].files;
+  expect(desktop["preload.cjs"].size).toBe(5);
+  const read = (node: { offset: string; size: number }) => {
+    const start = 8 + archive.readUInt32LE(4) + Number(node.offset);
+    return archive.subarray(start, start + node.size).toString();
+  };
+  const boot = read(desktop["boot.cjs"]);
+  expect(boot).toContain(NodePath.join(dir.path, "profile"));
+  expect(boot).toContain('require("./main.cjs")');
+  expect(read(desktop["main.cjs"])).toContain("agent-native-t3-custom");
+  expect(read(apps.server.files.dist.files.client.files["index.html"])).toBe("custom");
+  await NodeFSP.symlink(dir.path, NodePath.join(dir.path, "outside"));
+  await expect(nativeArchive(fixture(), dir.path, dir.path)).rejects.toThrow("regular files");
+});
+
+const zip = process.env.T3_TEST_DESKTOP_ZIP;
+// The native integration fixture is a verified macOS release supplied by the packaging job.
+it.skipIf(!zip || HostProcess.Platform.defaultValue() !== "darwin")(
+  "builds and reopens a pinned native desktop bundle",
+  async () => {
+    await using dir = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "native-test-"),
+    );
+    const root = NodePath.join(dir.path, "data");
+    const cache = NodePath.join(root, "desktop-cache");
+    await NodeFSP.mkdir(cache, { recursive: true });
+    await NodeFSP.copyFile(zip!, NodePath.join(cache, NodePath.basename(zip!)));
+    const appPath = NodePath.join(dir.path, "T3 (Custom).app");
+    const spec = {
+      appPath,
+      root,
+      electronApp: NodePath.join(dir.path, "Host.app"),
+      runtimeDir: dir.path,
+      editionsRoot: dir.path,
+      native: { clientDir: undefined },
+      register: false,
+    };
+    await buildT3Standalone(spec);
+    const file = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
+    const inode = (await NodeFSP.stat(file)).ino;
+    await buildT3Standalone(spec);
+    expect((await NodeFSP.stat(file)).ino).toBe(inode);
+  },
+);

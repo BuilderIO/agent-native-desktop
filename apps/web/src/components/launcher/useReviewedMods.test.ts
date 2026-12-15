@@ -3,6 +3,8 @@ import { modJobStore } from "./modJobs";
 import type { ReviewedMod } from "./useReviewedMods";
 
 const source = vi.hoisted(() => vi.fn());
+const trackDesktopEvent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/analytics", () => ({ trackDesktopEvent, classifyErrorCategory: vi.fn() }));
 vi.mock("./sourceClient", () => ({ hasSource: true, source }));
 vi.mock("./library", () => ({ noteModChanges: vi.fn() }));
 vi.mock("./SourceModIdeas", () => ({ editorPatchIdea: vi.fn() }));
@@ -64,6 +66,15 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     first!.installed = false;
     await snapshot().refresh();
     expect(snapshot().items[0]?.phase).toBe("idle");
+    expect(
+      trackDesktopEvent.mock.calls
+        .filter(([, data]) => data.modId === first!.id)
+        .map(([event, data]) => [event, data.action ?? data.outcome]),
+    ).toEqual([
+      ["desktop.mod.install_finished", "failed"],
+      ["desktop.mod.install_started", "retry"],
+      ["desktop.mod.install_finished", "succeeded"],
+    ]);
   } finally {
     vi.unstubAllGlobals();
   }

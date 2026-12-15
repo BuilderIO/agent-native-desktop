@@ -9,7 +9,8 @@ export interface GithubDesktopSourceSpec {
   readonly license: "MIT";
   readonly bundleId: string;
   readonly productName: string;
-  readonly nodeMajorMin: number;
+  /** Majors the fork's install scripts were run on. Newer ones hang its Playwright postinstall. */
+  readonly nodeMajors: readonly number[];
   readonly bridgeEnv: "AGENT_NATIVE_BRIDGE_DIR";
   readonly patches: readonly { readonly name: string; readonly sha256: string }[];
   /**
@@ -36,7 +37,7 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
   license: "MIT",
   bundleId: "com.agentnative.git",
   productName: "Agent Native Git",
-  nodeMajorMin: 22,
+  nodeMajors: [22, 24],
   bridgeEnv: "AGENT_NATIVE_BRIDGE_DIR",
   patches: [
     {
@@ -45,7 +46,7 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
     },
     {
       name: "002-rebrand-and-gates.patch",
-      sha256: "3f057e19076f51d2d5c12bd2f76598ca7538c50cf2908460220a1049b252057a",
+      sha256: "fa2c1065fb2ec5c7738b53d331d3ec2d8e19f869e718fac0023b3b30be3a793f",
     },
   ],
   optionalPatches: [

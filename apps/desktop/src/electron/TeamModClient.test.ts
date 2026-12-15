@@ -70,6 +70,7 @@ it("versions a mod for its author only and lists just the newest revision", asyn
     const first = await a.submit({ package: mod(), listing });
     const second = await a.submit({ package: mod(".sidebar { margin: 2px }"), listing });
     expect(second).toMatchObject({ revision: 2, supersedesKey: first.key });
+    expect(await code(a.withdraw(first.key))).toBe("not-found");
     expect((await b.list({ app: "t3", base })).map((item) => item.key)).toEqual([second.key]);
     expect(await code(b.submit({ package: mod(".sidebar { margin: 1px }"), listing }))).toBe(
       "not-author",

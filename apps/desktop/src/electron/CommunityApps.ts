@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { scanModText } from "@t3tools/shared/modPrivacy";
-import { exportManifest, manifestFile } from "./CommunityManifest.ts";
+import { exportManifest, isPng, manifestFile } from "./CommunityManifest.ts";
 import type { createGitHubApps } from "./GitHubApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
@@ -97,7 +97,6 @@ export interface CommunityDeps {
 }
 
 const listPath = "/_agent-native/community-apps";
-const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const dataUrl = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 const repoName = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const revisionName = /^[a-f0-9]{40}$/;
@@ -248,8 +247,7 @@ async function readAssets(root: string): Promise<Assets> {
   const images: Array<readonly [string, Buffer]> = [];
   for (const file of ["icon.png", "tile-1.png", "tile-2.png"]) {
     const bytes = await readRoot(root, file, communityCaps.imageBytes);
-    if (bytes.length < png.length || !bytes.subarray(0, png.length).equals(png))
-      throw new CommunityAppsError("invalid", [file]);
+    if (!isPng(bytes)) throw new CommunityAppsError("invalid", [file]);
     images.push([file, bytes]);
   }
 

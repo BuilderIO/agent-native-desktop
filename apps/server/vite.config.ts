@@ -168,6 +168,26 @@ export default mergeConfig(
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
         ),
+        __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__: JSON.stringify(
+          repoEnv.AGENT_NATIVE_POSTHOG_API_KEY?.trim() ||
+            process.env.AGENT_NATIVE_POSTHOG_API_KEY?.trim() ||
+            "",
+        ),
+        __AGENT_NATIVE_BUILD_POSTHOG_HOST__: JSON.stringify(
+          repoEnv.AGENT_NATIVE_POSTHOG_HOST?.trim() ||
+            process.env.AGENT_NATIVE_POSTHOG_HOST?.trim() ||
+            "",
+        ),
+        __AGENT_NATIVE_BUILD_AMPLITUDE_API_KEY__: JSON.stringify(
+          repoEnv.AGENT_NATIVE_AMPLITUDE_API_KEY?.trim() ||
+            process.env.AGENT_NATIVE_AMPLITUDE_API_KEY?.trim() ||
+            "",
+        ),
+        __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__: JSON.stringify(
+          repoEnv.AGENT_NATIVE_AMPLITUDE_ENDPOINT?.trim() ||
+            process.env.AGENT_NATIVE_AMPLITUDE_ENDPOINT?.trim() ||
+            "",
+        ),
       },
     },
     test: {

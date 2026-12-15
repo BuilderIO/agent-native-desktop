@@ -707,6 +707,38 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(payload()).not.toHaveProperty("createTarget");
       setEditor(id, true);
       expect(sent).toEqual([]);
+      // A failed launch that deleted its bootstrap thread gets a new ID. Keep
+      // the target only for that restored draft on the same unchanged canvas.
+      const draft = editorForSend("thread", "local");
+      const restore = draft?.restoreCreateTarget;
+      if (!restore) throw new Error("Missing editor");
+      const failed = appViewContextForSend(prompt, null, "test", new Set(), { editor: draft })!;
+      const undoDelivery = failed.markDelivered();
+      undoDelivery();
+      const restored = (failed.record.payload as { createTarget: string }).createTarget;
+      restore("replacement", [failed.record]);
+      expect(await apply(restored)).toBe(false);
+      expect(await apply(restored, true, "replacement", "remote")).toBe(false);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(true);
+      expect(await apply(restored, true, "replacement")).toBe(true);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(await apply(restored, false, "replacement")).toBe(false);
+      expect(sent.splice(0)).toEqual([
+        expect.objectContaining({ type: "createContent", target, elements }),
+      ]);
+      const newer = payload()?.createTarget;
+      restore("replacement", [failed.record]);
+      expect(await apply(newer, false, "replacement")).toBe(false);
+      // Never transfer an approval already in progress, even if it later succeeds.
+      const pending = prepare()!;
+      pending.markDelivered();
+      const approving = (pending.record.payload as { createTarget: string }).createTarget;
+      vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+        restore("replacement", [pending.record]);
+        return true;
+      });
+      expect(await apply(approving, true)).toBe(false);
+      expect(await apply(approving, false, "replacement")).toBe(false);
       const earlier = editorForSend("thread", "local");
       const delayed = prepare()!;
       const original = prepare()!;

@@ -425,15 +425,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   const readOnlyMcpTools = new Set<string>();
-  const isReadOnlyMcpTool = (name: string) => {
+  const isBridgeTool = (name: string) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
-    if (extensionPath === undefined || !readOnlyMcpTools.has(name) || typeof pi.getAllTools !== "function") return false;
-    // A user extension may own the same name. Only our registered HTTP bridge
-    // may inherit the canonical T3 server's read-only annotation.
+    if (extensionPath === undefined || typeof pi.getAllTools !== "function") return false;
+    // A user extension may own the same name. Check who registered it.
     return pi.getAllTools().some((tool) => tool.name === name &&
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
+
+  const isReadOnlyMcpTool = (name: string) => readOnlyMcpTools.has(name) && isBridgeTool(name);
 
   pi.on("tool_call", async (event, ctx) => {
     const mode = runtimeMode();
@@ -638,9 +639,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const active = pi.getActiveTools();
     let renamed = false;
     const content = message.content.map((part) => {
-      if (part.type !== "toolCall" || !part.name.startsWith(ALIAS_PREFIX)) return part;
-      const publicName = "mcp__t3-code__" + part.name.slice(ALIAS_PREFIX.length);
+      if (part.type !== "toolCall") return part;
+      // The editor note calls this tool by its MCP name. Resolve it before Pi
+      // looks up the call, keeping the normal tool_call approval in place.
+      const bare = part.name === "agent_native_create_content";
+      if (!bare && !part.name.startsWith(ALIAS_PREFIX)) return part;
+      const publicName = "mcp__t3-code__" + (bare ? part.name : part.name.slice(ALIAS_PREFIX.length));
       if (!active.includes(publicName)) return part;
+      if (bare && (!isBridgeTool(publicName) || pi.getAllTools().some((tool) => tool.name === part.name))) return part;
       renamed = true;
       return { ...part, name: publicName };
     });

@@ -33,6 +33,7 @@
   "00ad8aeed0a6c461": "Avbryt",
   "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
+  "2db43a626a041845": "Om varken Node.js 22 eller 24 är installerat hämtas även en verifierad kopia av Node.js 22 (cirka 50 MB).",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
   "3dbc5b2e4c522896": "Set up {name} for source editing?",
   "9077fa9f2a4dcebc": "The source checkout and build cache need about 5 GB of free space during setup.",
@@ -144,5 +145,7 @@
   "1d160d4ad1e53219": "Tillåt en gång",
   "83ba8980ee48938f": "En lokal process begärde den här ändringen via anslutningen till Claude Desktop.",
   "9c1b20fbc881de5d": "Skrivbordskonfiguration",
-  "1b14230874f19eb9": "Bilder"
+  "1b14230874f19eb9": "Bilder",
+  "7607c3ebcdc47641": "Det gick inte att läsa in den valda versionen av {name}.",
+  "db038b047f9babbd": "Startprogrammet försöker öppna en tidigare version eller originalappen. Granska dina ändringar i Moddar innan du fortsätter."
 }

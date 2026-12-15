@@ -58,10 +58,18 @@ import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
-import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readPrimaryEnvironmentId } from "../state/environments";
+import {
+  primaryServerConfigAtom,
+  primaryServerWelcomeAtom,
+  serverEnvironment,
+} from "../state/server";
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
+import { configureDesktopAnalytics, trackDesktopError } from "../lib/analytics";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -164,6 +172,33 @@ function RootRouteBranch() {
     authGateState.status === "hosted-static",
   );
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers analytics transport and subscribes to global window error events
+  useEffect(() => {
+    configureDesktopAnalytics({
+      getPrimaryEnvironmentId: readPrimaryEnvironmentId,
+      send: (environmentId, input) => {
+        void runAtomCommand(
+          appAtomRegistry,
+          serverEnvironment.trackTelemetry,
+          { environmentId, input },
+          { reportFailure: false },
+        ).catch(() => undefined);
+      },
+    });
+    const onError = (event: ErrorEvent) => {
+      trackDesktopError("window_error", event.error ?? event.message);
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      trackDesktopError("unhandled_rejection", event.reason);
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
+  }, []);
+
   if (pathname === GUEST_PAGE_PATH) return <Outlet />;
 
   if (
@@ -255,6 +290,13 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const report = errorReport(error, pathname);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports fatal route boundary errors to external analytics
+  useEffect(() => {
+    trackDesktopError("route_error_boundary", error, {
+      isChunkError: isChunkLoadError(error),
+    });
+  }, [error]);
 
   return (
     <StandalonePage>

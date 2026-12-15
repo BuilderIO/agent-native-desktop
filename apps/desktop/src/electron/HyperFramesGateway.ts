@@ -58,6 +58,7 @@ function rewriteLoopbackLocation(
 export async function startHyperFramesGateway(
   distDir: string,
   upstreamOrigin: string,
+  port = 0,
 ): Promise<HyperFramesGateway> {
   const upstream = new URL(upstreamOrigin);
   if (upstream.protocol !== "http:" || upstream.hostname !== "127.0.0.1" || !upstream.port) {
@@ -291,7 +292,7 @@ export async function startHyperFramesGateway(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
+    server.listen(port, "127.0.0.1", () => resolve());
   });
   const address = server.address();
   if (!address || typeof address === "string") {

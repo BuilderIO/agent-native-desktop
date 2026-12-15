@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Only the managed runtime is removable. The project is user data.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
 import { startHyperFramesGateway } from "./HyperFramesGateway.ts";
 import { startStudio } from "./HyperFramesRuntime.ts";
@@ -13,6 +14,7 @@ export interface HyperFramesFrontendEdition {
 }
 
 export interface CreateHyperFramesOptions {
+  readonly onFallback?: () => void;
   readonly activeFrontendDist?: () => Promise<HyperFramesFrontendEdition | undefined>;
 }
 
@@ -22,18 +24,30 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
     start: async (signal) => {
       const server = await startStudio(root, signal);
       try {
-        const edition = await options?.activeFrontendDist?.().catch(() => undefined);
+        const edition = await options?.activeFrontendDist?.();
         if (!edition) return server;
         signal.throwIfAborted();
-        const gateway = await startHyperFramesGateway(edition.dir, server.origin).catch(
-          () => undefined,
-        );
+        // Draft code runs in a disposable session, away from the saved app.
+        const storage = NodePath.join(root, "web");
+        if (!edition.preview) await NodeFSP.mkdir(storage, { recursive: true, mode: 0o700 });
+        const gateway = await (
+          edition.preview
+            ? startHyperFramesGateway(edition.dir, server.origin)
+            : bindAppGateway(root, (port) =>
+                startHyperFramesGateway(edition.dir, server.origin, port),
+              )
+        ).catch((error) => {
+          if (edition.preview) throw error;
+          options?.onFallback?.();
+          return undefined;
+        });
         if (!gateway) return server;
         if (signal.aborted) {
           await gateway.close();
           signal.throwIfAborted();
         }
         return {
+          ...(edition.preview ? {} : { guest: { storage, headers: {} } }),
           origin: gateway.origin,
           url: gateway.url,
           version: edition.version ?? server.version,

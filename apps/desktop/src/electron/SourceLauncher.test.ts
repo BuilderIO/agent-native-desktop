@@ -794,7 +794,9 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("kept");
   await app.handle({ action: "standaloneInstall" });
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledWith(
+    expect.objectContaining({ native: { clientDir: "kept" } }),
+  );
   expect(desktop.syncMac).toHaveBeenCalledWith("/fixture/app-data", {
     clientDir: "kept",
   });
@@ -803,7 +805,7 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   desktop.macExists.mockResolvedValueOnce(true);
   await app.handle({ action: "standaloneOpen" });
   expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 (Custom).app");
-  expect(desktop.buildMac).toHaveBeenCalledOnce();
+  expect(desktop.buildMac).toHaveBeenCalledTimes(2);
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
 
@@ -862,7 +864,7 @@ it.each([
   },
 );
 
-it("allows a reviewed Get during first open and retries a failed download without setup", async () => {
+it("deduplicates a reviewed Get during first open and retries a failed download without setup", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   const list = await app.handle({ action: "reviewedList" }, owner);
@@ -870,11 +872,22 @@ it("allows a reviewed Get during first open and retries a failed download withou
   const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
   const opening = Promise.withResolvers<string>();
   desktop.open.mockReturnValueOnce(opening.promise);
-  desktop.prepare.mockRejectedValueOnce(new Error("Source download failed (503)."));
+  const download = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(download.promise);
   const launch = app.handle({ action: "open" });
   try {
     await vi.waitFor(() => expect(desktop.open).toHaveBeenCalledOnce());
-    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    const get = () => app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await get();
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await expect(get()).resolves.toMatchObject({
+      reviewedStatus: {
+        busy: true,
+        items: expect.arrayContaining([expect.objectContaining({ id, phase: "preparing" })]),
+      },
+    });
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    download.reject(new Error("Source download failed (503)."));
     await vi.waitFor(async () => {
       expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
         reviewedStatus: {
@@ -893,6 +906,7 @@ it("allows a reviewed Get during first open and retries a failed download withou
     expect(desktop.prepare).toHaveBeenCalledTimes(2);
     expect(desktop.showMessageBox).not.toHaveBeenCalled();
   } finally {
+    download.resolve("managed");
     opening.resolve("stock");
     await launch;
   }
@@ -1019,6 +1033,110 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
     );
   } finally {
     desktop.status.mockResolvedValue({ saved: false, updatePending: false });
+  }
+});
+
+it.each(["AGENT_NATIVE_ISOLATED", "AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TEAM_MODS_AS"])(
+  "never resolves live Team with only %s set",
+  async (key) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "team-proof-"),
+    );
+    const resolveTeam = vi.fn(() => undefined);
+    vi.stubEnv(key, "1");
+    try {
+      const launcher = createSourceLauncher(
+        root.path,
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        resolveTeam,
+      );
+      try {
+        const request = { id: "figcraft", teamEnv: "primary" };
+        await expect(launcher.handle({ action: "teamList", ...request })).resolves.toMatchObject({
+          team: { available: false },
+        });
+        await expect(
+          launcher.handle({ action: "editorStageTeam", ...request, teamKey: "a".repeat(64) }),
+        ).rejects.toThrow("not available");
+        expect(resolveTeam).not.toHaveBeenCalled();
+      } finally {
+        await launcher.dispose();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each([
+  ["withdrawn", "not-found"],
+  ["replaced", "not-found"],
+  ["closed", "Launcher closed."],
+  ["wrong key", "invalid"],
+  ["wrong revision", "not-found"],
+  ["lost connection", "offline"],
+])("rejects a late Team publish reply when %s", async (change, failure) => {
+  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
+  const { createSourceModStore } = await import("./SourceModStore.ts");
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "team-publish-"),
+  );
+  const service = createDirectoryTeamService({
+    root: NodePath.join(dir.path, "team"),
+    identity: { email: "publisher@example.test", name: "Publisher" },
+  });
+  const mod = createSourceModStore().list()[0]!;
+  const listing = { title: mod.name, summary: "Local changes." };
+  desktop.shareDiff.mockResolvedValue(mod.patch);
+  const list = vi.fn(service.list);
+  const submit = vi.fn(async (input: Parameters<typeof service.submit>[0]) => {
+    const sent = await service.submit(input);
+    // The write committed, but another publisher session acts before this one sees its reply.
+    if (change === "withdrawn") await service.withdraw(sent.key);
+    if (change === "replaced") {
+      await service.submit({
+        ...input,
+        package: {
+          ...input.package,
+          patch: mod.patch.replaceAll("Sidebar.tsx", "NewSidebar.tsx"),
+        },
+      });
+    }
+    if (change === "closed") await launcher.dispose();
+    if (change === "lost connection") list.mockRejectedValueOnce(new Error("offline"));
+    if (change === "wrong key") return { ...sent, key: "f".repeat(64) };
+    if (change === "wrong revision") return { ...sent, revision: sent.revision + 1 };
+    return sent;
+  });
+  const launcher = createSourceLauncher(
+    dir.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    () => ({ ...service, list, submit }),
+  );
+  try {
+    await expect(
+      launcher.handle({ action: "teamSubmit", teamEnv: "primary", mod, listing }),
+    ).rejects.toThrow(failure);
+    if (change === "lost connection") {
+      await expect(
+        launcher.handle({ action: "teamList", teamEnv: "primary" }),
+      ).resolves.toMatchObject({
+        team: { items: [{ isAuthor: true, revision: 1 }] },
+      });
+    }
+    expect(submit).toHaveBeenCalledTimes(1);
+  } finally {
+    if (change !== "closed") await launcher.dispose();
   }
 });
 
