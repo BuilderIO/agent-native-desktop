@@ -1,0 +1,147 @@
+import type { EditorContent } from "@t3tools/contracts";
+
+// Serialized once into a direct editor frame. All content travels as structured
+// data on the port, never as script, clipboard writes or access to Electron.
+function installDrawing(origin: string, url: string) {
+  if (window.parent === window || location.href !== url) return;
+  const ready = () => window.parent.postMessage({ channel: "excalidraw:ready" }, origin);
+  let port: MessagePort | undefined;
+  let target: string | null = null;
+  let visible = false;
+  const board = () => document.querySelector<HTMLElement>(".excalidraw");
+  const available = () =>
+    visible && !document.hidden && location.href === url && !!board()?.querySelector("canvas");
+  const refresh = () => {
+    // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
+    target = available() ? crypto.randomUUID() : null;
+    port?.postMessage({ type: "canvas", target });
+  };
+
+  function create(elements: (typeof EditorContent.Type)["elements"]) {
+    const root = board();
+    const clientX = innerWidth / 2,
+      clientY = innerHeight * 0.74;
+    const canvas = document.elementFromPoint(clientX, clientY);
+    if (
+      !root ||
+      !(canvas instanceof HTMLCanvasElement) ||
+      !root.contains(canvas) ||
+      document.querySelector(".Modal, .excalidraw-wysiwyg")
+    )
+      return;
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      "text/plain",
+      JSON.stringify({
+        type: "excalidraw-api/clipboard",
+        elements: elements.map(({ type, x, y, width, height, color, text }) =>
+          type === "text"
+            ? {
+                type,
+                x,
+                y,
+                text,
+                strokeColor: color,
+                fontSize: Math.max(
+                  8,
+                  Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
+                ),
+              }
+            : {
+                type,
+                x,
+                y,
+                width,
+                height,
+                strokeColor: color,
+                backgroundColor: color,
+                fillStyle: "solid",
+              },
+        ),
+      }),
+    );
+    root.focus({ preventScroll: true });
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", { clientX, clientY, bubbles: true, pointerType: "mouse" }),
+    );
+    const paste = new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(paste);
+    return paste;
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || event.origin !== origin) return;
+    if (event.data?.channel === "excalidraw:probe") return ready();
+    if (event.data?.channel !== "agent-native:editor" || !event.ports[0]) return;
+    port?.close();
+    const connection = event.ports[0];
+    port = connection;
+    connection.onmessage = ({ data }) => {
+      if (data?.type !== "createContent" || port !== connection) return;
+      const result = (ok: boolean) =>
+        connection.postMessage({ type: "editResult", id: data.id, ok }, []);
+      // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+      if (!target || data.target !== target || !(Date.now() < data.expires) || !available())
+        return result(false);
+      target = null;
+      const paste = create(data.elements);
+      // Excalidraw prevents the default only after its asynchronous native paste.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const applied = paste?.defaultPrevented === true && available();
+          if (applied)
+            board()?.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "@",
+                code: "Digit2",
+                shiftKey: true,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          result(applied);
+          refresh();
+        }),
+      );
+    };
+    refresh();
+  });
+  if (!board()?.querySelector("canvas")) {
+    const mounted = new MutationObserver(() => {
+      if (!board()?.querySelector("canvas")) return;
+      mounted.disconnect();
+      refresh();
+    });
+    mounted.observe(document.body, { subtree: true, childList: true });
+  }
+  new IntersectionObserver(([entry]) => {
+    visible = entry?.isIntersecting === true;
+    refresh();
+  }).observe(document.documentElement);
+  // Opening a file can replace a board without changing the frame URL.
+  for (const event of [
+    "pointerdown",
+    "keydown",
+    "change",
+    "drop",
+    "paste",
+    "storage",
+    "hashchange",
+    "visibilitychange",
+  ]) {
+    window.addEventListener(
+      event,
+      (e) => {
+        if (e.isTrusted) refresh();
+      },
+      true,
+    );
+  }
+  ready();
+}
+
+export function excalidrawGuestScript(origin: string, url: string) {
+  const local = new URL(origin).protocol + "//excalidraw.artcraft.invalid/";
+  if (url !== "https://excalidraw.com/" && url !== local) return;
+  return `(${installDrawing.toString()})(${JSON.stringify(origin)},${JSON.stringify(url)})`;
+}

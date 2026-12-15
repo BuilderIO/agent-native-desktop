@@ -460,6 +460,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_app_tools",
     "agent_native_app_call",
     "agent_native_app_open",
+    "agent_native_create_content",
     "agent_native_edit_selection",
     "agent_native_screenshot",
   ]);
