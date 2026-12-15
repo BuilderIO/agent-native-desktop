@@ -1534,6 +1534,7 @@ export default function ChatView(props: ChatViewProps) {
       activeThreadModelInstanceId,
       activeProjectDefaultModelSelection?.instanceId,
     ],
+    seededInstanceId: composerModelSelectionExplicit ? null : selectedProviderByThreadId,
     lockedProvider,
     lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
   });

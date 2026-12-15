@@ -547,17 +547,28 @@ export function resolveComposerProviderSelection(input: {
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
   // A seeded default is a guess made before newly connected providers were probed. Once it is
-  // unhealthy and a healthy instance exists, follow the healthy one; explicit picks always stay.
+  // unhealthy, follow a healthy instance of any driver; once its sign-in is known to be missing,
+  // an instance still being checked is a better guess. Explicit picks always stay.
   const seededEntry =
     input.seededInstanceId != null
       ? compatibleEntries.find((entry) => entry.instanceId === input.seededInstanceId)
       : undefined;
-  const abandonSeeded =
-    seededEntry !== undefined &&
-    !isProviderInstanceHealthy(seededEntry) &&
-    compatibleEntries.some(
-      (entry) => entry.instanceId !== seededEntry.instanceId && isProviderInstanceHealthy(entry),
-    );
+  const alternatives =
+    seededEntry === undefined || isProviderInstanceHealthy(seededEntry)
+      ? []
+      : compatibleEntries.filter((entry) => entry.instanceId !== seededEntry.instanceId);
+  const canStandIn = (entry: ProviderInstanceEntry) =>
+    seededEntry?.snapshot.auth.status === "unauthenticated" &&
+    entry.enabled &&
+    entry.isAvailable &&
+    entry.status !== "error" &&
+    entry.snapshot.auth.status !== "unauthenticated";
+  const sameDriver = (entry: ProviderInstanceEntry) => entry.driverKind === requestedDriverKind;
+  const seededReplacement =
+    alternatives.find((entry) => sameDriver(entry) && isProviderInstanceHealthy(entry)) ??
+    alternatives.find(isProviderInstanceHealthy) ??
+    alternatives.find((entry) => sameDriver(entry) && canStandIn(entry)) ??
+    alternatives.find(canStandIn);
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
@@ -566,10 +577,11 @@ export function resolveComposerProviderSelection(input: {
             entry.instanceId === candidate &&
             entry.enabled &&
             entry.isAvailable &&
-            !(abandonSeeded && entry.instanceId === seededEntry.instanceId),
+            !(seededReplacement !== undefined && entry.instanceId === seededEntry?.instanceId),
         ),
       )
       .find((entry) => entry !== undefined) ??
+    seededReplacement ??
     resolveSelectableProviderInstanceEntry(
       compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
       undefined,
