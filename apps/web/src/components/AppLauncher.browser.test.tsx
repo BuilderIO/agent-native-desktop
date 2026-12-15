@@ -1,3 +1,5 @@
+import type { ShellAppEntry } from "@agent-native/shell";
+import { SidebarRecentApps } from "./sidebar/SidebarRecentApps";
 import { MessageId } from "@t3tools/contracts";
 import {
   subscribeConfirmDialogHost,
@@ -21,6 +23,8 @@ import { TooltipProvider } from "./ui/tooltip";
 import "~/index.css";
 import {
   acquire,
+  recordLaunch,
+  activeEditor,
   closeEditor,
   removeEditor,
   setEditor,
@@ -389,5 +393,96 @@ it("offers visual changes only in the matching style workspace and returns to Mo
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+  }
+});
+
+it("switches Excalidraw tabs and recent workspace apps without losing the canvas or draft", async () => {
+  using _launcher = enableLauncher();
+  await page.viewport(1280, 800);
+  const design: ShellAppEntry = {
+    appId: "design",
+    profileId: "design",
+    displayName: "Design",
+    url: "https://design.example.invalid/",
+    description: "",
+    workspaceId: "workspace",
+    workspaceName: "Workspace",
+    source: "workspace-app",
+    capabilities: [],
+  };
+  const openWorkspace = vi.fn(() => activeEditor());
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TooltipProvider>
+        <AppSidebarLayout>
+          <ul>
+            <SidebarRecentApps
+              entries={[design]}
+              openWorkspaceApp={null}
+              onOpenWorkspaceApp={openWorkspace}
+            />
+          </ul>
+          <LauncherSurface>
+            <textarea aria-label="Chat draft" />
+          </LauncherSurface>
+        </AppSidebarLayout>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const unregister = registerMenuAction("chat.new", () => {
+    void screen.router!.navigate({ to: "/", search: { newThread: true } });
+  });
+  const photo = {
+    id: "photocraft",
+    name: "PhotoCraft",
+    category: "Drawing",
+    summary: "",
+    source: "",
+    url: "about:blank",
+  };
+  const draw = { ...photo, id: "excalidraw", name: "Excalidraw" };
+  const click = (name: string) =>
+    screen
+      .getByRole("navigation", { name: "Open apps" })
+      .getByRole("button", { name, exact: true })
+      .click();
+  const frame = (id: string) =>
+    screen.container.querySelector<HTMLIFrameElement>(`[data-style-tab="${id}"] iframe`)!;
+  try {
+    await act(() => acquire(photo, "open"));
+    await act(() => acquire(draw, "open"));
+    const board = frame(draw.id).contentDocument!;
+    const canvas = board.createElement("canvas");
+    board.body.append(canvas);
+    canvas.getContext("2d")!.fillRect(0, 0, 10, 10);
+    await click(photo.name);
+    expect(frame(photo.id).checkVisibility()).toBe(true);
+    await click(draw.name);
+    await click("Chat");
+    const draft = screen.getByLabelText("Chat draft");
+    await draft.fill("Unsent note");
+    await click(photo.name);
+    expect(frame(photo.id).checkVisibility()).toBe(true);
+    await expect.element(draft).toBeVisible();
+    await click(draw.name);
+    await act(() => recordLaunch(design.profileId));
+    await screen.getByRole("button", { name: "Design", exact: true }).click();
+    expect(openWorkspace.mock.results[0]?.value).toBeNull();
+    expect(frame(draw.id).checkVisibility()).toBe(false);
+    await screen.getByRole("list").getByRole("button", { name: draw.name, exact: true }).click();
+    await vi.waitFor(() => expect(frame(draw.id).checkVisibility()).toBe(true));
+    expect(frame(draw.id).contentDocument).toBe(board);
+    expect(canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data[3]).toBe(255);
+    await expect.element(draft).toHaveValue("Unsent note");
+    await expect.element(draft).not.toBeVisible();
+    await screen.getByRole("button", { name: "Design", exact: true }).click();
+    expect(openWorkspace).toHaveBeenCalledTimes(2);
+    expect(openWorkspace.mock.results[1]?.value).toBeNull();
+  } finally {
+    unregister();
+    await act(() => {
+      removeEditor(draw);
+      removeEditor(photo);
+    });
   }
 });

@@ -157,7 +157,9 @@ export function LauncherTabs() {
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
     setPickerOpen(false);
     // Keep the current conversation mounted. Source edits belong to their own checkout.
-    const follow = thread !== null && !styleWorkspace && (selected || current ? chatVisible : true);
+    const follow =
+      !styleWorkspace &&
+      (current ? chatVisible && sideChat : thread !== null && (!selected || chatVisible));
     if ("appId" in app) {
       setEditor(null);
       void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
