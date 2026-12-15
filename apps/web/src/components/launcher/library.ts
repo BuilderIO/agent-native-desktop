@@ -254,7 +254,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
   // PostHog has no packaged build. It is built from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
-  return Boolean((runtime && app.web) || app.url);
+  return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
@@ -262,6 +262,8 @@ export function localPackage(app: ArtcraftApp) {
 // Get must put something on this device: a package, a native or guest app, or a managed
 // source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
+  // Keep existing installations openable and removable while Mailspring is off the Store.
+  if (app.id === mailspringApp.id) return false;
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||
@@ -802,9 +804,7 @@ export async function acquire(
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
     const nativeAppFlowy =
-      app.id === appflowyApp.id
-        ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
-        : null;
+      app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
       app.id === mailspringApp.id
         ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
@@ -821,7 +821,7 @@ export async function acquire(
         return;
       }
       if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
-    } else if (action === "get" && sourceEditable) {
+    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -834,6 +834,9 @@ export async function acquire(
       action !== "check" && sourceEditable
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
+    if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
+      throw new Error(m(msg("Could not open this app. Try again.")));
+    }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
       : nativeBlender || nativeAppFlowy || nativeDBeaver

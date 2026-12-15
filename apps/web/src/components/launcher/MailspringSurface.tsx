@@ -105,19 +105,29 @@ function ModRow({
             <h3 className="font-semibold">
               <T>Local agents</T>
             </h3>
-            {state?.agentsEnabled && state.agentsPort ? (
+            {state?.agentsEnabled ? (
               <Badge variant="outline">
                 <T>Read-only</T>
               </Badge>
             ) : null}
           </div>
           <p className="text-sm text-muted-foreground">
-            {state?.running ? (
-              <T>Close Mailspring to change this, then open it again.</T>
+            {state?.agentsConnected ? (
+              <T>
+                Connected. Agent Native's agents can search and read your mail while Mailspring is
+                open. Turn it off to disconnect right away.
+              </T>
+            ) : state?.agentsEnabled ? (
+              <T>
+                Agent Native's agents connect once Mailspring is open and has an account. They can
+                search and read but never send, move or delete.
+              </T>
+            ) : state?.running ? (
+              <T>Close Mailspring to turn this on, then open it again.</T>
             ) : (
               <T>
-                Let agents on this Mac read your mail through Mailspring's own local MCP server.
-                They can search and read but never send, move or delete.
+                Let Agent Native's agents on this Mac read your mail through Mailspring's own local
+                MCP server. They can search and read but never send, move or delete.
               </T>
             )}
           </p>
@@ -126,7 +136,7 @@ function ModRow({
           size="sm"
           aria-label={gt("Allow local agents to read mail")}
           checked={Boolean(state?.agentsEnabled)}
-          disabled={!state?.installed || state.running || busy !== null}
+          disabled={!state?.installed || (state.running && !state.agentsEnabled) || busy !== null}
           onCheckedChange={(checked) => void run("agents", () => mailspringSetAgents(checked))}
         />
       </article>

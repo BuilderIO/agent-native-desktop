@@ -12,6 +12,19 @@ export interface GithubDesktopSourceSpec {
   readonly nodeMajorMin: number;
   readonly bridgeEnv: "AGENT_NATIVE_BRIDGE_DIR";
   readonly patches: readonly { readonly name: string; readonly sha256: string }[];
+  /**
+   * Reviewed patches that are never part of the Store install. They are applied to the editable
+   * source only when the person turns the mod on, and shown in the reviewed diff like any edit.
+   */
+  readonly optionalPatches: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly title: string;
+    readonly description: string;
+    readonly sha256: string;
+  }[];
+  /** Source folders an edit may touch. Main process, build scripts and package files are not editable. */
+  readonly editableRoots: readonly string[];
 }
 
 export const githubDesktopSource: GithubDesktopSourceSpec = {
@@ -35,4 +48,15 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
       sha256: "3f057e19076f51d2d5c12bd2f76598ca7538c50cf2908460220a1049b252057a",
     },
   ],
+  optionalPatches: [
+    {
+      id: "review-progress",
+      name: "003-review-progress.patch",
+      title: "Review progress",
+      description:
+        "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again.",
+      sha256: "17f64aabc93a357e82e12262111fc06b8ed2f2f61c98fa415bcdce8e3c67cc6b",
+    },
+  ],
+  editableRoots: ["app/src/ui/", "app/styles/", "app/src/lib/review-progress/"],
 };

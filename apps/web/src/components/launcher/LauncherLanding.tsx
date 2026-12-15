@@ -51,13 +51,13 @@ export function LauncherLanding() {
     );
   }
 
-  const open = (entry: ShellAppEntry) => {
-    const launch = isElectron
-      ? openWorkspaceApp(entry, "fullPage", { persist: false })
-      : ensureLocalApi().shell.openExternal(entry.url);
-    void launch.catch(() => {
+  const open = async (entry: ShellAppEntry) => {
+    try {
+      if (isElectron) await openWorkspaceApp(entry, "fullPage", { persist: false });
+      else await ensureLocalApi().shell.openExternal(entry.url);
+    } catch {
       reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName }));
-    });
+    }
   };
 
   return (

@@ -120,6 +120,26 @@ describe("DBeaver assistant mentions", () => {
     ]);
   });
 
+  it("hands nothing to the assistant once the assistant is turned off", async () => {
+    const deliver = vi.fn(async () => true);
+    const controller = new AbortController();
+    controller.abort();
+    const ok = await deliverDBeaverMention(question, {
+      signal: controller.signal,
+      environmentId: ENV_ID,
+      apis: {
+        workspaceAppAssistantMentions: () => ({
+          environmentId: ENV_ID,
+          assistants: [{ handle: "claude", name: "Claude" }],
+          deliver,
+        }),
+      },
+      postReply: async () => {},
+    });
+    expect(ok).toBe(false);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("answers with an error when the assistant is gone or delivery fails", async () => {
     const replies: Array<{ error?: boolean | undefined }> = [];
     const post = async (payload: { error?: boolean | undefined }) => void replies.push(payload);

@@ -315,6 +315,47 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect.each(["feed", "download"])(
+    "keeps command admission open during a stalled %s",
+    (stage) => {
+      let pauses = 0;
+      let refreshing = false;
+      const harness = makeHarness({
+        idleSeconds: 600,
+        pauseBackends: Effect.sync(() => {
+          pauses++;
+          return true;
+        }),
+        checkForUpdates: Effect.suspend(() => {
+          if (!refreshing) {
+            harness.emit("update-not-available");
+            return Effect.void;
+          }
+          if (stage === "feed") return Effect.never;
+          harness.emit("update-available", { version: "1.2.5" });
+          return Effect.void;
+        }),
+        downloadUpdate: Effect.never,
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* TestClock.adjust("30 seconds");
+          refreshing = true;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* TestClock.adjust("30 seconds");
+          assert.isTrue(yield* updates.isActionActive);
+          yield* TestClock.adjust("20 seconds");
+          assert.isFalse(yield* updates.isActionActive);
+          assert.equal(pauses, 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
   it.effect.each(["relaunch", "installer error"] as const)(
     "does not pause work or automatically retry a failed release after %s",
     (failure) => {
@@ -341,6 +382,10 @@ describe("DesktopUpdates", () => {
             harness.emit("error", new Error("installer refused"));
             yield* flushCallbacks;
             assert.equal((yield* updates.getState).errorContext, "install");
+            assert.deepEqual(
+              [...harness.installRecords.values()].map((record) => JSON.parse(record)),
+              [{ fromVersion: "1.2.3", targetVersion: "1.2.4" }],
+            );
           }
           // Checking the feed again clears errorContext but does not make the release safe to retry.
           harness.emit("update-available", { version: "1.2.4" });
@@ -428,21 +473,32 @@ describe("DesktopUpdates", () => {
       ).pipe(Effect.ensuring(Effect.sync(() => installer.close())), Effect.provide(harness.layer));
     });
 
-    it.effect.each(["pause", "marker", "stop"])(
-      "defers automatic restart when work starts during %s",
-      (stage) => {
+    const restarts = ["pause", "marker", "stop"].flatMap((stage) => [
+      { stage, activity: "work" },
+      { stage, activity: "input" },
+    ]);
+    it.effect.each(restarts)(
+      "defers automatic restart during $stage on new $activity",
+      ({ stage, activity }) => {
         let busy = false;
         let first = true;
         const releaseRestart = Deferred.makeUnsafe<void>();
-        const release = trackLocalModWork(() => busy);
+        const release = trackLocalModWork(() => activity === "work" && busy);
         const begin = Effect.sync(() => {
           if (first) {
             busy = true;
             first = false;
           }
         });
+        const previousFailure =
+          activity === "input"
+            ? JSON.stringify({ fromVersion: "1.2.3", targetVersion: "1.2.4" })
+            : undefined;
         const harness = makeHarness({
-          idleSeconds: 600,
+          installRecord: previousFailure,
+          get idleSeconds() {
+            return activity === "input" && busy ? 0 : 600;
+          },
           checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
           pauseBackends: stage === "pause" ? begin.pipe(Effect.as(true)) : Effect.succeed(true),
           ...(stage === "marker" ? { beforeWriteInstallRecord: begin } : {}),
@@ -454,13 +510,16 @@ describe("DesktopUpdates", () => {
           Effect.gen(function* () {
             const updates = yield* DesktopUpdates.DesktopUpdates;
             yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
+            harness.emit("update-downloaded", { version: "1.2.5" });
             yield* flushCallbacks;
             yield* TestClock.adjust("1 minute");
             assert.isTrue(busy);
             assert.equal(harness.quitAndInstalls(), 0);
             assert.equal(harness.updateRestartMarkers.size, 0);
-            assert.equal(harness.installRecords.size, 0);
+            assert.equal(
+              [...harness.installRecords.values()][0] ?? harness.previousInstallRecord(),
+              previousFailure,
+            );
             assert.equal((yield* updates.getState).status, "downloaded");
             if (stage === "stop") {
               assert.include(harness.installSteps, "startBackend");
@@ -1460,7 +1519,10 @@ describe("DesktopUpdates", () => {
         ]);
         assert.equal(harness.updateRestartMarkers.size, 0);
         assert.isUndefined(harness.updateInProgressMarker());
-        assert.equal(harness.installRecords.size, 0);
+        assert.deepEqual(
+          [...harness.installRecords.values()].map((record) => JSON.parse(record)),
+          [{ fromVersion: "1.2.3", targetVersion: "1.2.4" }],
+        );
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

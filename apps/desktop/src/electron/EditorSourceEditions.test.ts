@@ -363,6 +363,10 @@ it("shares only the saved edition and stages an import for review in a second cl
   await expect(reopened.stageImported("figcraft", shared!.patch, shared!.base)).rejects.toThrow(
     "Roll back",
   );
+  await expect(
+    reopened.stageImported("figcraft", shared!.patch, shared!.base, "0".repeat(64)),
+  ).rejects.toThrow("Roll back");
+  expect(await reopened.diff("figcraft")).toBe("");
   await reopened.rollback("figcraft");
   expect((await reopened.status("figcraft")).saved).toBe(false);
   expect(await reopened.activeDist("figcraft")).toBeUndefined();
@@ -2242,4 +2246,170 @@ it("registers direct editor preview builds, upgrades, and failures with LocalMod
   expect(
     shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 }),
   ).toBe(true);
+});
+
+it("verifies bundled Super Productivity base and reviewed patches match pinned SHA-256 and path policy", async () => {
+  const spec = editorSourceById("super-productivity");
+  expect(spec).toBeDefined();
+  expect(spec?.kind).toBe("node-angular");
+  expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
+  expect(spec?.additionalReviewedPatches?.length).toBe(2);
+
+  const modsDir = NodePath.resolve(
+    import.meta.dirname,
+    "../../../../agent-native/mods/super-productivity",
+  );
+  const basePatch = await NodeFSP.readFile(NodePath.join(modsDir, "001-local.patch"), "utf8");
+  expect(validEditorPatch(spec!, basePatch, "base")).toBe(true);
+
+  const primaryPatch = await NodeFSP.readFile(
+    NodePath.join(modsDir, "reviewed", `${spec!.revision}.patch`),
+    "utf8",
+  );
+  expect(NodeCrypto.hash("sha256", primaryPatch)).toBe(spec!.reviewedPatchSha256);
+  expect(validEditorPatch(spec!, primaryPatch, "mod")).toBe(true);
+
+  for (const extra of spec!.additionalReviewedPatches!) {
+    const patchText = await NodeFSP.readFile(
+      NodePath.join(modsDir, "reviewed", `${extra.sha256}.patch`),
+      "utf8",
+    );
+    expect(NodeCrypto.hash("sha256", patchText)).toBe(extra.sha256);
+    expect(validEditorPatch(spec!, patchText, "mod")).toBe(true);
+  }
+});
+
+it("prepares local stock edition for node-angular and falls back to local stock after mod removal and rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-angular-stock-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "upstream");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const npmBinDir = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+  const storeRoot = NodePath.join(tmp.path, "store");
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(npmBinDir, { recursive: true });
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(npmBinDir, "npm-cli.js"), "// fake npm\n");
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "package.json": `{"name":"super-productivity"}\n`,
+    "src/index.html": `<!doctype html><body><base href="./" /><app-root></app-root></body>\n`,
+    "src/app/today.ts": `export const FOCUS = false;\nexport const ALL_TASKS = false;\nexport const FRESH = false;\n`,
+  });
+
+  await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(patchesDir, "001-local.patch"),
+    [
+      "diff --git a/src/index.html b/src/index.html",
+      "--- a/src/index.html",
+      "+++ b/src/index.html",
+      "@@ -1 +1 @@",
+      '-<!doctype html><body><base href="./" /><app-root></app-root></body>',
+      "+<!doctype html><body><app-root></app-root></body>",
+      "",
+    ].join("\n"),
+  );
+  const mod1 = [
+    "diff --git a/src/app/today.ts b/src/app/today.ts",
+    "--- a/src/app/today.ts",
+    "+++ b/src/app/today.ts",
+    "@@ -1,3 +1,3 @@",
+    "-export const FOCUS = false;",
+    "+export const FOCUS = true;",
+    " export const ALL_TASKS = false;",
+    " export const FRESH = false;",
+    "",
+  ].join("\n");
+  const mod2 = [
+    "diff --git a/src/app/today.ts b/src/app/today.ts",
+    "--- a/src/app/today.ts",
+    "+++ b/src/app/today.ts",
+    "@@ -1,3 +1,3 @@",
+    " export const FOCUS = false;",
+    "-export const ALL_TASKS = false;",
+    "+export const ALL_TASKS = true;",
+    " export const FRESH = false;",
+    "",
+  ].join("\n");
+  const sha1 = NodeCrypto.hash("sha256", mod1);
+  const sha2 = NodeCrypto.hash("sha256", mod2);
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", `${rev}.patch`), mod1);
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", `${sha2}.patch`), mod2);
+
+  const spec: EditorSourceSpec = {
+    kind: "node-angular",
+    id: "super-productivity",
+    name: "Super Productivity",
+    source: upstreamDir,
+    version: "20.3.2",
+    revision: rev,
+    reviewedPatchSha256: sha1,
+    additionalReviewedPatches: [{ name: "All Tasks", description: "All tasks view", sha256: sha2 }],
+    webDir: ".",
+    nodeMajor: 22,
+    entryMarker: "app-root",
+    editableRoots: ["src/"],
+  };
+
+  const makeManager = () =>
+    createEditorSourceEditions(storeRoot, {
+      resolveSpec: (id) => (id === "super-productivity" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      env: { PATH: binDir },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        const today = await NodeFSP.readFile(NodePath.join(workspace, "src/app/today.ts"), "utf8");
+        const index = await NodeFSP.readFile(NodePath.join(workspace, "src/index.html"), "utf8");
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "index.html"),
+          `${index}\n<!-- ${today} -->`,
+        );
+      },
+    });
+
+  const mgr = makeManager();
+  await mgr.ensureTools("super-productivity", async () => true);
+  await mgr.prepare("super-productivity");
+
+  // Stock edition is immediately served on prepare with saved=false.
+  const stockDist = await mgr.activeDist("super-productivity");
+  expect(stockDist).toBeDefined();
+  expect(stockDist?.preview).toBe(false);
+  expect((await mgr.status("super-productivity")).saved).toBe(false);
+  const stockHtml = await NodeFSP.readFile(NodePath.join(stockDist!.dir, "index.html"), "utf8");
+  expect(stockHtml).not.toContain("<base ");
+  expect(stockHtml).toContain("FOCUS = false");
+
+  // Install Mod 1 cleanly, verify served edition updates and survives restart.
+  const ac = new AbortController();
+  await mgr.applyReviewed("super-productivity", {
+    operation: "install",
+    patches: [{ id: `super-productivity:${sha1}`, name: "Daily Focus 3", patch: mod1 }],
+    signal: ac.signal,
+  });
+  const restarted = makeManager();
+  const moddedDist = await restarted.activeDist("super-productivity");
+  expect(moddedDist).toBeDefined();
+  expect(moddedDist?.id).not.toBe(stockDist!.id);
+  const moddedHtml = await NodeFSP.readFile(NodePath.join(moddedDist!.dir, "index.html"), "utf8");
+  expect(moddedHtml).toContain("FOCUS = true");
+
+  // Remove Mod 1 cleanly -> activeDist seamlessly falls back to verified local stock edition.
+  await restarted.applyReviewed("super-productivity", {
+    operation: "remove",
+    patches: [{ id: `super-productivity:${sha1}`, name: "Daily Focus 3", patch: mod1 }],
+    signal: ac.signal,
+  });
+  expect((await restarted.status("super-productivity")).saved).toBe(false);
+  const restoredDist = await restarted.activeDist("super-productivity");
+  expect(restoredDist?.id).toBe(stockDist!.id);
 });

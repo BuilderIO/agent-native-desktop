@@ -2,6 +2,7 @@ import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
 import type { GitDesktopStatus } from "./gitDesktopClient";
+import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 
@@ -137,7 +138,8 @@ type Request = {
     | "localExport"
     | "modProposal"
     | "modSubmit"
-    | "modRepository"
+    | "modPublish"
+    | "modWithdraw"
     | "modDirectory"
     | "modDownload"
     | "githubImport"
@@ -215,8 +217,16 @@ type Request = {
     | "gitLaunch"
     | "gitAction"
     | "gitRemove"
+    | "gitLaunchPreview"
+    | "gitSourceStatus"
+    | "gitSourcePrepare"
+    | "gitSourceReview"
+    | "gitSourceMod"
+    | "gitSourcePreview"
+    | "gitSourceSave"
+    | "gitSourceDiscard"
+    | "gitSourceRollback"
     | "appflowyStatus"
-    | "appflowyInstall"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
@@ -269,11 +279,13 @@ type Request = {
   enabled?: boolean;
   reviewedCss?: string;
   reviewedDigest?: string;
+  receiptId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   gitAction?: string;
   gitParams?: Record<string, unknown>;
   gitRepo?: string;
+  gitMod?: string;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -309,9 +321,12 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
 export type ReviewReceipt = {
+  repo?: string;
+  revision?: string;
   id: string;
-  status: "pending" | "approved" | "rejected" | "blocked";
+  status: "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
@@ -320,9 +335,8 @@ type Reply = Partial<SourceStatus> & {
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
-  publicMods?: (ProposedMod & { digest: string })[];
+  publicMods?: PublishedMod[];
   downloaded?: boolean;
-  repository?: string;
   github?: {
     repo: string;
     revision: string;
@@ -374,6 +388,7 @@ type Reply = Partial<SourceStatus> & {
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   git?: GitDesktopStatus;
+  gitSource?: GitDesktopSourceStatus;
   gitResult?: Record<string, unknown>;
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;

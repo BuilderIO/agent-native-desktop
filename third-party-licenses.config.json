@@ -42,6 +42,13 @@
       "noticeFile": "agent-native/mods/mailspring/LICENSE"
     },
     {
+      "name": "Super Productivity (Store listing source)",
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/super-productivity/super-productivity/tree/6b023e11b87c2e5087950ac203eea941e4d79ade",
+      "noticeFile": "agent-native/mods/super-productivity/LICENSE"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",

@@ -81,9 +81,13 @@ import {
   AgentNativeAppsToolkit,
   AppScreenshotTool,
   AppScreenshotToolkit,
+  PosthogChartToolkit,
 } from "./toolkits/agentNativeApps/tools.ts";
 import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
+import { MailspringToolkit } from "./toolkits/mailspring/tools.ts";
+import * as MailspringHandlers from "./toolkits/mailspring/handlers.ts";
+import * as MailspringLocalMail from "../mailspring/MailspringLocalMail.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import * as AlwaysOnSlackWatch from "../alwaysOn/slackWatch.ts";
@@ -1500,6 +1504,11 @@ const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer)
   Layer.provide(ThreadCommandExecutor.layer),
 );
 
+export const layerMailspringToolkit = toolkitRegistration(
+  MailspringToolkit,
+  MailspringHandlers.layer,
+).pipe(Layer.provide(MailspringLocalMail.layer));
+
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
 export const layerAgentNativeAppsToolkit = Layer.mergeAll(
@@ -1627,6 +1636,7 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
+  layerMailspringToolkit,
   layerAlwaysOnToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
@@ -1678,6 +1688,15 @@ const layerDeferredListing = McpServer.visibility(
     });
   }),
   { global: true },
+);
+
+/**
+ * Outside layerTools: the lists its budget measures never carry this tool. Only the chat a
+ * PostHog chart mention opened lists it (`hiddenOutsidePosthogDiscussions`).
+ */
+export const layerPosthogChartToolkit = toolkitRegistration(
+  PosthogChartToolkit,
+  AgentNativeAppsHandlers.layerPosthogChart,
 );
 
 /** Outside layerTools: the clients its budget measures never list `tool_search`. */
@@ -1748,5 +1767,5 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+  Layer.mergeAll(layerTools, layerToolSearch, layerPosthogChartToolkit, layerMilestoneEvents),
 );

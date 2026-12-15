@@ -102,24 +102,17 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const byId = (id: string) => library.editors.find((app) => app.id === id)!;
-  for (const id of [
-    "drawdb",
-    "worldmonitor",
-    "super-productivity",
-    "markmap",
-    "fontcraft",
-    "skyline",
-  ]) {
+  for (const id of ["drawdb", "worldmonitor", "markmap", "fontcraft", "skyline"]) {
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }
   for (const id of [
     "excalidraw",
     "squoosh",
+    "super-productivity",
     "figcraft",
     "t3",
     "blender",
-    "mailspring",
     "hyperframes",
   ]) {
     expect(library.canGet(byId(id))).toBe(true);
@@ -129,7 +122,7 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   expect(saved().installed ?? {}).toEqual({});
 });
 
-it.each(["excalidraw", "squoosh"])(
+it.each(["excalidraw", "squoosh", "super-productivity"])(
   "gets %s by preparing its editable source and opens it only once prepared",
   async (id) => {
     const { saved } = setup();
@@ -142,7 +135,14 @@ it.each(["excalidraw", "squoosh"])(
     const source = vi.fn(async ({ action }: { action: string }) =>
       action === "editorPrepare"
         ? replies.shift()!
-        : { prepared: true, version: "1.0.0", saved: false },
+        : {
+            prepared: true,
+            version: "1.0.0",
+            saved: false,
+            ...(id === "super-productivity"
+              ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
+              : {}),
+          },
     );
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");
@@ -647,18 +647,23 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(saved().installed.figcraft.mods).toEqual([]);
 });
 
-it("gets Mailspring through the native installer, records its version and removes only the build", async () => {
+it("blocks new Mailspring installs but keeps existing copies openable and removable", async () => {
   const { ensure, saved } = setup();
-  const source = vi.fn(async ({ action }: { action: string }) => ({
-    mailspring: { version: action === "mailspringInstall" ? "1.26.2" : "0" },
-  }));
+  const previous = { version: "1.26.2", checkedAt: 123, mods: [], schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { mailspring: previous }, pins: [], recent: [] }),
+  );
+  const source = vi.fn(async () => ({ mailspring: { version: previous.version } }));
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const app = library.editors.find((editor) => editor.id === "mailspring")!;
   expect(library.isNativeApp(app)).toBe(true);
-  expect(library.canGet(app)).toBe(true);
+  expect(library.canGet(app)).toBe(false);
   await library.acquire(app, "get");
-  expect(source).toHaveBeenCalledWith({ action: "mailspringInstall" });
+  expect(source).not.toHaveBeenCalled();
+  await library.acquire(app, "open");
+  expect(source).toHaveBeenCalledWith({ action: "mailspringStatus" });
   expect(saved().installed.mailspring.version).toBe("1.26.2");
   expect(ensure).not.toHaveBeenCalled();
   library.closeEditor("mailspring");
