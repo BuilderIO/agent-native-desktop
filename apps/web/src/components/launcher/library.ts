@@ -491,8 +491,27 @@ export function setEditor(
     error: "",
   });
 }
+
+async function restoreLocalTab(id: string, chat: boolean) {
+  // Hide the previous guest before the route can associate it with this thread.
+  setEditor(null);
+  const requestedFrom = selection;
+  try {
+    const app = (await readLocalApps()).find((entry) => entry.id === id);
+    if (!app || requestedFrom !== selection) return;
+    const tab = await loadLocalTab(app);
+    if (requestedFrom !== selection) return;
+    patch({ tabs: [...session.tabs, tab] });
+    restoreEditorTab(id, chat);
+  } catch {
+    if (requestedFrom === selection)
+      patch({ error: m(msg("Could not open this app. Try again.")) });
+  }
+}
+
 export function restoreEditorTab(id: string, chat: boolean) {
   if (!session.tabs.some((tab) => tab.app.id === id)) {
+    if (id.startsWith("local:")) return restoreLocalTab(id, chat);
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
     void acquire(app, "open").then(() => {
@@ -574,21 +593,27 @@ export async function localAppUrl(action: "localOpen" | "localPreview", id: stri
   return url;
 }
 
+async function loadLocalTab(app: LocalApp): Promise<Tab> {
+  const url = app.saved
+    ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
+        const { workspace } = await source({ action: "localWorkspace", id: app.localId });
+        if (!workspace) throw error;
+        return "";
+      })
+    : "";
+  return { app, url, version: "" };
+}
+
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
-  const requestedFrom = selection;
+  // A direct open supersedes a pending Recent lookup before its URL is ready.
+  const requestedFrom = ++selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
     patch({ busy: app.id, error: "" });
     try {
-      const url = app.saved
-        ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
-            const { workspace } = await source({ action: "localWorkspace", id: app.localId });
-            if (!workspace) throw error;
-            return "";
-          })
-        : "";
+      const tab = await loadLocalTab(app);
       if (requestedFrom !== selection) return patch({ busy: null });
-      patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
+      patch({ busy: null, tabs: [...session.tabs, tab] });
     } catch (error) {
       trackDesktopEvent("desktop.app.open_failed", {
         appId: app.id,
