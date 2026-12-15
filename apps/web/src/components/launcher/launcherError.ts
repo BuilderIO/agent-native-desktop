@@ -1,3 +1,5 @@
+import type { useGT } from "gt-react";
+
 const launcherErrorPrefix =
   /^(?:Error invoking remote method 'desktop:launcher-[^']+':\s*|(?:LauncherPackageError|Error):\s*)+/;
 
@@ -5,6 +7,20 @@ export function formatLauncherError(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
   const cleaned = error.message.trim().replace(launcherErrorPrefix, "").trim();
   return cleaned || fallback;
+}
+
+// Only the managed checkout validator names the rejected file. Don't surface
+// arbitrary compiler output or a native error in the chat.
+export function unsupportedSourceChange(detail: string, gt: ReturnType<typeof useGT>) {
+  const file = /^Only regular source files in .+ can be edited \((.+) is not allowed\)\.$/.exec(
+    detail,
+  )?.[1];
+  return file
+    ? gt(
+        "Preview can’t include {file}. Ask the agent to undo only its changes to this file, then review again.",
+        { file },
+      )
+    : undefined;
 }
 
 const detailMarker = "\n\nDetails:\n";

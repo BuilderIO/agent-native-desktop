@@ -1,7 +1,7 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
@@ -525,4 +525,90 @@ it("keeps team mods lazy until opened and stages a Squoosh team mod with author,
   await expect.element(page.getByText("Compress header shows Compact")).toBeVisible();
   await expect.element(button("Build preview")).toBeVisible();
   void screen;
+});
+
+it("unlocks review when a build started outside the drawer finishes", async () => {
+  using _clock = fakeTimers();
+  const status = { prepared: true, building: true, previewing: false };
+  mocks.source.mockImplementation(async () => ({ ...status }));
+  await using screen = await render(
+    <Surface appId="hyperframes" name="HyperFrames" visible onEditionChange={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/Building HyperFrames preview/)).toBeVisible();
+  status.building = false;
+  status.previewing = true;
+  await vi.advanceTimersByTimeAsync(2000);
+  await expect.element(button("Keep")).toBeEnabled();
+  await expect.element(button("Review changes")).toBeEnabled();
+});
+
+it("can retry a failed rebuild after returning to Mods while it was running", async () => {
+  vi.clearAllMocks();
+  const build = Promise.withResolvers<Record<string, unknown>>();
+  let attempt = 0;
+  const onEditionChange = vi.fn();
+  const status = { prepared: true, saved: true, previewing: true, building: false };
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorReview") return { patch: samplePatch };
+    if (action === "editorPreview" && ++attempt === 1) {
+      status.building = true;
+      return build.promise;
+    }
+    return { ...status };
+  });
+  const drawer = (visible: boolean) => (
+    <Surface
+      appId="pdfcraft"
+      name="PdfCraft"
+      visible={visible}
+      mounted={visible}
+      onEditionChange={onEditionChange}
+    />
+  );
+  await using screen = await render(drawer(true));
+  await button("Review changes").click();
+  await button("Build preview").click();
+  await vi.waitFor(() => expect(status.building).toBe(true));
+  await screen.rerender(drawer(false));
+  await screen.rerender(drawer(true));
+  await expect.element(screen.getByText(/Building PdfCraft preview/)).toBeVisible();
+  status.building = false;
+  build.reject(new Error("compiler error"));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(onEditionChange).not.toHaveBeenCalled();
+  await expect.element(button("Build preview")).toBeEnabled();
+  await expect.element(button("Edit with agent")).toBeEnabled();
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeEnabled();
+  expect(onEditionChange).toHaveBeenCalledOnce();
+});
+
+it("identifies the unsupported snapshot and keeps an existing preview available during repair", async () => {
+  vi.clearAllMocks();
+  const file = "excalidraw-app/tests/__snapshots__/MobileMenu.test.tsx.snap";
+  const onEditionChange = vi.fn();
+  const workspace = "/local/editor-source/excalidraw/workspace";
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorPrepare") return { workspace };
+    if (action === "editorReview") {
+      throw new Error(
+        `Only regular source files in excalidraw-app/ and packages/excalidraw/ can be edited (${file} is not allowed).`,
+      );
+    }
+    return { saved: true, previewing: true, prepared: true };
+  });
+  await using screen = await render(
+    <Surface appId="excalidraw" name="Excalidraw" visible onEditionChange={onEditionChange} />,
+  );
+  await expect.element(button("Keep")).toBeVisible();
+  await button("Review changes").click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alert").element().textContent).toContain(file);
+  await expect.element(button("Keep")).toBeVisible();
+  await button("Edit with agent").click();
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(workspace, "");
+  expect(onEditionChange).not.toHaveBeenCalled();
+  for (const action of ["editorDiscard", "editorSave", "editorPreview"]) {
+    expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
+  }
 });
