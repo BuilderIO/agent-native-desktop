@@ -210,6 +210,12 @@ function compatibleNode(version: string, major: number) {
   return new RegExp(`^v${major}\\.\\d+\\.\\d+$`).test(version.trim());
 }
 
+// pnpm switches itself to the version a repository pins, so any current major can start the build.
+function compatiblePnpm(version: string) {
+  const major = /^(\d+)\.\d+\.\d+$/.exec(version.trim())?.[1];
+  return major !== undefined && Number(major) >= 10;
+}
+
 // Skyline's upstream accepts Node 24.15 and newer even releases. Only an installed Node is used.
 function compatibleSkylineNode(version: string, minMinor: number) {
   const match = /^v(\d+)\.(\d+)\.\d+$/.exec(version.trim());
@@ -581,6 +587,26 @@ export function createEditorBuildTools(
     return undefined;
   }
 
+  async function findPnpm() {
+    const home = NodeOS.homedir();
+    const common = [
+      NodePath.join(home, "Library/pnpm"),
+      NodePath.join(home, ".local/share/pnpm"),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+    ];
+    for (const bin of [...search, ...common]) {
+      const file = NodePath.join(bin, "pnpm");
+      try {
+        await NodeFSP.access(file, NodeFS.constants.X_OK);
+        if (compatiblePnpm(await probeExec(file, ["--version"]))) return file;
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  }
+
   async function findNpmNode(minMinor: number) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
     const nvmBins: string[] = [];
@@ -740,6 +766,23 @@ export function createEditorBuildTools(
       return;
     }
 
+    if (spec.kind === "pnpm-esbuild") {
+      const [git, node, pnpm] = await Promise.all([
+        findGit(),
+        findNode(spec.nodeMajor),
+        findPnpm(),
+      ]);
+      const missing = [!git && "Git", !node && `Node.js ${spec.nodeMajor}`, !pnpm && "pnpm"].filter(
+        Boolean,
+      );
+      if (missing.length) {
+        throw new Error(
+          `Install ${missing.join(", ")} to build ${spec.name} on this device. Agent Native does not download these tools for ${spec.name} yet.`,
+        );
+      }
+      return;
+    }
+
     if (spec.kind === "bun-vite") {
       const [git, node, bun] = await Promise.all([findGit(), findNode(spec.nodeMajor), findBun()]);
       const missing: Array<"git" | "node" | "bun"> = [];
@@ -845,7 +888,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm",
+    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -897,7 +940,34 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (program === "npm") throw new Error(`${program} is not used for ${spec.name}.`);
+    if (spec.kind === "pnpm-esbuild") {
+      if (program !== "node" && program !== "pnpm") {
+        throw new Error(`${program} is not used for ${spec.name}.`);
+      }
+      const [node, pnpm] = await Promise.all([findNode(spec.nodeMajor), findPnpm()]);
+      if (!node || !pnpm) {
+        throw new Error(`Install Node.js ${spec.nodeMajor} and pnpm to build ${spec.name}.`);
+      }
+      return {
+        program: program === "pnpm" ? pnpm : node,
+        env: {
+          ...env,
+          PATH: [NodePath.dirname(node), NodePath.dirname(pnpm), NodePath.dirname(git), env.PATH]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
+          // Never let upstream tooling prompt, update itself or report usage.
+          CI: "1",
+          DO_NOT_TRACK: "1",
+          npm_config_update_notifier: "false",
+          ...(NodePath.dirname(git) === gitDir()
+            ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+            : {}),
+        },
+      };
+    }
+    if (program === "npm" || program === "pnpm") {
+      throw new Error(`${program} is not used for ${spec.name}.`);
+    }
     if (program === "node" || program === "yarn" || program === "bun") {
       if (spec.kind === "bun-vite") {
         if (program === "yarn") {

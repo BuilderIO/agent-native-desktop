@@ -7,6 +7,7 @@ import { CheckIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { DBeaverDetailMods } from "./DBeaverSurface";
@@ -296,7 +297,13 @@ export function AppDetailMods({
     if (isGitDesktopApp(app))
       return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;
     if (app.id === "mailspring") return <MailspringDetailMods />;
-    return app.id === "dbeaver" ? <DBeaverDetailMods /> : <BlenderDetailMods />;
+    return app.id === "appflowy" ? (
+      <AppFlowyDetailMods />
+    ) : app.id === "dbeaver" ? (
+      <DBeaverDetailMods />
+    ) : (
+      <BlenderDetailMods />
+    );
   }
   const included = fig || photo ? <CommentPreview photo={photo} /> : null;
   if (!reviewed && !included && !theme)

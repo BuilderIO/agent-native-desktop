@@ -9,6 +9,7 @@ import {
   isGitDesktopApp,
   isNativeApp,
   localPackage,
+  posthogApp,
   t3App,
 } from "./library";
 import { hasSource } from "./sourceClient";
@@ -27,6 +28,7 @@ function scope(app: Listing) {
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
     if (app.id === "dbeaver") return "sql";
+    if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
   }
   if (app.id === t3App.id) return "reviewed";
@@ -49,6 +51,17 @@ export function ModPreviewNote() {
         "One-click installs, adapting mods, prompt edits and sharing are in Preview where available.",
       )}
     </p>
+  );
+}
+
+// Some apps only show your own data from a hosted service, so they need that account first.
+export function RequiresAccount({ app }: { app: Listing }) {
+  const gt = useGT();
+  if ("appId" in app || app.id !== posthogApp.id) return null;
+  return (
+    <span className="text-xs text-muted-foreground" data-testid="requires-account">
+      {gt("Requires PostHog account")}
+    </span>
   );
 }
 
@@ -124,6 +137,10 @@ export function StoreCapability({
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
       case "git":
         return gt("Opens in its own window. Diffs go to your agent; nothing is posted to GitHub.");
+      case "documents":
+        return gt(
+          "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+        );
       case "mailspring":
         return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
       case "sql":
