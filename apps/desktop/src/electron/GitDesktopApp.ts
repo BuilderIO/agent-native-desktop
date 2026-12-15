@@ -212,6 +212,15 @@ function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
 }
 
+/** Why Agent Native Git cannot be installed or edited here, in words for the person, or null. */
+export function gitDesktopUnavailable(platformSupported: boolean, enabled: boolean) {
+  return !platformSupported
+    ? "Agent Native Git is available on Apple silicon Macs for now."
+    : !enabled
+      ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
+      : null;
+}
+
 /** `platformSupported` is true on Apple silicon, decided once by the launcher. */
 export function createGitDesktopApp(
   root: string,
@@ -234,11 +243,7 @@ export function createGitDesktopApp(
     "MacOS",
     githubDesktopSource.productName,
   );
-  const unsupported = !platformSupported
-    ? "Agent Native Git is available on Apple silicon Macs for now."
-    : !runner.enabled
-      ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
-      : null;
+  const unsupported = gitDesktopUnavailable(platformSupported, runner.enabled);
   let busy: Promise<unknown> | null = null;
   let progress: string | null = null;
 

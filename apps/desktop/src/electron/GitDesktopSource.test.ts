@@ -385,3 +385,36 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
     expect(await source.previewEdition()).toBeNull();
   });
 });
+
+describe("Agent Native Git source gating", () => {
+  it("runs nothing while the preview is off or the Mac is unsupported", async () => {
+    const f = await upstream();
+    const calls: string[] = [];
+    const source = createGitDesktopSource({
+      root: NodePath.join(await temp(), "source"),
+      findNode: async () => "/nowhere",
+      patchesDir: () => f.patches,
+      spec: f.spec,
+      git: "git",
+      unavailable:
+        "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it.",
+      exec: {
+        run: async (file, args) => {
+          calls.push([file, ...args].join(" "));
+          return { stdout: "", stderr: "" };
+        },
+      },
+    });
+    const refused = /preview/;
+    await expect(source.prepare(async () => true)).rejects.toThrow(refused);
+    await expect(source.setMod("review-progress", true)).rejects.toThrow(refused);
+    await expect(source.diff()).rejects.toThrow(refused);
+    await expect(source.preview("")).rejects.toThrow(refused);
+    await expect(source.save()).rejects.toThrow(refused);
+    await expect(source.discard()).rejects.toThrow(refused);
+    await expect(source.rollback()).rejects.toThrow(refused);
+    expect(calls).toEqual([]);
+    expect(await source.edition()).toBeNull();
+    expect((await source.status()).prepared).toBe(false);
+  });
+});

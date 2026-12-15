@@ -11,7 +11,11 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
-import { createGitDesktopApp, defaultGitDesktopRunner } from "./GitDesktopApp.ts";
+import {
+  createGitDesktopApp,
+  defaultGitDesktopRunner,
+  gitDesktopUnavailable,
+} from "./GitDesktopApp.ts";
 import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
@@ -501,6 +505,7 @@ export function createSourceLauncher(
     root: NodePath.join(gitRoot, "source"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
+    unavailable: gitDesktopUnavailable(t3Supported, defaultGitDesktopRunner.enabled),
   }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(

@@ -87,6 +87,8 @@ export interface GitDesktopSourceOptions {
   readonly spec?: GithubDesktopSourceSpec;
   readonly git?: string;
   readonly env?: NodeJS.ProcessEnv;
+  /** Why source editing is off here (preview flag, platform). Everything but reading state throws it. */
+  readonly unavailable?: string | null;
 }
 
 /** Paths a patch creates or changes, from its `diff --git` headers. */
@@ -107,6 +109,7 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
   let busy: Promise<unknown> | null = null;
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
+    if (options.unavailable) throw new Error(options.unavailable);
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
     busy = task;
     try {
@@ -337,6 +340,7 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
 
   /** The reviewed diff of the edits on top of the patches. Anything outside the editable source is refused. */
   async function diff(): Promise<string> {
+    if (options.unavailable) throw new Error(options.unavailable);
     const files = await changedFiles();
     const blocked: string[] = [];
     for (const file of files) if (!(await isEditable(file))) blocked.push(file);
