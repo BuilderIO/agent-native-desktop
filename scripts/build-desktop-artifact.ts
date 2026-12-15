@@ -3,6 +3,7 @@
 
 import { syncDesktopWebClient } from "./lib/desktop-web-client.ts";
 import * as DateTime from "effect/DateTime";
+import * as Esbuild from "esbuild";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -1019,7 +1020,14 @@ const editorResources = [
 ] as const;
 type EditorResource = (typeof editorResources)[number];
 
+// External Node processes cannot resolve files inside Electron's ASAR.
+const macConnector = {
+  from: "apps/desktop/prod-resources/agent-native-mcp.mjs",
+  to: "agent-native-mcp.mjs",
+} as const;
+
 export const DESKTOP_FILE_EXCLUSIONS = [
+  `!${macConnector.from}`,
   ...editorResources.flatMap(({ from }) => [`!${from}`, `!${from}/**/*`]),
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
@@ -2858,6 +2866,32 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "T3 Code");
 }
 
+export const stageMacConnector = Effect.fn("stageMacConnector")(function* (
+  repoRoot: string,
+  stageAppDir: string,
+) {
+  const path = yield* Path.Path;
+  yield* Effect.tryPromise({
+    try: () =>
+      Esbuild.build({
+        entryPoints: [path.join(repoRoot, "apps/desktop/src/experimental/hostConnector/cli.ts")],
+        outfile: path.join(stageAppDir, macConnector.from),
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        target: "node22",
+        define: { __DESKTOP_MCP_ONLY__: "true" },
+      }),
+    catch: (cause) =>
+      new BuildCommandFailedError({
+        command: "bundle the macOS Desktop connector",
+        exitCode: 1,
+        stdoutTail: "",
+        stderrTail: cause instanceof Error ? cause.message : String(cause),
+      }),
+  });
+});
+
 // electron-builder resolves extraResources relative to --projectDir, not the checkout.
 // Local builds can omit prebuilt editors. Team builds additionally verify the mounted DMG.
 export const stageEditorResources = Effect.fn("stageEditorResources")(function* (
@@ -2938,6 +2972,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? [
             { from: "apps/desktop/prod-resources/native", to: "native" },
             { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
+            macConnector,
             BUILDER_RUNTIME_EXTRA_RESOURCE,
             AGENT_DESKTOP_EXTRA_RESOURCE,
           ]
@@ -4080,6 +4115,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  if (options.platform === "mac") yield* stageMacConnector(repoRoot, stageAppDir);
   const stagedEditors = yield* stageEditorResources(repoRoot, stageAppDir);
 
   const macRepoEnv = options.platform === "mac" && options.signed ? loadRepoEnv({ repoRoot }) : {};

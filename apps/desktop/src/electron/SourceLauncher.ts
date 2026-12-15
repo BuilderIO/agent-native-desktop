@@ -50,13 +50,7 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
-import {
-  reviewedT3Mods,
-  sidebar,
-  previousSidebar,
-  sidebarId,
-  previousSidebarId,
-} from "./ReviewedT3Mods.ts";
+import { reviewedT3Mods, reviewedRevisions } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
@@ -336,7 +330,6 @@ export const sourceRequest = Schema.Struct({
     "gitAction",
     "gitRemove",
     "appflowyStatus",
-    "appflowyInstall",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -664,13 +657,16 @@ export function createSourceLauncher(
     const seen = new Set(mods.map((item) => item.patch));
     // Cached pages can contain either revision. Check both against the saved tree so
     // an existing installation keeps its exact removal patch until the user removes it.
-    let sidebarIndex = -1;
+    const revisions = new Map<number, (typeof reviewedRevisions)[number]>();
     for (const item of reviewed) {
       if (item.base === mods[0]!.base && !seen.has(item.patch)) {
-        if (item.patch === sidebar.patch || item.patch === previousSidebar.patch) {
-          sidebarIndex = mods.length;
-          seen.add(sidebar.patch);
-          seen.add(previousSidebar.patch);
+        const revision = reviewedRevisions.find(
+          ({ current, previous }) => item.patch === current.patch || item.patch === previous.patch,
+        );
+        if (revision) {
+          revisions.set(mods.length, revision);
+          seen.add(revision.current.patch);
+          seen.add(revision.previous.patch);
         }
         mods.push(item);
         seen.add(item.patch);
@@ -688,10 +684,8 @@ export function createSourceLauncher(
         ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
         : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
-    if (sidebarIndex !== -1) {
-      mods[sidebarIndex] = validate(
-        installedPatches.includes(previousSidebar.patch) ? previousSidebar : sidebar,
-      );
+    for (const [index, { current, previous }] of revisions) {
+      mods[index] = validate(installedPatches.includes(previous.patch) ? previous : current);
     }
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
@@ -713,9 +707,8 @@ export function createSourceLauncher(
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
         const installed = installedPatches.includes(mod.patch);
-        const approved = reviewedT3Mods.get(
-          hash === previousSidebarId && installed ? sidebarId : hash,
-        );
+        const prior = reviewedRevisions.find((entry) => entry.previousId === hash);
+        const approved = reviewedT3Mods.get(installed && prior ? prior.id : hash);
         const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
@@ -739,7 +732,9 @@ export function createSourceLauncher(
           installed,
           canUndo:
             !!undo?.includes(id) ||
-            (hash === sidebarId && !!undo?.includes("t3:" + previousSidebarId)),
+            reviewedRevisions.some(
+              (entry) => entry.id === hash && undo?.includes("t3:" + entry.previousId),
+            ),
           ...(!status.prepared ? { setupGB: 6 } : {}),
           ...(blocked ? { disabledReason: blocked } : {}),
         });
@@ -1227,7 +1222,6 @@ export function createSourceLauncher(
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "appflowyInstall") return { appflowy: await appflowy.install() };
     if (action === "appflowyLaunch")
       return {
         appflowy: await appflowy.launch(
@@ -1260,7 +1254,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
     if (action === "appflowySourcePreview") {
-      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      // An empty reviewed patch is a build of the pinned source with no edits.
+      if (reviewedPatch === undefined) throw new Error("Review the changes before building.");
       await appflowySource.preview(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }

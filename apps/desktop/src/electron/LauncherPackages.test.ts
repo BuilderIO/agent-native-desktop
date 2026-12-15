@@ -1390,7 +1390,7 @@ it("updates a closed package only while the reviewed request is still authorized
       }),
     ).rejects.toThrow("revoked");
     expect(await packages.status(app.id)).toMatchObject({ version: "1" });
-    packages.close();
+    expect(packages.version(app.id)).toBeUndefined();
     expect(await packages.ensure(app.id, "now", request)).toMatchObject({ version: "2" });
     expect(await packages.status(app.id)).toMatchObject({
       version: "2",

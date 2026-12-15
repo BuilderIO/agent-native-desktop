@@ -746,7 +746,13 @@ export function createLauncherPackages(
           if (current && !mounted.has(id)) current.zip.close();
           throw new Error("The package changed or is in use.");
         }
-        if (current) mounted.set(id, current);
+        // A connector update only needs the previous metadata. Mounting the old archive
+        // here would mark a closed app as in use after cancellation or a failed approval.
+        const closedUpdate = request !== undefined && frequency === "now";
+        if (current) {
+          if (closedUpdate) current.zip.close();
+          else mounted.set(id, current);
+        }
         request?.signal.throwIfAborted();
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
@@ -766,7 +772,7 @@ export function createLauncherPackages(
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
         const { version, sha256 } = release;
         const staged =
-          current?.sha256 === sha256
+          !closedUpdate && current?.sha256 === sha256
             ? current
             : current &&
               (await fromDisk(directory, sha256, {
@@ -864,7 +870,7 @@ export function createLauncherPackages(
           ...(previous ? { previous } : {}),
         });
         if (current !== next) {
-          current?.zip.close();
+          if (!closedUpdate) current?.zip.close();
           // On first Get the pin may have changed after a crash. Only prune archives already
           // present before this attempt, after the replacement index has been published.
           const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);

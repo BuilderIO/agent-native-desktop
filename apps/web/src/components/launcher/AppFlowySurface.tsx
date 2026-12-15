@@ -1,21 +1,24 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleIcon,
   DatabaseIcon,
   ExternalLinkIcon,
   RefreshCwIcon,
-  ShieldCheckIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { useAppFlowyBridge } from "./appflowyBridge";
 import {
-  appflowyInstall,
   appflowyLaunch,
   appflowyLaunchPreview,
+  appflowyRemove,
   appflowySetAssistant,
   appflowySourceDiscard,
   appflowySourcePrepare,
@@ -27,9 +30,75 @@ import {
   appflowyStatus,
   type AppFlowySourceStatus,
   type AppFlowyStatus,
+  type AppFlowyTool,
 } from "./appflowyClient";
 
-const APPFLOWY_VERSION = "0.15.3";
+const TOOL_NAMES: Record<AppFlowyTool, string> = {
+  xcode: "Xcode",
+  flutter: "Flutter 3.27.4",
+  rust: "Rust",
+  "cargo-make": "cargo-make",
+  duckscript: "duckscript",
+  cocoapods: "CocoaPods",
+};
+
+function ToolHint({ tool }: { readonly tool: AppFlowyTool }) {
+  switch (tool) {
+    case "xcode":
+      return <T>Install Xcode from the Mac App Store, then open it once to accept its license.</T>;
+    case "flutter":
+      return (
+        <T>
+          Install exactly this version from docs.flutter.dev/release/archive. Other versions do not
+          build this AppFlowy.
+        </T>
+      );
+    case "rust":
+      return <T>Install Rust with rustup from rustup.rs.</T>;
+    case "cargo-make":
+      return (
+        <T>
+          Run <code>cargo install --locked cargo-make</code> in Terminal.
+        </T>
+      );
+    case "duckscript":
+      return (
+        <T>
+          Run <code>cargo install --locked duckscript_cli</code> in Terminal.
+        </T>
+      );
+    case "cocoapods":
+      return (
+        <T>
+          Run <code>brew install cocoapods</code> in Terminal.
+        </T>
+      );
+  }
+}
+
+function Step({
+  done,
+  title,
+  children,
+}: {
+  readonly done: boolean;
+  readonly title: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <li className="flex gap-3">
+      {done ? (
+        <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success-foreground" />
+      ) : (
+        <CircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      )}
+      <div className="min-w-0 flex-1 space-y-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {children}
+      </div>
+    </li>
+  );
+}
 
 function AssistantSection({
   state,
@@ -58,11 +127,11 @@ function AssistantSection({
               and nothing is changed for you.
             </T>
           </p>
-          {state?.installed && !state.assistantAvailable ? (
+          {state && !state.assistantAvailable ? (
             <p className="text-sm text-muted-foreground">
               <T>
-                The official release has no assistant button. Build and keep your own edition to use
-                it.
+                The assistant button comes with the AppFlowy you build on this Mac. Build and keep
+                it from the AppFlowy page to use this.
               </T>
             </p>
           ) : null}
@@ -90,14 +159,16 @@ function AssistantSection({
   );
 }
 
-function SourceSection({
+function BuildSection({
   state,
+  source,
   busy,
   run,
   refresh,
   setNotice,
 }: {
-  readonly state: AppFlowySourceStatus | null;
+  readonly state: AppFlowyStatus | null;
+  readonly source: AppFlowySourceStatus | null;
   readonly busy: string | null;
   readonly run: (label: string, work: () => Promise<void>) => Promise<void>;
   readonly refresh: () => Promise<void>;
@@ -105,53 +176,208 @@ function SourceSection({
 }) {
   const gt = useGT();
   const [patch, setPatch] = useState("");
+  const prepared = Boolean(source?.prepared);
+  const missing = source?.missingTools ?? [];
+  const toolsReady = source !== null && missing.length === 0;
+  const kept = state?.source === "edition";
+  const previewReady = Boolean(source?.previewReady);
+  const needsReview = Boolean(source?.changed) && !patch;
   return (
-    <section className="space-y-3 rounded-xl border p-4">
+    <section className="space-y-4 rounded-xl border p-4">
       <div className="space-y-1">
         <h2 className="font-semibold">
-          <T>Edit AppFlowy&apos;s source</T>
+          <T>Build AppFlowy on this Mac</T>
         </h2>
         <p className="text-sm text-muted-foreground">
           <T>
-            Change the full source for AppFlowy 0.15.3, rebuild it on this Mac and keep the build
-            only after you have tried it. The official app stays installed and Roll back returns to
-            it.
+            Agent Native builds AppFlowy 0.15.3 from its open source with a small reviewed change,
+            so it has its own settings and workspace. You do not need to edit anything. The build
+            takes a long time and several GB of disk space.
           </T>
         </p>
       </div>
-      {!state?.prepared ? (
-        <Button
-          size="sm"
-          disabled={!!busy}
-          onClick={() =>
-            void run("prepare", async () => {
-              const reply = await appflowySourcePrepare();
-              if (reply.setupIssue === "failed")
-                throw new Error(gt("Could not set up source editing. Try again."));
-              await refresh();
-            })
+      <ol className="space-y-4">
+        <Step
+          done={toolsReady}
+          title={toolsReady ? <T>Build tools are ready</T> : <T>Install the build tools</T>}
+        >
+          {source === null ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              <T>Could not check this Mac&apos;s build tools. Try Refresh.</T>
+            </p>
+          ) : missing.length > 0 ? (
+            <div role="status" className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                <T>Agent Native installs none of these. Install them, then press Check again.</T>
+              </p>
+              <ul className="space-y-1.5 text-sm">
+                {missing.map((tool) => (
+                  <li key={tool} className="flex gap-2">
+                    <CircleAlertIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0">
+                      <span className="font-medium">{TOOL_NAMES[tool]}</span>
+                      {" · "}
+                      <span className="text-muted-foreground">
+                        <ToolHint tool={tool} />
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => void run("check", refresh)}
+              >
+                <RefreshCwIcon className={busy === "check" ? "animate-spin" : ""} />
+                <T>Check again</T>
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              <T>Xcode, Flutter, Rust, cargo-make, duckscript and CocoaPods were found.</T>
+            </p>
+          )}
+        </Step>
+        <Step
+          done={prepared}
+          title={
+            prepared ? <T>AppFlowy source is on this Mac</T> : <T>Get AppFlowy&apos;s source</T>
           }
         >
-          {busy === "prepare" ? <T>Setting up…</T> : <T>Set up source editing</T>}
-        </Button>
-      ) : (
-        <div className="space-y-3">
-          <p className="break-all text-xs text-muted-foreground">
-            {gt(
-              "Source folder: {path}. Ask your assistant to change Dart files under frontend/appflowy_flutter/lib/ there.",
-              { path: state.workspace },
+          {prepared ? (
+            <p className="break-all text-xs text-muted-foreground">
+              {gt("Source folder: {path}", { path: source?.workspace ?? "" })}
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                <T>
+                  Downloads about 90 MB from AppFlowy&apos;s GitHub at the exact commit that built
+                  0.15.3, then applies the reviewed change. You are asked before anything downloads.
+                </T>
+              </p>
+              <Button
+                size="sm"
+                disabled={!!busy}
+                onClick={() =>
+                  void run("prepare", async () => {
+                    const reply = await appflowySourcePrepare();
+                    if (reply.setupIssue === "failed")
+                      throw new Error(gt("Could not set up source editing. Try again."));
+                    await refresh();
+                  })
+                }
+              >
+                {busy === "prepare" ? <T>Setting up…</T> : <T>Set up AppFlowy</T>}
+              </Button>
+            </>
+          )}
+        </Step>
+        <Step
+          done={previewReady || kept}
+          title={previewReady || kept ? <T>AppFlowy is built</T> : <T>Build AppFlowy</T>}
+        >
+          <Button
+            size="sm"
+            variant={previewReady || kept ? "outline" : "default"}
+            disabled={!!busy || !prepared || !toolsReady || needsReview}
+            onClick={() =>
+              void run("preview", async () => {
+                await appflowySourcePreview(patch);
+                await refresh();
+                setNotice(gt("Built AppFlowy. Try it, then keep or discard it."));
+              })
+            }
+          >
+            {busy === "preview" ? (
+              <T>Building… this takes a long time</T>
+            ) : previewReady || kept ? (
+              <T>Build again</T>
+            ) : (
+              <T>Build AppFlowy</T>
             )}
-          </p>
-          {state.missingTools.length > 0 ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {gt("To build, install: {tools}.", { tools: state.missingTools.join(", ") })}
+          </Button>
+          {needsReview ? (
+            <p className="text-sm text-muted-foreground">
+              <T>You changed the source. Review your changes below before building.</T>
             </p>
           ) : null}
+        </Step>
+        <Step done={kept} title={kept ? <T>Kept as your AppFlowy</T> : <T>Try it, then keep it</T>}>
+          {kept && !previewReady && !source?.changed ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy || !previewReady}
+                onClick={() =>
+                  void run("try", async () => {
+                    await appflowyLaunchPreview();
+                    setNotice(
+                      gt("Opened the new build. Your pages stay in its own private folder."),
+                    );
+                  })
+                }
+              >
+                <ExternalLinkIcon />
+                <T>Try the new build</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy || !previewReady}
+                onClick={() =>
+                  void run("keep", async () => {
+                    await appflowySourceSave();
+                    setPatch("");
+                    await refresh();
+                    setNotice(gt("Kept. Launch now opens your AppFlowy."));
+                  })
+                }
+              >
+                <T>Keep</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!busy || (!source?.changed && !previewReady)}
+                onClick={() =>
+                  void run("discard", async () => {
+                    await appflowySourceDiscard();
+                    setPatch("");
+                    await refresh();
+                  })
+                }
+              >
+                <T>Discard</T>
+              </Button>
+            </div>
+          )}
+        </Step>
+      </ol>
+      {prepared ? (
+        <div className="space-y-3 border-t pt-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">
+              <T>Edit AppFlowy&apos;s source (optional)</T>
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {gt(
+                "Ask your assistant to change Dart files under frontend/appflowy_flutter/lib/ in {path}, review the changes here, then build again.",
+                { path: source?.workspace ?? "" },
+              )}
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
-              disabled={!!busy || !state.changed}
+              disabled={!!busy || !source?.changed}
               onClick={() =>
                 void run("review", async () => {
                   setPatch(await appflowySourceReview());
@@ -162,64 +388,8 @@ function SourceSection({
             </Button>
             <Button
               size="sm"
-              disabled={!!busy || state.missingTools.length > 0 || (state.changed && !patch)}
-              onClick={() =>
-                void run("preview", async () => {
-                  await appflowySourcePreview(patch);
-                  await refresh();
-                  setNotice(gt("Built a preview. Try it, then keep or discard it."));
-                })
-              }
-            >
-              {busy === "preview" ? <T>Building… this takes a long time</T> : <T>Build preview</T>}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!busy || !state.previewReady}
-              onClick={() =>
-                void run("try", async () => {
-                  await appflowyLaunchPreview();
-                  setNotice(gt("Launched the preview."));
-                })
-              }
-            >
-              <ExternalLinkIcon />
-              <T>Try preview</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!busy || !state.previewReady}
-              onClick={() =>
-                void run("keep", async () => {
-                  await appflowySourceSave();
-                  setPatch("");
-                  await refresh();
-                  setNotice(gt("Kept. Launch now opens your edition."));
-                })
-              }
-            >
-              <T>Keep</T>
-            </Button>
-            <Button
-              size="sm"
               variant="ghost"
-              disabled={!!busy || (!state.changed && !state.previewReady)}
-              onClick={() =>
-                void run("discard", async () => {
-                  await appflowySourceDiscard();
-                  setPatch("");
-                  await refresh();
-                })
-              }
-            >
-              <T>Discard</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!!busy || !state.canRollback}
+              disabled={!!busy || !source?.canRollback}
               onClick={() =>
                 void run("rollback", async () => {
                   await appflowySourceRollback();
@@ -233,15 +403,72 @@ function SourceSection({
               <T>Roll back</T>
             </Button>
           </div>
+          <p className="text-sm text-muted-foreground">
+            <T>
+              Roll back returns to the AppFlowy you kept before this one. If there is none, it
+              removes this one and the source goes back to the reviewed starting point, so there is
+              nothing to launch until you build again. It does not change your pages, and it does
+              not bring back the official app.
+            </T>
+          </p>
           {patch ? (
             <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs">
               {patch}
             </pre>
           ) : null}
         </div>
-      )}
+      ) : null}
     </section>
   );
+}
+
+function LegacySection({
+  state,
+  busy,
+  onRemove,
+}: {
+  readonly state: AppFlowyStatus;
+  readonly busy: boolean;
+  readonly onRemove: () => void;
+}) {
+  if (state.legacyManaged) {
+    return (
+      <section className="space-y-3 rounded-xl border p-4">
+        <div className="space-y-1">
+          <h2 className="font-semibold">
+            <T>Official AppFlowy from an earlier version</T>
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            <T>
+              An earlier version of Agent Native downloaded the official AppFlowy. It cannot be
+              opened privately, so it is no longer used. Removing it deletes that copy. Your pages
+              and your own AppFlowy stay.
+            </T>
+          </p>
+        </div>
+        <Button size="sm" variant="destructive-outline" disabled={busy} onClick={onRemove}>
+          <T>Remove old copy</T>
+        </Button>
+      </section>
+    );
+  }
+  if (state.source === "system") {
+    return (
+      <section className="space-y-1 rounded-xl border p-4">
+        <h2 className="font-semibold">
+          <T>AppFlowy in Applications</T>
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          <T>
+            Agent Native cannot open this copy privately, because it shares its settings with every
+            AppFlowy on this Mac. Open it from Applications if you want it. Agent Native does not
+            change it.
+          </T>
+        </p>
+      </section>
+    );
+  }
+  return null;
 }
 
 export function AppFlowyDetailMods() {
@@ -355,14 +582,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
               <h1 className="text-xl font-semibold tracking-tight">
                 <T>AppFlowy</T>
               </h1>
-              {state?.verified ? (
-                <Badge variant="outline">
-                  <ShieldCheckIcon className="size-3" />
-                  {gt("Official {version} · Verified", {
-                    version: state.version ?? APPFLOWY_VERSION,
-                  })}
-                </Badge>
-              ) : state?.source === "edition" ? (
+              {state?.source === "edition" ? (
                 <Badge variant="outline">
                   <DatabaseIcon className="size-3" />
                   <T>Your edition</T>
@@ -371,8 +591,9 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
             </div>
             <p className="text-sm text-muted-foreground">
               <T>
-                Notes and docs on this Mac. It opens with its own local workspace, so no account or
-                server is needed and your own AppFlowy data is never read.
+                Notes and docs on this Mac. You build it here from AppFlowy&apos;s open source, so
+                it opens with its own local workspace. No account or server is needed and your own
+                AppFlowy data is never read.
               </T>
             </p>
           </div>
@@ -386,24 +607,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
               <RefreshCwIcon className={busy === "refresh" ? "animate-spin" : ""} />
               <T>Refresh</T>
             </Button>
-            {!state?.installed ? (
-              <Button
-                size="sm"
-                disabled={!!busy || state?.supported === false}
-                onClick={() =>
-                  void run("install", async () => {
-                    setState(await appflowyInstall());
-                    setNotice(gt("Installed and verified official AppFlowy 0.15.3."));
-                  })
-                }
-              >
-                {busy === "install" ? (
-                  <T>Installing verified AppFlowy…</T>
-                ) : (
-                  <T>Install AppFlowy</T>
-                )}
-              </Button>
-            ) : (
+            {state?.source === "edition" ? (
               <Button
                 size="sm"
                 disabled={!!busy}
@@ -422,7 +626,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
                 <ExternalLinkIcon />
                 {busy === "launch" ? <T>Launching…</T> : <T>Launch AppFlowy</T>}
               </Button>
-            )}
+            ) : null}
           </div>
         </header>
 
@@ -443,6 +647,41 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
           </p>
         ) : null}
 
+        {state?.supported === false ? (
+          <p role="status" className="rounded-lg border px-4 py-2.5 text-sm text-muted-foreground">
+            <T>AppFlowy is built on this Mac and needs an Apple silicon Mac.</T>
+          </p>
+        ) : (
+          <BuildSection
+            state={state}
+            source={source}
+            busy={busy}
+            run={run}
+            refresh={refresh}
+            setNotice={setNotice}
+          />
+        )}
+        {state ? (
+          <LegacySection
+            state={state}
+            busy={!!busy}
+            onRemove={() =>
+              void run("remove", async () => {
+                if (
+                  !(await requestConfirmDialog(
+                    gt(
+                      "Remove the official AppFlowy that an earlier version downloaded? Your pages and your own AppFlowy stay.",
+                    ),
+                    { variant: "destructive" },
+                  ))
+                )
+                  return;
+                setState(await appflowyRemove());
+                setNotice(gt("Removed the old official copy."));
+              })
+            }
+          />
+        ) : null}
         <AssistantSection
           state={state}
           assistants={assistants.length > 0 ? assistants : (state?.bridge?.assistants ?? [])}
@@ -465,15 +704,6 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
             </T>
           </p>
         </section>
-        {state?.supported !== false ? (
-          <SourceSection
-            state={source}
-            busy={busy}
-            run={run}
-            refresh={refresh}
-            setNotice={setNotice}
-          />
-        ) : null}
       </div>
     </div>
   );

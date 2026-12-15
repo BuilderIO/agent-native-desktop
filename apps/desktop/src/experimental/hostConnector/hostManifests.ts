@@ -32,7 +32,7 @@ export function buildHostConnectorManifests(options: {
         hostId: "claude-desktop",
         displayName: "Claude Desktop (experimental local Desktop commands)",
         transport: "stdio",
-        mcpAppsSupport: "tool-only-fallback",
+        mcpAppsSupport: options.figcraftView ? "embedded-iframe" : "tool-only-fallback",
         nativeLaunchSupport: true,
         configPathHint: "~/Library/Application Support/Claude/claude_desktop_config.json",
         snippet: JSON.stringify(

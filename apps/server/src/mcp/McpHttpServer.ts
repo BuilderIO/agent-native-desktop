@@ -81,6 +81,7 @@ import {
   AgentNativeAppsToolkit,
   AppScreenshotTool,
   AppScreenshotToolkit,
+  PosthogChartToolkit,
 } from "./toolkits/agentNativeApps/tools.ts";
 import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
@@ -1689,6 +1690,15 @@ const layerDeferredListing = McpServer.visibility(
   { global: true },
 );
 
+/**
+ * Outside layerTools: the lists its budget measures never carry this tool. Only the chat a
+ * PostHog chart mention opened lists it (`hiddenOutsidePosthogDiscussions`).
+ */
+export const layerPosthogChartToolkit = toolkitRegistration(
+  PosthogChartToolkit,
+  AgentNativeAppsHandlers.layerPosthogChart,
+);
+
 /** Outside layerTools: the clients its budget measures never list `tool_search`. */
 export const layerToolSearch = Layer.mergeAll(
   toolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
@@ -1757,5 +1767,5 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+  Layer.mergeAll(layerTools, layerToolSearch, layerPosthogChartToolkit, layerMilestoneEvents),
 );
