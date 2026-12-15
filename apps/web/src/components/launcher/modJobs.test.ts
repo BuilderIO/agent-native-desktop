@@ -63,7 +63,8 @@ describe("mod jobs", () => {
       items: [item({ id: "a:1", phase: "building" }), item({ id: "b:1", phase: "waiting" })],
     });
     expect(store.get(job.id)?.status).toBe("running");
-    const secret = "Mod conflicts with the other changes in /Users/steve/secret/src.ts: token=abc";
+    const secret =
+      "Mod conflicts with the other changes in /Users/example/secret/src.ts: token=abc";
     store.observe({
       busy: false,
       items: [

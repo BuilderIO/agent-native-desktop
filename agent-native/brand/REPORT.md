@@ -26,7 +26,7 @@ Root's staged source changes are preserved: `apps/web/src/components/T3Wordmark.
 
 ## Commands and evidence
 
-Commands below were run through `/Users/steve/Projects/builder/agent-native/framework/.tmp/replica-home/t3-runtime/run.py` with absolute executable and file paths where applicable.
+The verification commands used a local wrapper and absolute paths.
 
 | Command                                                                                                                     | Exit | Result / limit                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------- | ---: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
