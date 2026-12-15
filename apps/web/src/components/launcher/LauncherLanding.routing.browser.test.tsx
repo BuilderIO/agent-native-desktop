@@ -79,7 +79,7 @@ vi.mock("~/hooks/useScratchProject", () => ({
   }),
 }));
 
-it("keeps New tab in Clips and reopens the independent Docs conversation from My Apps", async () => {
+it("shares New tab in Clips but reuses one independent Recent per app from My Apps", async () => {
   using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
   const launch = vi.fn(() => Effect.never);
   using _noLaunch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
@@ -107,7 +107,7 @@ it("keeps New tab in Clips and reopens the independent Docs conversation from My
       if (currentWorkspaceAppMode() !== "panel") await button("Chat").click();
       await expect.element(editor).toBeVisible();
     }
-    async function openFromHome(name: string) {
+    async function openFromHome(name: string, chat = true) {
       if (router.state.location.pathname !== "/") await button("My Apps").first().click();
       await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
       await page
@@ -117,7 +117,25 @@ it("keeps New tab in Clips and reopens the independent Docs conversation from My
       await vi.waitFor(() =>
         expect(router.state.location.pathname).toContain("/" + ENVIRONMENT_ID + "/"),
       );
-      await showChat();
+      if (chat) await showChat();
+      else await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    }
+    async function openMailThreeTimes() {
+      for (let i = 0; i < 3; i++) {
+        await openFromHome("Mail", false);
+        const mail = created().filter((command) => command.title === "Mail");
+        expect(mail).toHaveLength(1);
+        const id = mail[0]!.threadId;
+        expect(router.state.location.pathname).toBe(path(id));
+        await vi.waitFor(() => {
+          const rows = Array.from(app.container.querySelectorAll("[data-thread-item]")).filter(
+            (row) => row.textContent?.includes("Mail"),
+          );
+          expect(rows.map((row) => row.getAttribute("data-thread-item"))).toEqual([
+            scopedThreadKey(ref(id)),
+          ]);
+        });
+      }
     }
     async function selectRecent(id: ThreadId, text: string) {
       const key = scopedThreadKey(ref(id));
@@ -147,18 +165,26 @@ it("keeps New tab in Clips and reopens the independent Docs conversation from My
       await expect.element(editor).toHaveTextContent("amber");
     }
 
+    // Repeated launches before anyone has typed must share a single Recent.
+    await openMailThreeTimes();
+    const mail = created()[0]!.threadId;
+    await showChat();
+    await userEvent.click(editor);
+    await userEvent.keyboard("teal");
+    await vi.waitFor(() => expect(draft(mail)).toBe("teal"));
+
     await openFromHome("Clips");
-    expect(created()).toHaveLength(1);
-    const clips = created()[0]!.threadId;
+    expect(created()).toHaveLength(2);
+    const clips = created()[1]!.threadId;
     await userEvent.click(editor);
     await userEvent.keyboard("amber");
     await vi.waitFor(() => expect(draft(clips)).toBe("amber"));
     await shareDocsTab(clips);
-    expect(created()).toHaveLength(1);
+    expect(created()).toHaveLength(2);
 
     await openFromHome("Docs");
-    expect(created()).toHaveLength(2);
-    const docs = created()[1]!.threadId;
+    expect(created()).toHaveLength(3);
+    const docs = created()[2]!.threadId;
     expect(docs).not.toBe(clips);
     expect(router.state.location.pathname).toBe(path(docs));
     expect(draft(docs)).toBe("");
@@ -185,7 +211,7 @@ it("keeps New tab in Clips and reopens the independent Docs conversation from My
         .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
         .mockImplementation(() => {});
       useComposerDraftStore.setState({ draftsByThreadKey: {} });
-      expect([draft(clips), draft(docs)]).toEqual(["", ""]);
+      expect([draft(mail), draft(clips), draft(docs)]).toEqual(["", "", ""]);
       await useComposerDraftStore.persist.rehydrate();
     });
     await selectRecent(docs, "violet");
@@ -193,7 +219,11 @@ it("keeps New tab in Clips and reopens the independent Docs conversation from My
     await openFromHome("Docs");
     expect(router.state.location.pathname).toBe(path(docs));
     await expect.element(editor).toHaveTextContent("violet");
-    expect(created()).toHaveLength(2);
+    await openMailThreeTimes();
+    await showChat();
+    await expect.element(editor).toHaveTextContent("teal");
+    expect([draft(mail), draft(clips), draft(docs)]).toEqual(["teal", "amber", "violet"]);
+    expect(created()).toHaveLength(3);
     expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
     expect(launch).not.toHaveBeenCalled();
   } finally {
