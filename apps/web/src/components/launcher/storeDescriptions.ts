@@ -134,6 +134,9 @@ const descriptions: Readonly<Record<string, string>> = {
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),
+  opencode: msg(
+    "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
+  ),
   orca: msg(
     "Orca is a desktop workspace for running several coding agents in parallel. Give each task its own branch, terminal and conversation, then move between them to check progress. It’s useful when you want to keep building a feature while another agent investigates a bug.",
   ),

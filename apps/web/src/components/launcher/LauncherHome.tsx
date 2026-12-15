@@ -438,9 +438,11 @@ function Detail({
           ? gt("Remove HyperFrames? Your local video project will be kept.")
           : app.id === "plannotator"
             ? gt("Remove Plannotator? Your local plan will be kept.")
-            : hosted
-              ? gt("Remove {name} from My Apps?", { name: app.name })
-              : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+            : app.id === "opencode"
+              ? gt("Remove OpenCode? Your sessions and provider keys stay in this app's folder.")
+              : hosted
+                ? gt("Remove {name} from My Apps?", { name: app.name })
+                : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
@@ -500,26 +502,30 @@ function Detail({
                 ? canLaunch(app)
                   ? gt("Local review · 50 MB download")
                   : gt("Requires Agent Native on an Apple silicon Mac")
-                : app.id === "hyperframes"
+                : app.id === "opencode"
                   ? canLaunch(app)
-                    ? gt("One local project · No thumbnails")
+                    ? gt("Local app · 118 MB download")
                     : gt("Requires Agent Native on an Apple silicon Mac")
-                  : nativeApp
+                  : app.id === "hyperframes"
                     ? canLaunch(app)
-                      ? gt("Native desktop app · {version}", {
-                          version:
-                            installed?.version ?? (app.id === "mailspring" ? "1.26.2" : "5.3.1"),
-                        })
+                      ? gt("One local project · No thumbnails")
                       : gt("Requires Agent Native on an Apple silicon Mac")
-                    : localPackage(app)
-                      ? gt("Desktop download · {version}", {
-                          version: installed?.version ?? app.web!.version,
-                        })
-                      : app.url
-                        ? editionLabel
-                        : app.web
-                          ? gt("Requires Agent Native desktop")
-                          : gt("Source only")}
+                    : nativeApp
+                      ? canLaunch(app)
+                        ? gt("Native desktop app · {version}", {
+                            version:
+                              installed?.version ?? (app.id === "mailspring" ? "1.26.2" : "5.3.1"),
+                          })
+                        : gt("Requires Agent Native on an Apple silicon Mac")
+                      : localPackage(app)
+                        ? gt("Desktop download · {version}", {
+                            version: installed?.version ?? app.web!.version,
+                          })
+                        : app.url
+                          ? editionLabel
+                          : app.web
+                            ? gt("Requires Agent Native desktop")
+                            : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (

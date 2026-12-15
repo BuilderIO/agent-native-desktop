@@ -17,6 +17,7 @@ import {
   openWorkspaceApp,
   reloadWorkspaceApp,
   rememberWorkspaceAppPage,
+  showWorkspaceAppBesideChat,
   openWorkspaceAppSettings,
   workspaceAppSettingsRequestFor,
   closeWorkspaceApp as closeSelectedWorkspaceApp,
@@ -877,6 +878,157 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   });
   await flushFirstPaint();
   expect(status()).toBeNull();
+});
+
+// Run the actual guest code against an isolated document. A replacement commits like Electron.
+async function mountDesignDocument(guest: Element, saved: string) {
+  const page = document.implementation.createHTMLDocument();
+  const navigation = new EventTarget();
+  const replace = vi.fn((url: string) => {
+    guest.setAttribute("src", url);
+    dispatchNavigation(guest, url, 200);
+  });
+  Object.defineProperty(guest, "executeJavaScript", {
+    value: async (script: string) => {
+      if (!script.includes("data-access-state")) return true;
+      return new Function("document", "location", "window", `return ${script}`)(
+        page,
+        { href: saved, replace },
+        {
+          navigation,
+          setTimeout: window.setTimeout.bind(window),
+          clearTimeout: window.clearTimeout.bind(window),
+        },
+      );
+    },
+  });
+  await act(async () => {
+    dispatchNavigation(guest, saved, 200);
+    guest.dispatchEvent(new Event("dom-ready"));
+    guest.dispatchEvent(new Event("did-finish-load"));
+  });
+  return { page, replace, navigation };
+}
+
+it.each(["design", "visual-edit"])(
+  "recovers a missing restored Design %s editor when switching from Clips",
+  async (route) => {
+    installBridge();
+    using _catalog = installBuilderCatalog();
+    const design = entries.find((entry) => entry.catalogId === "design")!;
+    const clips = entries.find((entry) => entry.catalogId === "clips")!;
+    const other = { ...design, workspaceId: "other-workspace" };
+    const base = design.url.replace(/\/$/, "");
+    const saved = base + "/" + route + "/deleted?screen=one#canvas";
+    const valid = base + "/design/kept";
+    const home = base + "/home";
+    rememberWorkspaceAppPage(design, saved);
+    rememberWorkspaceAppPage(other, valid);
+    rememberWorkspaceAppPage(clips, clips.url + "/record");
+    await using screen = await render(
+      <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+      { router: false },
+    );
+    await act(async () => {
+      await openWorkspaceApp(clips);
+    });
+    await act(async () => {
+      loadedGuest(screen.container, clips).dispatchEvent(new Event("dom-ready"));
+      await openWorkspaceApp(design);
+    });
+    const guest = loadedGuest(screen.container, design);
+    expect(guest.getAttribute("src")).toBe(saved);
+    const { page, replace, navigation } = await mountDesignDocument(guest, saved);
+    navigation.dispatchEvent(
+      Object.assign(new Event("navigate"), {
+        navigationType: "replace",
+        destination: { url: saved },
+      }),
+    );
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => {
+      page.body.appendChild(page.createElement("main")).dataset.accessState = "missing";
+    });
+    expect(replace.mock.calls).toEqual([[home]]);
+    expect(coldStartUrl(design)).toBe(home);
+    expect(coldStartUrl(other)).toBe(valid);
+    expect(coldStartUrl(clips)).toBe(clips.url + "/record");
+    await act(async () => {
+      await closeSelectedWorkspaceApp();
+    });
+
+    await screen.rerender(
+      <WorkspaceAppSurface
+        entry={design}
+        environmentId={"env-1" as EnvironmentId}
+        getConfig={getConfig}
+      />,
+    );
+    expect(loadedGuest(screen.container, design).getAttribute("src")).toBe(home);
+  },
+);
+
+it.each([
+  "editor",
+  "denied",
+  "signed-out",
+  "navigation",
+  "navigation before readiness",
+  "setup",
+  "explicit link",
+] as const)("leaves a saved Design page alone after %s", async (state) => {
+  installBridge();
+  using _catalog = installBuilderCatalog();
+  const design = entries.find((app) => app.catalogId === "design")!;
+  const entry = state === "explicit link" ? design : { ...design, workspaceId: "other-workspace" };
+  const path = "/design/kept";
+  const saved = entry.url + path;
+  rememberWorkspaceAppPage(entry, saved);
+  if (state === "explicit link") {
+    await closeSelectedWorkspaceApp();
+    expect(await showWorkspaceAppBesideChat(entry, saved)).toBe(true);
+  }
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={entry}
+      setupPath={state === "setup" ? path : undefined}
+      environmentId={"env-2" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const guest = loadedGuest(screen.container, entry);
+  expect(guest.getAttribute("src")).toBe(saved);
+  const newer = entry.url + "/design/newer";
+  if (state === "navigation before readiness") {
+    // A newer navigation wins even if the user then returns to the exact same URL.
+    await act(async () => dispatchNavigation(guest, newer, 200));
+  }
+  const { page, replace, navigation } = await mountDesignDocument(guest, saved);
+  await act(async () => {
+    if (state === "navigation") {
+      navigation.dispatchEvent(new Event("navigate"));
+      guest.setAttribute("src", newer);
+      guest.dispatchEvent(
+        Object.assign(new Event("did-navigate-in-page"), { url: newer, isMainFrame: true }),
+      );
+    } else if (state === "editor" || state === "denied" || state === "signed-out") {
+      const root = page.body.appendChild(page.createElement("main"));
+      if (state === "editor") root.dataset.designEditor = "";
+      else root.dataset.accessState = state;
+    }
+  });
+  // A later missing marker cannot take over an already settled or superseded page.
+  await act(async () => {
+    page.body.replaceChildren();
+    page.body.appendChild(page.createElement("main")).dataset.accessState = "missing";
+  });
+  expect(replace).not.toHaveBeenCalled();
+  expect(coldStartUrl(entry)).toBe(state === "navigation" ? newer : saved);
+  if (state === "explicit link")
+    await act(async () => {
+      await closeSelectedWorkspaceApp();
+    });
 });
 
 it("clears the Meetings loader after reopening a note and after App Reload", async () => {

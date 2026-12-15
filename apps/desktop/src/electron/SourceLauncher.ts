@@ -8,6 +8,7 @@ import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
@@ -286,6 +287,7 @@ export const sourceRequest = Schema.Struct({
     "bounds",
     "studioRemove",
     "reviewRemove",
+    "opencodeRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -408,6 +410,9 @@ export function createSourceLauncher(
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
   });
+  const opencode = createOpenCode(NodePath.join(root, "opencode"), {
+    activeFrontendDist: () => editorEditions.activeDist("opencode"),
+  });
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -415,6 +420,7 @@ export function createSourceLauncher(
   if (t3Supported) {
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
+    tabs.set("opencode", opencode);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
@@ -605,7 +611,7 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
-        if (!t3Supported && spec.id === "hyperframes") return;
+        if (!t3Supported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
@@ -1021,6 +1027,7 @@ export function createSourceLauncher(
           "discard",
           "rollback",
           "studioRemove",
+          "opencodeRemove",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -1287,7 +1294,7 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
-        if (id === "hyperframes") return reply;
+        if (id === "hyperframes" || id === "opencode") return reply;
         const active = await editorEditions.activeDist(id!);
         return {
           ...reply,
@@ -1385,8 +1392,10 @@ export function createSourceLauncher(
       return {};
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
-    if (action === "studioRemove" || action === "reviewRemove") {
-      await (action === "studioRemove" ? studio : review).remove();
+    if (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove") {
+      await (
+        action === "studioRemove" ? studio : action === "reviewRemove" ? review : opencode
+      ).remove();
       return {};
     }
     if (action === "bounds") {
