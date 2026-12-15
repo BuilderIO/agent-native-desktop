@@ -38,6 +38,7 @@ it("keeps Docs highlights separate from automatic pane context and ignores passw
     '() => ({ screen: "Notes" })',
     '() => "current row"',
     (view) => views.push(view),
+    () => {},
   );
   try {
     await vi.waitFor(() => expect(views.at(-1)).toMatchObject({ highlight: text, selection: "" }));
