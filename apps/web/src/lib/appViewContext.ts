@@ -33,7 +33,7 @@ interface EditorContext {
   readonly name: string;
   readonly source: boolean;
   readonly modWorkspace?: boolean;
-  readonly issueCreateTarget?: () => string | undefined;
+  readonly prepareCreateTarget?: () => { target: string; activate: () => void } | undefined;
 }
 
 // Instructions sent to the model, outside the translated UI.
@@ -189,8 +189,10 @@ export function appViewContextForSend(
     livePaneContextIds.has(match[1]!),
   );
   if (restored) return null;
-  const createTarget =
-    editor && !editor.source && !editor.modWorkspace ? editor.issueCreateTarget?.() : undefined;
+  const creation =
+    editor && !editor.source && !editor.modWorkspace ? editor.prepareCreateTarget?.() : undefined;
+  const createTarget = creation?.target;
+  let activate = creation?.activate;
   const state = view.liveState;
   const key = `${scope}:${view.appKey}`;
   const fingerprint = JSON.stringify([view.url, view.selection, state]);
@@ -198,6 +200,8 @@ export function appViewContextForSend(
     state !== undefined &&
     (options.replacesSnapshot === true || deliveredPaneStates.get(key) !== fingerprint);
   const markDelivered = () => {
+    activate?.();
+    activate = undefined;
     // Only a message that carried the state can mark it; one that relied on an earlier mark
     // still in flight must not vouch for it.
     if (state === undefined || !changed) return () => {};
