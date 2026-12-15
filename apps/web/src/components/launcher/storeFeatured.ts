@@ -1,5 +1,7 @@
 import { msg } from "gt-react";
 
+import { canGet, canImportEditor, canLaunch, editors } from "./library";
+
 // What the Store features when nothing is installed or in the workspace yet.
 export const emptyDiscoverIds = [
   "excalidraw",
@@ -24,3 +26,13 @@ const pitches: Readonly<Record<string, string | undefined>> = {
 
 // Resolve with `useMessages()` so the copy follows the UI language.
 export const featuredPitch = (id: string) => pitches[id];
+
+const PREVIEW_COUNT = 4;
+
+// The Store's own picks, limited to what Get can install on this device.
+export function featuredStoreApps() {
+  return emptyDiscoverIds
+    .flatMap((id) => editors.find((app) => app.id === id) ?? [])
+    .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
+    .slice(0, PREVIEW_COUNT);
+}

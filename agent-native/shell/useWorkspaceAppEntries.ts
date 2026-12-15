@@ -57,7 +57,10 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
   }
 }
 
-setDesktopCatalog(readCachedCatalog());
+const cachedCatalog = readCachedCatalog();
+setDesktopCatalog(cachedCatalog);
+// True once a signed-in Dispatch list (live or cached) replaces the apps that ship with Desktop.
+let dispatchCatalogApplied = cachedCatalog !== null;
 const labsEntries = () =>
   resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
 const smokeOverrides =
@@ -120,6 +123,7 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   const current = desktopWorkspaces()[0]!;
   if (!workspace && !current.apps.some((app) => isBuilderOnlyLabsApp(app.catalogId))) return null;
   setDesktopCatalog(workspace ?? withoutBuilderOnlyLabsApps(current));
+  dispatchCatalogApplied = workspace !== null;
   try {
     if (workspace)
       globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(storedRows(workspace)));
@@ -275,9 +279,16 @@ export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
   return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, workspaceAppEntries);
 }
 
-/** False until the desktop has reported its local workspace apps, so an empty list is not yet final. */
-export function useWorkspaceAppEntriesSettled(): boolean {
-  const read = () => observed;
+/**
+ * True once the desktop has reported its local apps and the only apps listed are the ones that ship
+ * with it: no Dispatch catalog, no connected workspace and no local workspace app.
+ */
+export function useBundledWorkspaceAppsOnly(): boolean {
+  const read = () =>
+    observed &&
+    !dispatchCatalogApplied &&
+    localEntries.length === 0 &&
+    getConnectedWorkspaces().length === 0;
   return useSyncExternalStore(subscribeWorkspaceApps, read, read);
 }
 

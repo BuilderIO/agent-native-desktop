@@ -74,7 +74,7 @@ export function StoreCapability({
   app: Listing;
   importing?: boolean;
   id?: string | undefined;
-  placement: "feature" | "row" | "detail";
+  placement: "row" | "detail";
 }) {
   const gt = useGT();
   const kind = importing ? "github" : scope(app);
@@ -98,13 +98,6 @@ export function StoreCapability({
         return gt("Preview");
     }
   }
-
-  if (placement === "feature")
-    return (
-      <span id={id} className="mb-1.5 text-xs font-semibold">
-        {label()}
-      </span>
-    );
 
   const badge = (
     <Badge id={id} size="sm" variant={reviewed ? "info" : "secondary"}>

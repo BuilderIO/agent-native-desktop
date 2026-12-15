@@ -313,6 +313,7 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
+import { useStorePreview } from "./launcher/useStorePreview";
 
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -3030,17 +3031,16 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
-  // Only where the space under the composer would otherwise be empty. The preview itself waits for the
-  // desktop's apps and an empty library, so the Store never shows and then gives way to them.
-  const showStorePreview =
+  // Beside the bundled apps only: an installed app, a local app or a real workspace catalog keeps the page theirs.
+  const showStorePreview = useStorePreview(
     IS_AGENT_NATIVE &&
-    isElectron &&
-    launcherPreview &&
-    !embedded &&
-    !launcherChat &&
-    isDraftHeroState &&
-    shellAppEntries.length === 0 &&
-    composerBannerItems.length === 0;
+      isElectron &&
+      launcherPreview &&
+      !embedded &&
+      !launcherChat &&
+      isDraftHeroState &&
+      composerBannerItems.length === 0,
+  );
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4118,7 +4118,7 @@ export default function ChatView(props: ChatViewProps) {
                   {isDraftHeroState ? (
                     <div
                       className={
-                        IS_AGENT_NATIVE && shellAppEntries.length > 0
+                        IS_AGENT_NATIVE && (shellAppEntries.length > 0 || showStorePreview)
                           ? "pt-10 pb-2 sm:pt-16"
                           : "absolute inset-x-0 bottom-full"
                       }
@@ -4492,14 +4492,6 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {showStorePreview ? (
-                        // Out of flow, so the Store never moves the centered composer. A short window scrolls to it.
-                        <div className="@container absolute inset-x-0 top-full pt-8 pb-4">
-                          <Suspense fallback={null}>
-                            <StorePreview />
-                          </Suspense>
-                        </div>
-                      ) : null}
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows pin the composer to the bottom, where an out-of-flow notice
@@ -4509,6 +4501,11 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       ) : null}
                     </div>
+                    {isDraftHeroState && showStorePreview ? (
+                      <Suspense fallback={null}>
+                        <StorePreview className="pointer-events-auto mt-6" />
+                      </Suspense>
+                    ) : null}
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
                       <WorkspaceAppsLauncher
                         className="pointer-events-auto mt-3"

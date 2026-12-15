@@ -182,7 +182,12 @@ it("features Agent Native Git third, with its own icon, original art and an accu
   expect(art.naturalWidth).toBeGreaterThan(0);
   // The illustration is not a screenshot, so the detail page must not caption it as one.
   expect(galleryImages("agent-native-git")).toBeUndefined();
-  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe("Local review");
+  // A cover card carries no capability eyebrow. Its limits stay on the row and the detail page.
+  expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
+  expect(card.textContent).not.toContain("Local review");
+  expect(card.querySelector("button")?.getAttribute("aria-describedby")).toBe(
+    "feature-pitch-agent-native-git",
+  );
   expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
     "Ask an agent about any diff line, then review only what changed.",
   );
@@ -242,14 +247,12 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       "figcraft",
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
-    expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
-      "Reviewed mods",
-      "Reviewed mods",
-      "Local review",
-      "Mods in Preview",
-      "Preview",
-      "Mods in Preview",
-    ]);
+    for (const card of cards) {
+      expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
+      expect(card.textContent).not.toMatch(
+        /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
+      );
+    }
     await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
@@ -622,9 +625,14 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps the limits for each Store listing visible on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
-    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
-    ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
+    ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
+    ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
+    [
+      "Discover",
+      /^HyperFrames View app/,
+      /^Preview motion graphics/,
+      /Rendering and export aren’t available/,
+    ],
     ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
     ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
     ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],

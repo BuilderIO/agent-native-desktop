@@ -69,10 +69,10 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
 // Original illustrations stay out of the screenshot gallery on a detail page.
 const illustrations = new Map([["agent-native-git", gitArt]]);
 
+export const featureImage = (id: string) => galleryImages(id)?.[0] ?? illustrations.get(id);
+
 export function FeatureArt({ id }: { readonly id: string }) {
-  return (
-    <img className={styles.screen} src={galleryImages(id)?.[0] ?? illustrations.get(id)} alt="" />
-  );
+  return <img className={styles.screen} src={featureImage(id)} alt="" />;
 }
 
 export function ModArt({ id }: { readonly id: string }) {

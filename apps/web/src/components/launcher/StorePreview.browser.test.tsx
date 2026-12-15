@@ -1,7 +1,8 @@
 import "~/index.css";
+import { applyDispatchCatalog } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
@@ -15,6 +16,7 @@ import {
   useLibrary,
 } from "./library";
 import StorePreview from "./StorePreview";
+import { useStorePreview } from "./useStorePreview";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -101,7 +103,11 @@ it("opens the requested app's page once, then returns to Discover", async () => 
     .not.toBeInTheDocument();
 });
 
-it("steps aside after the first install and returns after the last app is removed", async () => {
+function Gate({ enabled = true }: { readonly enabled?: boolean }) {
+  return useStorePreview(enabled) ? <StorePreview /> : <output>No preview</output>;
+}
+
+it("shows with only the bundled apps, steps aside after the first install and returns after the last is removed", async () => {
   const app = editors.find((editor) => editor.id === "figcraft")!;
   ensure.mockResolvedValueOnce({
     url: "t3code://figcraft.artcraft.invalid/",
@@ -109,13 +115,7 @@ it("steps aside after the first install and returns after the last app is remove
     checkedAt: 1000,
   });
   selectLauncherPage("home");
-  await using screen = await render(
-    withProviders(
-      <div className="@container w-full max-w-3xl p-4">
-        <StorePreview />
-      </div>,
-    ),
-  );
+  await using screen = await render(withProviders(<Gate />));
   const heading = screen.getByRole("heading", { name: "Featured apps" });
   await expect.element(heading).toBeVisible();
   try {
@@ -127,5 +127,27 @@ it("steps aside after the first install and returns after the last app is remove
   }
   await expect.element(heading).toBeVisible();
   expect(remove).toHaveBeenCalled();
-  await userEvent.keyboard("{Escape}");
+});
+
+it("stays out of embedded and other disabled chats", async () => {
+  await using screen = await render(withProviders(<Gate enabled={false} />));
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+  expect(source).not.toHaveBeenCalledWith({ action: "localList" });
+});
+
+it("stays out of the way of a custom local app", async () => {
+  source.mockResolvedValueOnce({ apps: [{ id: "mine", name: "Mine", draft: false }] });
+  await using screen = await render(withProviders(<Gate />));
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+});
+
+// Last: the shell keeps the signed-in catalog for the rest of the session.
+it("stays out of the way of a real workspace catalog", async () => {
+  applyDispatchCatalog({ apps: [{ path: "/mail-2", name: "Mail" }] });
+  try {
+    await using screen = await render(withProviders(<Gate />));
+    await expect.element(screen.getByText("No preview")).toBeVisible();
+  } finally {
+    applyDispatchCatalog(null);
+  }
 });

@@ -1,44 +1,25 @@
-import { useWorkspaceAppEntriesSettled } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import {
-  canGet,
-  canImportEditor,
-  canLaunch,
-  editors,
-  requestStoreDetail,
-  useLibrary,
-} from "./library";
-import { galleryImages } from "./StoreGallery";
-import { AppTile } from "./StoreArt";
-import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
+import { requestStoreDetail } from "./library";
+import { AppTile, featureImage } from "./StoreArt";
+import { featuredPitch, featuredStoreApps } from "./storeFeatured";
 
-const PREVIEW_COUNT = 4;
-
-/**
- * A small Store window for the New chat page: the Store's own picks, each opening its page.
- * It waits for the desktop to report its apps and stays out once anything is installed.
- */
+/** A small Store window for the New chat page: the Store's own picks, each opening its page. */
 export default function StorePreview({ className }: { readonly className?: string }) {
   const gt = useGT();
   const resolveMessage = useMessages();
   const store = useNavigateToLauncher();
-  const settled = useWorkspaceAppEntriesSettled();
-  const installed = useLibrary().library.installed;
-  const apps = emptyDiscoverIds
-    .flatMap((id) => editors.find((app) => app.id === id) ?? [])
-    .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
-    .slice(0, PREVIEW_COUNT);
-  if (!settled || Object.keys(installed).length > 0 || apps.length === 0) return null;
+  const apps = featuredStoreApps();
+  if (apps.length === 0) return null;
   return (
     <section
       aria-label={gt("Featured apps")}
       data-slot="store-preview"
-      className={cn("flex w-full flex-col gap-2", className)}
+      className={cn("@container flex w-full flex-col gap-2", className)}
     >
       <div className="flex items-center justify-between gap-3 ps-2">
         <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground">
@@ -58,7 +39,7 @@ export default function StorePreview({ className }: { readonly className?: strin
       </div>
       <ul className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
         {apps.map((app) => {
-          const image = galleryImages(app.id)?.[0];
+          const image = featureImage(app.id);
           const pitch = featuredPitch(app.id);
           return (
             <li key={app.id} className="flex min-w-0">

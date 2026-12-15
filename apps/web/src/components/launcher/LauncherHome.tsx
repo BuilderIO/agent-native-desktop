@@ -887,10 +887,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               type="button"
               className={styles.feature}
               aria-labelledby={`feature-name-${id} feature-action-${id}`}
-              aria-describedby={`feature-scope-${id} feature-pitch-${id}`}
+              aria-describedby={`feature-pitch-${id}`}
               onClick={() => setDetail(app)}
             >
-              <StoreCapability app={app} placement="feature" id={`feature-scope-${id}`} />
               <span id={`feature-name-${id}`} className={styles.coverName}>
                 {label(app)}
               </span>
