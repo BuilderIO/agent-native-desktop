@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { createBlenderApp, type BlenderStatus } from "../../electron/BlenderApp.ts";
+import { isEditionEditor } from "./editorEdition.ts";
 
 export type HostDisplayMode = "embedded_mcp_app" | "native_launch_with_companion";
 
@@ -19,6 +20,12 @@ export interface RoutableApp {
     readonly note: string;
   };
   readonly resourceUri: string;
+  // What this connector can honestly do for the app. liveControl means reading selection and
+  // running named actions inside the running app; no managed editor has that bridge yet.
+  readonly capabilities: {
+    readonly readEdition: boolean;
+    readonly liveControl: boolean;
+  };
 }
 
 export async function discoverInstalledApps(
@@ -45,6 +52,7 @@ export async function discoverInstalledApps(
       note: "Native macOS Metal/OpenGL binary launches outside the host; ui:// renders an interactive companion panel with live viewport renders, selection, @agent comments, and reversible actions.",
     },
     resourceUri: "ui://agent-native/app/blender",
+    capabilities: { readEdition: false, liveControl: true },
   });
 
   // Discover installed packaged web editors (e.g. FigCraft, PhotoCraft) under launcherRoot/<id>/installed.json
@@ -74,9 +82,10 @@ export async function discoverInstalledApps(
           embeddedMcpApp: true,
           nativeLaunch: true,
           mode: "embedded_mcp_app",
-          note: "Web/WASM editor can render embedded in MCP Apps hosts supporting ui:// HTML or launch inside Agent Native Desktop.",
+          note: "Web/WASM editor. The ui:// page is a status card; this connector reads the saved edition only. Live selection, actions and Undo run inside Agent Native Desktop and are not reachable from here.",
         },
         resourceUri: `ui://agent-native/app/${entry.name}`,
+        capabilities: { readEdition: isEditionEditor(entry.name), liveControl: false },
       });
     } catch {
       // Ignore malformed manifests.
