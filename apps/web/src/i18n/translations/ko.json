@@ -6716,7 +6716,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7126,7 +7125,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "로컬 프로젝트 하나를 편집할 수 있습니다. 여기서는 렌더링과 내보내기를 사용할 수 없습니다.",
   "10ee5f312e08a366": "원본 앱을 사용합니다. 여기서는 소스 코드를 편집할 수 없습니다.",
-  "5eafe2769a1851cb": "모드는 앱의 로컬 복사본에 적용됩니다.",
   "d9c427b8eee47ebd": "{name} 정보",
   "4da52d5ad32af71c": "{name} 스크린샷 {number}/{count}",
   "7779d3262e25fcdb": "이전 스크린샷",
@@ -14976,5 +14974,12 @@
   "28302b03fe8bfd13": "모드를 불러올 수 없습니다.",
   "a9008638969c73eb": "처음 설정할 때 약 {size}GB의 여유 공간이 필요합니다.",
   "c0d49d5d3cb7ce2d": "코드 창을 선택한 다음 코드를 붙여넣고 언어를 선택하세요. 다시 편집하려면 블록을 두 번 클릭하세요.",
-  "560f798d3f652b53": "기록에서 상태를 고정한 다음 구분선을 드래그해 현재 이미지와 비교하세요."
+  "560f798d3f652b53": "기록에서 상태를 고정한 다음 구분선을 드래그해 현재 이미지와 비교하세요.",
+  "59a271473dde2ae2": "가능하면 앱 설치 프로그램을 사용하세요. 다른 저장소는 데스크톱 연동과 백그라운드 서비스가 없는 로컬 웹 앱으로 열립니다.",
+  "925025ad7ed75c6c": "지원되는 실행 환경과 업데이트를 받으려면 {name} 전용 설치 프로그램을 사용하세요.",
+  "fa0d6c456a14934a": "스토어에서 {name} 보기",
+  "cfbbc04aa465abb2": "GitHub에서 가져온 앱은 로컬 웹사이트로 실행됩니다. 데스크톱 연동과 백그라운드 서비스에는 네이티브 설치 프로그램이 필요합니다. 저장하기 전에 빌드를 확인하세요.",
+  "e90532648b333ec9": "내장 미리보기는 별도의 로컬 프로필을 사용합니다. T3 Connect 네이티브 로그인과 자동 검색을 사용하려면 창 옵션 → Mac 앱으로 설치를 선택하세요.",
+  "0796200f95a9be9f": "OpenCode는 로컬 서버와 별도 프로필이 있는 웹 클라이언트를 실행합니다.",
+  "2a360e09a433032d": "모드는 로컬 웹 빌드에서 실행됩니다. 데스크톱 전용 기능은 사용하지 못할 수 있습니다."
 }

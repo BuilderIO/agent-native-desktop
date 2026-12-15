@@ -572,7 +572,7 @@ export function createSourceLauncher(
     warned.add(name);
     void Promise.all([import("electron"), import("../i18n/messages.ts")])
       .then(([{ dialog }, { m }]) =>
-        dialog.showMessageBox({
+        dialog?.showMessageBox({
           type: "warning",
           message: m(msg("Could not load the selected build of {name}."), { name }),
           detail: m(
@@ -582,6 +582,9 @@ export function createSourceLauncher(
           ),
         }),
       )
+      .catch(() => {
+        // The shell can close before the native warning is presented.
+      })
       .finally(() => warned.delete(name));
   }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {

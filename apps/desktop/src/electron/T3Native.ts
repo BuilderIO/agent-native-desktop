@@ -137,7 +137,11 @@ export async function stageNativeT3(options: {
     await NodeFSP.rename(download, zip);
   }
   await run("/usr/bin/ditto", ["-xk", zip, stage]);
-  const bundle = NodePath.join(stage, "T3 Code (Beta).app");
+  const apps = (await NodeFSP.readdir(stage, { withFileTypes: true })).filter(
+    (entry) => entry.isDirectory() && entry.name.endsWith(".app"),
+  );
+  if (apps.length !== 1) throw new Error("Expected one desktop app in the verified release.");
+  const bundle = NodePath.join(stage, apps[0]!.name);
   await run("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
   const contents = NodePath.join(bundle, "Contents");
   const plist = NodePath.join(contents, "Info.plist");

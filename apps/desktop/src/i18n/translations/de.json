@@ -144,5 +144,7 @@
   "1d160d4ad1e53219": "Einmal erlauben",
   "83ba8980ee48938f": "Ein lokaler Prozess hat diese Änderung über den Claude Desktop-Connector angefordert.",
   "9c1b20fbc881de5d": "Desktop-Konfiguration",
-  "1b14230874f19eb9": "Bilder"
+  "1b14230874f19eb9": "Bilder",
+  "7607c3ebcdc47641": "Die ausgewählte Version von {name} konnte nicht geladen werden.",
+  "db038b047f9babbd": "Der Launcher versucht es mit einer früheren Version oder der Original-App. Prüfe deine Änderungen unter Mods, bevor du fortfährst."
 }

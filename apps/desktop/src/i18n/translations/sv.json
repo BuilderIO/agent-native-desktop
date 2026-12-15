@@ -144,5 +144,7 @@
   "1d160d4ad1e53219": "Tillåt en gång",
   "83ba8980ee48938f": "En lokal process begärde den här ändringen via anslutningen till Claude Desktop.",
   "9c1b20fbc881de5d": "Skrivbordskonfiguration",
-  "1b14230874f19eb9": "Bilder"
+  "1b14230874f19eb9": "Bilder",
+  "7607c3ebcdc47641": "Det gick inte att läsa in den valda versionen av {name}.",
+  "db038b047f9babbd": "Startprogrammet försöker öppna en tidigare version eller originalappen. Granska dina ändringar i Moddar innan du fortsätter."
 }

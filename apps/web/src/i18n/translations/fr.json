@@ -6734,7 +6734,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7144,7 +7143,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "Modifiez un seul projet local. Le rendu et l’exportation ne sont pas disponibles ici.",
   "10ee5f312e08a366": "Utilisez l’app d’origine. Le code source n’est pas modifiable ici.",
-  "5eafe2769a1851cb": "Les mods s’appliquent à une copie locale de l’app.",
   "d9c427b8eee47ebd": "À propos de {name}",
   "4da52d5ad32af71c": "{name}, capture {number} sur {count}",
   "7779d3262e25fcdb": "Capture précédente",
@@ -15027,5 +15025,12 @@
   "28302b03fe8bfd13": "Impossible de charger les mods.",
   "a9008638969c73eb": "La configuration initiale nécessite environ {size} Go d’espace libre.",
   "c0d49d5d3cb7ce2d": "Choisissez Fenêtre de code, collez votre code et sélectionnez un langage. Double-cliquez sur le bloc pour le modifier.",
-  "560f798d3f652b53": "Épinglez un état dans l’historique et faites glisser le séparateur pour le comparer à l’image actuelle."
+  "560f798d3f652b53": "Épinglez un état dans l’historique et faites glisser le séparateur pour le comparer à l’image actuelle.",
+  "59a271473dde2ae2": "Utilisez le programme d’installation de l’application si possible. Les autres dépôts s’ouvrent en tant qu’applications web locales sans intégration au bureau ni services en arrière-plan.",
+  "925025ad7ed75c6c": "Utilisez le programme d’installation de {name} pour obtenir l’environnement d’exécution pris en charge et les mises à jour.",
+  "fa0d6c456a14934a": "Voir {name} dans la boutique",
+  "cfbbc04aa465abb2": "Les imports GitHub s’exécutent comme des sites web locaux. L’intégration au bureau et les services en arrière-plan nécessitent une installation native. Vérifiez la version avant de l’enregistrer.",
+  "e90532648b333ec9": "L’aperçu intégré utilise un profil local distinct. Choisissez Options de fenêtre → Installer comme application Mac pour vous connecter à T3 Connect et détecter automatiquement les machines.",
+  "0796200f95a9be9f": "OpenCode utilise un serveur local et un client web avec un profil distinct.",
+  "2a360e09a433032d": "Les mods s’exécutent dans une version web locale. Certaines fonctions de bureau peuvent être indisponibles."
 }
