@@ -29,6 +29,7 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
   basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
+  supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
 } as const;
 
 export interface MailspringRelease {
@@ -41,6 +42,8 @@ export interface MailspringRelease {
   readonly syncCommit: string;
   readonly syncBinarySha256: string;
   readonly basePatchSha256: string;
+  /** Hashes of the trimmed source diff of earlier reviewed patches. A build that still matches one is moved to the current patch. */
+  readonly supersededPatchSha256: readonly string[];
 }
 
 /** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
@@ -302,22 +305,40 @@ export function createMailspringApp(
     );
   }
 
+  async function sourceDiff() {
+    const tracked = await runner.execFile(
+      "git",
+      ["diff", "--", "app/src", "app/internal_packages"],
+      {
+        cwd: sourceDir,
+      },
+    );
+    const untracked = await runner.execFile(
+      "git",
+      ["ls-files", "--others", "--exclude-standard", "--", "app/src", "app/internal_packages"],
+      { cwd: sourceDir },
+    );
+    return { tracked: tracked.stdout.trim(), untracked: untracked.stdout.trim() };
+  }
+
   async function sourceChanged() {
     try {
       const patch = (await readPatch()) ?? "";
-      const tracked = await runner.execFile(
-        "git",
-        ["diff", "--", "app/src", "app/internal_packages"],
-        {
-          cwd: sourceDir,
-        },
+      const { tracked, untracked } = await sourceDiff();
+      return tracked !== patch.trim() || untracked !== "";
+    } catch {
+      return false;
+    }
+  }
+
+  /** True only for an untouched build of an earlier reviewed patch, so a user's own edits are never discarded. */
+  async function runsSupersededPatch() {
+    try {
+      const { tracked, untracked } = await sourceDiff();
+      if (untracked !== "") return false;
+      return release.supersededPatchSha256.includes(
+        NodeCrypto.createHash("sha256").update(tracked).digest("hex"),
       );
-      const untracked = await runner.execFile(
-        "git",
-        ["ls-files", "--others", "--exclude-standard", "--", "app/src", "app/internal_packages"],
-        { cwd: sourceDir },
-      );
-      return tracked.stdout.trim() !== patch.trim() || untracked.stdout.trim() !== "";
     } catch {
       return false;
     }
@@ -570,6 +591,7 @@ export function createMailspringApp(
       if (!(await installedSource())) throw new Error("Get Mailspring before opening it.");
       const state = await readState();
       if (await isRunning(state)) return status();
+      if (await runsSupersededPatch()) await restoreReviewedSource();
       const mod = options.modEnabled ?? state.modEnabled;
       await writeMod(mod);
       const live = await agents();
@@ -602,6 +624,20 @@ export function createMailspringApp(
     });
   }
 
+  async function restoreReviewedSource() {
+    const dir = runner.modsDir();
+    const patch = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
+    if (!patch || !(await exists(patch)))
+      throw new Error("The Mailspring patch is missing from this build.");
+    if ((await sha256File(patch)) !== release.basePatchSha256)
+      throw new Error("The Mailspring patch does not match its reviewed checksum.");
+    await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
+    await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
+      cwd: sourceDir,
+    });
+    await run("git", ["apply", patch], { cwd: sourceDir });
+  }
+
   /** Restores the pinned source and the reviewed patch, discarding other local edits. */
   async function revertSource(): Promise<MailspringStatus> {
     requireSupported();
@@ -609,17 +645,7 @@ export function createMailspringApp(
       const state = await readState();
       if (await isRunning(state)) throw new Error("Close Mailspring before reverting its source.");
       if (!(await installedSource())) throw new Error("Get Mailspring first.");
-      const dir = runner.modsDir();
-      const patch = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
-      if (!patch || !(await exists(patch)))
-        throw new Error("The Mailspring patch is missing from this build.");
-      if ((await sha256File(patch)) !== release.basePatchSha256)
-        throw new Error("The Mailspring patch does not match its reviewed checksum.");
-      await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
-      await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
-        cwd: sourceDir,
-      });
-      await run("git", ["apply", patch], { cwd: sourceDir });
+      await restoreReviewedSource();
       return status();
     });
   }

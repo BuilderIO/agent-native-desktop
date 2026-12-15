@@ -89,6 +89,7 @@ async function makeFixture() {
     syncCommit: "0".repeat(40),
     syncBinarySha256: sha(ENGINE),
     basePatchSha256: sha(patch),
+    supersededPatchSha256: [],
   };
   return { upstream, mods, release, patch };
 }
@@ -361,6 +362,46 @@ describe("MailspringApp", () => {
     await expect(
       NodeFSP.stat(NodePath.join(app.sourceDir, "app", "src", "extra.ts")),
     ).rejects.toThrow();
+  });
+
+  it("moves an untouched build of a superseded patch to the current patch when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner, spawned } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    const file = NodePath.join(app.sourceDir, "app", "src", "updater.ts");
+    expect((await app.status()).sourceChanged).toBe(true);
+
+    await app.launch();
+    expect(spawned).toHaveLength(1);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 0;\n");
+  });
+
+  it("leaves a build with the user's own edits alone when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+    const file = NodePath.join(root, "mailspring", "source", "app", "src", "updater.ts");
+    await NodeFSP.writeFile(file, "export const on = 'mine';\n");
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    await app.launch();
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 'mine';\n");
   });
 
   it("removes the build but keeps the mail profile unless asked to delete it", async () => {
