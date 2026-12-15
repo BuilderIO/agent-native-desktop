@@ -382,3 +382,62 @@ it("only flags an open editor whose build changed and clears the warning when it
     closeEditor(app.id);
   }
 });
+
+it("recovers reviewed mod polling after a transient reviewedList error during an active build", async () => {
+  const base = "3".repeat(40);
+  const mod = {
+    base,
+    name: "Inbox",
+    instructions: "Track waiting approvals.",
+    patch: "inbox-poll",
+  };
+  const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(base + mod.patch)));
+  let phase: "idle" | "building" | "installed" = "idle";
+  let failedOnce = false;
+
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "catalog") return { base, mods: [mod] };
+    if (action === "reviewedInstall") {
+      phase = "building";
+    } else if (action === "reviewedList" && phase === "building") {
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new Error("Transient IPC error");
+      }
+      phase = "installed";
+    }
+    return {
+      reviewedStatus: {
+        busy: phase === "building",
+        canRetry: false,
+        items: [
+          {
+            id,
+            appId: "t3",
+            name: mod.name,
+            description: mod.instructions,
+            installed: phase === "installed",
+            canUndo: phase === "installed",
+            operation: phase === "building" ? "install" : undefined,
+            phase,
+          },
+        ],
+      },
+    };
+  });
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="waiting approvals" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Add Inbox" }).click();
+  await expect.element(screen.getByText("Adding…")).toBeVisible();
+  await vi.waitFor(
+    async () => {
+      await expect.element(screen.getByRole("button", { name: "Remove Inbox" })).toBeVisible();
+    },
+    { timeout: 3000, interval: 100 },
+  );
+});

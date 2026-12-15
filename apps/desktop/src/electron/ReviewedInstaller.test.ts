@@ -132,3 +132,51 @@ it.each(["remove", "undo"] as const)(
     expect(await status()).not.toHaveProperty("operation");
   },
 );
+
+it("cancels the whole atomic undo batch when one grouped card is cancelled", async () => {
+  const job = fixture();
+  await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  job.apply.mockImplementationOnce(async (_, change) => {
+    started.resolve();
+    await hold.promise;
+    change.signal.throwIfAborted();
+  });
+  await job.handle("reviewedUndo", ["t3"]);
+  await started.promise;
+  await job.handle("reviewedCancel", ["t3:a"]);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(job.apply).toHaveBeenCalledTimes(2);
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(
+    items.filter((row) => row.appId === "t3").map((row) => [row.id, row.installed, row.phase]),
+  ).toEqual([
+    ["t3:a", true, "cancelled"],
+    ["t3:b", true, "cancelled"],
+  ]);
+});
+
+it("queues an immediate retry after cancelling a removal while the aborted batch is unwinding", async () => {
+  const job = fixture();
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  job.apply.mockImplementationOnce(async (_, change) => {
+    started.resolve();
+    await hold.promise;
+    change.signal.throwIfAborted();
+  });
+  await job.handle("reviewedRemove", ["t3:a"]);
+  await started.promise;
+  await job.handle("reviewedCancel", ["t3:a"]);
+  await job.handle("reviewedRetry", ["t3:a"]);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items[0]?.installed).toBe(false);
+  expect(items[0]?.phase).toBe("idle");
+});
