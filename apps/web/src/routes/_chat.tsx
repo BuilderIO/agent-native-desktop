@@ -328,7 +328,11 @@ function ChatRouteLayout() {
     (shownTarget?.kind === "server"
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
-  const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  // A failed first send can replace the draft's thread without changing its URL.
+  // Keep visible-app requests scoped to the replacement as soon as it exists.
+  const shownThreadAppKey = useComposerDraftStore((store) =>
+    shownTarget ? threadAppKeyForRoute(shownTarget, store) : null,
+  );
   const installedApps = useInstalledWorkspaceAppEntries();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finish a cold restore when the local catalog arrives after the route
   useEffect(() => {

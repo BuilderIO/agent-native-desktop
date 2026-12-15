@@ -28,11 +28,15 @@ const APP_VIEW_NOTE =
 export const DROPPED_APP_VIEW_NOTE =
   'An item the user dragged into this message from the app. Use it to resolve words like "this" or "that one". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
 
-interface EditorContext {
+export interface EditorContext {
   readonly id: string;
   readonly name: string;
   readonly source: boolean;
   readonly modWorkspace?: boolean;
+  readonly restoreCreateTarget?: (
+    threadId: string,
+    records: readonly UnknownContextRecord[],
+  ) => void;
   readonly prepareCreateTarget?: () => { target: string; activate: () => void } | undefined;
 }
 

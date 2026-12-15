@@ -500,6 +500,19 @@ describe("Pi MCP tool exposure", () => {
         name: "agent_native_edit_selection",
         arguments: args,
       });
+      // The side chat's app-view note uses the unprefixed name.
+      const create = "agent_native_create_content";
+      const batch = {
+        target: args.target,
+        elements: [
+          { type: "frame", name: "Home", x: 0, y: 0, width: 390, height: 844, color: "#ffffff" },
+        ],
+      };
+      await bridge.callModelTool(create, batch);
+      assert.deepInclude(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+        name: create,
+        arguments: batch,
+      });
       assert.equal(bridge.getActiveTools().includes("tool_search"), toolSearchAvailable);
       assert.equal(
         bridge.declaredTools().includes("mcp__t3-code__preview_snapshot"),
@@ -507,6 +520,25 @@ describe("Pi MCP tool exposure", () => {
       );
     },
   );
+
+  it("does not redirect a local, inactive or replaced creation tool", async () => {
+    const name = "agent_native_create_content";
+    const full = "mcp__t3-code__" + name;
+    for (const scenario of ["local", "inactive", "replaced"]) {
+      const bridge = await loadMcpBridge({
+        modern: true,
+        activatesOnRegistration: true,
+        extraTools: [{ name, description: "Create content." }],
+        localTools: scenario === "local" ? [{ name, sourceInfo: { path: "/extension.ts" } }] : [],
+      });
+      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
+      assert.include(bridge.getActiveTools(), full);
+      if (scenario === "inactive") bridge.restoreActiveTools(["read"]);
+      if (scenario === "replaced") bridge.setBridgeSourcePath("/extension.ts");
+      await bridge.callModelTool(name, {});
+      assert.isFalse(bridge.requests.some((request) => request.method === "tools/call"));
+    }
+  });
 
   it("keeps the T3 catalog deferred on completion models whose context cannot hold it", async () => {
     const bridge = await loadMcpBridge({

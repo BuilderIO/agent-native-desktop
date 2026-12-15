@@ -146,9 +146,10 @@ export function rememberAppChatForRoute(
 /** The thread a route shows, keyed so a draft and the thread it is sent as share one key. */
 export function threadAppKeyForRoute(
   target: { kind: "server"; threadRef: ScopedThreadRef } | { kind: "draft"; draftId: DraftId },
+  store = useComposerDraftStore.getState(),
 ): string | null {
   if (target.kind === "server") return scopedThreadKey(target.threadRef);
-  const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  const draft = store.getDraftSession(target.draftId);
   if (!draft) return null;
   return scopedThreadKey(
     draft.promotedTo ?? { environmentId: draft.environmentId, threadId: draft.threadId },
