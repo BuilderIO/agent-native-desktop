@@ -54,7 +54,10 @@ it("lists Agent Native Git as a native Store app with no preview flag", async ()
   vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
   const { editors, isNativeApp, canGet } = await import("./library");
   const git = editors.find((app) => app.id === "agent-native-git");
-  expect(git).toBeDefined();
+  expect(git).toMatchObject({
+    name: "GitHub Desktop",
+    source: "https://github.com/desktop/desktop",
+  });
   expect(isNativeApp(git!)).toBe(true);
   expect(canGet(git!)).toBe(true);
   expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(

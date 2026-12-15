@@ -16,8 +16,6 @@ import {
   type GitDesktopSourceStatus,
 } from "./gitSourceClient";
 
-const REVIEW_PROGRESS = "review-progress";
-
 /** Review progress and source editing for Agent Native Git, in the app's Mods tab. */
 export function GitDesktopDetailMods() {
   const gt = useGT();
@@ -63,11 +61,29 @@ export function GitDesktopDetailMods() {
     return reply.status;
   }
 
-  const reviewProgress = state?.mods.find((mod) => mod.id === REVIEW_PROGRESS);
-  const toggleReviewProgress = (enabled: boolean) =>
+  const mods = [
+    {
+      id: "ask-agent",
+      title: gt("Ask Agent"),
+      description: gt("Enable this mod to ask a connected agent about a diff line or hunk."),
+    },
+    {
+      id: "review-since",
+      title: gt("Review since last pass"),
+      description: gt("Enable this mod to review only changes since the last pass."),
+    },
+    {
+      id: "review-progress",
+      title: gt("Review progress"),
+      description: gt(
+        "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again. Marks stay in the app, never in your repository.",
+      ),
+    },
+  ];
+  const toggle = (id: string, enabled: boolean) =>
     run("mod", async () => {
       if (!(await prepared())) return;
-      setState(await gitSourceMod(REVIEW_PROGRESS, enabled));
+      setState(await gitSourceMod(id, enabled));
       setPatch(await gitSourceReview());
       setNotice(
         enabled
@@ -78,37 +94,32 @@ export function GitDesktopDetailMods() {
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-xl border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {mods.map(({ id, title, description }) => (
+        <section
+          key={id}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+        >
           <div className="min-w-52 flex-1 space-y-1">
-            <h2 className="font-semibold">
-              <T>Review progress</T>
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              <T>
-                Mark changed files reviewed, jump to the next unreviewed one, and see a file go back
-                to unreviewed when it changes again. Marks stay in the app, never in your
-                repository.
-              </T>
-            </p>
+            <h2 className="font-semibold">{title}</h2>
+            <p className="text-sm text-muted-foreground">{description}</p>
           </div>
           <Switch
             size="sm"
-            aria-label={gt("Review progress")}
-            checked={Boolean(reviewProgress?.applied)}
-            disabled={!!busy}
-            onCheckedChange={(enabled) => void toggleReviewProgress(enabled)}
+            aria-label={title}
+            checked={Boolean(state?.mods.find((mod) => mod.id === id)?.applied)}
+            disabled={!!busy || !state}
+            onCheckedChange={(enabled) => void toggle(id, enabled)}
           />
-        </div>
-      </section>
+        </section>
+      ))}
       <section className="space-y-3 rounded-xl border p-4">
         <div className="space-y-1">
           <h2 className="font-semibold">
-            <T>Edit Agent Native Git&apos;s source</T>
+            <T>Edit GitHub Desktop source</T>
           </h2>
           <p className="text-sm text-muted-foreground">
             <T>
-              Change the full source, rebuild it on this Mac and keep the build only after you have
+              Edit the interface, rebuild it on this Mac and keep the build only after you have
               tried it. The preview opens with its own empty settings, so your repositories are not
               touched. Roll back returns to the previous build.
             </T>
