@@ -16,7 +16,7 @@ export function drivePlatformInstall(
     updater.quitAndInstall();
     return { driven: "staging" };
   } catch (cause) {
-    // A failed fallback leaves the app running; the next launch reports the install did not apply.
+    // The caller reports this through the updater error handler to restore the running session.
     return { driven: "staging", error: cause instanceof Error ? cause.message : String(cause) };
   }
 }

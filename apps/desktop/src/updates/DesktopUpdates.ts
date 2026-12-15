@@ -419,6 +419,16 @@ export const make = Effect.gen(function* () {
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
+  const serviceScope = yield* Effect.scope;
+  const installAttemptRef = yield* Ref.make(
+    Option.none<{ readonly scope: Scope.Closeable; readonly version: string | null }>(),
+  );
+  // A feed check can clear the error while retaining the same failed download.
+  const failedInstalls = new Set<string>();
+  const needsExplicitRetry = (state: DesktopUpdateState) =>
+    state.downloadedVersion !== null &&
+    (state.downloadedVersion === state.notAppliedVersion ||
+      failedInstalls.has(state.downloadedVersion));
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
   >([]);
@@ -918,6 +928,15 @@ export const make = Effect.gen(function* () {
     );
     if (!ownsRecovery) return;
 
+    const attempt = yield* Ref.getAndSet(installAttemptRef, Option.none());
+    if (Option.isSome(attempt)) {
+      if (message !== undefined && attempt.value.version !== null) {
+        failedInstalls.add(attempt.value.version);
+      }
+      // Disarm the platform fallback before resuming work or admitting a new attempt.
+      yield* Scope.close(attempt.value.scope, Exit.void);
+    }
+
     yield* Ref.set(desktopState.quitting, false);
     yield* Effect.all(
       [
@@ -970,7 +989,7 @@ export const make = Effect.gen(function* () {
             if (
               (yield* Ref.get(desktopState.quitting)) ||
               !(yield* Ref.get(updaterConfiguredRef)) ||
-              (automatic && localModWorkActive()) ||
+              (automatic && (localModWorkActive() || needsExplicitRetry(state))) ||
               !hasExpectedDownload
             ) {
               return "refused" as const;
@@ -999,6 +1018,11 @@ export const make = Effect.gen(function* () {
 
         return yield* Effect.gen(function* () {
           const { downloadedVersion } = yield* Ref.get(updateStateRef);
+          const installScope = yield* Scope.fork(serviceScope);
+          yield* Ref.set(
+            installAttemptRef,
+            Option.some({ scope: installScope, version: downloadedVersion }),
+          );
           const marked = yield* Effect.gen(function* () {
             yield* writeUpdateRestartMarker;
             yield* writeUpdateInProgressMarker;
@@ -1062,6 +1086,7 @@ export const make = Effect.gen(function* () {
               isForceRunAfter: true,
             })
             .pipe(
+              Scope.provide(installScope),
               Effect.timeoutOrElse({
                 duration: "10 seconds",
                 orElse: () => Effect.die("Installer handoff timed out"),
@@ -1201,6 +1226,7 @@ export const make = Effect.gen(function* () {
       if (
         state.status !== "downloaded" ||
         state.downloadedVersion === null ||
+        needsExplicitRetry(state) ||
         Option.isSome(yield* activeUpdateAction)
       )
         return;

@@ -315,6 +315,67 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect.each(["relaunch", "installer error"] as const)(
+    "does not pause work or automatically retry a failed release after %s",
+    (failure) => {
+      let pauses = 0;
+      const harness = makeHarness({
+        ...(failure === "relaunch"
+          ? { installRecord: JSON.stringify({ fromVersion: "1.2.3", targetVersion: "1.2.4" }) }
+          : {}),
+        idleSeconds: 600,
+        checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+        pauseBackends: Effect.sync(() => {
+          pauses++;
+          return true;
+        }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          if (failure === "installer error") {
+            yield* updates.install;
+            harness.emit("error", new Error("installer refused"));
+            yield* flushCallbacks;
+            assert.equal((yield* updates.getState).errorContext, "install");
+          }
+          // Checking the feed again clears errorContext but does not make the release safe to retry.
+          harness.emit("update-available", { version: "1.2.4" });
+          yield* flushCallbacks;
+          const attempts = harness.quitAndInstalls();
+          yield* TestClock.adjust("3 minutes");
+          assert.equal(pauses, 0);
+          assert.equal(harness.quitAndInstalls(), attempts);
+          assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
+          assert.isTrue((yield* updates.install).accepted);
+          assert.equal(harness.quitAndInstalls(), attempts + 1);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("auto-applies a newer release after a previous install did not apply", () => {
+    const harness = makeHarness({
+      installRecord: JSON.stringify({ fromVersion: "1.2.3", targetVersion: "1.2.4" }),
+      idleSeconds: 600,
+      checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      pauseBackends: Effect.succeed(true),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.5" });
+        yield* flushCallbacks;
+        yield* TestClock.adjust("1 minute");
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   describe("local mod work", () => {
     const reviewedItem = {
       id: "t3:a",
