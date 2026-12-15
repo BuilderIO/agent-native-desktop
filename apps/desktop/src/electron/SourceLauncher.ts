@@ -11,7 +11,12 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
-import { createGitDesktopApp, defaultGitDesktopRunner } from "./GitDesktopApp.ts";
+import {
+  createGitDesktopApp,
+  defaultGitDesktopRunner,
+  gitDesktopUnavailable,
+} from "./GitDesktopApp.ts";
+import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
@@ -261,6 +266,7 @@ export const sourceRequest = Schema.Struct({
     "modProposal",
     "modSubmit",
     "modPublish",
+    "modWithdraw",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -335,6 +341,15 @@ export const sourceRequest = Schema.Struct({
     "gitLaunch",
     "gitAction",
     "gitRemove",
+    "gitLaunchPreview",
+    "gitSourceStatus",
+    "gitSourcePrepare",
+    "gitSourceReview",
+    "gitSourceMod",
+    "gitSourcePreview",
+    "gitSourceSave",
+    "gitSourceDiscard",
+    "gitSourceRollback",
     "appflowyStatus",
     "appflowyLaunch",
     "appflowyLaunchPreview",
@@ -388,6 +403,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -398,6 +414,7 @@ export const sourceRequest = Schema.Struct({
   gitAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   gitParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   gitRepo: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
+  gitMod: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -471,14 +488,26 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const gitRoot = NodePath.join(root, "agent-native-git");
+  const gitPatchesDir = () => resolveBundledEditorDir("editor-mods", "github-desktop");
+  // The edition hooks need the source module, and the source module needs the app's Node lookup.
+  const gitEditions: { source?: ReturnType<typeof createGitDesktopSource> } = {};
   const gitDesktop = createGitDesktopApp(
-    NodePath.join(root, "agent-native-git"),
+    gitRoot,
     {
       ...defaultGitDesktopRunner,
-      patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
+      patchesDir: gitPatchesDir,
+      edition: async () => (await gitEditions.source?.edition()) ?? null,
+      previewEdition: async () => (await gitEditions.source?.previewEdition()) ?? null,
     },
     t3Supported,
   );
+  const gitSource = (gitEditions.source = createGitDesktopSource({
+    root: NodePath.join(gitRoot, "source"),
+    findNode: gitDesktop.findNode,
+    patchesDir: gitPatchesDir,
+    unavailable: gitDesktopUnavailable(t3Supported),
+  }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -987,6 +1016,7 @@ export function createSourceLauncher(
       case "modDirectory":
       case "blenderStatus":
       case "gitStatus":
+      case "gitSourceStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":
@@ -1019,6 +1049,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      receiptId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1028,6 +1059,7 @@ export function createSourceLauncher(
       gitAction,
       gitParams,
       gitRepo,
+      gitMod,
       appflowyAction,
       appflowyParams,
       dbeaverAction,
@@ -1227,6 +1259,48 @@ export function createSourceLauncher(
     if (action === "gitLaunch")
       return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
     if (action === "gitRemove") return { git: await gitDesktop.remove() };
+    if (action === "gitLaunchPreview")
+      return {
+        git: await gitDesktop.launch({ preview: true, ...(gitRepo ? { repo: gitRepo } : {}) }),
+      };
+    if (action === "gitSourceStatus") return { gitSource: await gitSource.status() };
+    if (action === "gitSourcePrepare") {
+      let cancelled = false;
+      try {
+        const ready = await gitSource.prepare(async () => {
+          const approved = !disposed && (await confirmGitDesktopSetup(owner));
+          cancelled = !approved || disposed;
+          return !cancelled;
+        });
+        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
+      } catch {
+        return { setupIssue: cancelled ? "cancelled" : "failed" };
+      }
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceReview") return { patch: await gitSource.diff() };
+    if (action === "gitSourceMod") {
+      if (!gitMod) throw new Error("Choose a mod.");
+      await gitSource.setMod(gitMod, enabled === true);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourcePreview") {
+      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      await gitSource.preview(reviewedPatch);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceSave") {
+      await gitSource.save();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceDiscard") {
+      await gitSource.discard();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceRollback") {
+      await gitSource.rollback();
+      return { gitSource: await gitSource.status() };
+    }
     if (action === "gitAction") {
       if (!gitAction) throw new Error("Choose an Agent Native Git action.");
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
@@ -1349,6 +1423,11 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "modWithdraw") {
+      if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)
+        throw new Error("Review the current submission before withdrawing.");
+      return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
     if (action === "modDirectory")
       return {

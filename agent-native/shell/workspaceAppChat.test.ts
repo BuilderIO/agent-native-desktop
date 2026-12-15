@@ -4,6 +4,14 @@ import {
   type WorkspaceAppAssistantMention,
 } from "./workspaceAppChat";
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 it("relays only the pane's own submitChat to the composer and confirms delivery", async () => {
   const origin = "https://apps.example.com";
   const events: Array<{ type: string; detail: unknown }> = [];
@@ -21,7 +29,7 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
     document: {
       documentElement: { setAttribute: (name: string, value: string) => marks.set(name, value) },
     },
-    location: { origin },
+    location: new URL("/tasks", origin),
     URL,
     TextEncoder,
     console: {
@@ -45,11 +53,15 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
       context.console,
     );
   const pane = Object.assign(guest, {
-    getURL: () => origin + "/tasks",
+    getURL: () => context.location.href,
     executeJavaScript: async (code: string) => evaluate(code),
   });
+  let selection: unknown;
   const stop = attachWorkspaceAppChatBridge(pane, {
     baseUrl: origin + "/tasks",
+    selection: (value) => {
+      selection = value;
+    },
     assistantMentions: {
       roster: () => roster,
       subscribe: (listener) => {
@@ -194,6 +206,45 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
     expect(marks.get("data-agent-native-assistants")).toBe("[]");
     expect(mentions).toHaveLength(1);
     expect(events.at(-2)?.detail).toEqual({ isRunning: false });
+
+    const select = (id: string) =>
+      handlers.get("message")?.({
+        source: context,
+        origin,
+        data: { type: "agentNative.selection", data: { id } },
+      });
+    const navigate = (path: string) => {
+      context.location.href = new URL(path, origin).href;
+      guest.dispatchEvent(Object.assign(new Event("did-navigate-in-page"), { isMainFrame: true }));
+    };
+    select("first");
+    await confirm({ message: "one", submitMessageId: "one", submit: false });
+    navigate("/tasks?zoom=2");
+    expect(selection).toEqual({ id: "first" });
+    const started = deferred();
+    const resume = deferred();
+    pane.executeJavaScript = async (code) => {
+      const result = evaluate(code);
+      if (code.includes("bridge.take()")) {
+        started.resolve();
+        await resume.promise;
+      }
+      return result;
+    };
+    select("late");
+    await started.promise;
+    select("queued");
+    navigate("/tasks/other");
+    expect(selection).toBeNull();
+    navigate("/tasks");
+    resume.resolve();
+    await confirm({ message: "two", submitMessageId: "two", submit: false });
+    expect(selection).toBeNull();
+    select("second");
+    await confirm({ message: "three", submitMessageId: "three", submit: false });
+    expect(selection).toEqual({ id: "second" });
+    navigate("/tasks-other");
+    expect(selection).toBeNull();
   } finally {
     stop();
   }

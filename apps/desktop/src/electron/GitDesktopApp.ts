@@ -79,6 +79,8 @@ export interface GitDesktopStatus {
   readonly version: string | null;
   readonly revision: string | null;
   readonly appPath: string | null;
+  /** Launch opens the edition you kept, built from your own edits, instead of the Store build. */
+  readonly edition: boolean;
   readonly running: boolean;
   readonly bridge: GitDesktopContext | null;
   /** Why install or launch is unavailable, in words for the person. */
@@ -105,6 +107,10 @@ export interface GitDesktopRunner {
   readonly patchesDir: () => string | undefined;
   /** A pinned Node.js with npm, downloaded into `root`, for Macs with no suitable Node. */
   readonly managedNode: (root: string) => Promise<string>;
+  /** The edition built from the editable source and kept, which Launch prefers over the Store build. */
+  readonly edition?: () => Promise<{ readonly appPath: string } | null>;
+  /** The built-but-unkept edition, for a trial launch. */
+  readonly previewEdition?: () => Promise<{ readonly appPath: string } | null>;
 }
 
 const bridgeTimeoutMs = 2_000;
@@ -121,7 +127,7 @@ const inheritedEnv = [
   "__CF_USER_TEXT_ENCODING",
 ] as const;
 
-function cleanEnv(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env) {
+export function cleanEnv(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env) {
   const env: NodeJS.ProcessEnv = {};
   for (const key of inheritedEnv) if (base[key] !== undefined) env[key] = base[key];
   env.PATH = base.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -173,9 +179,15 @@ const sha256 = (data: Buffer | string) =>
   NodeCrypto.createHash("sha256").update(data).digest("hex");
 
 /** The patches shipped in the launcher must be exactly the ones the pin names. */
-export async function readVerifiedPatches(dir: string) {
+export async function readVerifiedPatches(
+  dir: string,
+  specs: readonly {
+    readonly name: string;
+    readonly sha256: string;
+  }[] = githubDesktopSource.patches,
+) {
   const patches: { name: string; text: string }[] = [];
-  for (const spec of githubDesktopSource.patches) {
+  for (const spec of specs) {
     const file = NodePath.join(dir, spec.name);
     const bytes = await NodeFSP.readFile(file);
     if (sha256(bytes) !== spec.sha256) {
@@ -209,6 +221,11 @@ function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
 }
 
+/** Installation and source editing share the same platform requirement. */
+export function gitDesktopUnavailable(platformSupported: boolean) {
+  return platformSupported ? null : "Agent Native Git is available on Apple silicon Macs for now.";
+}
+
 /** Supported on Apple silicon only; the launcher passes its own answer, other callers get this one. */
 export function createGitDesktopApp(
   root: string,
@@ -220,6 +237,9 @@ export function createGitDesktopApp(
   const appDir = NodePath.join(base, "app");
   const bridgeDir = NodePath.join(base, "bridge");
   const profileDir = NodePath.join(base, "profile");
+  // A trial of an unkept edition never shares settings, repositories or the running window.
+  const previewProfileDir = NodePath.join(base, "preview-profile");
+  const previewBridgeDir = NodePath.join(base, "preview-bridge");
   const statePath = NodePath.join(base, "state.json");
   const descriptorPath = NodePath.join(bridgeDir, "bridge.json");
   const executable = NodePath.join(
@@ -229,9 +249,7 @@ export function createGitDesktopApp(
     "MacOS",
     githubDesktopSource.productName,
   );
-  const unsupported = platformSupported
-    ? null
-    : "Agent Native Git is available on Apple silicon Macs for now.";
+  const unsupported = gitDesktopUnavailable(platformSupported);
   let busy: Promise<unknown> | null = null;
   let progress: string | null = null;
 
@@ -263,11 +281,9 @@ export function createGitDesktopApp(
     return null;
   }
 
-  async function readDescriptor(): Promise<BridgeDescriptor | null> {
+  async function readDescriptor(file = descriptorPath): Promise<BridgeDescriptor | null> {
     try {
-      const parsed = JSON.parse(
-        await NodeFSP.readFile(descriptorPath, "utf8"),
-      ) as Partial<BridgeDescriptor>;
+      const parsed = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Partial<BridgeDescriptor>;
       if (
         typeof parsed.pid === "number" &&
         typeof parsed.port === "number" &&
@@ -281,7 +297,7 @@ export function createGitDesktopApp(
         return parsed as BridgeDescriptor;
       }
       // The process that wrote it is gone; never keep a token for a dead bridge.
-      await NodeFSP.rm(descriptorPath, { force: true });
+      await NodeFSP.rm(file, { force: true });
     } catch {
       // No bridge running.
     }
@@ -325,13 +341,14 @@ export function createGitDesktopApp(
       version: installed ? `${state.version}+${state.patchDigest.slice(0, 8)}` : null,
       revision: installed ? state.revision : null,
       appPath: installed ? NodePath.dirname(NodePath.dirname(NodePath.dirname(executable))) : null,
+      edition: (await runner.edition?.()) != null,
       running: bridgeContext !== null,
       bridge: bridgeContext,
       unavailable: unsupported,
     };
   }
 
-  async function findNode(step: (phase: string) => void): Promise<string> {
+  async function findNode(step?: (phase: string) => void): Promise<string> {
     // A Dock-launched app has a short PATH, so also look where Node managers install it.
     const home = process.env.HOME ?? "";
     const versioned = async (dir: string, suffix: string) =>
@@ -374,7 +391,7 @@ export function createGitDesktopApp(
       }
     }
     if (best) return best.dir;
-    step("Downloading Node.js");
+    step?.("Downloading Node.js");
     return runner.managedNode(base);
   }
 
@@ -469,10 +486,18 @@ export function createGitDesktopApp(
     });
   }
 
-  async function launch(options: { readonly repo?: string | undefined } = {}) {
+  async function launch(
+    options: { readonly repo?: string | undefined; readonly preview?: boolean } = {},
+  ) {
     if (unsupported) throw new Error(unsupported);
+    const trial = options.preview === true;
+    const edition = trial ? await runner.previewEdition?.() : await runner.edition?.();
+    if (trial && !edition) throw new Error("Build a preview first.");
     const current = await status();
-    if (!current.installed) throw new Error("Set up Agent Native Git first.");
+    if (!trial && !edition && !current.installed) throw new Error("Set up Agent Native Git first.");
+    const target = edition
+      ? NodePath.join(edition.appPath, "Contents", "MacOS", githubDesktopSource.productName)
+      : executable;
     const repo = options.repo;
     if (
       repo !== undefined &&
@@ -480,13 +505,36 @@ export function createGitDesktopApp(
     ) {
       throw new Error("Choose a folder that exists.");
     }
-    await NodeFSP.mkdir(bridgeDir, { recursive: true, mode: 0o700 });
-    await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
+    const bridgePath = trial ? previewBridgeDir : bridgeDir;
+    const profilePath = trial ? previewProfileDir : profileDir;
+    // A second launch of the same profile hands off to the running window, so a different build would
+    // silently open the old one. Say so instead.
+    const running = await readDescriptor(NodePath.join(bridgePath, "bridge.json"));
+    if (running) {
+      const command = await runner
+        .run("/bin/ps", ["-p", String(running.pid), "-o", "comm="], {
+          cwd: base,
+          env: cleanEnv({}),
+          timeoutMs: 5_000,
+        })
+        .then(
+          (out) => out.stdout.trim(),
+          () => "",
+        );
+      // The bridge belongs to a helper process inside the app bundle, not the main executable.
+      const bundle = NodePath.dirname(NodePath.dirname(NodePath.dirname(target)));
+      if (!command.startsWith(`${bundle}${NodePath.sep}`)) {
+        throw new Error("Quit Agent Native Git first so it opens this edition.");
+      }
+    }
+    await NodeFSP.mkdir(bridgePath, { recursive: true, mode: 0o700 });
+    await NodeFSP.mkdir(profilePath, { recursive: true, mode: 0o700 });
     runner.spawn(
-      executable,
-      [`--user-data-dir=${profileDir}`, ...(repo === undefined ? [] : ["--cli-open", repo])],
-      cleanEnv({ [githubDesktopSource.bridgeEnv]: bridgeDir }),
+      target,
+      [`--user-data-dir=${profilePath}`, ...(repo === undefined ? [] : ["--cli-open", repo])],
+      cleanEnv({ [githubDesktopSource.bridgeEnv]: bridgePath }),
     );
+    if (trial) return status();
     // A second launch hands the folder to the running window and exits; the first needs a moment to listen.
     for (let attempt = 0; attempt < 40; attempt += 1) {
       if (await context()) break;
@@ -548,6 +596,7 @@ export function createGitDesktopApp(
 
   return {
     status,
+    findNode,
     install,
     launch,
     remove,

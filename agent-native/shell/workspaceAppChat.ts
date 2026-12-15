@@ -104,6 +104,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   host[slot]?.dispose();
   const queue: string[] = [];
   let selection: string | null = null;
+  let selectionPath: string | undefined;
   const seen = new Set<string>();
   const reply = (result: object, running: object | null) => {
     if (running)
@@ -121,6 +122,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
         json = "null";
       }
       const wake = selection === null;
+      selectionPath = location.pathname;
       selection = "selection:" + (json.length <= 8192 ? json : "null");
       if (wake) console.info(token);
       return;
@@ -169,7 +171,7 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
     token,
     take: () => {
       const batch = queue.splice(0);
-      if (selection !== null) batch.unshift(selection);
+      if (selection !== null && selectionPath === location.pathname) batch.unshift(selection);
       selection = null;
       return batch;
     },
@@ -246,7 +248,21 @@ export function attachWorkspaceAppChatBridge(
       | undefined;
   },
 ): () => void {
-  const origin = new URL(options.baseUrl).origin;
+  const base = new URL(options.baseUrl);
+  const { origin } = base;
+  const mount = base.pathname.replace(/\/$/, "");
+  const currentPath = () => {
+    try {
+      const url = new URL(guest.getURL());
+      if (url.origin === origin && (url.pathname === mount || url.pathname.startsWith(mount + "/")))
+        return url.pathname;
+    } catch {
+      // Electron has no address while the webview is attaching.
+    }
+    return undefined;
+  };
+  let selectionPath: string | undefined;
+  let selectionRevision = 0;
   let token = "";
   let disposed = false;
   let pending = Promise.resolve();
@@ -255,14 +271,8 @@ export function attachWorkspaceAppChatBridge(
     for (const stop of runningSubscriptions.values()) stop();
     runningSubscriptions.clear();
   };
-  const current = (expected: string) => {
-    if (disposed || token !== expected) return false;
-    try {
-      return new URL(guest.getURL()).origin === origin;
-    } catch {
-      return false;
-    }
-  };
+  const current = (expected: string) =>
+    !disposed && token === expected && currentPath() !== undefined;
   const execute = (expected: string, expression: string) => {
     if (!current(expected)) return Promise.resolve(undefined);
     return guest.executeJavaScript(`(() => {
@@ -283,10 +293,15 @@ export function attachWorkspaceAppChatBridge(
   };
   const stopAssistantRoster = options.assistantMentions?.subscribe(publishAssistantRoster);
   const ready = () => {
+    selectionPath = currentPath();
     options.selection?.(null);
     stopRunning();
+    pending = Promise.resolve();
+    if (!selectionPath) {
+      token = "";
+      return;
+    }
     token = `agentNative.chatBridge:${crypto.randomUUID()}`;
-    if (!current(token)) return;
     void guest
       .executeJavaScript(
         `(${installGuestChatBridge.toString()})(${JSON.stringify(origin)}, ${JSON.stringify(token)}, ${JSON.stringify(SLOT)}, ${MAX_BYTES})`,
@@ -303,9 +318,13 @@ export function attachWorkspaceAppChatBridge(
     )
       return;
     // Pull only from this guest's top frame; a subframe's console cannot supply a payload.
+    // Start the read on the page that woke us. A previous delivery may still
+    // be pending when the user navigates away and back to the same address.
+    const revision = selectionRevision;
+    const read = execute(expected, "bridge.take()").catch(() => undefined);
     pending = pending
       .then(async () => {
-        const batch = await execute(expected, "bridge.take()");
+        const batch = await read;
         if (!Array.isArray(batch)) return;
         for (const json of batch) {
           if (
@@ -315,7 +334,8 @@ export function attachWorkspaceAppChatBridge(
           )
             continue;
           if (json.startsWith("selection:")) {
-            options.selection?.(JSON.parse(json.slice(10)));
+            if (revision === selectionRevision && currentPath() === selectionPath)
+              options.selection?.(JSON.parse(json.slice(10)));
             continue;
           }
           const raw: unknown = JSON.parse(json);
@@ -391,6 +411,25 @@ export function attachWorkspaceAppChatBridge(
     token = "";
     stopRunning();
   };
+  const stopped = () => {
+    if (!token && currentPath()) ready();
+  };
+  // An in-place editor switch has no dom-ready. Retire the old selection without
+  // interrupting chat receipts or clearing the object on zoom-only changes.
+  const changedPage = (event: Event) => {
+    if ((event as Event & { isMainFrame?: boolean }).isMainFrame === false) return;
+    const path = currentPath();
+    if (path === selectionPath) return;
+    selectionPath = path;
+    selectionRevision++;
+    options.selection?.(null);
+    if (!path) {
+      token = "";
+      stopRunning();
+    } else if (!token) ready();
+  };
+  guest.addEventListener("did-navigate-in-page", changedPage);
+  guest.addEventListener("did-stop-loading", stopped);
   guest.addEventListener("dom-ready", ready);
   guest.addEventListener("console-message", receive);
   guest.addEventListener("did-start-navigation", navigate);
@@ -401,6 +440,8 @@ export function attachWorkspaceAppChatBridge(
     disposed = true;
     stopAssistantRoster?.();
     stopRunning();
+    guest.removeEventListener("did-navigate-in-page", changedPage);
+    guest.removeEventListener("did-stop-loading", stopped);
     guest.removeEventListener("dom-ready", ready);
     guest.removeEventListener("console-message", receive);
     guest.removeEventListener("did-start-navigation", navigate);

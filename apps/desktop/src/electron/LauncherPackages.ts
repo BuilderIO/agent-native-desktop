@@ -187,8 +187,12 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
   return undefined;
 }
 
+function packageTemp(directory: string) {
+  return NodePath.join(directory, `download-${process.pid}-${NodeCrypto.randomUUID()}.tmp`);
+}
+
 async function writeMetadata(directory: string, metadata: InstalledMetadata) {
-  const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
+  const temp = packageTemp(directory);
   try {
     await NodeFSP.writeFile(temp, JSON.stringify(metadata), {
       flag: "wx",
@@ -201,11 +205,18 @@ async function writeMetadata(directory: string, metadata: InstalledMetadata) {
   }
 }
 
-async function pruneOldZips(directory: string, keep: ReadonlySet<string>) {
-  const entries = await NodeFSP.readdir(directory).catch(() => [] as string[]);
+async function pruneOldZips(
+  directory: string,
+  keep: ReadonlySet<string>,
+  existing?: readonly string[],
+) {
+  const entries = existing ?? (await NodeFSP.readdir(directory).catch(() => [] as string[]));
   await Promise.all(
     entries
-      .filter((name) => name.endsWith(".zip") && !keep.has(name.slice(0, -4)))
+      .filter(
+        (name) =>
+          name.endsWith(".zip") && digest.test(name.slice(0, -4)) && !keep.has(name.slice(0, -4)),
+      )
       .map((name) => NodeFSP.rm(NodePath.join(directory, name), { force: true }).catch(() => {})),
   );
 }
@@ -383,7 +394,15 @@ async function cached(
       checkedAt: 0,
       ...(previous ? { previous } : {}),
     };
-    await writeMetadata(directory, repaired).catch(() => {});
+    // Two interrupted first installs can leave multiple pins but no index. Keep the
+    // old bytes until the current pin is both verified and durably selected.
+    const unindexed = metadata ? undefined : await pruneInterruptedDownloads(directory);
+    try {
+      await writeMetadata(directory, repaired);
+      if (unindexed) await pruneOldZips(directory, new Set([release.sha256]), unindexed);
+    } catch {
+      // The verified ZIP is still usable when the index cannot be repaired.
+    }
     if (metadata && metadata.sha256 !== release.sha256) {
       await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
         force: true,
@@ -439,6 +458,9 @@ async function pruneInterruptedDownloads(directory: string) {
       }
     }
   }
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".zip"))
+    .map((entry) => entry.name);
 }
 
 async function download(
@@ -458,7 +480,7 @@ async function download(
   });
   if (!response.ok || !response.body)
     throw new Error(`Package download failed (${response.status})`);
-  const temp = NodePath.join(directory, `download-${process.pid}-${NodeCrypto.randomUUID()}.tmp`);
+  const temp = packageTemp(directory);
   try {
     let bytes = 0;
     await NodeStreamPromises.pipeline(
@@ -713,6 +735,8 @@ export function createLauncherPackages(
       return serialize(id, request ? undefined : frequency, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
         request?.signal.throwIfAborted();
+        // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
+        let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         if (
           request &&
@@ -756,7 +780,7 @@ export function createLauncherPackages(
                 version,
                 verifyArchive: hooks?.verifyArchive,
               }));
-        if (!staged) await pruneInterruptedDownloads(directory);
+        if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
         if (!staged && existing && frequency !== "now") {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
@@ -845,11 +869,12 @@ export function createLauncherPackages(
           checkedAt,
           ...(previous ? { previous } : {}),
         });
-        if (current && current !== next) {
-          if (!closedUpdate) current.zip.close();
-          // Retain the immediate previous verified archive for rollback; prune any older copies.
+        if (current !== next) {
+          if (!closedUpdate) current?.zip.close();
+          // On first Get the pin may have changed after a crash. Only prune archives already
+          // present before this attempt, after the replacement index has been published.
           const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);
-          await pruneOldZips(directory, keep);
+          await pruneOldZips(directory, keep, priorZips);
         }
         return { url, version, checkedAt };
       });
