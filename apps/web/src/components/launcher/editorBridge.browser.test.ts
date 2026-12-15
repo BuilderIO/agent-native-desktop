@@ -330,7 +330,16 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       context?.markDelivered();
       return context?.record.payload as { createTarget?: string } | undefined;
     };
+    const arrow = {
+      type: "arrow",
+      x: 130,
+      y: 70,
+      width: 100,
+      height: 0,
+      color: "#201B90",
+    } as const;
     const elements = [
+      ...(app === "excalidraw" ? [arrow] : []),
       { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" },
     ] as const;
     const apply = (token: unknown, confirm = false, thread = "thread", environment = "local") =>
@@ -364,6 +373,24 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         selection: "",
       });
       const token = initial?.createTarget;
+      if (app === "excalidraw") {
+        expect(initial).toMatchObject({ note: expect.stringContaining("arrows directly") });
+      } else {
+        expect(
+          await createVisibleContent(
+            {
+              operation: "createContent",
+              target: String(token),
+              confirm: false,
+              elements: [...elements, arrow],
+            },
+            "thread",
+            "local",
+            visible,
+          ),
+        ).toBe(false);
+        expect(sent).toEqual([]);
+      }
       expect(token).not.toBe(target);
       expect(await apply(token, false, "other")).toBe(false);
       expect(await apply(token, false, "thread", "remote")).toBe(false);
@@ -438,10 +465,12 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
 );
 
 it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.invalid"])(
-  "opens only approved Excalidraw links from the active frame after input on %s",
+  "checks the active frame and user input for paste and Excalidraw links on %s",
   async (origin) => {
     const openExternal = vi.fn(async () => true);
-    vi.stubGlobal("desktopBridge", { openExternal });
+    const pasteAsText = vi.fn(async () => {});
+    const approve = vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.stubGlobal("desktopBridge", { openExternal, pasteAsText });
     const isActive = vi.fn(() => false);
     Object.defineProperty(navigator, "userActivation", {
       configurable: true,
@@ -471,9 +500,29 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       const send = (url: string) => port.postMessage({ type: "openLink", url });
       const plus = "https://plus.excalidraw.com/plus";
       const library = "https://libraries.excalidraw.com/";
+      const paste = () => port.postMessage({ type: "paste", target });
+      port.postMessage({ type: "canvas", target });
+      frame.focus();
+      paste();
       send(plus);
-      await vi.waitFor(() => expect(isActive).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(isActive).toHaveBeenCalled());
+      expect(approve).not.toHaveBeenCalled();
       isActive.mockReturnValue(true);
+      paste();
+      await vi.waitFor(() => expect(approve).toHaveBeenCalledOnce());
+      expect(pasteAsText).not.toHaveBeenCalled();
+      approve.mockReturnValue(true);
+      paste();
+      await vi.waitFor(() => expect(pasteAsText).toHaveBeenCalledOnce());
+      approve.mockImplementationOnce(() => {
+        setEditor(null);
+        return true;
+      });
+      paste();
+      await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(3));
+      setEditor("excalidraw");
+      port.postMessage({ type: "canvas", target: null });
+      paste();
       send("https://libraries.excalidraw.com.example/");
       send(plus + "?redirect=elsewhere");
       send("https://app.excalidraw.com/other");
@@ -486,6 +535,7 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       send("https://discord.gg/UexuTaE");
       send(library);
       await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(library));
+      expect(pasteAsText).toHaveBeenCalledOnce();
       expect(openExternal.mock.calls).toEqual([
         [plus],
         ["https://app.excalidraw.com/sign-up"],
@@ -495,6 +545,7 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
         [library],
       ]);
     } finally {
+      approve.mockRestore();
       detach();
       port?.close();
       frame.remove();

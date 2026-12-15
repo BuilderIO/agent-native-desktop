@@ -473,7 +473,8 @@ describe("agent_native_create_content", () => {
         Effect.gen(function* () {
           const target = "12345678-abcd-4000-8012-123456789012";
           const shape = { type: "rectangle", x: 0, y: 0, width: 160, height: 90, color: "#ffee99" };
-          const args = { target, elements: [shape] };
+          const arrow = { type: "arrow", x: 180, y: 45, width: 75, height: 0, color: "#202122" };
+          const args = { target, elements: [shape, arrow] };
           const result = yield* call("agent_native_create_content", args);
           expect(result.isError).toBe(false);
           expect(result.structuredContent).toMatchObject({ applied: true });
@@ -486,6 +487,14 @@ describe("agent_native_create_content", () => {
             [],
             Array.from({ length: 65 }, () => shape),
             [{ ...shape, type: "script" }],
+            [{ ...shape, width: 0 }],
+            [{ ...shape, x: 100, width: -10 }],
+            [{ ...arrow, text: "x" }],
+            [{ ...arrow, width: 4000 }],
+            [{ ...arrow, width: 0 }],
+            [{ ...arrow, height: -46 }],
+            [{ ...arrow, height: 1.5 }],
+            [{ ...arrow, color: "url(x)" }],
             [{ ...shape, x: 4000 }],
             [{ ...shape, type: "text", text: " " }],
             [{ ...shape, color: "url(x)" }],
