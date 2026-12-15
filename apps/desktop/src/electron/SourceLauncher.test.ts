@@ -286,7 +286,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
   const mod = {
     ...starter,
     name: "Slim sidebar",
-    patch: starter.patch.replaceAll("Sidebar.tsx", "Changed.tsx"),
+    patch: starter.patch.replaceAll("chatRouteCommands.ts", "Changed.tsx"),
   };
   expect(desktop.list).not.toHaveBeenCalled();
   await expect(app.handle({ action: "submit", mod })).rejects.toThrow("changed");
@@ -325,7 +325,7 @@ it("saves a public proposal, then opens the contributor's own GitHub upload", as
   const opened = vi.fn(async (_url: string) => {});
   await using app = await fixture(opened);
   const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
-  const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx") };
+  const mod = { ...starter, patch: starter.patch.replaceAll("chatRouteCommands.ts", "Custom.tsx") };
   const upload = `https://github.com/BuilderIO/agent-native/upload/main/community-mods/t3/${mod.base}`;
   desktop.proposalOnly = true;
   desktop.submit.mockResolvedValueOnce(upload);
@@ -354,7 +354,7 @@ it("checks a private import against the saved edition without publishing it in t
   await using sender = await fixture();
   await using recipient = await fixture();
   const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
-  const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx") };
+  const mod = { ...starter, patch: starter.patch.replaceAll("chatRouteCommands.ts", "Custom.tsx") };
   const file = NodePath.join(sender.root, "shared.t3mod.json");
   desktop.shareDiff.mockResolvedValueOnce(mod.patch);
   desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
@@ -394,7 +394,10 @@ it("records only a kept, exact catalog application, never a preview or edited dr
   try {
     await using app = await fixture();
     const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
-    const mod = { ...starter, patch: starter.patch.replaceAll("Sidebar.tsx", "Other.tsx") };
+    const mod = {
+      ...starter,
+      patch: starter.patch.replaceAll("chatRouteCommands.ts", "Other.tsx"),
+    };
     desktop.list.mockResolvedValueOnce([mod]);
     await app.handle({ action: "sync" });
     async function apply(item: SourceMod, reviewedPatch = "normalized Git diff") {
@@ -697,7 +700,7 @@ it("carries the author's intent in exported files and never exports an unsaved e
   const starter = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
   const mod = {
     ...starter,
-    patch: starter.patch.replaceAll("Sidebar.tsx", "Custom.tsx"),
+    patch: starter.patch.replaceAll("chatRouteCommands.ts", "Custom.tsx"),
     goal: "Make the sidebar calmer for first-time users",
     preservedBehaviors: ["Keyboard navigation keeps working"],
     acceptanceChecks: ["The sidebar opens at the same width"],
@@ -866,6 +869,7 @@ it.each([
 );
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
+  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   const started = Promise.withResolvers<void>();
@@ -880,6 +884,12 @@ it("serves T3 progress and the last verified patches while the saved workspace i
   desktop.installedPatches.mockResolvedValueOnce([kept.patch]);
   const list = await app.handle({ action: "reviewedList" }, owner);
   if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  expect(list.reviewedStatus.items.filter((row) => row.appId === "t3")).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "New Chat in Last Project", installed: true }),
+      expect.objectContaining({ name: sidebar.name, installed: false }),
+    ]),
+  );
   const next = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
   try {
     await app.handle({ action: "reviewedInstall", ids: [next.id] }, owner);
@@ -920,7 +930,7 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
   const changed = {
     ...first,
     name: "Inbox",
-    patch: first.patch.replaceAll("Sidebar.tsx", "Changed.tsx") + "\n",
+    patch: first.patch.replaceAll("chatRouteCommands.ts", "Changed.tsx") + "\n",
   };
   desktop.list.mockResolvedValueOnce([changed]);
   await app.handle({ action: "sync" });
@@ -1021,7 +1031,7 @@ it.each([
         ...input,
         package: {
           ...input.package,
-          patch: mod.patch.replaceAll("Sidebar.tsx", "NewSidebar.tsx"),
+          patch: mod.patch.replaceAll("chatRouteCommands.ts", "NewSidebar.tsx"),
         },
       });
     }
@@ -1071,7 +1081,7 @@ it("installs only the current team revision through the private review path and 
     patch,
   });
   const v1 = pkg(starter.patch);
-  const v2 = pkg(starter.patch.replaceAll("Sidebar.tsx", "TeamSidebar.tsx"));
+  const v2 = pkg(starter.patch.replaceAll("chatRouteCommands.ts", "TeamSidebar.tsx"));
   const dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "team-install-"));
   const services = (email: string) =>
     createDirectoryTeamService({ root: dir.path, identity: { email, name: email } });
