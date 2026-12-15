@@ -1,0 +1,1754 @@
+diff --git a/app/src/lib/agent-native/bridge.ts b/app/src/lib/agent-native/bridge.ts
+new file mode 100644
+index 0000000..5804d9e
+--- /dev/null
++++ b/app/src/lib/agent-native/bridge.ts
+@@ -0,0 +1,366 @@
++import * as Fs from 'fs'
++import * as Http from 'http'
++import * as Path from 'path'
++import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
++import { AgentNativeStore, parseFinding } from './store'
++import { captureSnapshot, IReviewSnapshot, reviewDelta } from './review-since'
++import {
++  IAgentFinding,
++  IAgentRequest,
++  IAgentSelection,
++  maxRequestBytes,
++} from './types'
++
++/** The folder the launcher owns. Without it the bridge stays off. */
++export const bridgeDirEnv = 'AGENT_NATIVE_BRIDGE_DIR'
++
++interface IBridgeOptions {
++  readonly dir: string
++  readonly appVersion: string
++  readonly upstream: { readonly repository: string; readonly revision: string }
++}
++
++interface IRepoRef {
++  readonly path: string
++  readonly name: string
++}
++
++function isLoopbackHost(host: string | undefined, port: number) {
++  return host === `127.0.0.1:${port}` || host === `localhost:${port}`
++}
++
++function sameToken(header: string | undefined, token: string) {
++  const given = Buffer.from(header ?? '')
++  const want = Buffer.from(`Bearer ${token}`)
++  return given.length === want.length && timingSafeEqual(given, want)
++}
++
++/**
++ * A loopback-only JSON API for the launcher that started this app. Each launch
++ * gets a fresh port and token, written to a 0600 descriptor file. It reads and
++ * writes local review state only: nothing here talks to GitHub or any remote.
++ */
++export class AgentNativeBridge {
++  public readonly store: AgentNativeStore
++  private readonly server: Http.Server
++  private readonly token = randomBytes(32).toString('hex')
++  private readonly descriptor: string
++  private selection: IAgentSelection | null = null
++  private repo: IRepoRef | null = null
++  private outbox: IAgentRequest[] = []
++  private readonly pending = new Map<
++    string,
++    { readonly repoPath: string; readonly snapshot: IReviewSnapshot }
++  >()
++  private readonly selectionListeners = new Set<() => void>()
++
++  public constructor(private readonly options: IBridgeOptions) {
++    this.store = new AgentNativeStore(options.dir)
++    this.descriptor = Path.join(options.dir, 'bridge.json')
++    this.server = Http.createServer((req, res) => {
++      this.handle(req, res).catch(() =>
++        this.reply(res, 500, { error: 'internal' })
++      )
++    })
++  }
++
++  public start(): Promise<void> {
++    return new Promise((resolve, reject) => {
++      this.server.once('error', reject)
++      this.server.listen(0, '127.0.0.1', () => {
++        const address = this.server.address()
++        if (address === null || typeof address === 'string') {
++          reject(new Error('bridge-address'))
++          return
++        }
++        Fs.mkdirSync(this.options.dir, { recursive: true })
++        Fs.writeFileSync(
++          this.descriptor,
++          JSON.stringify({
++            pid: process.pid,
++            port: address.port,
++            token: this.token,
++            version: this.options.appVersion,
++            startedAt: Date.now(),
++          }),
++          { mode: 0o600 }
++        )
++        resolve()
++      })
++    })
++  }
++
++  public stop() {
++    this.server.close()
++    try {
++      Fs.unlinkSync(this.descriptor)
++    } catch {
++      // Already gone.
++    }
++  }
++
++  public setRepository(repo: IRepoRef | null) {
++    this.repo = repo
++  }
++
++  public publishSelection(selection: IAgentSelection | null) {
++    this.selection = selection
++    this.selectionListeners.forEach(l => l())
++  }
++
++  public subscribeSelection(listener: () => void) {
++    this.selectionListeners.add(listener)
++    return () => {
++      this.selectionListeners.delete(listener)
++    }
++  }
++
++  /** Queues a question about a hunk or line for the launcher to claim. */
++  public ask(kind: 'ask-hunk' | 'ask-line', selection: IAgentSelection) {
++    this.publishSelection(selection)
++    return this.enqueue({
++      id: randomUUID(),
++      kind,
++      createdAt: Date.now(),
++      selection,
++      repoPath: selection.repoPath,
++      repoName: selection.repoName,
++      review: null,
++    })
++  }
++
++  /** Captures the tree and compares it with the previous pass before queueing. */
++  public async requestReview(repoPath?: string): Promise<IAgentRequest | null> {
++    const repo = this.resolveRepo(repoPath)
++    if (repo === null) {
++      return null
++    }
++    const snapshot = await captureSnapshot(repo.path)
++    const review = await reviewDelta(
++      repo.path,
++      this.store.lastPass(repo.path),
++      snapshot
++    )
++    const request: IAgentRequest = {
++      id: randomUUID(),
++      kind: 'review-since-last-pass',
++      createdAt: Date.now(),
++      selection: null,
++      repoPath: repo.path,
++      repoName: repo.name,
++      review,
++    }
++    this.pending.set(request.id, { repoPath: repo.path, snapshot })
++    return this.enqueue(request)
++  }
++
++  private enqueue(request: IAgentRequest) {
++    this.outbox = [...this.outbox, request].slice(-16)
++    return request
++  }
++
++  private resolveRepo(repoPath: string | undefined): IRepoRef | null {
++    if (repoPath !== undefined) {
++      return this.repo?.path === repoPath
++        ? this.repo
++        : { path: repoPath, name: Path.basename(repoPath) }
++    }
++    return this.repo
++  }
++
++  private reply(res: Http.ServerResponse, status: number, body: unknown) {
++    res.writeHead(status, {
++      'content-type': 'application/json',
++      'cache-control': 'no-store',
++    })
++    res.end(JSON.stringify(body))
++  }
++
++  private readBody(req: Http.IncomingMessage): Promise<unknown> {
++    return new Promise((resolve, reject) => {
++      const chunks: Buffer[] = []
++      let size = 0
++      req.on('data', (chunk: Buffer) => {
++        size += chunk.length
++        if (size > maxRequestBytes) {
++          reject(new Error('too-large'))
++          req.destroy()
++          return
++        }
++        chunks.push(chunk)
++      })
++      req.on('end', () => {
++        try {
++          resolve(
++            chunks.length === 0
++              ? {}
++              : JSON.parse(Buffer.concat(chunks).toString('utf8'))
++          )
++        } catch {
++          reject(new Error('bad-json'))
++        }
++      })
++      req.on('error', reject)
++    })
++  }
++
++  private async handle(req: Http.IncomingMessage, res: Http.ServerResponse) {
++    const address = this.server.address()
++    const port =
++      typeof address === 'object' && address !== null ? address.port : 0
++    // A browser page cannot set these, so a request that carries Origin or a
++    // foreign Host is a rebinding attempt rather than the launcher.
++    if (
++      req.headers.origin !== undefined ||
++      !isLoopbackHost(req.headers.host, port)
++    ) {
++      return this.reply(res, 403, { error: 'forbidden' })
++    }
++    if (!sameToken(req.headers.authorization, this.token)) {
++      return this.reply(res, 401, { error: 'unauthorized' })
++    }
++    const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`)
++    const route = `${req.method} ${url.pathname}`
++    let body: Record<string, unknown> = {}
++    if (req.method === 'POST') {
++      try {
++        const parsed = await this.readBody(req)
++        body =
++          typeof parsed === 'object' && parsed !== null
++            ? (parsed as Record<string, unknown>)
++            : {}
++      } catch (e) {
++        return this.reply(
++          res,
++          e instanceof Error && e.message === 'too-large' ? 413 : 400,
++          {
++            error: 'bad-request',
++          }
++        )
++      }
++    }
++
++    switch (route) {
++      case 'GET /v1/context': {
++        const repoPath = this.repo?.path
++        return this.reply(res, 200, {
++          app: {
++            name: 'Agent Native Git',
++            version: this.options.appVersion,
++            upstream: this.options.upstream,
++          },
++          repository: this.repo,
++          selection: this.selection,
++          pendingRequests: this.outbox.length,
++          findingCount: repoPath ? this.store.findings(repoPath).length : 0,
++          lastPass: repoPath ? this.store.lastPass(repoPath) : null,
++        })
++      }
++      case 'POST /v1/outbox/claim': {
++        const requests = this.outbox
++        this.outbox = []
++        return this.reply(res, 200, { requests })
++      }
++      case 'POST /v1/review/request': {
++        const repoPath =
++          typeof body.repoPath === 'string' ? body.repoPath : undefined
++        const request = await this.requestReview(repoPath)
++        // The launcher claims it through the outbox like an in-app request.
++        this.outbox = this.outbox.filter(r => r.id !== request?.id)
++        return request === null
++          ? this.reply(res, 409, { error: 'no-repository' })
++          : this.reply(res, 200, { request })
++      }
++      case 'POST /v1/review/mark': {
++        const pending =
++          typeof body.requestId === 'string'
++            ? this.pending.get(body.requestId)
++            : undefined
++        if (pending === undefined) {
++          return this.reply(res, 404, { error: 'unknown-request' })
++        }
++        this.store.recordPass({
++          repoPath: pending.repoPath,
++          headSha: pending.snapshot.headSha,
++          treeSha: pending.snapshot.treeSha,
++          at: Date.now(),
++        })
++        this.pending.delete(body.requestId as string)
++        return this.reply(res, 200, { ok: true })
++      }
++      case 'POST /v1/findings': {
++        const repo = this.resolveRepo(
++          typeof body.repoPath === 'string' ? body.repoPath : undefined
++        )
++        if (repo === null) {
++          return this.reply(res, 409, { error: 'no-repository' })
++        }
++        const revisionKey =
++          typeof body.revisionKey === 'string'
++            ? body.revisionKey
++            : this.selection?.revision.commitSha ??
++              this.selection?.revision.headSha ??
++              'working-tree'
++        const raw = Array.isArray(body.findings)
++          ? body.findings.slice(0, 100)
++          : [body]
++        const accepted: IAgentFinding[] = []
++        for (const item of raw) {
++          const finding = parseFinding(item, {
++            repoPath: repo.path,
++            revisionKey,
++          })
++          if (finding !== null) {
++            accepted.push(this.store.addFinding(finding))
++          }
++        }
++        return this.reply(res, 200, {
++          accepted: accepted.map(f => f.id),
++          rejected: raw.length - accepted.length,
++        })
++      }
++      case 'GET /v1/findings': {
++        const repoPath = url.searchParams.get('repoPath') ?? this.repo?.path
++        const filePath = url.searchParams.get('filePath') ?? undefined
++        return this.reply(res, 200, {
++          findings: this.store.findings(repoPath, filePath),
++        })
++      }
++      case 'POST /v1/findings/dismiss': {
++        const id = typeof body.id === 'string' ? body.id : ''
++        return this.reply(res, 200, {
++          dismissed: this.store.dismissFinding(id),
++        })
++      }
++    }
++    return this.reply(res, 404, { error: 'not-found' })
++  }
++}
++
++let bridge: AgentNativeBridge | null = null
++
++export function agentBridge(): AgentNativeBridge | null {
++  return bridge
++}
++
++/** Starts the bridge when the launcher asked for it. Safe to call once. */
++export async function startAgentBridge(
++  appVersion: string,
++  upstream: IBridgeOptions['upstream']
++): Promise<AgentNativeBridge | null> {
++  const dir = process.env[bridgeDirEnv]
++  if (
++    bridge !== null ||
++    dir === undefined ||
++    dir === '' ||
++    !Path.isAbsolute(dir)
++  ) {
++    return bridge
++  }
++  const next = new AgentNativeBridge({ dir, appVersion, upstream })
++  await next.start()
++  window.addEventListener('beforeunload', () => next.stop())
++  bridge = next
++  return next
++}
++
+diff --git a/app/src/lib/agent-native/diff-context.ts b/app/src/lib/agent-native/diff-context.ts
+new file mode 100644
+index 0000000..e24b4aa
+--- /dev/null
++++ b/app/src/lib/agent-native/diff-context.ts
+@@ -0,0 +1,104 @@
++import { DiffHunk, DiffLine, DiffLineType } from '../../models/diff'
++import { diffHunkForIndex } from '../../ui/diff/diff-explorer'
++import { AgentFindingSide, maxHunkTextBytes } from './types'
++
++export interface IAgentDiffContext {
++  readonly hunkHeader: string
++  readonly side: AgentFindingSide
++  readonly startLine: number
++  readonly endLine: number
++  readonly hunkText: string
++  readonly truncated: boolean
++}
++
++function lineSide(line: DiffLine): AgentFindingSide {
++  return line.type === DiffLineType.Delete ? 'old' : 'new'
++}
++
++function lineNumberOf(line: DiffLine): number | null {
++  return lineSide(line) === 'old' ? line.oldLineNumber : line.newLineNumber
++}
++
++/** Cuts on a line boundary so a capped hunk never ends mid-line. */
++function capText(lines: ReadonlyArray<string>) {
++  const out: string[] = []
++  let bytes = 0
++  for (const line of lines) {
++    const next = Buffer.byteLength(line, 'utf8') + 1
++    if (bytes + next > maxHunkTextBytes) {
++      return { text: out.join('\n'), truncated: true }
++    }
++    bytes += next
++    out.push(line)
++  }
++  return { text: out.join('\n'), truncated: false }
++}
++
++/**
++ * Describes the diff hunk that contains `diffLineNumber`, an index into the
++ * expanded diff as the side-by-side diff reports it. The range spans the whole
++ * hunk, context included, in the numbering of the side the click landed on.
++ */
++export function describeHunk(
++  hunks: ReadonlyArray<DiffHunk>,
++  diffLineNumber: number
++): IAgentDiffContext | null {
++  const hunk = diffHunkForIndex(hunks, diffLineNumber)
++  if (hunk === null) {
++    return null
++  }
++
++  const changed = hunk.lines.filter(l => l.isIncludeableLine())
++  const anchor = hunk.lines[diffLineNumber - hunk.unifiedDiffStart]
++  const side =
++    anchor !== undefined && anchor.isIncludeableLine()
++      ? lineSide(anchor)
++      : changed.length > 0 && changed.every(l => l.type === DiffLineType.Delete)
++      ? 'old'
++      : 'new'
++
++  // Added lines have no old number and deleted lines no new one.
++  const numbers = hunk.lines
++    .filter(l => l.type !== DiffLineType.Hunk)
++    .map(l => (side === 'old' ? l.oldLineNumber : l.newLineNumber))
++    .filter((n): n is number => n !== null)
++
++  const { header } = hunk
++  const startLine =
++    numbers.length > 0
++      ? Math.min(...numbers)
++      : side === 'old'
++      ? header.oldStartLine
++      : header.newStartLine
++  const endLine = numbers.length > 0 ? Math.max(...numbers) : startLine
++  const { text, truncated } = capText(hunk.lines.map(l => l.text))
++
++  return {
++    hunkHeader: header.toDiffLineRepresentation(),
++    side,
++    startLine,
++    endLine,
++    hunkText: text,
++    truncated,
++  }
++}
++
++/** Describes one line together with the hunk around it. */
++export function describeLine(
++  hunks: ReadonlyArray<DiffHunk>,
++  diffLineNumber: number
++): IAgentDiffContext | null {
++  const hunk = diffHunkForIndex(hunks, diffLineNumber)
++  const line = hunk?.lines[diffLineNumber - hunk.unifiedDiffStart]
++  if (hunk === null || line === undefined || line.type === DiffLineType.Hunk) {
++    return null
++  }
++
++  const number = lineNumberOf(line)
++  const base = describeHunk(hunks, diffLineNumber)
++  if (number === null || base === null) {
++    return null
++  }
++
++  return { ...base, side: lineSide(line), startLine: number, endLine: number }
++}
+diff --git a/app/src/lib/agent-native/review-since.ts b/app/src/lib/agent-native/review-since.ts
+new file mode 100644
+index 0000000..308ef62
+--- /dev/null
++++ b/app/src/lib/agent-native/review-since.ts
+@@ -0,0 +1,136 @@
++import * as Fs from 'fs/promises'
++import * as Path from 'path'
++import { tmpdir } from 'os'
++import { git } from '../git/core'
++import { IAgentPass, IReviewDelta, maxHunkTextBytes } from './types'
++
++export interface IReviewSnapshot {
++  readonly headSha: string
++  /** The working tree as a tree object, built without touching the real index. */
++  readonly treeSha: string
++}
++
++const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbd89f4e'
++
++async function head(repoPath: string): Promise<string | null> {
++  const result = await git(
++    ['rev-parse', '--verify', 'HEAD'],
++    repoPath,
++    'agentRevParse',
++    {
++      successExitCodes: new Set([0, 128]),
++    }
++  )
++  return result.exitCode === 0 ? result.stdout.trim() : null
++}
++
++/**
++ * Captures the working tree, including untracked files, as a tree object.
++ * A private index keeps the person's staging area untouched; the only trace in
++ * the repository is unreferenced objects that Git collects on its own.
++ */
++export async function captureSnapshot(
++  repoPath: string
++): Promise<IReviewSnapshot> {
++  const dir = await Fs.mkdtemp(Path.join(tmpdir(), 'agent-native-index-'))
++  const env = { GIT_INDEX_FILE: Path.join(dir, 'index') }
++  try {
++    const headSha = await head(repoPath)
++    if (headSha !== null) {
++      await git(['read-tree', 'HEAD'], repoPath, 'agentReadTree', { env })
++    }
++    await git(['add', '-A', '--', '.'], repoPath, 'agentAddAll', { env })
++    const tree = await git(['write-tree'], repoPath, 'agentWriteTree', { env })
++    return { headSha: headSha ?? '', treeSha: tree.stdout.trim() }
++  } finally {
++    await Fs.rm(dir, { recursive: true, force: true })
++  }
++}
++
++async function treeExists(repoPath: string, treeSha: string) {
++  if (!/^[0-9a-f]{40}$/.test(treeSha)) {
++    return false
++  }
++  const result = await git(
++    ['cat-file', '-e', `${treeSha}^{tree}`],
++    repoPath,
++    'agentCatFile',
++    {
++      successExitCodes: new Set([0, 1, 128]),
++    }
++  )
++  return result.exitCode === 0
++}
++
++function parseNameStatus(text: string) {
++  return text
++    .split('\n')
++    .filter(l => l.length > 0)
++    .slice(0, 500)
++    .map(l => {
++      const [status, ...rest] = l.split('\t')
++      return { status, path: rest[rest.length - 1] ?? '' }
++    })
++}
++
++/**
++ * Compares the working tree with what the agent saw on its previous pass. When
++ * that tree is gone (garbage collected, or a different clone) it falls back to
++ * everything that differs from HEAD, and says so.
++ */
++export async function reviewDelta(
++  repoPath: string,
++  previous: IAgentPass | null,
++  current: IReviewSnapshot
++): Promise<IReviewDelta> {
++  let base = previous?.treeSha ?? null
++  let note: string | null = null
++  if (previous === null) {
++    note =
++      'No earlier review of this repository. Reviewing all current changes.'
++  } else if (!(await treeExists(repoPath, previous.treeSha))) {
++    note =
++      'The previously reviewed snapshot is no longer in this repository. Reviewing all current changes.'
++    base = null
++  }
++  const full = base === null
++  if (full) {
++    base = current.headSha === '' ? emptyTree : `${current.headSha}^{tree}`
++  }
++
++  const opts = { successExitCodes: new Set([0, 1]) }
++  const [names, patch] = await Promise.all([
++    git(
++      ['diff', '--name-status', '--no-renames', base!, current.treeSha],
++      repoPath,
++      'agentNames',
++      opts
++    ),
++    git(
++      [
++        'diff',
++        '--no-color',
++        '--no-ext-diff',
++        '--no-renames',
++        '--unified=3',
++        base!,
++        current.treeSha,
++      ],
++      repoPath,
++      'agentPatch',
++      opts
++    ),
++  ])
++  const truncated =
++    Buffer.byteLength(patch.stdout, 'utf8') > maxHunkTextBytes * 2
++  return {
++    mode: full ? 'full' : 'since-last-pass',
++    note,
++    previous: full ? null : previous,
++    files: parseNameStatus(names.stdout),
++    patch: truncated
++      ? patch.stdout.slice(0, maxHunkTextBytes * 2)
++      : patch.stdout,
++    truncated,
++  }
++}
+diff --git a/app/src/lib/agent-native/start.ts b/app/src/lib/agent-native/start.ts
+new file mode 100644
+index 0000000..a88492c
+--- /dev/null
++++ b/app/src/lib/agent-native/start.ts
+@@ -0,0 +1,35 @@
++import { AppStore } from '../stores/app-store'
++import { SelectionType } from '../app-state'
++import { startAgentBridge } from './bridge'
++
++/** The pinned upstream this build was patched from. */
++const upstream = {
++  repository: 'https://github.com/desktop/desktop',
++  revision: '0f104a1856ec3006c763802ce5cc4fb24d7628a0',
++}
++
++/**
++ * Starts the loopback bridge when the launcher asked for it and keeps it
++ * pointed at the repository the person is looking at.
++ */
++export function startAgentNative(appStore: AppStore) {
++  startAgentBridge(__APP_VERSION__, upstream)
++    .then(bridge => {
++      if (bridge === null) {
++        return
++      }
++      const follow = () => {
++        const { selectedState } = appStore.getState()
++        const repository =
++          selectedState?.type === SelectionType.Repository
++            ? selectedState.repository
++            : null
++        bridge.setRepository(
++          repository && { path: repository.path, name: repository.name }
++        )
++      }
++      follow()
++      appStore.onDidUpdate(follow)
++    })
++    .catch(e => log.warn('Agent Native bridge unavailable', e))
++}
+diff --git a/app/src/lib/agent-native/store.ts b/app/src/lib/agent-native/store.ts
+new file mode 100644
+index 0000000..cb434c9
+--- /dev/null
++++ b/app/src/lib/agent-native/store.ts
+@@ -0,0 +1,161 @@
++import * as Fs from 'fs'
++import * as Path from 'path'
++import { randomUUID } from 'crypto'
++import {
++  IAgentFinding,
++  IAgentPass,
++  AgentFindingSeverity,
++  maxBodyChars,
++  maxFindingsPerRepo,
++  maxTitleChars,
++} from './types'
++
++const severities: ReadonlyArray<AgentFindingSeverity> = [
++  'info',
++  'suggestion',
++  'warning',
++  'error',
++]
++
++/** Strips control characters other than newlines and tabs, then caps length. */
++function cleanText(value: unknown, max: number): string {
++  if (typeof value !== 'string') {
++    return ''
++  }
++  // eslint-disable-next-line no-control-regex
++  return value
++    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
++    .trim()
++    .slice(0, max)
++}
++
++/**
++ * Validates one finding from an untrusted caller. Returns null when it cannot
++ * point at a real line; the caller decides how to report that.
++ */
++export function parseFinding(
++  raw: unknown,
++  defaults: { readonly repoPath: string; readonly revisionKey: string }
++): IAgentFinding | null {
++  if (typeof raw !== 'object' || raw === null) {
++    return null
++  }
++  const r = raw as Record<string, unknown>
++  const filePath = cleanText(r.filePath ?? r.path, 1024)
++  const line = r.line
++  const body = cleanText(r.body, maxBodyChars)
++  const title =
++    cleanText(r.title, maxTitleChars) ||
++    body.split('\n')[0].slice(0, maxTitleChars)
++  const side = r.side === 'old' ? 'old' : 'new'
++  const severity = severities.find(s => s === r.severity) ?? 'suggestion'
++  if (
++    filePath === '' ||
++    filePath.startsWith('/') ||
++    filePath.split(/[\\/]/).includes('..') ||
++    typeof line !== 'number' ||
++    !Number.isInteger(line) ||
++    line < 1 ||
++    line > 10_000_000 ||
++    body === ''
++  ) {
++    return null
++  }
++  return {
++    id: randomUUID(),
++    repoPath: defaults.repoPath,
++    filePath,
++    side,
++    line,
++    severity,
++    title,
++    body,
++    revisionKey: cleanText(r.revisionKey, 128) || defaults.revisionKey,
++    createdAt: Date.now(),
++  }
++}
++
++interface IStoredState {
++  readonly findings: ReadonlyArray<IAgentFinding>
++  readonly passes: ReadonlyArray<IAgentPass>
++}
++
++/**
++ * Findings and review passes live in one JSON file inside the bridge folder
++ * the launcher owns. They never leave this machine and never go to GitHub.
++ */
++export class AgentNativeStore {
++  private state: IStoredState = { findings: [], passes: [] }
++  private readonly listeners = new Set<() => void>()
++  private readonly file: string
++
++  public constructor(dir: string) {
++    this.file = Path.join(dir, 'review.json')
++    try {
++      const parsed = JSON.parse(Fs.readFileSync(this.file, 'utf8'))
++      if (Array.isArray(parsed.findings) && Array.isArray(parsed.passes)) {
++        this.state = { findings: parsed.findings, passes: parsed.passes }
++      }
++    } catch {
++      // A missing or damaged file starts a clean review history.
++    }
++  }
++
++  public subscribe(listener: () => void) {
++    this.listeners.add(listener)
++    return () => {
++      this.listeners.delete(listener)
++    }
++  }
++
++  public findings(repoPath?: string, filePath?: string) {
++    return this.state.findings.filter(
++      f =>
++        (repoPath === undefined || f.repoPath === repoPath) &&
++        (filePath === undefined || f.filePath === filePath)
++    )
++  }
++
++  public addFinding(finding: IAgentFinding) {
++    const same = this.state.findings.filter(
++      f => f.repoPath === finding.repoPath
++    )
++    const rest = this.state.findings.filter(
++      f => f.repoPath !== finding.repoPath
++    )
++    // Newest findings win when a repository hits its cap.
++    const kept = [...same, finding].slice(-maxFindingsPerRepo)
++    this.save({ ...this.state, findings: [...rest, ...kept] })
++    return finding
++  }
++
++  public dismissFinding(id: string) {
++    const next = this.state.findings.filter(f => f.id !== id)
++    if (next.length === this.state.findings.length) {
++      return false
++    }
++    this.save({ ...this.state, findings: next })
++    return true
++  }
++
++  public lastPass(repoPath: string): IAgentPass | null {
++    const passes = this.state.passes.filter(p => p.repoPath === repoPath)
++    return passes.length > 0 ? passes[passes.length - 1] : null
++  }
++
++  public recordPass(pass: IAgentPass) {
++    const others = this.state.passes.filter(p => p.repoPath !== pass.repoPath)
++    this.save({ ...this.state, passes: [...others, pass] })
++  }
++
++  private save(next: IStoredState) {
++    this.state = next
++    try {
++      Fs.mkdirSync(Path.dirname(this.file), { recursive: true })
++      Fs.writeFileSync(this.file, JSON.stringify(next), { mode: 0o600 })
++    } catch {
++      // Keep working from memory when the folder is not writable.
++    }
++    this.listeners.forEach(l => l())
++  }
++}
+diff --git a/app/src/lib/agent-native/types.ts b/app/src/lib/agent-native/types.ts
+new file mode 100644
+index 0000000..6b5a81e
+--- /dev/null
++++ b/app/src/lib/agent-native/types.ts
+@@ -0,0 +1,95 @@
++/**
++ * Shared shapes for the Agent Native bridge. Everything crossing the loopback
++ * socket is validated against these limits; nothing here is ever sent to a
++ * remote service.
++ */
++
++export type AgentFindingSeverity = 'info' | 'suggestion' | 'warning' | 'error'
++
++/** `new` is a line in the working tree or commit, `old` a line it replaced. */
++export type AgentFindingSide = 'old' | 'new'
++
++export type AgentSelectionKind = 'hunk' | 'line'
++
++/** Where a diff came from: the working tree, or one commit in History. */
++export interface IAgentRevision {
++  /** HEAD of the repository when the selection was made. */
++  readonly headSha: string
++  readonly branch: string | null
++  /** Set when the diff belongs to a commit shown in History. */
++  readonly commitSha: string | null
++}
++
++export interface IAgentSelection {
++  readonly kind: AgentSelectionKind
++  readonly repoPath: string
++  readonly repoName: string
++  readonly revision: IAgentRevision
++  readonly filePath: string
++  readonly hunkHeader: string
++  readonly side: AgentFindingSide
++  readonly startLine: number
++  readonly endLine: number
++  /** The unified text of the hunk, capped at `maxHunkTextBytes`. */
++  readonly hunkText: string
++  readonly truncated: boolean
++}
++
++export interface IAgentFinding {
++  readonly id: string
++  readonly repoPath: string
++  readonly filePath: string
++  readonly side: AgentFindingSide
++  readonly line: number
++  readonly severity: AgentFindingSeverity
++  readonly title: string
++  readonly body: string
++  /** The commit or HEAD+tree the finding was written against. */
++  readonly revisionKey: string
++  readonly createdAt: number
++}
++
++export interface IReviewDelta {
++  /** `since-last-pass` when a prior pass was usable, otherwise `full`. */
++  readonly mode: 'since-last-pass' | 'full'
++  /** Shown to the person when the comparison fell back to a full review. */
++  readonly note: string | null
++  readonly previous: IAgentPass | null
++  readonly files: ReadonlyArray<{
++    readonly status: string
++    readonly path: string
++  }>
++  readonly patch: string
++  readonly truncated: boolean
++}
++
++export type AgentRequestKind =
++  | 'ask-hunk'
++  | 'ask-line'
++  | 'review-since-last-pass'
++
++/** A request raised inside the app, claimed once by the launcher. */
++export interface IAgentRequest {
++  readonly id: string
++  readonly kind: AgentRequestKind
++  readonly createdAt: number
++  readonly selection: IAgentSelection | null
++  readonly repoPath: string
++  readonly repoName: string
++  /** Set for `review-since-last-pass`: what changed since the previous pass. */
++  readonly review: IReviewDelta | null
++}
++
++export interface IAgentPass {
++  readonly repoPath: string
++  readonly headSha: string
++  /** A tree object holding the working tree exactly as the agent saw it. */
++  readonly treeSha: string
++  readonly at: number
++}
++
++export const maxHunkTextBytes = 48 * 1024
++export const maxFindingsPerRepo = 500
++export const maxBodyChars = 4000
++export const maxTitleChars = 200
++export const maxRequestBytes = 256 * 1024
+diff --git a/app/src/ui/agent-native/ask-agent.ts b/app/src/ui/agent-native/ask-agent.ts
+new file mode 100644
+index 0000000..b135c58
+--- /dev/null
++++ b/app/src/ui/agent-native/ask-agent.ts
+@@ -0,0 +1,54 @@
++import { git } from '../../lib/git/core'
++import { AgentNativeBridge } from '../../lib/agent-native/bridge'
++import { IAgentDiffContext } from '../../lib/agent-native/diff-context'
++import { IAgentSelection } from '../../lib/agent-native/types'
++import { Repository } from '../../models/repository'
++import {
++  CommittedFileChange,
++  WorkingDirectoryFileChange,
++} from '../../models/status'
++
++async function revision(repository: Repository) {
++  const opts = { successExitCodes: new Set([0, 1, 128]) }
++  const [head, branch] = await Promise.all([
++    git(['rev-parse', '--verify', 'HEAD'], repository.path, 'agentHead', opts),
++    git(
++      ['symbolic-ref', '--short', '-q', 'HEAD'],
++      repository.path,
++      'agentBranch',
++      opts
++    ),
++  ])
++  return {
++    headSha: head.exitCode === 0 ? head.stdout.trim() : '',
++    branch: branch.exitCode === 0 ? branch.stdout.trim() : null,
++  }
++}
++
++/**
++ * Records what the person pointed at, and queues one question for the agent.
++ * The hunk text travels to the launcher over loopback; nothing is posted.
++ */
++export async function askAgent(
++  bridge: AgentNativeBridge,
++  kind: 'ask-hunk' | 'ask-line',
++  repository: Repository,
++  file: WorkingDirectoryFileChange | CommittedFileChange,
++  context: IAgentDiffContext
++) {
++  const { headSha, branch } = await revision(repository)
++  const selection: IAgentSelection = {
++    kind: kind === 'ask-hunk' ? 'hunk' : 'line',
++    repoPath: repository.path,
++    repoName: repository.name,
++    revision: {
++      headSha,
++      branch,
++      commitSha: file instanceof CommittedFileChange ? file.commitish : null,
++    },
++    filePath: file.path,
++    ...context,
++  }
++  bridge.setRepository({ path: repository.path, name: repository.name })
++  bridge.ask(kind, selection)
++}
+diff --git a/app/src/ui/agent-native/finding-badge.tsx b/app/src/ui/agent-native/finding-badge.tsx
+new file mode 100644
+index 0000000..1357fe1
+--- /dev/null
++++ b/app/src/ui/agent-native/finding-badge.tsx
+@@ -0,0 +1,55 @@
++import * as React from 'react'
++import classNames from 'classnames'
++import { Octicon } from '../octicons'
++import * as octicons from '../octicons/octicons.generated'
++import { TooltippedContent } from '../lib/tooltipped-content'
++import { agentBridge } from '../../lib/agent-native/bridge'
++import { IAgentFinding } from '../../lib/agent-native/types'
++
++interface IAgentFindingBadgeProps {
++  readonly findings: ReadonlyArray<IAgentFinding>
++}
++
++const severityRank = { info: 0, suggestion: 1, warning: 2, error: 3 } as const
++
++/**
++ * A local note from the agent that reviewed this diff. Clicking it removes the
++ * note from this machine; nothing is ever posted back to GitHub.
++ */
++export class AgentFindingBadge extends React.Component<IAgentFindingBadgeProps> {
++  public render() {
++    const { findings } = this.props
++    const top = findings.reduce((a, b) =>
++      severityRank[b.severity] > severityRank[a.severity] ? b : a
++    )
++    const tooltip = findings
++      .map(f => `${f.severity}: ${f.title}\n${f.body}`)
++      .join('\n\n')
++    const label =
++      findings.length > 1 ? `${findings.length} agent findings` : top.title
++
++    return (
++      <TooltippedContent
++        className="agent-finding-wrapper"
++        tooltip={`${tooltip}\n\nClick to dismiss`}
++      >
++        <button
++          className={classNames('agent-finding', `severity-${top.severity}`)}
++          aria-label={`Dismiss agent finding: ${label}`}
++          onClick={this.onDismiss}
++        >
++          <Octicon symbol={octicons.commentDiscussion} />
++          <span className="agent-finding-label">{label}</span>
++        </button>
++      </TooltippedContent>
++    )
++  }
++
++  private onDismiss = (e: React.MouseEvent) => {
++    e.stopPropagation()
++    const bridge = agentBridge()
++    for (const f of this.props.findings) {
++      bridge?.store.dismissFinding(f.id)
++    }
++  }
++}
+diff --git a/app/src/ui/diff/index.tsx b/app/src/ui/diff/index.tsx
+index 85f129f..702c158 100644
+--- a/app/src/ui/diff/index.tsx
++++ b/app/src/ui/diff/index.tsx
+@@ -283,6 +283,7 @@ export class Diff extends React.Component<IDiffProps, IDiffState> {
+   private renderTextDiff(diff: ITextDiff) {
+     return (
+       <SideBySideDiff
++        repository={this.props.repository}
+         file={this.props.file}
+         diff={diff}
+         fileContents={this.props.fileContents}
+diff --git a/app/src/ui/diff/side-by-side-diff-row.tsx b/app/src/ui/diff/side-by-side-diff-row.tsx
+index a7c8cb0..7152a89 100644
+--- a/app/src/ui/diff/side-by-side-diff-row.tsx
++++ b/app/src/ui/diff/side-by-side-diff-row.tsx
+@@ -19,6 +19,8 @@ import { WhitespaceHintPopover } from './whitespace-hint-popover'
+ import { TooltipDirection } from '../lib/tooltip'
+ import { Button } from '../lib/button'
+ import { diffCheck, diffDash } from '../octicons/diff'
++import { AgentFindingBadge } from '../agent-native/finding-badge'
++import { IAgentFinding } from '../../lib/agent-native/types'
+ 
+ // This is a custom version of the no-newline octicon that's exactly as
+ // tall as it needs to be (8px) which helps with aligning it on the line.
+@@ -241,6 +243,9 @@ interface ISideBySideDiffRowProps {
+ 
+   /** The selectable group details */
+   readonly rowSelectableGroup: IRowSelectableGroup | null
++
++  /** Local review findings for this file, shown beside the lines they name. */
++  readonly agentFindings?: ReadonlyArray<IAgentFinding>
+ }
+ 
+ interface ISideBySideDiffRowState {
+@@ -293,7 +298,12 @@ export class SideBySideDiffRow extends React.Component<
+                   [beforeLineNumber, afterLineNumber],
+                   undefined
+                 )}
+-                {this.renderContentFromString(row.content, row.beforeTokens)}
++                {this.renderContentFromString(
++                  row.content,
++                  row.beforeTokens,
++                  DiffRowPrefix.Nothing,
++                  this.findingsFor('new', afterLineNumber)
++                )}
+               </div>
+             </div>
+           )
+@@ -307,7 +317,12 @@ export class SideBySideDiffRow extends React.Component<
+             </div>
+             <div className="after">
+               {this.renderLineNumber(afterLineNumber, DiffColumn.After)}
+-              {this.renderContentFromString(row.content, row.afterTokens)}
++              {this.renderContentFromString(
++                row.content,
++                row.afterTokens,
++                DiffRowPrefix.Nothing,
++                this.findingsFor('new', afterLineNumber)
++              )}
+             </div>
+           </div>
+         )
+@@ -325,7 +340,11 @@ export class SideBySideDiffRow extends React.Component<
+                   DiffColumn.After,
+                   isSelected
+                 )}
+-                {this.renderContent(row.data, DiffRowPrefix.Added)}
++                {this.renderContent(
++                  row.data,
++                  DiffRowPrefix.Added,
++                  this.findingsFor('new', lineNumber)
++                )}
+                 {this.renderWhitespaceHintPopover(DiffColumn.After)}
+               </div>
+             </div>
+@@ -342,7 +361,11 @@ export class SideBySideDiffRow extends React.Component<
+             {this.renderHunkHandle()}
+             <div className={afterClasses}>
+               {this.renderLineNumber(lineNumber, DiffColumn.After, isSelected)}
+-              {this.renderContent(row.data, DiffRowPrefix.Added)}
++              {this.renderContent(
++                row.data,
++                DiffRowPrefix.Added,
++                this.findingsFor('new', lineNumber)
++              )}
+               {this.renderWhitespaceHintPopover(DiffColumn.After)}
+             </div>
+           </div>
+@@ -361,7 +384,11 @@ export class SideBySideDiffRow extends React.Component<
+                   DiffColumn.Before,
+                   isSelected
+                 )}
+-                {this.renderContent(row.data, DiffRowPrefix.Deleted)}
++                {this.renderContent(
++                  row.data,
++                  DiffRowPrefix.Deleted,
++                  this.findingsFor('old', lineNumber)
++                )}
+                 {this.renderWhitespaceHintPopover(DiffColumn.Before)}
+               </div>
+             </div>
+@@ -372,7 +399,11 @@ export class SideBySideDiffRow extends React.Component<
+           <div className={rowClasses} role="cell">
+             <div className={beforeClasses}>
+               {this.renderLineNumber(lineNumber, DiffColumn.Before, isSelected)}
+-              {this.renderContent(row.data, DiffRowPrefix.Deleted)}
++              {this.renderContent(
++                row.data,
++                DiffRowPrefix.Deleted,
++                this.findingsFor('old', lineNumber)
++              )}
+               {this.renderWhitespaceHintPopover(DiffColumn.Before)}
+             </div>
+             {this.renderHunkHandle()}
+@@ -395,7 +426,11 @@ export class SideBySideDiffRow extends React.Component<
+                 DiffColumn.Before,
+                 before.isSelected
+               )}
+-              {this.renderContent(before, DiffRowPrefix.Deleted)}
++              {this.renderContent(
++                before,
++                DiffRowPrefix.Deleted,
++                this.findingsFor('old', before.lineNumber)
++              )}
+               {this.renderWhitespaceHintPopover(DiffColumn.Before)}
+             </div>
+             {this.renderHunkHandle()}
+@@ -405,7 +440,11 @@ export class SideBySideDiffRow extends React.Component<
+                 DiffColumn.After,
+                 after.isSelected
+               )}
+-              {this.renderContent(after, DiffRowPrefix.Added)}
++              {this.renderContent(
++                after,
++                DiffRowPrefix.Added,
++                this.findingsFor('new', after.lineNumber)
++              )}
+               {this.renderWhitespaceHintPopover(DiffColumn.After)}
+             </div>
+           </div>
+@@ -432,17 +471,31 @@ export class SideBySideDiffRow extends React.Component<
+     return !shallowEquals(restPrevProps, restNextProps)
+   }
+ 
++  private findingsFor(side: 'old' | 'new', lineNumber: number | undefined) {
++    return lineNumber === undefined
++      ? []
++      : (this.props.agentFindings ?? []).filter(
++          f => f.side === side && f.line === lineNumber
++        )
++  }
++
+   private renderContentFromString(
+     content: string,
+     tokens: ReadonlyArray<ILineTokens> = [],
+-    prefix: DiffRowPrefix = DiffRowPrefix.Nothing
++    prefix: DiffRowPrefix = DiffRowPrefix.Nothing,
++    findings: ReadonlyArray<IAgentFinding> = []
+   ) {
+-    return this.renderContent({ content, tokens, noNewLineIndicator: false })
++    return this.renderContent(
++      { content, tokens, noNewLineIndicator: false },
++      prefix,
++      findings
++    )
+   }
+ 
+   private renderContent(
+     data: Pick<IDiffRowData, 'content' | 'noNewLineIndicator' | 'tokens'>,
+-    prefix: DiffRowPrefix = DiffRowPrefix.Nothing
++    prefix: DiffRowPrefix = DiffRowPrefix.Nothing,
++    findings: ReadonlyArray<IAgentFinding> = []
+   ) {
+     return (
+       <div className="content">
+@@ -459,6 +512,7 @@ export class SideBySideDiffRow extends React.Component<
+             </span>
+           )}
+         </div>
++        {findings.length > 0 && <AgentFindingBadge findings={findings} />}
+       </div>
+     )
+   }
+diff --git a/app/src/ui/diff/side-by-side-diff.tsx b/app/src/ui/diff/side-by-side-diff.tsx
+index 71810da..2767026 100644
+--- a/app/src/ui/diff/side-by-side-diff.tsx
++++ b/app/src/ui/diff/side-by-side-diff.tsx
+@@ -72,6 +72,11 @@ import { findDOMNode } from 'react-dom'
+ import escapeRegExp from 'lodash/escapeRegExp'
+ import ReactDOM from 'react-dom'
+ import { AriaLiveContainer } from '../accessibility/aria-live-container'
++import { Repository } from '../../models/repository'
++import { agentBridge } from '../../lib/agent-native/bridge'
++import { describeHunk, describeLine } from '../../lib/agent-native/diff-context'
++import { IAgentFinding } from '../../lib/agent-native/types'
++import { askAgent } from '../agent-native/ask-agent'
+ 
+ const DefaultRowHeight = 20
+ 
+@@ -105,6 +110,9 @@ const closestRow = (n: Node, container: Element) => {
+ }
+ 
+ interface ISideBySideDiffProps {
++  /** The repository the diff belongs to. */
++  readonly repository: Repository
++
+   /** The file whose diff should be displayed. */
+   readonly file: ChangedFile
+ 
+@@ -156,6 +164,9 @@ interface ISideBySideDiffState {
+   /** The diff that should be rendered */
+   readonly diff: ITextDiff
+ 
++  /** Local agent review findings for this file. */
++  readonly agentFindings: ReadonlyArray<IAgentFinding>
++
+   /**
+    * The list of syntax highlighting tokens corresponding to
+    * the previous contents of the file.
+@@ -265,6 +276,7 @@ export class SideBySideDiff extends React.Component<
+ 
+     this.state = {
+       diff: props.diff,
++      agentFindings: this.readAgentFindings(props),
+       isSearching: false,
+       selectedSearchResult: undefined,
+       selectingTextInRow: 'before',
+@@ -288,6 +300,18 @@ export class SideBySideDiff extends React.Component<
+     document.addEventListener('selectionchange', this.onDocumentSelectionChange)
+ 
+     this.addContextMenuListenerToDiff()
++    this.stopAgentFindings = agentBridge()?.store.subscribe(() =>
++      this.setState({ agentFindings: this.readAgentFindings(this.props) })
++    )
++  }
++
++  private stopAgentFindings: (() => void) | undefined
++
++  private readAgentFindings(props: ISideBySideDiffProps) {
++    return (
++      agentBridge()?.store.findings(props.repository.path, props.file.path) ??
++      []
++    )
+   }
+ 
+   private addContextMenuListenerToDiff = () => {
+@@ -422,6 +446,7 @@ export class SideBySideDiff extends React.Component<
+     )
+     document.removeEventListener('mousemove', this.onUpdateSelection)
+     this.removeContextMenuListenerFromDiff()
++    this.stopAgentFindings?.()
+   }
+ 
+   public componentDidUpdate(
+@@ -435,6 +460,13 @@ export class SideBySideDiff extends React.Component<
+       this.clearListRowsHeightCache()
+     }
+ 
++    if (
++      prevProps.file.path !== this.props.file.path ||
++      prevProps.repository.path !== this.props.repository.path
++    ) {
++      this.setState({ agentFindings: this.readAgentFindings(this.props) })
++    }
++
+     if (!textDiffEquals(this.props.diff, prevProps.diff)) {
+       this.diffToRestore = null
+       this.setState({ diff: this.props.diff, lastExpandedHunk: null })
+@@ -654,6 +686,7 @@ export class SideBySideDiff extends React.Component<
+                 showDiffCheckMarks={this.props.showDiffCheckMarks}
+                 isSelectable={canSelect(this.props.file)}
+                 fileSelection={this.getSelection()}
++                agentFindings={this.state.agentFindings}
+                 // rows are memoized and include things like the
+                 // noNewlineIndicator
+                 rows={rows}
+@@ -926,6 +959,7 @@ export class SideBySideDiff extends React.Component<
+             afterClassNames={afterClassNames}
+             onHunkExpansionRef={this.onHunkExpansionRef}
+             onLineNumberCheckedChanged={this.onLineNumberCheckedChanged}
++            agentFindings={this.state.agentFindings}
+           />
+         </div>
+       </CellMeasurer>
+@@ -1447,29 +1481,57 @@ export class SideBySideDiff extends React.Component<
+     const { file, hideWhitespaceInDiff } = this.props
+     const { diff } = this.state
+ 
+-    if (!canSelect(file)) {
+-      return
++    const items: IMenuItem[] = []
++    if (
++      canSelect(file) &&
++      !hideWhitespaceInDiff &&
++      this.props.onDiscardChanges !== undefined
++    ) {
++      const range = findInteractiveOriginalDiffRange(diff.hunks, diffLineNumber)
++      if (range !== null && range.type !== null) {
++        items.push({
++          label: this.getDiscardLabel(range.type, 1),
++          action: () => this.onDiscardChanges(diffLineNumber),
++        })
++      }
+     }
+ 
+-    if (hideWhitespaceInDiff) {
+-      return
+-    }
+-
+-    if (this.props.onDiscardChanges === undefined) {
+-      return
++    items.push(...this.getAgentMenuItems('ask-line', diffLineNumber))
++    if (items.length > 0) {
++      showContextualMenu(items)
+     }
++  }
+ 
+-    const range = findInteractiveOriginalDiffRange(diff.hunks, diffLineNumber)
+-    if (range === null || range.type === null) {
+-      return
++  private getAgentMenuItems(
++    kind: 'ask-hunk' | 'ask-line',
++    diffLineNumber: number
++  ): IMenuItem[] {
++    const bridge = agentBridge()
++    const { hunks } = this.state.diff
++    const context =
++      kind === 'ask-hunk'
++        ? describeHunk(hunks, diffLineNumber)
++        : describeLine(hunks, diffLineNumber)
++    if (bridge === null || context === null) {
++      return []
+     }
+ 
+-    showContextualMenu([
++    const subject = kind === 'ask-hunk' ? 'hunk' : 'line'
++    return [
+       {
+-        label: this.getDiscardLabel(range.type, 1),
+-        action: () => this.onDiscardChanges(diffLineNumber),
++        label: __DARWIN__
++          ? `Ask Agent About This ${subject === 'hunk' ? 'Hunk' : 'Line'}`
++          : `Ask agent about this ${subject}`,
++        action: () =>
++          void askAgent(
++            bridge,
++            kind,
++            this.props.repository,
++            this.props.file,
++            context
++          ),
+       },
+-    ])
++    ]
+   }
+ 
+   private buildExpandMenuItem(): IMenuItem | null {
+@@ -1534,28 +1596,27 @@ export class SideBySideDiff extends React.Component<
+    * @param hunkStartLine The start line of the hunk where the user clicked.
+    */
+   private onContextMenuHunk = (hunkStartLine: number) => {
+-    if (!canSelect(this.props.file)) {
+-      return
+-    }
+-
+-    if (this.props.onDiscardChanges === undefined) {
+-      return
++    const items: IMenuItem[] = []
++    if (
++      canSelect(this.props.file) &&
++      this.props.onDiscardChanges !== undefined
++    ) {
++      const range = findInteractiveOriginalDiffRange(
++        this.state.diff.hunks,
++        hunkStartLine
++      )
++      if (range !== null && range.type !== null) {
++        items.push({
++          label: this.getDiscardLabel(range.type, range.to - range.from + 1),
++          action: () => this.onDiscardChanges(range.from, range.to),
++        })
++      }
+     }
+ 
+-    const range = findInteractiveOriginalDiffRange(
+-      this.state.diff.hunks,
+-      hunkStartLine
+-    )
+-    if (range === null || range.type === null) {
+-      return
++    items.push(...this.getAgentMenuItems('ask-hunk', hunkStartLine))
++    if (items.length > 0) {
++      showContextualMenu(items)
+     }
+-
+-    showContextualMenu([
+-      {
+-        label: this.getDiscardLabel(range.type, range.to - range.from + 1),
+-        action: () => this.onDiscardChanges(range.from, range.to),
+-      },
+-    ])
+   }
+ 
+   private onContextMenuExpandHunk = () => {
+diff --git a/app/src/ui/index.tsx b/app/src/ui/index.tsx
+index 3ee9391..1a94f77 100644
+--- a/app/src/ui/index.tsx
++++ b/app/src/ui/index.tsx
+@@ -5,6 +5,7 @@ import * as ReactDOM from 'react-dom'
+ import * as Path from 'path'
+ import { setCommitIdentityProvider } from '../lib/managed-commit-identity'
+ import { App } from './app'
++import { startAgentNative } from '../lib/agent-native/start'
+ import { API } from '../lib/api'
+ import { installAuthenticatedImageTokenHandler } from '../lib/authenticated-image-token-handler'
+ import {
+@@ -331,6 +332,8 @@ appStore.onDidUpdate(state => {
+   currentState = state
+ })
+ 
++startAgentNative(appStore)
++
+ const dispatcher = new Dispatcher(
+   appStore,
+   repositoryStateManager,
+diff --git a/app/styles/_ui.scss b/app/styles/_ui.scss
+index 47e6c68..51975a5 100644
+--- a/app/styles/_ui.scss
++++ b/app/styles/_ui.scss
+@@ -91,6 +91,7 @@
+ @import 'ui/config-lock-file-exists';
+ @import 'ui/local-changes-overwritten';
+ @import 'ui/side-by-side-diff';
++@import 'ui/agent-native';
+ @import 'ui/diff-options';
+ @import 'ui/commit-message-avatar';
+ @import 'ui/popover';
+diff --git a/app/styles/ui/_agent-native.scss b/app/styles/ui/_agent-native.scss
+new file mode 100644
+index 0000000..04ba58b
+--- /dev/null
++++ b/app/styles/ui/_agent-native.scss
+@@ -0,0 +1,47 @@
++.agent-finding-wrapper {
++  flex: none;
++  margin-left: auto;
++  padding-left: var(--spacing-half);
++  user-select: none;
++  white-space: nowrap;
++}
++
++.agent-finding {
++  display: inline-flex;
++  align-items: center;
++  gap: var(--spacing-third);
++  max-width: 260px;
++  padding: 0 var(--spacing-half);
++  border: 1px solid var(--box-border-color);
++  border-radius: var(--border-radius);
++  background: var(--background-color);
++  color: var(--text-secondary-color);
++  font-size: var(--font-size-sm);
++  line-height: 18px;
++  cursor: pointer;
++
++  .octicon {
++    height: 12px;
++    flex: none;
++  }
++
++  .agent-finding-label {
++    overflow: hidden;
++    text-overflow: ellipsis;
++  }
++
++  &.severity-warning {
++    border-color: var(--warning-badge-icon-color);
++    color: var(--warning-badge-icon-color);
++  }
++
++  &.severity-error {
++    border-color: var(--error-color);
++    color: var(--error-color);
++  }
++
++  &:hover,
++  &:focus-visible {
++    color: var(--text-color);
++  }
++}
+diff --git a/app/test/unit/agent-native/diff-context-test.ts b/app/test/unit/agent-native/diff-context-test.ts
+new file mode 100644
+index 0000000..c9c0a67
+--- /dev/null
++++ b/app/test/unit/agent-native/diff-context-test.ts
+@@ -0,0 +1,57 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import { DiffParser } from '../../../src/lib/diff-parser'
++import {
++  describeHunk,
++  describeLine,
++} from '../../../src/lib/agent-native/diff-context'
++
++const text = `diff --git a/a.txt b/a.txt
++index 1111111..2222222 100644
++--- a/a.txt
+++++ b/a.txt
++@@ -10,4 +10,5 @@ function f() {
++ keep one
++-old two
+++new two
+++new three
++ keep four
++`
++
++describe('agent native diff context', () => {
++  const { hunks } = new DiffParser().parse(text)
++
++  it('describes a hunk in the numbering of the new file', () => {
++    const header = hunks[0].unifiedDiffStart
++    const context = describeHunk(hunks, header + 3)
++    assert.ok(context)
++    assert.equal(context.side, 'new')
++    assert.equal(context.startLine, 10)
++    assert.equal(context.endLine, 13)
++    assert.equal(context.hunkHeader, '@@ -10,4 +10,5 @@')
++    assert.ok(context.hunkText.includes('-old two'))
++    assert.equal(context.truncated, false)
++  })
++
++  it('names the old side when a deleted line is chosen', () => {
++    const start = hunks[0].unifiedDiffStart
++    const context = describeLine(hunks, start + 2)
++    assert.ok(context)
++    assert.equal(context.side, 'old')
++    assert.equal(context.startLine, 11)
++    assert.equal(context.endLine, 11)
++  })
++
++  it('numbers an added line from the new file', () => {
++    const start = hunks[0].unifiedDiffStart
++    const context = describeLine(hunks, start + 4)
++    assert.ok(context)
++    assert.equal(context.side, 'new')
++    assert.equal(context.startLine, 12)
++  })
++
++  it('returns null outside any hunk and on the hunk header', () => {
++    assert.equal(describeHunk(hunks, 999), null)
++    assert.equal(describeLine(hunks, hunks[0].unifiedDiffStart), null)
++  })
++})
+diff --git a/app/test/unit/agent-native/review-since-test.ts b/app/test/unit/agent-native/review-since-test.ts
+new file mode 100644
+index 0000000..a76b88a
+--- /dev/null
++++ b/app/test/unit/agent-native/review-since-test.ts
+@@ -0,0 +1,76 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import { writeFile } from 'fs/promises'
++import { join } from 'path'
++import { setupEmptyRepository } from '../../helpers/repositories'
++import { makeCommit } from '../../helpers/repository-scaffolding'
++import {
++  captureSnapshot,
++  reviewDelta,
++} from '../../../src/lib/agent-native/review-since'
++
++describe('agent native review since last pass', () => {
++  it('reviews only what changed after the previous pass', async t => {
++    const repo = await setupEmptyRepository(t)
++    await makeCommit(repo, { entries: [{ path: 'a.txt', contents: 'one\n' }] })
++
++    await writeFile(join(repo.path, 'a.txt'), 'one\ntwo\n')
++    const first = await captureSnapshot(repo.path)
++    const pass = {
++      repoPath: repo.path,
++      headSha: first.headSha,
++      treeSha: first.treeSha,
++      at: 1,
++    }
++
++    await writeFile(join(repo.path, 'b.txt'), 'new file\n')
++    const second = await captureSnapshot(repo.path)
++    const delta = await reviewDelta(repo.path, pass, second)
++
++    assert.equal(delta.mode, 'since-last-pass')
++    assert.equal(delta.note, null)
++    assert.deepEqual(
++      delta.files.map(f => f.path),
++      ['b.txt']
++    )
++    assert.ok(delta.patch.includes('+new file'))
++    assert.ok(!delta.patch.includes('+two'))
++  })
++
++  it('falls back to a full review, with a note, when the pass is unusable', async t => {
++    const repo = await setupEmptyRepository(t)
++    await makeCommit(repo, { entries: [{ path: 'a.txt', contents: 'one\n' }] })
++    await writeFile(join(repo.path, 'a.txt'), 'one\ntwo\n')
++    const snapshot = await captureSnapshot(repo.path)
++
++    const first = await reviewDelta(repo.path, null, snapshot)
++    assert.equal(first.mode, 'full')
++    assert.ok(first.note)
++    assert.ok(first.patch.includes('+two'))
++
++    const gone = await reviewDelta(
++      repo.path,
++      {
++        repoPath: repo.path,
++        headSha: 'x',
++        treeSha: '0'.repeat(40),
++        at: 1,
++      },
++      snapshot
++    )
++    assert.equal(gone.mode, 'full')
++    assert.match(gone.note ?? '', /no longer in this repository/)
++  })
++
++  it('does not touch the real index', async t => {
++    const repo = await setupEmptyRepository(t)
++    await makeCommit(repo, { entries: [{ path: 'a.txt', contents: 'one\n' }] })
++    await writeFile(join(repo.path, 'untracked.txt'), 'x\n')
++    await captureSnapshot(repo.path)
++    const { exec } = await import('../../../src/lib/git/core').then(m => ({
++      exec: m.git,
++    }))
++    const status = await exec(['status', '--porcelain'], repo.path, 'test')
++    assert.equal(status.stdout.trim(), '?? untracked.txt')
++  })
++})
+diff --git a/app/test/unit/agent-native/store-test.ts b/app/test/unit/agent-native/store-test.ts
+new file mode 100644
+index 0000000..d69286d
+--- /dev/null
++++ b/app/test/unit/agent-native/store-test.ts
+@@ -0,0 +1,58 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import { mkdtemp, rm } from 'fs/promises'
++import { tmpdir } from 'os'
++import { join } from 'path'
++import {
++  AgentNativeStore,
++  parseFinding,
++} from '../../../src/lib/agent-native/store'
++
++const defaults = { repoPath: '/repo', revisionKey: 'working-tree' }
++
++describe('agent native findings', () => {
++  it('accepts a finding that names a line', () => {
++    const finding = parseFinding(
++      { path: 'src/a.ts', line: 12, severity: 'warning', body: 'Check null.' },
++      defaults
++    )
++    assert.ok(finding)
++    assert.equal(finding.side, 'new')
++    assert.equal(finding.title, 'Check null.')
++    assert.equal(finding.repoPath, '/repo')
++  })
++
++  it('rejects findings that cannot point at a line in the repository', () => {
++    for (const bad of [
++      { path: '/etc/passwd', line: 1, body: 'x' },
++      { path: '../x', line: 1, body: 'x' },
++      { path: 'a.ts', line: 0, body: 'x' },
++      { path: 'a.ts', line: 1.5, body: 'x' },
++      { path: 'a.ts', line: 1, body: '' },
++      null,
++    ]) {
++      assert.equal(parseFinding(bad, defaults), null)
++    }
++  })
++
++  it('persists findings and passes, and dismisses by id', async t => {
++    const dir = await mkdtemp(join(tmpdir(), 'agent-native-store-'))
++    t.after(() => rm(dir, { recursive: true }))
++    const store = new AgentNativeStore(dir)
++    let changes = 0
++    store.subscribe(() => changes++)
++    const finding = parseFinding(
++      { path: 'a.ts', line: 3, body: 'Rename.' },
++      defaults
++    )!
++    store.addFinding(finding)
++    store.recordPass({ repoPath: '/repo', headSha: 'h', treeSha: 't', at: 1 })
++
++    const reopened = new AgentNativeStore(dir)
++    assert.equal(reopened.findings('/repo', 'a.ts').length, 1)
++    assert.equal(reopened.lastPass('/repo')?.treeSha, 't')
++    assert.equal(reopened.dismissFinding(finding.id), true)
++    assert.equal(reopened.dismissFinding(finding.id), false)
++    assert.equal(changes, 2)
++  })
++})

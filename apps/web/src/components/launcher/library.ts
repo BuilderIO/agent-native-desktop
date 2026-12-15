@@ -11,6 +11,7 @@ import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
+import { gitDesktopPreview } from "./gitDesktopClient";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -135,6 +136,22 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+// Unofficial GitHub Desktop fork, built from pinned open source. Listed only in preview builds.
+const gitDesktopApp: ArtcraftApp = {
+  id: "agent-native-git",
+  name: "Agent Native Git",
+  get summary() {
+    return m(msg("Ask an agent about any diff hunk or line, then review only what changed."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/desktop/desktop",
+};
+export function isGitDesktopApp(app: { readonly id: string }) {
+  return app.id === gitDesktopApp.id;
+}
 const appflowyApp: ArtcraftApp = {
   id: "appflowy",
   name: "AppFlowy",
@@ -176,7 +193,8 @@ export function isNativeApp(app: ArtcraftApp) {
     app.id === blenderApp.id ||
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
-    app.id === mailspringApp.id
+    app.id === mailspringApp.id ||
+    isGitDesktopApp(app)
   );
 }
 export const editors = [
@@ -185,6 +203,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  ...(gitDesktopPreview ? [gitDesktopApp] : []),
   appflowyApp,
   mailspringApp,
   dbeaverApp,
@@ -779,6 +798,9 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeGit = isGitDesktopApp(app)
+      ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
+      : null;
     const nativeAppFlowy =
       app.id === appflowyApp.id
         ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
@@ -827,22 +849,27 @@ export async function acquire(
                 : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
-        : nativeMailspring
-          ? {
-              url: "",
-              version: nativeMailspring.mailspring?.version ?? "1.26.2",
-              checkedAt: Date.now(),
-            }
-          : app.web && runtime
-            ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-            : managedSourceEdition?.editionUrl
-              ? {
-                  url: managedSourceEdition.editionUrl,
-                  version:
-                    managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
-                  checkedAt: Date.now(),
-                }
-              : { url: app.url, version: "web", checkedAt: Date.now() };
+        : nativeGit
+          ? { url: "", version: nativeGit.git?.version ?? "", checkedAt: Date.now() }
+          : nativeMailspring
+            ? {
+                url: "",
+                version: nativeMailspring.mailspring?.version ?? "1.26.2",
+                checkedAt: Date.now(),
+              }
+            : app.web && runtime
+              ? await runtime.ensure(
+                  app.id,
+                  action === "check" ? "now" : (old?.schedule ?? "weekly"),
+                )
+              : managedSourceEdition?.editionUrl
+                ? {
+                    url: managedSourceEdition.editionUrl,
+                    version:
+                      managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                    checkedAt: Date.now(),
+                  }
+                : { url: app.url, version: "web", checkedAt: Date.now() };
     rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
@@ -1021,6 +1048,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
