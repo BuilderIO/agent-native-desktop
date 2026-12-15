@@ -479,11 +479,19 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       send("https://app.excalidraw.com/other");
       send(plus);
       send("https://app.excalidraw.com/sign-up");
+      send("https://github.com/excalidraw/excalidraw/issues");
+      send("https://discord.gg/other");
+      send("https://x.com/excalidraw");
+      send("https://github.com/excalidraw/excalidraw");
+      send("https://discord.gg/UexuTaE");
       send(library);
       await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(library));
       expect(openExternal.mock.calls).toEqual([
         [plus],
         ["https://app.excalidraw.com/sign-up"],
+        ["https://x.com/excalidraw"],
+        ["https://github.com/excalidraw/excalidraw"],
+        ["https://discord.gg/UexuTaE"],
         [library],
       ]);
     } finally {

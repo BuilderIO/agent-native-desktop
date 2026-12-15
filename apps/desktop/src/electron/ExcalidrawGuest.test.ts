@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest in a separate context.
+import type { WebContents } from "electron";
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
-import { excalidrawGuestScript } from "./ExcalidrawGuest.ts";
+import { allowDrawingCopy, excalidrawGuestScript } from "./ExcalidrawGuest.ts";
 
 const origin = "t3code-dev://app";
 const url = "https://excalidraw.com/";
@@ -30,10 +31,14 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
     dispatchEvent: vi.fn(),
   };
   const setData = vi.fn();
+  let welcome = false;
+  let blocked = false;
+  let modal = false;
   const page = {
     hidden: false,
-    elementFromPoint: () => canvas,
-    querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+    elementFromPoint: (x: number) =>
+      blocked || (welcome && x === 400) ? { closest: () => welcome } : canvas,
+    querySelector: (selector: string) => (selector === ".excalidraw" ? root : modal ? {} : null),
   };
   NodeVM.runInNewContext(excalidrawGuestScript(origin, url)!, {
     window: Object.assign(win, { parent }),
@@ -97,10 +102,49 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   canvas.addEventListener("paste", (event) => event.preventDefault());
   send(target());
   expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
+  welcome = true;
+  send(target());
+  expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
+  expect(setData).toHaveBeenCalledTimes(3);
+  modal = true;
+  send(target());
+  modal = false;
+  blocked = true;
+  send(target());
+  welcome = false;
+  send(target());
+  expect(setData).toHaveBeenCalledTimes(3);
   expect(JSON.parse(setData.mock.calls.at(-1)?.[1])).toEqual({
     type: "excalidraw-api/clipboard",
     elements: [
       { type: "text", x: 5, y: 10, fontSize: 20, strokeColor: "#000011", text: "<script>" },
     ],
   });
+});
+
+it("requires the direct focused drawing and fresh shell input throughout clipboard authorization", async () => {
+  const executeJavaScript = vi.fn(async () => false);
+  const mainFrame = { executeJavaScript };
+  const frame = { url, parent: mainFrame };
+  const contents = {
+    mainFrame,
+    focusedFrame: frame,
+    isDestroyed: () => false,
+    isFocused: () => true,
+  };
+  const allowed = () => allowDrawingCopy(contents as unknown as WebContents, url);
+  expect(await allowed()).toBe(false);
+  executeJavaScript.mockResolvedValue(true);
+  expect(await allowed()).toBe(true);
+  const pending = allowed();
+  contents.focusedFrame = { ...frame };
+  expect(await pending).toBe(false);
+  contents.focusedFrame = { ...frame, parent: { executeJavaScript } };
+  expect(await allowed()).toBe(false);
+  contents.focusedFrame = { ...frame, url: "https://other.invalid/" };
+  expect(await allowed()).toBe(false);
+  contents.focusedFrame = frame;
+  contents.isFocused = () => false;
+  expect(await allowed()).toBe(false);
+  expect(executeJavaScript).toHaveBeenCalledTimes(3);
 });

@@ -1,3 +1,4 @@
+import type { WebContents } from "electron";
 import type { EditorContent } from "@t3tools/contracts";
 
 // Serialized once into a direct editor frame. All content travels as structured
@@ -19,16 +20,19 @@ function installDrawing(origin: string, url: string) {
 
   function create(elements: (typeof EditorContent.Type)["elements"]) {
     const root = board();
-    const clientX = innerWidth / 2,
-      clientY = innerHeight * 0.74;
-    const canvas = document.elementFromPoint(clientX, clientY);
-    if (
-      !root ||
-      !(canvas instanceof HTMLCanvasElement) ||
-      !root.contains(canvas) ||
-      document.querySelector(".Modal, .excalidraw-wysiwyg")
-    )
-      return;
+    if (!root || document.querySelector(".Modal, .excalidraw-wysiwyg")) return;
+    const clientY = innerHeight * 0.74;
+    let clientX = innerWidth / 2;
+    let canvas = document.elementFromPoint(clientX, clientY);
+    // The empty board can put the welcome menu over the paste point.
+    if (!(canvas instanceof HTMLCanvasElement) && canvas?.closest(".welcome-screen-center")) {
+      for (const x of [innerWidth / 4, (innerWidth * 3) / 4]) {
+        clientX = x;
+        canvas = document.elementFromPoint(x, clientY);
+        if (canvas instanceof HTMLCanvasElement) break;
+      }
+    }
+    if (!(canvas instanceof HTMLCanvasElement) || !root.contains(canvas)) return;
     const clipboardData = new DataTransfer();
     clipboardData.setData(
       "text/plain",
@@ -77,7 +81,9 @@ function installDrawing(origin: string, url: string) {
     if (
       link instanceof HTMLAnchorElement &&
       !link.hasAttribute("download") &&
-      link.hostname.endsWith(".excalidraw.com") &&
+      link.protocol === "https:" &&
+      (link.hostname.endsWith(".excalidraw.com") ||
+        ["github.com", "x.com", "discord.gg"].includes(link.hostname)) &&
       (link.target === "_blank" || link.target === "_excalidraw_libraries")
     ) {
       event.preventDefault();
@@ -156,8 +162,29 @@ function installDrawing(origin: string, url: string) {
   ready();
 }
 
+export function isDrawingUrl(origin: string, url: string) {
+  return (
+    url === "https://excalidraw.com/" ||
+    url === new URL(origin).protocol + "//excalidraw.artcraft.invalid/"
+  );
+}
+
+// Read transient user activation from the shell and recheck focus after the async boundary.
+export async function allowDrawingCopy(contents: WebContents, url: string) {
+  const frame = contents.focusedFrame;
+  if (!frame || frame.parent !== contents.mainFrame || frame.url !== url || !contents.isFocused())
+    return false;
+  const active = await contents.mainFrame.executeJavaScript("navigator.userActivation.isActive");
+  return (
+    active === true &&
+    !contents.isDestroyed() &&
+    contents.isFocused() &&
+    contents.focusedFrame === frame &&
+    frame.url === url
+  );
+}
+
 export function excalidrawGuestScript(origin: string, url: string) {
-  const local = new URL(origin).protocol + "//excalidraw.artcraft.invalid/";
-  if (url !== "https://excalidraw.com/" && url !== local) return;
+  if (!isDrawingUrl(origin, url)) return;
   return `(${installDrawing.toString()})(${JSON.stringify(origin)},${JSON.stringify(url)})`;
 }
