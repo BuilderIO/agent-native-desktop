@@ -132,7 +132,6 @@ function SourceSession({
     () => readSession(appId),
   );
   const [now, setNow] = useState(() => Date.now());
-  const [teamRefresh, setTeamRefresh] = useState(0);
   const target = useSyncExternalStore(subscribeEmpty, () =>
     visible ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`) : null,
   );
@@ -750,10 +749,7 @@ function SourceSession({
             {status?.saved && !status.updatePending ? (
               <div className="w-full">
                 <EditorModShare
-                  appId={appId}
-                  appName={name}
                   disabled={!!busy}
-                  onTeamShared={() => setTeamRefresh((count) => count + 1)}
                   onShare={() => edit(modPublish.prompt(name), true)}
                 />
               </div>
@@ -765,7 +761,7 @@ function SourceSession({
             <TeamBrowse
               appId={appId}
               disabled={!!busy || !!status.updatePending}
-              refreshKey={teamRefresh}
+              refreshKey={0}
               onInstall={installTeam}
             />
           </div>

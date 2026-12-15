@@ -1025,7 +1025,7 @@ esac
     await b.handle({ action: "editorRollback", id: "squoosh" });
     expect(await NodeFSP.readFile(fileB, "utf8")).toBe(stockB);
 
-    // Author A publishes v2 -> supersedes v1 -> stale v1 key rejected -> withdraw hides v2.
+    // Author A publishes v2 via the reviewed proposal path -> supersedes v1 -> stale v1 key rejected -> withdraw hides v2.
     await NodeFSP.writeFile(fileA, 'export const LABEL = "Team Squoosh V2";\n');
     const reviewV2 = (await a.handle({ action: "editorReview", id: "squoosh" })) as {
       patch: string;
@@ -1037,13 +1037,36 @@ esac
         share: { patch: string; base: string };
       }
     ).share;
-    const sub2 = await a.handle({
-      action: "teamSubmit",
-      id: "squoosh",
-      teamEnv: "env",
+    const proposals = await import("./ModProposals.ts");
+    const { proposalHash } = await import("./CommunityModReview.ts");
+    const proposalV2 = {
       mod: { ...modV1, patch: sharedV2.patch },
-      listing,
-    });
+      listing: { ...listing, screenshots: [], extras: {} },
+    };
+    using _proposal = vi.spyOn(proposals, "readModProposal").mockResolvedValue(proposalV2);
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await expect(
+      a.handle(
+        {
+          action: "teamSubmit",
+          id: "squoosh",
+          workspace: preparedA.workspace,
+          reviewedDigest: "f".repeat(64),
+          teamEnv: "env",
+        },
+        owner,
+      ),
+    ).rejects.toThrow("changed");
+    const sub2 = await a.handle(
+      {
+        action: "teamSubmit",
+        id: "squoosh",
+        workspace: preparedA.workspace,
+        reviewedDigest: proposalHash(proposalV2),
+        teamEnv: "env",
+      },
+      owner,
+    );
     const key2 = (sub2 as { team: { submitted: { key: string; revision: number } } }).team.submitted
       .key;
     expect((sub2 as { team: { submitted: { revision: number } } }).team.submitted.revision).toBe(2);

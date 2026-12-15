@@ -349,85 +349,6 @@ it("shows any existing edits before opening another idea", async () => {
   await expect.element(button("History wipe")).not.toBeInTheDocument();
 });
 
-it("shares only the saved edition after consent and stages an imported file for review", async () => {
-  vi.clearAllMocks();
-  const shared = { patch: samplePatch, base: "rev-0.20.0" };
-  mocks.source.mockImplementation(async (request) => {
-    switch (request.action) {
-      case "editorShare":
-        return { share: shared };
-      case "editorExport":
-        return { saved: true };
-      case "editorImport":
-        return {
-          item: {
-            name: "Bigger menu",
-            app: "figcraft",
-            intent: "Bigger touch targets in the menu.",
-            goal: "Make the menu easier to hit on a tablet.",
-            acceptanceChecks: ["Menu rows are at least 44px tall."],
-          },
-          patch: samplePatch,
-        };
-      default:
-        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
-    }
-  });
-
-  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
-
-  await button("Share mod").click();
-  await expect.element(page.getByText("Share your FigCraft mod")).toBeVisible();
-  const save = button("Save mod file");
-  await expect.element(save).toBeDisabled();
-
-  await page.getByPlaceholder("Bigger toolbar").fill("Bigger menu");
-  await page.getByLabelText("What does this mod do?").fill("Make the menu label clearer.");
-  await expect.element(save).toBeDisabled();
-  await page.getByRole("checkbox").click();
-  await expect.element(save).toBeEnabled();
-
-  await save.click();
-  await vi.waitFor(() =>
-    expect(mocks.source).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "editorExport",
-        id: "figcraft",
-        mod: expect.objectContaining({
-          app: "figcraft",
-          base: "rev-0.20.0",
-          patch: samplePatch,
-          name: "Bigger menu",
-        }),
-      }),
-    ),
-  );
-  await expect
-    .element(page.getByText("Mod file saved. Send it to someone you trust."))
-    .toBeVisible();
-  void screen;
-});
-
-it("refuses to share a patch with a secret in it", async () => {
-  vi.clearAllMocks();
-  const leaky = samplePatch.replace(
-    '+const LABEL: &str = "New";',
-    '+const KEY: &str = "-----BEGIN PRIVATE KEY-----";',
-  );
-  mocks.source.mockImplementation(async (request) =>
-    request.action === "editorShare"
-      ? { share: { patch: leaky, base: "rev" } }
-      : { prepared: true, saved: true, canRollback: true, coldBuild: false },
-  );
-  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
-  await button("Share mod").click();
-  await page.getByPlaceholder("Bigger toolbar").fill("Menu");
-  await page.getByLabelText("What does this mod do?").fill("Clearer label.");
-  await expect.element(page.getByRole("checkbox")).toHaveAttribute("data-disabled");
-  await expect.element(button("Save mod file")).toBeDisabled();
-  void screen;
-});
-
 it("opens the managed source chat with a publish request instead of a form", async () => {
   vi.clearAllMocks();
   mocks.source.mockImplementation(async (request) =>
@@ -439,7 +360,7 @@ it("opens the managed source chat with a publish request instead of a form", asy
   );
   await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
 
-  await button("Publish").click();
+  await button("Share mod").click();
   await vi.waitFor(() =>
     expect(mocks.editor).toHaveBeenCalledWith("figcraft", true, {
       source: "/local/editor-source/figcraft/workspace",
@@ -505,34 +426,7 @@ it("imports a mod file into review and shows why a refused file failed", async (
   void screen;
 });
 
-it("preserves written share details and does not claim saved when the Save dialog is cancelled", async () => {
-  vi.clearAllMocks();
-  const shared = { patch: samplePatch, base: "rev-0.20.0" };
-  mocks.source.mockImplementation(async (request) => {
-    if (request.action === "editorShare") return { share: shared };
-    if (request.action === "editorExport") return { saved: false };
-    return { prepared: true, saved: true, canRollback: true, coldBuild: false };
-  });
-
-  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
-
-  await button("Share mod").click();
-  await page.getByPlaceholder("Bigger toolbar").fill("Bigger menu");
-  await page.getByLabelText("What does this mod do?").fill("Make the menu label clearer.");
-  await page.getByRole("checkbox").click();
-  await button("Save mod file").click();
-
-  await expect
-    .element(page.getByText("Mod file saved. Send it to someone you trust."))
-    .not.toBeInTheDocument();
-  await expect.element(page.getByPlaceholder("Bigger toolbar")).toHaveValue("Bigger menu");
-  await expect
-    .element(page.getByLabelText("What does this mod do?"))
-    .toHaveValue("Make the menu label clearer.");
-  void screen;
-});
-
-it("shares a saved Squoosh edition with the team and stages a team mod with author, version, intent, and checks", async () => {
+it("keeps team mods lazy until opened and stages a Squoosh team mod with author, version, intent, and checks", async () => {
   vi.clearAllMocks();
   const squooshPatch = [
     "diff --git a/src/client/lazy-app/Compress/index.tsx b/src/client/lazy-app/Compress/index.tsx",
@@ -544,47 +438,34 @@ it("shares a saved Squoosh edition with the team and stages a team mod with auth
     "",
   ].join("\n");
   const entryKey = "a".repeat(64);
-  let sharedEntry: Record<string, unknown> | null = null;
+  const sharedEntry = {
+    key: entryKey,
+    id: "compact-squoosh",
+    revision: 2,
+    app: "squoosh",
+    base: "b".repeat(40),
+    author: { email: "alice@builder.io", name: "Alice" },
+    isAuthor: true,
+    listing: {
+      title: "Compact Squoosh",
+      summary: "Shorter compress label.",
+      tags: ["squoosh"],
+    },
+    packageSummary: { name: "Compact Squoosh", intent: "Shorter compress label." },
+    visibleAt: "2026-12-14T22:00:00.000Z",
+  };
   let stageRefuse = false;
 
   mocks.source.mockImplementation(async (request) => {
     switch (request.action) {
       case "editorStatus":
-        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
-      case "editorShare":
-        return { share: { patch: squooshPatch, base: "b".repeat(40) } };
-      case "teamSubmit":
-        sharedEntry = {
-          key: entryKey,
-          id: "compact-squoosh",
-          revision: 2,
-          app: "squoosh",
-          base: "b".repeat(40),
-          author: { email: "alice@builder.io", name: "Alice" },
-          isAuthor: true,
-          listing: request.listing,
-          packageSummary: { name: "Compact Squoosh", intent: "Shorter compress label." },
-          visibleAt: "2026-12-14T22:00:00.000Z",
-        };
-        return {
-          team: {
-            available: true,
-            preview: false,
-            submitted: {
-              key: entryKey,
-              id: "compact-squoosh",
-              revision: 2,
-              visibleAt: "now",
-              warnings: [],
-            },
-          },
-        };
+        return { prepared: true, saved: false, canRollback: false, coldBuild: false };
       case "teamList":
         return {
           team: {
             available: true,
             preview: false,
-            items: sharedEntry ? [sharedEntry] : [],
+            items: [sharedEntry],
           },
         };
       case "editorStageTeam":
@@ -607,7 +488,7 @@ it("shares a saved Squoosh edition with the team and stages a team mod with auth
       case "editorReview":
         return { patch: squooshPatch };
       default:
-        return { prepared: true, saved: true, canRollback: true, coldBuild: false };
+        return { prepared: true, saved: false, canRollback: false, coldBuild: false };
     }
   });
 
@@ -615,32 +496,17 @@ it("shares a saved Squoosh edition with the team and stages a team mod with auth
     <Surface appId="squoosh" name="Squoosh" visible onEditionChange={vi.fn()} />,
   );
 
-  // Author shares saved Squoosh mod with the team.
-  await button("Share mod").click();
-  await page.getByPlaceholder("Bigger toolbar").fill("Compact Squoosh");
-  await page.getByLabelText("What does this mod do?").fill("Shorter compress label.");
-  await button("Share with team").click();
-  await page.getByRole("checkbox").click();
-  await button("Share with team").click();
+  // Opening managed-editor Mods must not contact Team until the user expands Team mods.
+  await expect.element(button("Team mods")).toBeVisible();
+  expect(
+    mocks.source.mock.calls.filter(([req]) => String(req.action ?? "").startsWith("team")),
+  ).toEqual([]);
 
-  await vi.waitFor(() =>
-    expect(mocks.source).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "teamSubmit",
-        id: "squoosh",
-        mod: expect.objectContaining({
-          app: "squoosh",
-          base: "b".repeat(40),
-          patch: squooshPatch,
-          name: "Compact Squoosh",
-        }),
-      }),
-    ),
-  );
-  await expect.element(page.getByText("Shared version 2 with the team")).toBeVisible();
-
-  // Team list shows the shared Squoosh card; a dirty recipient draft fails closed with inline alert.
+  await button("Team mods").click();
   await expect.element(page.getByText("Alice - version 2")).toBeVisible();
+  expect(mocks.source).toHaveBeenCalledWith({ action: "teamList", id: "squoosh" });
+
+  // A dirty recipient draft fails closed with inline alert.
   stageRefuse = true;
   await page.getByRole("button", { name: "Open Compact Squoosh" }).click();
   await expect.element(page.getByText(/Discard or keep your Squoosh draft/)).toBeVisible();

@@ -10,6 +10,8 @@ import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions, validEditorPatch } from "./EditorSourceEditions.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import { localModWorkActive } from "./LocalModActivity.ts";
+import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -2023,4 +2025,110 @@ it("recovers an exact interrupted pendingTree on cold restart and preserves modi
     ],
   });
   expect(adaptedAfterDiscard.candidate?.workspace).toBeTruthy();
+});
+
+it("registers direct editor preview builds, upgrades, and failures with LocalModActivity so automatic updates defer", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-mod-activity-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  let buildStarted = Promise.withResolvers<void>();
+  let releaseBuild = Promise.withResolvers<void>();
+  let holdBuild = false;
+  let failBuild = false;
+
+  const mgr = harness.makeManager(async ({ workspace, distDir }) => {
+    if (holdBuild) {
+      buildStarted.resolve();
+      await releaseBuild.promise;
+    }
+    if (failBuild) throw new Error("simulated build failure");
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    const html = await NodeFSP.readFile(
+      NodePath.join(workspace, "apps/figcraft-web/index.html"),
+      "utf8",
+    );
+    const menus = await NodeFSP.readFile(
+      NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+      "utf8",
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), menus);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  });
+
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  expect(localModWorkActive()).toBe(false);
+
+  const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.writeFile(
+    menusPath,
+    'pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Busy Build";\n',
+  );
+  const patch = await mgr.diff("figcraft");
+
+  // Hold a direct preview build and verify a 1-minute auto-apply timer defers for 5 minutes, then fires once done.
+  holdBuild = true;
+  const previewTask = mgr.preview("figcraft", patch);
+  await buildStarted.promise;
+  expect(localModWorkActive()).toBe(true);
+
+  let autoInstalls = 0;
+  const autoApplyTick = () => {
+    if (shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 })) {
+      autoInstalls += 1;
+    }
+  };
+  for (let tick = 0; tick < 5; tick += 1) autoApplyTick();
+  expect(autoInstalls).toBe(0);
+
+  holdBuild = false;
+  releaseBuild.resolve();
+  await previewTask;
+  expect(localModWorkActive()).toBe(false);
+
+  autoApplyTick();
+  expect(autoInstalls).toBe(1);
+
+  // Save the edition, then verify a failed preview build still clears LocalModActivity.
+  await mgr.save("figcraft");
+  await NodeFSP.writeFile(
+    menusPath,
+    'pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Broken Build";\n',
+  );
+  failBuild = true;
+  await expect(mgr.preview("figcraft", await mgr.diff("figcraft"))).rejects.toThrow(
+    "simulated build failure",
+  );
+  expect(localModWorkActive()).toBe(false);
+  failBuild = false;
+  await mgr.discard("figcraft");
+
+  // Verify a direct upgrade build also marks LocalModActivity active until completion.
+  await NodeFSP.writeFile(
+    NodePath.join(harness.upstreamDir, "apps/figcraft-web/src/web.rs"),
+    'pub const TITLE: &str = "Release 2";\n',
+  );
+  await git(harness.upstreamDir, ["add", "."]);
+  await git(harness.upstreamDir, ["commit", "--quiet", "-m", "release 2"]);
+  const rev2 = await git(harness.upstreamDir, ["rev-parse", "HEAD"]);
+  harness.setRelease(rev2, "0.21.0");
+
+  buildStarted = Promise.withResolvers<void>();
+  releaseBuild = Promise.withResolvers<void>();
+  holdBuild = true;
+  const upgradeTask = mgr.upgrade("figcraft", false);
+  await buildStarted.promise;
+  expect(localModWorkActive()).toBe(true);
+  expect(
+    shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 }),
+  ).toBe(false);
+  holdBuild = false;
+  releaseBuild.resolve();
+  await upgradeTask;
+  expect(localModWorkActive()).toBe(false);
+  expect(
+    shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 }),
+  ).toBe(true);
 });

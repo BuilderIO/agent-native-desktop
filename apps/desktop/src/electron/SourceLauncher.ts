@@ -923,7 +923,8 @@ export function createSourceLauncher(
         throw new Error("Open the app's source chat.");
       if (id === "t3") await editions.diff(expectedWorkspace);
       else await editorEditions.diff(id, expectedWorkspace);
-      const pin = id === "t3" ? base : editorSourceById(id)?.revision;
+      const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
+      const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
       const proposal = await readModProposal(expectedWorkspace, id, pin);
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
@@ -936,15 +937,15 @@ export function createSourceLauncher(
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review the mod before submitting.");
       if (action === "teamSubmit") {
-        if (
-          id !== "t3" ||
-          (await editions.status()).updatePending ||
-          proposalHash(proposal) !== reviewedDigest
-        )
+        const readyToShare =
+          id === "t3"
+            ? !(await editions.status()).updatePending
+            : Boolean(editorBase?.hasSavedEdition && editorBase.matchesSpec);
+        if (!readyToShare || proposalHash(proposal) !== reviewedDigest)
           throw new Error("The saved mod changed. Open Share mod again.");
         const { service, preview } = teamFor(teamEnv);
         if (!service) throw new TeamModError("unavailable");
-        return submitTeam(service, preview, id, proposal.mod, proposal.listing);
+        return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
       if (action === "modRepository") {
         if ((await modReview.status(proposal))?.status !== "approved")

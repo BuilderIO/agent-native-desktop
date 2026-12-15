@@ -18,6 +18,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
+import { trackLocalModWork } from "./LocalModActivity.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
 import {
@@ -1181,6 +1182,7 @@ export function createEditorSourceEditions(
       const startedAt = now();
       const cold = action === "prepare" ? true : await isColdBuild();
       activeJobs.set(id, { action, startedAt, cold });
+      const untrack = trackLocalModWork(() => true);
       try {
         const result = await work();
         if (action !== "prepare") {
@@ -1197,6 +1199,7 @@ export function createEditorSourceEditions(
         }
         throw error;
       } finally {
+        untrack();
         activeJobs.delete(id);
       }
     }
@@ -1214,35 +1217,37 @@ export function createEditorSourceEditions(
         throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
       }
       setupAllowed.delete(id);
-      const base = await loadBasePatches(spec, basePatchesDir(id));
-      const ref: Checkout = {
-        id: "workspace",
-        revision: spec.revision,
-        basePatchDigest: base.digest,
-        version: spec.version,
-      };
-      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
-      try {
-        await fetchRepo(stage, spec.source, spec.revision);
-        await writeExcludeAndGuide(stage);
-        const dest = NodePath.join(paths.appDir, ref.id);
-        await NodeFSP.rm(dest, { recursive: true, force: true });
-        await NodeFSP.rename(stage, dest);
-        const repo = checkout(ref);
-        await repo.saveBasePatchesCopy(base.patches);
-        const rootTree = (
-          await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
-        ).trim();
-        const patchedBase = await repo.baseTree();
-        if (patchedBase !== rootTree) {
-          await repo.replace(rootTree, patchedBase);
+      return trackJob("prepare", async () => {
+        const base = await loadBasePatches(spec, basePatchesDir(id));
+        const ref: Checkout = {
+          id: "workspace",
+          revision: spec.revision,
+          basePatchDigest: base.digest,
+          version: spec.version,
+        };
+        const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
+        try {
+          await fetchRepo(stage, spec.source, spec.revision);
+          await writeExcludeAndGuide(stage);
+          const dest = NodePath.join(paths.appDir, ref.id);
+          await NodeFSP.rm(dest, { recursive: true, force: true });
+          await NodeFSP.rename(stage, dest);
+          const repo = checkout(ref);
+          await repo.saveBasePatchesCopy(base.patches);
+          const rootTree = (
+            await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
+          ).trim();
+          const patchedBase = await repo.baseTree();
+          if (patchedBase !== rootTree) {
+            await repo.replace(rootTree, patchedBase);
+          }
+          await publish(state, { active: ref });
+          await refresh(repo.workspace);
+          return repo.workspace;
+        } finally {
+          await NodeFSP.rm(stage, { recursive: true, force: true });
         }
-        await publish(state, { active: ref });
-        await refresh(repo.workspace);
-        return repo.workspace;
-      } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
-      }
+      });
     }
 
     async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
@@ -1301,18 +1306,23 @@ export function createEditorSourceEditions(
       )
         throw new Error("The reviewed patch or editor version changed.");
       const repo = checkout(state.active);
-      await commitReviewed<Edition, State>(state, repo, change, {
-        verify,
-        publish,
-        build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
-        retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
-      });
-      const installed = (await read())?.saved;
-      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
-        await remember(installed, state.active, "reviewed");
-        await refresh(repo.workspace);
+      const untrack = trackLocalModWork(() => true);
+      try {
+        await commitReviewed<Edition, State>(state, repo, change, {
+          verify,
+          publish,
+          build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
+          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+        });
+        const installed = (await read())?.saved;
+        if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+          await remember(installed, state.active, "reviewed");
+          await refresh(repo.workspace);
+        }
+        previewing.delete(id);
+      } finally {
+        untrack();
       }
-      previewing.delete(id);
     }
 
     // Only an exact interrupted pendingTree (unmodified since the aborted reviewed op) may be
@@ -1595,6 +1605,7 @@ export function createEditorSourceEditions(
         version: spec.version,
       };
       let saved: Edition | undefined;
+      const untrack = trackLocalModWork(() => true);
       try {
         await fetchRepo(stage, spec.source, spec.revision);
         await writeExcludeAndGuide(stage);
@@ -1629,6 +1640,8 @@ export function createEditorSourceEditions(
         if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
         await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
+      } finally {
+        untrack();
       }
     }
 
