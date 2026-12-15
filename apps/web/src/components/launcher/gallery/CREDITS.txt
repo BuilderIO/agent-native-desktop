@@ -1171,6 +1171,13 @@ repository. It does not use Mailspring's logo. The listing is an unofficial buil
 both licensed GPL-3.0 (the engine vendors libraries under their own licenses); see agent-native/mods/mailspring.
 This build is unofficial and is not made or endorsed by Mailspring's authors.
 
+Mailspring screenshots (converted to WebP)
+Captured from the unofficial Mailspring 1.26.2 build (GPL-3.0) running locally on macOS with this repository's
+keyboard palette mod (MIT). The account is synthetic: a loopback IMAP server on 127.0.0.1 holding fictional people,
+addresses (example.com, example.org and example.net) and messages written for this project. No real mail account or
+network mail service was used. The "running in dev mode" notice that Mailspring shows for this build is hidden in
+these captures.
+
 App detail mod previews
 FigCraft and PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window, Linked narration and
