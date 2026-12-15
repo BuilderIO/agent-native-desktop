@@ -634,64 +634,80 @@ it("keeps a preloaded surface hidden without probing paint until its first revea
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
-it("keeps the New tab picker clickable over a load failure and restores Retry on dismiss", async () => {
-  installBridge();
-  using _catalog = installBuilderCatalog();
-  const clips = entries.find((entry) => entry.catalogId === "clips")!;
-  const dismiss = vi.fn();
-  const pane = (picker: boolean) => (
-    <div className="relative h-96 w-full">
-      {picker ? (
-        <div className="absolute inset-0 z-10 bg-background">
-          <GTProvider translations={{ en: {} }} locale="en">
-            <AppPanePicker onDismiss={dismiss} />
-          </GTProvider>
-        </div>
-      ) : null}
-      <WorkspaceAppHost
-        showHeader={false}
-        environmentId={"env-1" as EnvironmentId}
-        getConfig={getConfig}
-        visible={!picker}
-      />
-    </div>
-  );
-  await using screen = await render(pane(false));
-  await act(async () => {
-    await openWorkspaceApp(clips);
-  });
-  const guest = loadedGuest(screen.container, clips);
-  const reload = vi.fn();
-  Object.assign(guest, { reload });
-  await act(async () => {
-    dispatchFail(guest, true, -106);
-  });
-  const retry = appSurface(screen.container, clips).querySelector<HTMLButtonElement>(
-    '[role="alert"] button',
-  )!;
-  expect(retry.textContent).toBe("Retry");
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await screen.rerender(pane(true));
-    for (const name of ["Clips", "Design", "Docs"]) {
-      const tile = screen.getByRole("button", { name }).element();
-      const { x, y, width, height } = tile.getBoundingClientRect();
-      expect(tile.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
+it.each(["Clips", "Docs"])(
+  "keeps New tab and Retry usable after %s fails to load",
+  async (name) => {
+    installBridge();
+    using _catalog = installBuilderCatalog();
+    const app = entries.find((entry) => entry.displayName === name)!;
+    const dismiss = vi.fn();
+    const pane = (picker: boolean) => (
+      <div className="relative h-96 w-full">
+        {picker ? (
+          <div className="absolute inset-0 z-10 bg-background">
+            <GTProvider translations={{ en: {} }} locale="en">
+              <AppPanePicker onDismiss={dismiss} />
+            </GTProvider>
+          </div>
+        ) : null}
+        <WorkspaceAppHost
+          showHeader={false}
+          environmentId={"env-1" as EnvironmentId}
+          getConfig={getConfig}
+          visible={!picker}
+        />
+      </div>
+    );
+    await using screen = await render(pane(false));
+    await act(async () => {
+      await openWorkspaceApp(app);
+    });
+    const guest = loadedGuest(screen.container, app);
+    // A real Electron guest can keep receiving keys behind the error overlay.
+    const focusableGuest = guest as HTMLElement;
+    focusableGuest.tabIndex = 0;
+    focusableGuest.focus();
+    expect(document.activeElement).toBe(guest);
+    const reload = vi.fn();
+    Object.assign(guest, { reload });
+    await act(async () => {
+      dispatchFail(guest, true, -106);
+    });
+    const retry = appSurface(screen.container, app).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).not.toBe(guest);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await screen.rerender(pane(true));
+      for (const name of ["Clips", "Design", "Docs"]) {
+        const tile = screen.getByRole("button", { name }).element();
+        const { x, y, width, height } = tile.getBoundingClientRect();
+        expect(tile.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
+      }
+      await userEvent.keyboard("{Escape}");
+      expect(dismiss).toHaveBeenCalledTimes(attempt + 1);
+      expect(retry.closest("[inert]")).not.toBeNull();
+      await screen.rerender(pane(false));
+      expect(loadedGuest(screen.container, app)).toBe(guest);
+      focusableGuest.focus();
+      expect(document.activeElement).not.toBe(guest);
+      expect(retry.closest("[inert]")).toBeNull();
+      const bounds = retry.getBoundingClientRect();
+      expect(
+        retry.contains(
+          document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2),
+        ),
+      ).toBe(true);
     }
-    await userEvent.keyboard("{Escape}");
-    expect(dismiss).toHaveBeenCalledTimes(attempt + 1);
-    expect(retry.closest("[inert]")).not.toBeNull();
-    await screen.rerender(pane(false));
-    expect(loadedGuest(screen.container, clips)).toBe(guest);
-    expect(retry.closest("[inert]")).toBeNull();
-  }
-  await act(async () => {
-    retry.click();
-  });
-  expect(reload).toHaveBeenCalledOnce();
-  await act(async () => {
-    await closeSelectedWorkspaceApp();
-  });
-});
+    await userEvent.click(retry);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(focusableGuest.inert).toBe(false);
+    await act(async () => {
+      await closeSelectedWorkspaceApp();
+    });
+  },
+);
 
 it.each(["reload", "switch", "back", "aborted"] as const)(
   "drops the previous screen on %s even at the same address",
