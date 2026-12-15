@@ -202,7 +202,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
-  return Boolean((runtime && app.web) || app.url);
+  return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
@@ -755,7 +755,7 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && sourceEditable) {
+    if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -768,6 +768,9 @@ export async function acquire(
       action !== "check" && sourceEditable
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
+    if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
+      throw new Error(m(msg("Could not open this app. Try again.")));
+    }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
       : nativeBlender || nativeDBeaver

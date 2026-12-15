@@ -29,7 +29,7 @@ function scope(app: Listing) {
     return app.id === "worldmonitor" ? "website" : "hosted";
   }
   if (hasSource && isSourceEditableEditor(app.id))
-    return app.id === "pdfcraft" ? "reviewed" : "editor";
+    return app.id === "pdfcraft" || app.id === "super-productivity" ? "reviewed" : "editor";
   return "stock";
 }
 

@@ -34,6 +34,17 @@ const screenshots = new Map<string, ModCapture>([
   ["excalidraw", "excalidraw-code"],
   ["pdfcraft", "pdfcraft-ocr"],
   ["hyperframes", "hyperframes-narration"],
+  ["super-productivity", "super-productivity-focus3"],
+]);
+const modScreenshots = new Map<string, ModCapture>([
+  [
+    "super-productivity:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+    "super-productivity-alltasks",
+  ],
+  [
+    "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+    "super-productivity-freshstart",
+  ],
 ]);
 
 function FullCatalog() {
@@ -131,9 +142,8 @@ function ReviewedCard({
     kind === "inbox" ||
     kind === "sidebar"
       ? kind
-      : pin && id === appId + ":" + pin
-        ? screenshots.get(appId)
-        : undefined;
+      : (modScreenshots.get(id) ??
+        (pin && id === appId + ":" + pin ? screenshots.get(appId) : undefined));
   const summary = (kind && summaryFor(kind)) || item.description;
   return (
     <article className="min-w-0 space-y-2.5" aria-label={name}>

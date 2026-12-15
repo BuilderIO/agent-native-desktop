@@ -686,8 +686,8 @@ export function createEditorBuildTools(
       return;
     }
 
-    if (spec.kind === "node-vite" || spec.kind === "node-rollup") {
-      const withNpm = spec.kind === "node-rollup";
+    if (spec.kind === "node-vite" || spec.kind === "node-rollup" || spec.kind === "node-angular") {
+      const withNpm = spec.kind === "node-rollup" || spec.kind === "node-angular";
       const [git, node, yarn] = await Promise.all([
         findGit(),
         findNode(spec.nodeMajor, withNpm),
@@ -882,7 +882,10 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (spec.kind === "node-rollup" && (program === "npm" || program === "node")) {
+    if (
+      (spec.kind === "node-rollup" || spec.kind === "node-angular") &&
+      (program === "npm" || program === "node")
+    ) {
       const node = await findNode(spec.nodeMajor, true);
       if (!node)
         throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);

@@ -338,7 +338,6 @@ it("keeps unsupported websites and source-only projects out of the Store", async
   );
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const id of [
-    "super-productivity",
     "pixelorama",
     "readest",
     "marimo",
@@ -358,7 +357,7 @@ it("keeps unsupported websites and source-only projects out of the Store", async
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it.each(["super-productivity", "pixelorama", "readest", "marimo"])(
+it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
   async (id) => {
     const app = editors.find((entry) => entry.id === id)!;
@@ -816,4 +815,92 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
     .not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "Apps" }).click();
   await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
+});
+
+it("lists Super Productivity in the Store with Get, Reviewed mods and all three Before/After mod cards", async () => {
+  const app = editors.find((entry) => entry.id === "super-productivity")!;
+  const reviewedItems = [
+    {
+      id: "super-productivity:a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+      appId: "super-productivity",
+      name: "Super Productivity",
+      description: "",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+    {
+      id: "super-productivity:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+      appId: "super-productivity",
+      name: "All Tasks",
+      description:
+        "See every task across Inbox, projects and backlog in one filterable master list.",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+    {
+      id: "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      appId: "super-productivity",
+      name: "Overdue Fresh Start",
+      description:
+        "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+  ];
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedList") {
+      return { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } };
+    }
+    if (action === "editorPrepare") {
+      return { workspace: "/workspace/super-productivity" };
+    }
+    if (action === "editorStatus") {
+      return {
+        prepared: true,
+        version: "20.3.2",
+        saved: false,
+        editionUrl: "t3code://super-productivity.artcraft.invalid/",
+      };
+    }
+    return { apps: [] };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
+      .toBeVisible();
+    await screen
+      .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
+      .first()
+      .click();
+    await expect
+      .element(screen.getByRole("heading", { name: "About Super Productivity" }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    for (const modName of ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"]) {
+      await expect
+        .element(screen.getByRole("heading", { name: modName, exact: true }))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: `Enlarge ${modName}`, exact: true }))
+        .toBeVisible();
+    }
+    await screen.getByRole("button", { name: "Get Super Productivity", exact: true }).click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
 });

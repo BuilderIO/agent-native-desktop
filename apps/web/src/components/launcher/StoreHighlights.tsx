@@ -19,18 +19,18 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
   "super-productivity": [
     [
       msg("Daily planning"),
-      msg("Organize tasks by project or tag and move the next few into Today."),
-      msg("Attach notes and files to a task."),
+      msg("Organize tasks by project, tag or deadline and plan Today locally."),
+      msg("Add reviewed mods like Daily Focus 3, All Tasks and Overdue Fresh Start."),
     ],
     [
       msg("Time tracking"),
-      msg("Start a timer on a task and pause it when you switch projects."),
-      msg("Use a Pomodoro timer with break reminders."),
+      msg("Start a timer on a task and compare estimates against actual time spent."),
+      msg("Use Pomodoro breaks and timeboxing in the Planner without leaving the app."),
     ],
     [
-      msg("Review"),
-      msg("Check your work log before planning the next day."),
-      msg("Export a timesheet for your records."),
+      msg("Local and open source"),
+      msg("Agent Native builds the pinned MIT-licensed source locally with no account required."),
+      msg("It is an unofficial build that Super Productivity's authors do not make or endorse."),
     ],
   ],
   pixelorama: [
@@ -1150,18 +1150,6 @@ const workflows: Readonly<Record<string, readonly [Workflow, Workflow]>> = {
       icon: MessageSquareTextIcon,
       ask: msg("Draft a reply in the thread about the release date"),
       done: msg("Reply drafted for you to review"),
-    },
-  ],
-  "super-productivity": [
-    {
-      icon: ListChecksIcon,
-      ask: msg("Plan my day from the tasks in my inbox"),
-      done: msg("Five tasks scheduled in Today"),
-    },
-    {
-      icon: ListChecksIcon,
-      ask: msg("Start a timer on the next task"),
-      done: msg("Timer running on your first task"),
     },
   ],
   deckcraft: [
