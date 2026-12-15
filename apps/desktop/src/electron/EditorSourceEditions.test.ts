@@ -1849,3 +1849,178 @@ esac
     hasSavedEdition: false,
   });
 });
+
+it("recovers an exact interrupted pendingTree on cold restart and preserves modified user drafts", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-pending-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "upstream-ex");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const profileDir = NodePath.join(tmp.path, "profile-ex");
+  const binDir = NodePath.join(tmp.path, "bin");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(binDir, "yarn"), `#!/bin/sh\necho "1.22.22"\n`, {
+    mode: 0o755,
+  });
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
+    "excalidraw-app/app.ts": "export const title = 'Stock';\n",
+  });
+  const patchA = [
+    "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
+    "--- a/excalidraw-app/app.ts",
+    "+++ b/excalidraw-app/app.ts",
+    "@@ -1 +1 @@",
+    "-export const title = 'Stock';",
+    "+export const title = 'CodeWindow';",
+    "",
+  ].join("\n");
+
+  const spec: EditorSourceSpec = {
+    kind: "node-vite",
+    id: "excalidraw",
+    name: "Excalidraw",
+    version: "0.18.1",
+    source: upstreamDir,
+    revision: rev,
+    webDir: "excalidraw-app",
+    nodeMajor: 22,
+    yarnVersion: "1.22.22",
+    editableRoots: ["excalidraw-app/"],
+    entryMarker: "Excalidraw",
+  };
+
+  const makeMgr = () =>
+    createEditorSourceEditions(profileDir, {
+      resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        const html = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/index.html"),
+          "utf8",
+        );
+        const app = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/app.ts"),
+          "utf8",
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "index.html"),
+          `${html}<!-- ${app.trim()} -->`,
+        );
+      },
+    });
+
+  const mgr1 = makeMgr();
+  await mgr1.ensureTools("excalidraw", async () => true);
+  const wsDir = await mgr1.prepare("excalidraw");
+  const appFile = NodePath.join(wsDir, "excalidraw-app/app.ts");
+  const stateFile = NodePath.join(profileDir, "excalidraw/editions.json");
+
+  async function simulateInterruptedPendingTree() {
+    await NodeFSP.writeFile(appFile, "export const title = 'CodeWindow';\n");
+    const draftIdx = NodePath.join(wsDir, ".git/draft.index");
+    const indexEnv = { ...process.env, GIT_INDEX_FILE: draftIdx };
+    await execFile("git", ["read-tree", rev], { cwd: wsDir, env: indexEnv });
+    await execFile("git", ["add", "--all", "--", "excalidraw-app/"], {
+      cwd: wsDir,
+      env: indexEnv,
+    });
+    const pendingTree = (
+      await execFile("git", ["write-tree"], { cwd: wsDir, env: indexEnv })
+    ).stdout.trim();
+    const preState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    await NodeFSP.writeFile(stateFile, JSON.stringify({ ...preState, pendingTree }));
+    return pendingTree;
+  }
+
+  // Case 1: Exact interrupted pendingTree -> cold restart recovers automatically without leaking phantom draft.
+  await simulateInterruptedPendingTree();
+  const mgr2 = makeMgr();
+  expect(await mgr2.diff("excalidraw")).toBe("");
+  expect(JSON.parse(await NodeFSP.readFile(stateFile, "utf8")).pendingTree).toBeUndefined();
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Stock';\n");
+
+  // stageImported and adapt both work after an exact interrupted pendingTree (even if called before diff()).
+  await simulateInterruptedPendingTree();
+  const mgr3 = makeMgr();
+  const staged = await mgr3.stageImported("excalidraw", patchA, rev);
+  expect(staged).toContain("CodeWindow");
+  await mgr3.discard("excalidraw");
+
+  await simulateInterruptedPendingTree();
+  const mgr4 = makeMgr();
+  const adapted = await mgr4.adapt("excalidraw", {
+    action: "reviewedAdapt",
+    mods: [
+      {
+        version: 1,
+        app: "excalidraw",
+        base: rev,
+        name: "Code window",
+        instructions: "Add code window",
+        patch: patchA,
+      },
+    ],
+  });
+  expect(adapted.candidate?.workspace).toBeTruthy();
+
+  // Case 2: User edited files AFTER the interrupted crash -> NEVER discard modified user edits!
+  await simulateInterruptedPendingTree();
+  const userDraft = "export const title = 'User Custom Draft';\n";
+  await NodeFSP.writeFile(appFile, userDraft);
+  const mgr5 = makeMgr();
+  expect(await mgr5.diff("excalidraw")).toContain("User Custom Draft");
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe(userDraft);
+  await expect(mgr5.stageImported("excalidraw", patchA, rev)).rejects.toThrow(
+    "Discard or keep your Excalidraw draft",
+  );
+  await expect(
+    mgr5.adapt("excalidraw", {
+      action: "reviewedAdapt",
+      mods: [
+        {
+          version: 1,
+          app: "excalidraw",
+          base: rev,
+          name: "Code window",
+          instructions: "Add code window",
+          patch: patchA,
+        },
+      ],
+    }),
+  ).rejects.toThrow("Finish the current source change first.");
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe(userDraft);
+
+  // Explicit discard() restores stock AND clears stale pendingTree so adapt() is unblocked.
+  await mgr5.discard("excalidraw");
+  expect(JSON.parse(await NodeFSP.readFile(stateFile, "utf8")).pendingTree).toBeUndefined();
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Stock';\n");
+  const adaptedAfterDiscard = await mgr5.adapt("excalidraw", {
+    action: "reviewedAdapt",
+    mods: [
+      {
+        version: 1,
+        app: "excalidraw",
+        base: rev,
+        name: "Code window",
+        instructions: "Add code window",
+        patch: patchA,
+      },
+    ],
+  });
+  expect(adaptedAfterDiscard.candidate?.workspace).toBeTruthy();
+});

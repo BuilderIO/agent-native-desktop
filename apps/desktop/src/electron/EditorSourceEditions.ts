@@ -1269,20 +1269,44 @@ export function createEditorSourceEditions(
       previewing.delete(id);
     }
 
+    // Only an exact interrupted pendingTree (unmodified since the aborted reviewed op) may be
+    // cleaned automatically. User edits made after a crash are preserved untouched for review.
+    async function recoverPending(state: State): Promise<State> {
+      if (!state.pendingTree) return state;
+      const active = checkout(state.active);
+      if (!(await active.prepared())) return state;
+      await verify(state.saved);
+      const current = await active.snapshot();
+      const saved = await active.savedTree(state.saved);
+      if (current === state.pendingTree) {
+        await active.replace(state.pendingTree, saved, state);
+        const cleaned: State = { ...state, pendingTree: undefined };
+        await publish(state, cleaned);
+        return cleaned;
+      }
+      if (current === saved) {
+        const cleaned: State = { ...state, pendingTree: undefined };
+        await publish(state, cleaned);
+        return cleaned;
+      }
+      return state;
+    }
+
     async function stageReviewed() {
-      const state = await read();
-      const text = await reviewedPatchFor(state);
-      if (!state || !text) {
+      const existing = await read();
+      const text = await reviewedPatchFor(existing);
+      if (!existing || !text) {
         throw new Error("This source patch requires the current stock edition.");
       }
+      const state = await recoverPending(existing);
       return checkout(state.active).stageReviewedPatch(state, text);
     }
 
     async function diff(expectedWorkspace?: string) {
-      const state = await read();
-      const active = state && checkout(state.active);
+      const existing = await read();
+      const active = existing && checkout(existing.active);
       if (
-        !state ||
+        !existing ||
         !active ||
         !(await active.prepared()) ||
         (expectedWorkspace !== undefined && active.workspace !== expectedWorkspace)
@@ -1290,6 +1314,7 @@ export function createEditorSourceEditions(
         if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
         return "";
       }
+      const state = await recoverPending(existing);
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
     }
@@ -1353,11 +1378,12 @@ export function createEditorSourceEditions(
       if (state.saved || state.preview) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
-      const repo = checkout(state.active);
+      const recovered = await recoverPending(state);
+      const repo = checkout(recovered.active);
       // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
       await repo.assertClean();
       try {
-        return await repo.stageReviewedPatch(state, text);
+        return await repo.stageReviewedPatch(recovered, text);
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
@@ -1425,16 +1451,18 @@ export function createEditorSourceEditions(
         throw new Error("The draft changed. Review it again before discarding.");
       }
       await active.replace(before, target, state);
-      await publish(state, { ...state, preview: undefined });
+      await publish(state, { ...state, preview: undefined, pendingTree: undefined });
       previewing.delete(id);
       return status();
     }
 
     async function rollback(failedUpgrade?: string) {
-      const state = await read();
-      if (!state?.saved) return status();
+      const existing = await read();
+      if (!existing?.saved) return status();
+      const state = await recoverPending(existing);
       const { saved, previous, prior } = state;
-      if (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)) return status();
+      if (!saved || (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)))
+        return status();
       const active = checkout(state.active);
       const before = await active.assertClean(saved, true);
       if (prior) {
@@ -1465,19 +1493,21 @@ export function createEditorSourceEditions(
     }
 
     async function upgrade(automatic = false) {
-      const state = await read();
-      if (!state) return;
-      const old = checkout(state.active);
+      const existing = await read();
+      if (!existing) return;
+      const old = checkout(existing.active);
       const base = await loadBasePatches(spec, basePatchesDir(id));
       const upToDate =
-        state.active.revision === spec.revision && state.active.basePatchDigest === base.digest;
+        existing.active.revision === spec.revision &&
+        existing.active.basePatchDigest === base.digest;
       if (
         upToDate ||
-        (automatic && state.skipAutomatic === spec.revision) ||
+        (automatic && existing.skipAutomatic === spec.revision) ||
         !(await old.prepared())
       ) {
         return;
       }
+      const state = await recoverPending(existing);
       await initialize(paths.appDir);
       const expected = await old.assertClean(state.saved);
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "workspace-"));
@@ -1640,14 +1670,15 @@ export function createEditorSourceEditions(
       readonly fromVersion: string;
       readonly toVersion: string;
     }): Promise<EditorPackageRollbackTransaction | undefined> {
-      const state = await read();
-      if (!state || (!state.saved && !state.preview)) return undefined;
-      if (previewing.has(id) || state.preview) {
+      const existing = await read();
+      if (!existing || (!existing.saved && !existing.preview)) return undefined;
+      if (previewing.has(id) || existing.preview) {
         throw new Error(
           "Keep or discard your active source preview before restoring an earlier version.",
         );
       }
-      if (!state.saved) return undefined;
+      if (!existing.saved) return undefined;
+      const state = await recoverPending(existing);
       await checkout(state.active).assertClean(state.saved);
       const activeVer = checkoutVersion(state.active);
       if (activeVer === context.toVersion) return undefined;
@@ -1777,9 +1808,14 @@ export function createEditorSourceEditions(
 
     return {
       adapt: async (request: AdaptationRequest) => {
-        const state = await read();
-        if (!state || state.preview || state.pendingTree)
+        const existing = await read();
+        if (!existing || existing.preview) {
           throw new Error("Finish the current source change first.");
+        }
+        const state = await recoverPending(existing);
+        if (state.pendingTree) {
+          throw new Error("Finish the current source change first.");
+        }
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
         return adaptSource(state, repo, state.active.revision, original, request);

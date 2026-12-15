@@ -907,6 +907,21 @@ esac
       acceptanceChecks: ["Header shows Team Squoosh V1"],
       patch: sharedV1.patch,
     };
+    // Cancelling the Save dialog reports saved: false without writing a file; choosing a path reports saved: true.
+    desktop.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: "" });
+    await expect(a.handle({ action: "editorExport", id: "squoosh", mod: modV1 })).resolves.toEqual({
+      saved: false,
+    });
+    const exportedFile = NodePath.join(tmp.path, "compact-squoosh.t3mod.json");
+    desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: exportedFile });
+    await expect(a.handle({ action: "editorExport", id: "squoosh", mod: modV1 })).resolves.toEqual({
+      saved: true,
+    });
+    expect(JSON.parse(await NodeFSP.readFile(exportedFile, "utf8"))).toMatchObject({
+      app: "squoosh",
+      name: modV1.name,
+    });
+
     const sub1 = await a.handle({
       action: "teamSubmit",
       id: "squoosh",

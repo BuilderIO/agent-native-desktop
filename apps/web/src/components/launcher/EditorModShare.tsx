@@ -104,17 +104,19 @@ export function EditorModShare({
     setFailed(false);
     setMessage("");
     try {
-      await source({
+      const result = await source({
         action: "editorExport",
         id: appId,
         mod: pkg,
       });
-      setShare(null);
-      setName("");
-      setDraft(EMPTY_DRAFT);
-      setConsented(false);
-      setTeamMode(false);
-      setMessage(gt("Mod file saved. Send it to someone you trust."));
+      if (result.saved === true) {
+        setShare(null);
+        setName("");
+        setDraft(EMPTY_DRAFT);
+        setConsented(false);
+        setTeamMode(false);
+        setMessage(gt("Mod file saved. Send it to someone you trust."));
+      }
     } catch (error) {
       setFailed(true);
       setMessage(formatLauncherError(error, gt("Could not save the mod file. Try again.")));

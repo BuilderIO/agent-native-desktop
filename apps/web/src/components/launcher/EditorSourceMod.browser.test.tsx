@@ -357,7 +357,7 @@ it("shares only the saved edition after consent and stages an imported file for 
       case "editorShare":
         return { share: shared };
       case "editorExport":
-        return {};
+        return { saved: true };
       case "editorImport":
         return {
           item: {
@@ -464,6 +464,35 @@ it("imports a mod file into review and shows why a refused file failed", async (
   await expect.element(page.getByText("Make the menu easier to hit on a tablet.")).toBeVisible();
   await expect.element(page.getByText("Menu rows are at least 44px tall.")).toBeVisible();
   await expect.element(button("Build preview")).toBeVisible();
+  await button("Discard").click();
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  void screen;
+});
+
+it("preserves written share details and does not claim saved when the Save dialog is cancelled", async () => {
+  vi.clearAllMocks();
+  const shared = { patch: samplePatch, base: "rev-0.20.0" };
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorShare") return { share: shared };
+    if (request.action === "editorExport") return { saved: false };
+    return { prepared: true, saved: true, canRollback: true, coldBuild: false };
+  });
+
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+
+  await button("Share mod").click();
+  await page.getByPlaceholder("Bigger toolbar").fill("Bigger menu");
+  await page.getByLabelText("What does this mod do?").fill("Make the menu label clearer.");
+  await page.getByRole("checkbox").click();
+  await button("Save mod file").click();
+
+  await expect
+    .element(page.getByText("Mod file saved. Send it to someone you trust."))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByPlaceholder("Bigger toolbar")).toHaveValue("Bigger menu");
+  await expect
+    .element(page.getByLabelText("What does this mod do?"))
+    .toHaveValue("Make the menu label clearer.");
   void screen;
 });
 

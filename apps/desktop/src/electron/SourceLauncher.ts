@@ -1006,8 +1006,8 @@ export function createSourceLauncher(
           const item = mod as { patch?: string; base?: string } | undefined;
           if (!share || !item || item.patch !== share.patch || item.base !== share.base)
             throw new Error("The saved mod changed. Open Share mod again.");
-          await editorFiles.exportFile(id, item);
-          return {};
+          const saved = await editorFiles.exportFile(id, item);
+          return { saved };
         }
         case "editorImport": {
           const item = await editorFiles.importFile(id);
