@@ -1,0 +1,247 @@
+import * as Shell from "@agent-native/shell";
+import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { m } from "~/i18n/messages";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { uniqueBlenderAssistants, type BlenderMentionTarget } from "./blenderBridge";
+import {
+  dbeaverAction,
+  dbeaverStatus,
+  type DBeaverAssistant,
+  type DBeaverPendingMention,
+  type DBeaverStatus,
+} from "./dbeaverClient";
+
+export const DBEAVER_SELECTION_KEY = "editor:dbeaver";
+const DBEAVER_APP_LABEL = msg("DBeaver");
+const DBEAVER_SUPPORTED_ASSISTANT_VERSION = "1.0.0";
+const MAX_SQL = 6000;
+const MAX_QUESTION = 500;
+const DBEAVER_DELIVERY_FAILED = msg(
+  "Could not deliver this question to the assistant. Please try again.",
+);
+
+interface DBeaverShellApis {
+  readonly workspaceAppAssistantMentions?: (
+    environmentId: EnvironmentId | null,
+    editor?: boolean,
+  ) => BlenderMentionTarget | null;
+  readonly subscribeWorkspaceAppAssistantMentions?: (listener: () => void) => () => void;
+}
+
+function shellApis(): DBeaverShellApis {
+  return Shell as unknown as DBeaverShellApis;
+}
+
+function text(value: unknown, max: number, layout = false): string | null {
+  if (typeof value !== "string" || value.length > max) return null;
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    const isLayout = code === 10 || code === 13 || code === 9;
+    if ((code < 32 || code === 127) && !(layout && isLayout)) return null;
+  }
+  return value;
+}
+
+/**
+ * Accepts only the fields a SQL-editor question may carry. Anything else the bridge sends, such as a
+ * connection name or result rows, is dropped here and never reaches the assistant.
+ */
+export function parseDBeaverMention(raw: unknown): DBeaverPendingMention | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const deliveryId = text(item.deliveryId, 80);
+  const threadId = text(item.threadId, 80);
+  const handle = text(item.handle, 80)?.trim();
+  const assistantName = text(item.assistantName, 80)?.trim();
+  const sql = text(item.sql, MAX_SQL, true);
+  const question = item.question === undefined ? "" : text(item.question, MAX_QUESTION);
+  const dialect =
+    typeof item.dialect === "string" && /^[a-z0-9_.-]{1,40}$/.test(item.dialect)
+      ? item.dialect
+      : "";
+  if (
+    !deliveryId ||
+    !threadId ||
+    !handle ||
+    !assistantName ||
+    !sql ||
+    !sql.trim() ||
+    question === null
+  ) {
+    return null;
+  }
+  return { deliveryId, threadId, handle, assistantName, sql, dialect, question: question.trim() };
+}
+
+/** The whole prompt: fixed framing, the user's question and the selected SQL. Nothing else is added. */
+export function buildDBeaverPrompt(mention: DBeaverPendingMention): string {
+  const longestRun = Math.max(0, ...(mention.sql.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return [
+    `A person selected this SQL in DBeaver${mention.dialect ? ` (${mention.dialect} dialect)` : ""} and asked you about it.`,
+    "Answer in plain text. You have no connection, query results or schema, so do not claim to run anything.",
+    "",
+    `Question: ${mention.question || "Explain this SQL and point out any problems."}`,
+    "",
+    `${fence}sql`,
+    mention.sql,
+    fence,
+  ].join("\n");
+}
+
+/** Delivers one explicit question to the chosen local assistant and writes its reply back to DBeaver. */
+export async function deliverDBeaverMention(
+  rawMention: unknown,
+  options: {
+    readonly signal: AbortSignal;
+    readonly environmentId?: EnvironmentId | null;
+    readonly apis?: DBeaverShellApis;
+    readonly postReply?: (payload: {
+      readonly deliveryId: string;
+      readonly threadId: string;
+      readonly text: string;
+      readonly assistantName: string;
+      readonly error?: boolean;
+    }) => Promise<unknown>;
+  },
+): Promise<boolean> {
+  const mention = parseDBeaverMention(rawMention);
+  if (!mention) return false;
+  const apis = options.apis ?? shellApis();
+  const target =
+    apis.workspaceAppAssistantMentions?.(
+      options.environmentId ?? readPrimaryEnvironmentId(),
+      true,
+    ) ?? null;
+  const postReply =
+    options.postReply ??
+    (async (payload) => {
+      await dbeaverAction("post_thread_reply", { ...payload, error: payload.error === true });
+    });
+  const assistant = target
+    ? uniqueBlenderAssistants(target.assistants).find(
+        (entry) =>
+          entry.handle === mention.handle ||
+          entry.name.toLowerCase() === mention.assistantName.toLowerCase(),
+      )
+    : undefined;
+  if (!target || !assistant) {
+    await postReply({
+      deliveryId: mention.deliveryId,
+      threadId: mention.threadId,
+      text: m(DBEAVER_DELIVERY_FAILED),
+      assistantName: mention.assistantName,
+      error: true,
+    }).catch(() => {});
+    return false;
+  }
+  const decoded = decodeAlwaysOnDiscussionMention({
+    handle: assistant.handle,
+    deliveryId: mention.deliveryId,
+    source: {
+      conversationId: `dbeaver:${mention.threadId}`,
+      label: `${m(DBEAVER_APP_LABEL)} · ${assistant.name}`,
+    },
+  });
+  const ok = await target.deliver("dbeaver", DBEAVER_SELECTION_KEY, {
+    ...decoded,
+    prompt: buildDBeaverPrompt(mention),
+    response: {
+      signal: options.signal,
+      send(reply: string) {
+        if (options.signal.aborted) return;
+        const body = reply.trim().slice(0, 8_000);
+        if (!body) return;
+        void postReply({
+          deliveryId: mention.deliveryId,
+          threadId: mention.threadId,
+          text: body,
+          assistantName: assistant.name,
+        }).catch(() => {});
+      },
+    },
+  });
+  if (!ok && !options.signal.aborted) {
+    await postReply({
+      deliveryId: mention.deliveryId,
+      threadId: mention.threadId,
+      text: m(DBEAVER_DELIVERY_FAILED),
+      assistantName: assistant.name,
+      error: true,
+    }).catch(() => {});
+  }
+  return ok;
+}
+
+/** While DBeaver runs with the assistant on: keeps its assistant list current and delivers its questions. */
+export function useDBeaverBridge(
+  status: DBeaverStatus | null,
+  onStatus: (next: DBeaverStatus) => void,
+) {
+  const [assistants, setAssistants] = useState<readonly DBeaverAssistant[]>([]);
+  const active = Boolean(
+    status?.assistantEnabled &&
+    status.running &&
+    status.bridge?.ok &&
+    status.bridge.modVersion === DBEAVER_SUPPORTED_ASSISTANT_VERSION,
+  );
+  const handleStatus = useEffectEvent(onStatus);
+  const lastRoster = useRef("");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribes to the external shell assistant registry and mirrors the roster into DBeaver.
+  useEffect(() => {
+    const apis = shellApis();
+    const push = () => {
+      const target = apis.workspaceAppAssistantMentions?.(readPrimaryEnvironmentId(), true) ?? null;
+      const next = uniqueBlenderAssistants(target?.assistants);
+      setAssistants(next);
+      if (!active) return;
+      const key = JSON.stringify(next);
+      if (key === lastRoster.current) return;
+      lastRoster.current = key;
+      void dbeaverAction("sync_assistants", { assistants: next }).catch(() => {});
+    };
+    push();
+    const unsubscribe = apis.subscribeWorkspaceAppAssistantMentions?.(push);
+    return () => {
+      unsubscribe?.();
+      if (!active) lastRoster.current = "";
+    };
+  }, [active]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live loopback bridge for explicit questions while DBeaver is open.
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      try {
+        const next = await dbeaverStatus();
+        if (controller.signal.aborted) return;
+        handleStatus(next);
+        if ((next.bridge?.pendingMentionCount ?? 0) > 0) {
+          const claimed = await dbeaverAction("claim_pending_mentions");
+          const mentions = Array.isArray(claimed.mentions) ? claimed.mentions : [];
+          for (const mention of mentions) {
+            if (controller.signal.aborted) break;
+            await deliverDBeaverMention(mention, { signal: controller.signal });
+          }
+        }
+      } catch {
+        // DBeaver may have closed between ticks.
+      }
+      inFlight = false;
+    };
+    const timer = window.setInterval(() => void tick(), 1_500);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [active]);
+
+  return { assistants };
+}

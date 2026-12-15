@@ -16,7 +16,7 @@ function scope(app: Listing) {
   if (publisherLink(app)) return "publisher";
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
-  if (isNativeApp(app)) return "native";
+  if (isNativeApp(app)) return app.id === "dbeaver" ? "sql" : "native";
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.url && !localPackage(app)) {
@@ -110,6 +110,8 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "sql":
+        return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
       case "stock":
