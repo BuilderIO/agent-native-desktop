@@ -10,7 +10,7 @@ export const skylineSource = {
   patches: [
     {
       name: "001-private-agents.patch",
-      sha256: "7ce0364d2ef6f7006b170c3b23511232598d933ef05b5e48e647632cec870b38",
+      sha256: "01891e852b5662cfa417f69bd22fdf44bc29e72e3bd6d2f2b6a99ed5dfb0c6d0",
     },
     {
       name: "002-branding.patch",

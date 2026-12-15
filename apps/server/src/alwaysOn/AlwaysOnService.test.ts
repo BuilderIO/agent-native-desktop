@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
   ServerProvider,
+  TextGenerationError,
   type ProactiveCard,
   ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +26,7 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
@@ -65,6 +67,7 @@ it.effect("creates the default assistant on the first settings change that enabl
         ),
       }),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
       Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
     );
@@ -117,6 +120,7 @@ it.effect(
         Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
         Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
       );
@@ -297,6 +301,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
           }),
         ]),
       }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
       Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
     );
@@ -330,21 +335,18 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         yield* assistants.receiveMention({ ...editor, app: "photocraft" }),
         discussion,
       );
-      const privateRequest = {
-        ...editor,
-        app: "skyline",
-        source: { conversationId: "session:private", label: "Private Claude" },
-        deliveryId: "private-1",
-        text: "Draft a polite no.",
-      } as const;
-      const privateDiscussion = yield* assistants.receiveMention(privateRequest);
-      assert.notStrictEqual(privateDiscussion, discussion);
-      const privateSend = (yield* Ref.get(sends)).at(-1);
-      assert.include(privateSend?.text, "Draft a polite no.");
-      assert.include(privateSend?.text, "You cannot see the chat app");
-      assert.notInclude(privateSend?.text, "canvas");
+      // A messaging client's private panel never gets an agent chat, whatever it sends.
+      yield* Effect.flip(
+        assistants.receiveMention({
+          ...editor,
+          app: "skyline",
+          source: { conversationId: "session:private", label: "Private Claude" },
+          deliveryId: "private-1",
+          text: "Draft a polite no.",
+        }),
+      );
       assert.lengthOf((yield* assistants.state).bots, 0);
-      assert.lengthOf(yield* Ref.get(launches), 3);
+      assert.lengthOf(yield* Ref.get(launches), 2);
       for (const launch of yield* Ref.get(launches)) {
         assert.strictEqual(launch.runtimeMode, "approval-required");
         assert.deepEqual(launch.modelSelection, {
@@ -352,7 +354,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
           model: "local",
         });
       }
-      assert.lengthOf(yield* Ref.get(sends), 4);
+      assert.lengthOf(yield* Ref.get(sends), 3);
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({
@@ -419,6 +421,7 @@ it.effect("routes assistant mentions across apps according to the sharing settin
       Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
       Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
     );
@@ -564,6 +567,7 @@ it.effect(
         Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.empty }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
         Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
       );
@@ -618,4 +622,117 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect("answers a private request through Claude alone, with no chat and no fallback", () =>
+  Effect.gen(function* () {
+    const sends = yield* Ref.make(0);
+    const launches = yield* Ref.make(0);
+    const replies = yield* Ref.make<ReadonlyArray<{ text: string; model: string }>>([]);
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const local = ProviderInstanceId.make("pi");
+    const provider = (instanceId: ProviderInstanceId, driver: string, status: "ready" | "error") =>
+      ServerProvider.make({
+        instanceId,
+        driver: ProviderDriverKind.make(driver),
+        displayName: driver === "claudeAgent" ? "Claude" : "Local",
+        enabled: true,
+        installed: true,
+        version: null,
+        status,
+        auth: { status: "unknown" },
+        checkedAt: "2026-11-30T15:00:00.000Z",
+        models: [
+          { slug: "sonnet", name: "Sonnet", isCustom: false, capabilities: null },
+          { slug: "haiku", name: "Haiku", isCustom: false, capabilities: null },
+        ],
+        slashCommands: [],
+        skills: [],
+      });
+    const providers = yield* Ref.make([provider(claude, "claudeAgent", "ready")]);
+    const instance = (driverKind: string, privateReply: boolean) => ({
+      instanceId: claude,
+      driverKind: ProviderDriverKind.make(driverKind),
+      enabled: true,
+      ...(privateReply
+        ? {
+            privateReply: (input: { text: string; modelSelection: { model: string } }) =>
+              Ref.update(replies, (all) => [
+                ...all,
+                { text: input.text, model: input.modelSelection.model },
+              ]).pipe(Effect.as("Here you go.")),
+          }
+        : {}),
+    });
+    const instances = yield* Ref.make(instance("claudeAgent", true));
+    const dependencies = Layer.mergeAll(
+      storeLayer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-assistant-private-reply-" }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          alwaysOnAgentEnabled: false,
+          defaultModelSelection: { instanceId: claude, model: "haiku" },
+        }),
+        streamChanges: Stream.empty,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        sendToThread: () => Ref.update(sends, (n) => n + 1).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ThreadLaunch.ThreadLaunchService)({
+        launch: () => Ref.update(launches, (n) => n + 1).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        streamChanges: Stream.empty,
+        getProviders: Ref.get(providers),
+      }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        getInstance: () => Ref.get(instances) as never,
+      }),
+      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+    );
+    yield* Effect.gen(function* () {
+      const assistants = yield* AlwaysOnService;
+      const ask = (text: string) => assistants.privateReply({ editorProvider: claude, text });
+
+      assert.strictEqual(yield* ask("Draft a polite no."), "Here you go.");
+      assert.deepEqual(yield* Ref.get(replies), [{ text: "Draft a polite no.", model: "haiku" }]);
+      assert.strictEqual(yield* Ref.get(sends), 0);
+      assert.strictEqual(yield* Ref.get(launches), 0);
+      assert.lengthOf((yield* assistants.state).bots, 0);
+
+      // Anything but a Claude that can isolate the request is refused, never answered another way.
+      for (const refused of [
+        instance("pi", true),
+        instance("claudeAgent", false),
+        { ...instance("claudeAgent", true), enabled: false },
+      ]) {
+        yield* Ref.set(instances, refused as never);
+        yield* Effect.flip(ask("Anything?"));
+      }
+      yield* Ref.set(instances, instance("claudeAgent", true));
+      yield* Ref.set(providers, [provider(claude, "claudeAgent", "error")]);
+      yield* Effect.flip(ask("Anything?"));
+      yield* Ref.set(providers, [provider(local, "pi", "ready")]);
+      yield* Effect.flip(ask("Anything?"));
+      assert.lengthOf(yield* Ref.get(replies), 1);
+
+      yield* Ref.set(providers, [provider(claude, "claudeAgent", "ready")]);
+      yield* Ref.set(instances, {
+        ...instance("claudeAgent", false),
+        privateReply: () => Effect.fail(new TextGenerationError({ operation: "x", detail: "d" })),
+      } as never);
+      const failed = yield* Effect.flip(ask("Anything?"));
+      assert.notInclude(failed.message, "Anything?");
+    }).pipe(
+      Effect.provide(
+        layer.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  }),
 );
