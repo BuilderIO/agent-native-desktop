@@ -1,9 +1,19 @@
+import { shellAppKey, workspaceAppEntries } from "@agent-native/shell";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { DraftId, useComposerDraftStore } from "../composerDraftStore";
+import {
+  forgetThreadTab,
+  hideThreadTabs,
+  showThreadTab,
+  useLauncherThreads,
+} from "../launcherThreadTabs";
+import { artcraftIcons } from "./launcher/icons";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { enableLauncherPreview } from "../lib/appLauncher";
 import { selectLauncherPage } from "./launcher/library";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useQuietThreadShells } from "../state/entities";
@@ -36,6 +46,17 @@ const project: Project = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   scripts: [],
 };
+
+function enableLauncher(stack: DisposableStack) {
+  const key = "agent-native:launcher-preview";
+  const previous = localStorage.getItem(key);
+  enableLauncherPreview();
+  stack.defer(() => {
+    selectLauncherPage("home");
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  });
+}
 
 function renderSidebar(stack: DisposableStack, count: number, pinned: boolean) {
   Object.defineProperty(window, "desktopBridge", {
@@ -129,16 +150,63 @@ describe("sidebar apps section", () => {
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
   });
 
-  it("keeps pinned and recent conversations accessible while switching store pages", async () => {
-    const key = "agent-native:launcher-preview";
-    const previous = localStorage.getItem(key);
-    enableLauncherPreview();
+  it("keeps the launch icon on app Recents and the pencil on unsent chats", async () => {
+    // These fixture drafts would otherwise persist into the next browser file.
+    using _storage = vi
+      .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
+      .mockImplementation(() => {});
     using stack = new DisposableStack();
-    stack.defer(() => {
-      selectLauncherPage("home");
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
-    });
+    enableLauncher(stack);
+    const store = useComposerDraftStore.getState();
+    const tabs = useLauncherThreads.getState();
+    stack.defer(() => useComposerDraftStore.setState(store, true));
+    stack.defer(() => useLauncherThreads.setState(tabs, true));
+    const ref = { environmentId: project.environmentId, projectId: project.id };
+    const fig = DraftId.make("design");
+    const chat = DraftId.make("chat");
+    const docs = DraftId.make("docs");
+    const key = (id: DraftId) =>
+      scopedThreadKey({
+        environmentId: project.environmentId,
+        threadId: store.getDraftSession(id)!.threadId,
+      });
+    const app = workspaceAppEntries().find((entry) => entry.displayName === "Docs")!;
+    store.setProjectDraftThreadId(ref, chat);
+    store.setPrompt(chat, "Unsent note");
+    store.setProjectDraftThreadId(ref, fig);
+    showThreadTab(key(fig), "editor:figcraft", false, "FigCraft");
+    store.setLogicalProjectDraftThreadId("docs", ref, docs, { originApp: shellAppKey(app) });
+    showThreadTab(key(docs), `workspace:${shellAppKey(app)}`, false, app.displayName);
+
+    await using screen = await renderSidebar(stack, 1, false);
+    const row = (id: DraftId) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="draft:${id}"]`)!;
+    await expect.element(screen.getByRole("button", { name: /^FigCraft,/ })).toBeInTheDocument();
+    expect(row(chat).querySelector(".lucide-square-pen")).not.toBeNull();
+    expect(row(fig).querySelector(".lucide-square-pen")).toBeNull();
+    expect(row(fig).getAttribute("aria-label")).not.toContain("Unsent draft");
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
+    expect(row(docs).querySelector(".lucide-square-pen")).toBeNull();
+    expect(row(docs).querySelectorAll("[data-app-icon]")).toHaveLength(1);
+    await act(() => showThreadTab(key(fig), "editor:photocraft", false));
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
+    await act(() => hideThreadTabs(key(fig)));
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
+    await act(() => showThreadTab(key(fig), "editor:photocraft", true));
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
+    await act(() => forgetThreadTab(key(fig), "editor:figcraft"));
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.photocraft);
+    expect(row(fig).textContent).toContain("PhotoCraft");
+    await act(() => store.setPrompt(fig, "Review this design"));
+    expect(row(fig).querySelector(".lucide-square-pen")).not.toBeNull();
+    expect(row(fig).textContent).toContain("Review this design");
+    await act(() => store.setPrompt(fig, ""));
+    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.photocraft);
+  });
+
+  it("keeps pinned and recent conversations accessible while switching store pages", async () => {
+    using stack = new DisposableStack();
+    enableLauncher(stack);
     await using screen = await renderSidebar(stack, 2, true);
     await expect
       .element(screen.getByRole("button", { name: "New chat", exact: true }))
