@@ -18,6 +18,7 @@ import { useSyncExternalStore } from "react";
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
+  readonly macToolsSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
   status?(id: string): Promise<{
@@ -249,9 +250,11 @@ export function isAppTab(id: string) {
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
 }
+export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
+  if (isAppTab(app.id)) return hasMacTools;
+  if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // PostHog has no packaged build. It is built from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
@@ -263,14 +266,8 @@ export function localPackage(app: ArtcraftApp) {
 // source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
   if (localPackage(app)) return true;
-  if (
-    app.id === t3App.id ||
-    isNativeApp(app) ||
-    app.id === studioApp.id ||
-    app.id === plannotator.id ||
-    app.id === opencodeApp.id
-  )
-    return hasT3;
+  if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
 // The GitHub importer builds static sites only. Keep backend and native projects

@@ -7,6 +7,7 @@ import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
+import { isIntelMac } from "./MacToolReleases.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
@@ -546,7 +547,8 @@ export function createSourceLauncher(
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
-  if (t3Supported) {
+  const macToolsSupported = t3Supported || isIntelMac();
+  if (macToolsSupported) {
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
@@ -742,7 +744,7 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
-        if (!t3Supported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
+        if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
@@ -1667,13 +1669,16 @@ export function createSourceLauncher(
       else throw new Error("Invalid app tab request.");
       return {};
     }
-    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
-    if (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove") {
+    if (
+      macToolsSupported &&
+      (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove")
+    ) {
       await (
         action === "studioRemove" ? studio : action === "reviewRemove" ? review : opencode
       ).remove();
       return {};
     }
+    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};

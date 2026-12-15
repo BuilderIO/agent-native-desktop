@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -570,6 +571,23 @@ it("allows projects on other desktop platforms but blocks T3 before starting a C
   const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
   try {
     expect(await launcher.handle({ action: "create" })).toHaveProperty("workspace");
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    expect(desktop.open).not.toHaveBeenCalled();
+  } finally {
+    await launcher.dispose();
+  }
+});
+
+it("allows Intel tab teardown without opening the unsupported T3 guest", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "intel-tabs-"));
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
+  try {
+    for (const id of ["hyperframes", "plannotator", "opencode"])
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+    for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
+      await expect(launcher.handle({ action })).resolves.toEqual({});
     await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
     expect(desktop.open).not.toHaveBeenCalled();
   } finally {
