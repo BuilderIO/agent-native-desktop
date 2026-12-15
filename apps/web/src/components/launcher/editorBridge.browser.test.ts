@@ -313,8 +313,9 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(await apply(token, false, "other")).toBe(false);
       expect(await apply(token, false, "thread", "remote")).toBe(false);
       expect(await apply(target)).toBe(false);
-      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(false);
-      expect(await apply(token, true)).toBe(false);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(false);
+      expect(await Promise.all([apply(token, true), apply(token, true)])).toEqual([false, false]);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
       expect(await apply(token)).toBe(false);
       const stale = payload()?.createTarget;
       vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
@@ -351,8 +352,13 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         appViewContextForSend("Older send", null, "test", new Set(), { editor: earlier })?.record
           .payload,
       ).not.toHaveProperty("createTarget");
-      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(true);
-      expect(await apply(fresh, true)).toBe(true);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(true);
+      expect(await Promise.all([apply(fresh, true), apply(fresh, true), apply(fresh)])).toEqual([
+        true,
+        false,
+        false,
+      ]);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
       expect(await apply(fresh)).toBe(false);
       expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
     } finally {
