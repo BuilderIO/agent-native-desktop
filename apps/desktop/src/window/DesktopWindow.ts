@@ -33,7 +33,11 @@ import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import { saveGoogleIdentity } from "../preview/GoogleIdentity.ts";
-import { excalidrawGuestScript } from "../electron/ExcalidrawGuest.ts";
+import {
+  allowDrawingCopy,
+  excalidrawGuestScript,
+  isDrawingUrl,
+} from "../electron/ExcalidrawGuest.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import {
   getDesktopOrigin,
@@ -1085,8 +1089,25 @@ export const make = Effect.gen(function* () {
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
     window.webContents.session.setPermissionRequestHandler(
-      (_contents, permission, callback, details) =>
-        callback(permission !== "openExternal" && !isPackageFrame(details.requestingUrl)),
+      (contents, permission, callback, details) => {
+        if (
+          launcherEnabled &&
+          (permission === "clipboard-sanitized-write" || permission === "clipboard-read") &&
+          isDrawingUrl(applicationUrl, details.requestingUrl)
+        ) {
+          if (
+            permission !== "clipboard-sanitized-write" ||
+            details.isMainFrame ||
+            !isSameOriginRendererNavigation({ applicationUrl, navigationUrl: contents.getURL() })
+          )
+            return callback(false);
+          void allowDrawingCopy(contents, details.requestingUrl).then(callback, () =>
+            callback(false),
+          );
+          return;
+        }
+        callback(permission !== "openExternal" && !isPackageFrame(details.requestingUrl));
+      },
     );
     window.webContents.on("will-navigate", (event, url) => {
       if (
