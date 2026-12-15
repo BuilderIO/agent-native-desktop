@@ -473,6 +473,18 @@ it("reads a mentioned PostHog chart back only while it stays as shared, for its 
     await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
     expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
 
+    // The user can close and reopen the same chart before the server returns the chat id.
+    deliver.mockImplementationOnce(async (_app, key, message) => {
+      select(null);
+      await vi.waitFor(() => expect(currentAppSelection(key)).toBeNull());
+      select("2");
+      await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("2"));
+      grantSelectedChartRead(key, posthogChat("a"), message.deliveryId);
+      return true;
+    });
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
     // A chat id the server did not derive for PostHog gets no grant.
     port.postMessage({
       type: "mention",

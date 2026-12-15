@@ -189,6 +189,9 @@ export function grantSelectedChartRead(key: string, threadId: string, deliveryId
 // needs a new mention.
 function revokeStaleChartReads(key: string) {
   const item = currentAppSelection(key);
+  // A selection can end while the server is still creating the discussion.
+  for (const [deliveryId, pending] of pendingCharts)
+    if (pending.key === key && !isGrantedChart(pending, item)) pendingCharts.delete(deliveryId);
   for (const [threadId, grant] of chartReadGrants)
     if (grant.key === key && !isGrantedChart(grant, item)) chartReadGrants.delete(threadId);
 }
