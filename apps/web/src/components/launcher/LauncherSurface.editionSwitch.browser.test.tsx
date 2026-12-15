@@ -1,5 +1,6 @@
 import "~/index.css";
-import { currentAppCaptureTarget } from "@agent-native/shell";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import { attachEditorBridge, createVisibleContent, editorForSend } from "./editorBridge";
 import { GTProvider } from "gt-react";
 import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -16,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useLocation: () => true,
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
 }));
 vi.mock("~/confirmDialog", async (original) => ({
   ...(await original<typeof import("~/confirmDialog")>()),
@@ -95,6 +100,91 @@ const samplePatch = [
   '+export const mode = "code-window";',
   "",
 ].join("\n");
+
+it("retires a pending drawing when New tab covers the board and accepts a fresh request after Escape", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockResolvedValue({});
+  const app = editors.find((item) => item.id === "excalidraw")!;
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const guest = screen.container.querySelector<HTMLIFrameElement>(
+    '[data-testid="frame-excalidraw"] iframe',
+  )!.contentWindow!;
+  const sent: unknown[] = [];
+  let port: MessagePort | undefined;
+  guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (!(ports?.[0] instanceof MessagePort)) return;
+    port = ports[0];
+    port.onmessage = ({ data }) => {
+      sent.push(data);
+      port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+    };
+  };
+  const origin = "https://excalidraw.com";
+  const detach = attachEditorBridge(guest, app.id, app.name, origin + "/")!;
+  const prepare = () => {
+    const context = appViewContextForSend("Draw a box", null, "test", new Set(), {
+      editor: editorForSend("thread", "local"),
+    });
+    context?.markDelivered();
+    return (context?.record.payload as { createTarget?: string } | undefined)?.createTarget;
+  };
+  const draw = (target: string, confirm = false) =>
+    createVisibleContent(
+      {
+        operation: "createContent",
+        target,
+        confirm,
+        elements: [{ type: "rectangle", x: 10, y: 10, width: 100, height: 80, color: "#123456" }],
+      },
+      "thread",
+      "local",
+      () => true,
+    );
+  const decision = Promise.withResolvers<boolean>();
+  try {
+    window.dispatchEvent(
+      new MessageEvent("message", { source: guest, origin, data: { channel: "excalidraw:ready" } }),
+    );
+    port!.postMessage({ type: "canvas", target: "12345678-abcd-4000-8012-123456789012" }, []);
+    const draft = screen.getByLabelText("excalidraw unsaved board");
+    await draft.fill("unsaved sketch");
+    await vi.waitFor(() => expect(prepare()).toBeTruthy());
+    const stale = prepare()!;
+    mocks.confirm.mockReturnValueOnce(decision.promise);
+    const pending = draw(stale, true);
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    await screen.getByRole("button", { name: "New tab", exact: true }).click();
+    const picker = screen.getByTestId("app-pane-picker");
+    await expect.element(picker).toBeVisible();
+    expect(prepare()).toBeUndefined();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).not.toBeInTheDocument();
+    decision.resolve(true);
+    expect(await pending).toBe(false);
+    expect(await draw(stale)).toBe(false);
+    expect(sent).toEqual([]);
+    await expect.element(draft).toHaveValue("unsaved sketch");
+    const fresh = prepare()!;
+    expect(await draw(fresh)).toBe(true);
+    expect(await draw(fresh)).toBe(false);
+    expect(sent).toHaveLength(1);
+  } finally {
+    decision.resolve(false);
+    detach();
+    port?.close();
+    closeEditor(app.id);
+  }
+});
 
 it("preserves the live Excalidraw board across status errors, declined origin switches, retry after export, and rollback without touching sibling tabs", async () => {
   vi.clearAllMocks();
@@ -209,20 +299,6 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     const boardInput = page.getByLabelText("excalidraw unsaved board");
     await boardInput.fill("unsaved hosted sketch");
     await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
-
-    // A covered board must release its edit target without losing the document.
-    const target = () => currentAppCaptureTarget("editor:excalidraw");
-    const original = target();
-    expect(original?.kind).toBe("editor-frame");
-    await button("New tab").click();
-    await expect.element(screen.getByTestId("app-pane-picker")).toBeVisible();
-    expect(target()).toBeNull();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(screen.getByTestId("app-pane-picker")).not.toBeInTheDocument();
-    expect(target()).not.toBe(original);
-    expect(target()?.getElement?.()).toBe(original?.getElement?.());
-    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
-    expect(mocks.mountCount.excalidraw).toBe(1);
 
     // 1. Build preview succeeds, but reloadEdition's editorStatus fails transiently.
     // The live board MUST NOT unmount or lose unsaved text, and Retry switch must appear.
