@@ -74,9 +74,11 @@ describe("Skyline source", () => {
     expect(added(composer, "src/components/common/Composer.tsx")).not.toMatch(
       /openAgents\([^)]|requestAgentsReply|handleSend|inputRef/,
     );
-    expect(added(composer, "src/components/common/Composer.tsx")).toContain(
-      "noFocusInterception={hasAttachments || isAgentsMode}",
-    );
+    const composerAdded = added(composer, "src/components/common/Composer.tsx");
+    expect(composerAdded).toContain("noFocusInterception={hasAttachments || isAgentsMode}");
+    expect(composerAdded).toContain("isInMessageList && !hasAttachments");
+    expect(composerAdded).toContain("isAgentsMode && 'agents-mode'");
+    expect(composerAdded).toContain("closeAgents();");
   });
 
   it("stays out of the ordinary install catalog until a release is published", () => {

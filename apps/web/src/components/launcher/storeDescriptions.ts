@@ -93,7 +93,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Mermaid Live Editor turns a short text description into a diagram. It’s especially useful for explaining software, processes and schedules in documentation. You describe how the parts relate, and Mermaid handles the layout as the diagram changes.",
   ),
   skyline: msg(
-    "Skyline is an unofficial Telegram client with a private Claude panel in the message box. Chat as usual, or switch the composer to a panel that stays on this computer and answers only what you type there. Nothing from your chats reaches Claude, and nothing it writes is posted for you. Telegram is not involved in or responsible for Skyline.",
+    "Skyline is an unofficial Telegram client with a private Claude panel in the message box. Chat as usual, or switch the composer to a panel that sends Claude only what you type there. Nothing from your chats reaches Claude, and nothing it writes is posted for you. Telegram is not involved in or responsible for Skyline.",
   ),
   squoosh: msg(
     "Squoosh is an image compression tool for making smaller files while keeping control over how they look. Compare an original image with the compressed result in the same view. It’s especially useful when preparing photos and graphics for a website where file size affects loading time.",

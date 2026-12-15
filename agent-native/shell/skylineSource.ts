@@ -10,11 +10,11 @@ export const skylineSource = {
   patches: [
     {
       name: "001-private-agents.patch",
-      sha256: "302830e76d6fd48ebf7bd03dc0518f9c97ff1d3aaf7b77cec9e8a9a59859792e",
+      sha256: "7ce0364d2ef6f7006b170c3b23511232598d933ef05b5e48e647632cec870b38",
     },
     {
       name: "002-branding.patch",
-      sha256: "4b0ce67f074a3d8fec21dff32c020f44e3d75934f02cd27adcd52d07e126c9e6",
+      sha256: "df9d069becf45e7a4eb9b6d79bc69fb41371034ece7b0ae09cd734784aaa172c",
     },
   ],
   // The only hosts the packaged client may reach, beyond its own origin. Telegram's web transport.

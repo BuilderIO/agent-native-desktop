@@ -164,7 +164,7 @@ index 0000000..d09acb3
 +}
 diff --git a/src/components/common/agents/AgentsComposer.tsx b/src/components/common/agents/AgentsComposer.tsx
 new file mode 100644
-index 0000000..029475e
+index 0000000..e6e9262
 --- /dev/null
 +++ b/src/components/common/agents/AgentsComposer.tsx
 @@ -0,0 +1,118 @@
@@ -242,7 +242,7 @@ index 0000000..029475e
 +          {' '}
 +          privately
 +        </span>
-+        <span className={styles.note}>Stays on this computer. Nothing here is sent to this chat.</span>
++        <span className={styles.note}>Only what you type here goes to Claude. Nothing is sent to this chat.</span>
 +        <Button round size="tiny" color="translucent" ariaLabel="Close" iconName="close" onClick={onClose} />
 +      </div>
 +      {Boolean(turns.length) && (
