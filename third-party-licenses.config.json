@@ -28,6 +28,13 @@
       "noticeFile": "agent-native/mods/telegram/LICENSE"
     },
     {
+      "name": "AppFlowy (modified as an edition built on your Mac, Store listing source)",
+      "bundles": ["desktop", "web"],
+      "license": "AGPL-3.0",
+      "sourceUrl": "https://github.com/AppFlowy-IO/AppFlowy/tree/8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93",
+      "noticeFile": "agent-native/mods/appflowy/LICENSE"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",

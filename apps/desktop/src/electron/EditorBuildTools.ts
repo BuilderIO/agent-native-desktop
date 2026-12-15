@@ -916,9 +916,28 @@ export function createEditorBuildTools(
     };
   }
 
+  async function gitCommand() {
+    const git = await findGit();
+    if (!git) return undefined;
+    return {
+      program: git,
+      env: {
+        ...env,
+        PATH: [NodePath.dirname(git), env.PATH].filter(Boolean).join(NodePath.delimiter),
+        ...(NodePath.dirname(git) === gitDir()
+          ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+          : {}),
+      },
+    };
+  }
+
   return {
     ensure,
     command,
     hasGit: async () => !!(await findGit()),
+    // For native source editions that need only Git from this shared, hash-pinned set.
+    gitCommand,
+    installGit: () => installGit(root, gitDir()),
+    gitDownload: { title: gitRelease.title, bytes: gitRelease.bytes },
   };
 }

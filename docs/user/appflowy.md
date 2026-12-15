@@ -1,0 +1,33 @@
+# AppFlowy
+
+AppFlowy is a free, open-source workspace for notes, documents and databases. In the Store it opens separately, with its own local workspace. No account or server is needed, and your pages stay on this Mac. It is an unofficial listing and is not made or endorsed by AppFlowy.IO.
+
+## Install and open
+
+**Get** downloads AppFlowy's own signed 0.15.3 release, checks its checksum and Apple signature, and keeps it inside Agent Native. A copy you already have in Applications is used instead, after the same signature check. **Open** starts it with a private home folder, so its pages and databases live in Agent Native's data folder and your own AppFlowy data is never read.
+
+AppFlowy asks for an account unless its saved settings say local. Open sets that one setting, only when AppFlowy has not yet made a choice on this Mac. If your own AppFlowy already uses an account, Open stops and leaves it alone.
+
+Removing AppFlowy deletes the app and the setting Open created. Your pages stay in the private folder.
+
+## Notion
+
+Notion sync is not included. AppFlowy's own Notion zip import and cloud features need AppFlowy Cloud, which this local workspace does not use. To bring pages over, export them from Notion as Markdown and CSV, then use AppFlowy's Import to add the files.
+
+## Ask an assistant about selected text
+
+Turn on **Ask an assistant about selected text** in the Mods tab, then build and keep your own edition (below). In that edition, select text in a page and press the assistant button in the toolbar. Choose a connected assistant, add an optional question and press Ask.
+
+- Only the selected text (at most 6000 characters) and your question (at most 500) are sent, through your connected assistant.
+- The assistant cannot see other pages, the sidebar or your workspace, and it cannot change a page. The reply is shown in the dialog. Copy reply and Insert below only act when you press them.
+- The official release has no assistant button.
+
+## Your own edition
+
+**Set up source editing** fetches AppFlowy's source at the exact commit that built the release and applies the reviewed assistant change. You can edit the Dart files under `frontend/appflowy_flutter/lib/` with your own assistant, review the changes, build a preview, try it and keep or discard it. **Roll back** returns to the official release.
+
+Building needs Xcode, CocoaPods, Flutter 3.27.4, Rust, cargo-make and duckscript on this Mac. Agent Native downloads none of them, and Mods lists the ones missing. A build takes a long time and several GB of disk space. The finished app is named "AppFlowy (modified)" and keeps its settings apart from the official one.
+
+## Source
+
+AppFlowy is licensed AGPL-3.0. The pinned upstream revision and the change are in `agent-native/mods/appflowy` of this repository. Editions are built on your Mac and are not redistributed.

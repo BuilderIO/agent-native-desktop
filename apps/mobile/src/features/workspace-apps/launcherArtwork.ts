@@ -24,6 +24,7 @@ import artdecks from "../../../assets/launcher/decks.png";
 import artclips from "../../../assets/launcher/clips.png";
 import artcalendar from "../../../assets/launcher/calendar.png";
 import artbrain from "../../../assets/launcher/brain.png";
+import artappflowy from "../../../assets/launcher/appflowy.png";
 import artblender from "../../../assets/launcher/blender.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
@@ -81,6 +82,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   "forms-2": artforms,
   forms: artforms,
   blender: artblender,
+  appflowy: artappflowy,
   decks: artdecks,
   dictation: artdictation,
   docs: artdocs,

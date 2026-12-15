@@ -1,4 +1,5 @@
 import type { ModListing } from "./submitListing";
+import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
@@ -202,6 +203,20 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "appflowyStatus"
+    | "appflowyInstall"
+    | "appflowyLaunch"
+    | "appflowyLaunchPreview"
+    | "appflowySetAssistant"
+    | "appflowyAction"
+    | "appflowyRemove"
+    | "appflowySourceStatus"
+    | "appflowySourcePrepare"
+    | "appflowySourceReview"
+    | "appflowySourcePreview"
+    | "appflowySourceSave"
+    | "appflowySourceDiscard"
+    | "appflowySourceRollback"
     | "captureView";
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -222,6 +237,8 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  appflowyAction?: string;
+  appflowyParams?: Record<string, unknown>;
   mod?: SourceMod;
   teamKey?: string;
   teamBase?: string;
@@ -316,6 +333,9 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
+  appflowy?: AppFlowyStatus;
+  appflowySource?: AppFlowySourceStatus;
+  appflowyResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";

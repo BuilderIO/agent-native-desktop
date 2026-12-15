@@ -109,8 +109,20 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+const appflowyApp: ArtcraftApp = {
+  id: "appflowy",
+  name: "AppFlowy",
+  get summary() {
+    return m(msg("Write and organize notes and docs on this Mac. No account needed."));
+  },
+  get category() {
+    return m(msg("Documents", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/AppFlowy-IO/AppFlowy",
+};
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id;
+  return app.id === blenderApp.id || app.id === appflowyApp.id;
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -118,6 +130,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  appflowyApp,
   studioApp,
   plannotator,
   skylineApp,
@@ -154,7 +167,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
+  if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -166,7 +179,7 @@ export function canGet(app: ArtcraftApp) {
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||
-    app.id === blenderApp.id ||
+    isNativeApp(app) ||
     app.id === studioApp.id ||
     app.id === plannotator.id
   )
@@ -686,6 +699,10 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeAppFlowy =
+      app.id === appflowyApp.id
+        ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
+        : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
@@ -702,10 +719,12 @@ export async function acquire(
         : null;
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender
+      : nativeBlender || nativeAppFlowy
         ? {
             url: "",
-            version: nativeBlender.blender?.version ?? "5.3.1",
+            version: nativeBlender
+              ? (nativeBlender.blender?.version ?? "5.3.1")
+              : (nativeAppFlowy?.appflowy?.version ?? "0.15.3"),
             checkedAt: Date.now(),
           }
         : app.web && runtime
@@ -894,6 +913,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

@@ -94,6 +94,15 @@ const desktopTools = [
     source: "https://github.com/blender/blender",
   },
   {
+    id: "appflowy",
+    name: "AppFlowy",
+    category: "Documents",
+    get summary() {
+      return m(msg("Write and organize notes and docs on this Mac."));
+    },
+    source: "https://github.com/AppFlowy-IO/AppFlowy",
+  },
+  {
     id: "hyperframes",
     name: "HyperFrames",
     category: "Video",

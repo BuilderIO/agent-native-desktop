@@ -7,6 +7,7 @@ import { CheckIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { summaryFor } from "./storeDescriptions";
 import { ModIcon } from "./ModListing";
@@ -289,7 +290,9 @@ export function AppDetailMods({
     );
   }
 
-  if (isNativeApp(app) && canLaunch(app)) return <BlenderDetailMods />;
+  if (isNativeApp(app) && canLaunch(app)) {
+    return app.id === "appflowy" ? <AppFlowyDetailMods /> : <BlenderDetailMods />;
+  }
   const included = fig || photo ? <CommentPreview photo={photo} /> : null;
   if (!reviewed && !included && !theme)
     return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;

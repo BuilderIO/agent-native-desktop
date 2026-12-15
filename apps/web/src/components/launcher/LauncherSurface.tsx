@@ -40,6 +40,7 @@ import {
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
+import { AppFlowySurface } from "./AppFlowySurface";
 import { BlenderSurface } from "./BlenderSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -405,7 +406,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface visible={show && !listing && active === app.id} />
+                  app.id === "appflowy" ? (
+                    <AppFlowySurface visible={show && !listing && active === app.id} />
+                  ) : (
+                    <BlenderSurface visible={show && !listing && active === app.id} />
+                  )
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}

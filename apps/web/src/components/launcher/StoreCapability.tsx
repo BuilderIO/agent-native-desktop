@@ -16,7 +16,7 @@ function scope(app: Listing) {
   if (publisherLink(app)) return "publisher";
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
-  if (isNativeApp(app)) return "native";
+  if (isNativeApp(app)) return app.id === "appflowy" ? "documents" : "native";
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.url && !localPackage(app)) {
@@ -110,6 +110,10 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "documents":
+        return gt(
+          "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+        );
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
       case "stock":
