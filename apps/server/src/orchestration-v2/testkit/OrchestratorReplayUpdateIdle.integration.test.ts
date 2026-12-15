@@ -7,7 +7,10 @@ import * as Layer from "effect/Layer";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
-import { readProviderReplayTranscript } from "@t3tools/provider-testing/replayTranscript";
+import {
+  materializeReplayTranscriptWorkspace,
+  readProviderReplayTranscript,
+} from "@t3tools/provider-testing/replayTranscript";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 import * as AppActionApprovalState from "../../agentNativeApps/AppActionApprovalState.ts";
@@ -17,12 +20,18 @@ import {
   claudeBackgroundWakeResultLabel,
   ClaudeOrchestratorReplayHarness,
 } from "../Adapters/ClaudeAdapterV2.testkit.ts";
+import { CodexOrchestratorReplayHarness } from "../Adapters/CodexAdapterV2.testkit.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
 import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
 import { CLAUDE_BACKGROUND_SUBAGENT_AFTER_ROOT_PROMPT } from "./fixtures/claude_background_subagent_after_root/input.ts";
-import { CLAUDE_MODEL_SELECTION, materializeFixtureInput } from "./fixtures/shared.ts";
+import {
+  CLAUDE_MODEL_SELECTION,
+  CODEX_MODEL_SELECTION,
+  materializeFixtureInput,
+  SUBAGENT_V2_PROMPT,
+} from "./fixtures/shared.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStep,
@@ -31,6 +40,7 @@ import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 import { materializeReplayTranscriptRuntimeInstructions } from "./ReplayRuntimeInstructions.ts";
 
 const SCENARIO = "claude_background_subagent_after_root";
+const CODEX_SCENARIO = "subagent_v2";
 // Holds the provider after the root turn's result, before the agent reports anything more.
 const AGENT_STILL_WORKING = "gate:agent-still-working";
 const FOLLOW_UP_STILL_RUNNING = claudeBackgroundWakeResultLabel(1);
@@ -96,8 +106,82 @@ const readGatedTranscript = Effect.gen(function* () {
   );
 });
 
-describe("automatic restart around a Claude background agent", () => {
-  it.effect("waits for an agent that outlives its turn, and for its follow-up turn", () =>
+// Its own command executor, so replay bookkeeping caught by the pause cannot refuse the restart
+// by itself. Only what the server records as busy decides.
+const layerRestartCheck = (layerDatabase: typeof SqlitePersistence.layerMemory) =>
+  DesktopUpdateSafety.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+        Layer.fresh(ThreadCommandExecutor.layer),
+        AppActionApprovalState.layer,
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+
+/**
+ * The recorded run, reordered so the child answers after its parent's turn ended. The parent
+ * therefore neither waits for the child nor reports its result.
+ */
+const readOutlivingCodexChild = (workspace: string) =>
+  Effect.gen(function* () {
+    const recorded = yield* readProviderReplayTranscript(
+      new URL(`./fixtures/${CODEX_SCENARIO}/codex_transcript.ndjson`, import.meta.url),
+    ).pipe(Effect.provide(NodeServices.layer));
+    const frameOf = (entry: ProviderReplayEntry | undefined) =>
+      (entry?.type === "emit_inbound" ? entry.frame : {}) as Record<string, any>;
+    const turnOf = (method: string, matches: (threadId: string) => boolean) =>
+      recorded.entries.findIndex((entry) => {
+        const frame = frameOf(entry);
+        return frame.method === method && matches(frame.params.threadId);
+      });
+    const rootThread = frameOf(recorded.entries[turnOf("turn/started", () => true)]).params
+      ?.threadId;
+    const childStarted = turnOf("turn/started", (threadId) => threadId !== rootThread);
+    const parentCompleted = turnOf("turn/completed", (threadId) => threadId === rootThread);
+    assert.isAtLeast(childStarted, 0, "transcript shape changed");
+    assert.isAbove(parentCompleted, childStarted, "transcript shape changed");
+    const childThread = frameOf(recorded.entries[childStarted]).params.threadId;
+    const isLaterChildWork = (entry: ProviderReplayEntry, index: number) =>
+      index > childStarted && frameOf(entry).params?.threadId === childThread;
+    const isParentWaiting = (entry: ProviderReplayEntry) => {
+      const item = frameOf(entry).params?.item;
+      return (
+        (item?.type === "collabAgentToolCall" && item.tool === "wait") ||
+        (item?.type === "subAgentActivity" && item.kind === "completed")
+      );
+    };
+    const held = recorded.entries.filter(isLaterChildWork);
+    assert.isTrue(
+      held.some((entry) => frameOf(entry).method === "turn/completed"),
+      "the child's own completion is among the held frames",
+    );
+    return yield* CodexOrchestratorReplayHarness.decodeTranscript(
+      materializeReplayTranscriptWorkspace(
+        materializeReplayTranscriptRuntimeInstructions(
+          {
+            ...recorded,
+            entries: recorded.entries.flatMap((entry, index) => {
+              if (isLaterChildWork(entry, index) || isParentWaiting(entry)) return [];
+              if (index !== parentCompleted) return [entry];
+              return [
+                entry,
+                ...held.map((child, position) =>
+                  position === 0 ? { ...child, label: AGENT_STILL_WORKING } : child,
+                ),
+              ];
+            }),
+          },
+          { driver: ProviderDriverKind.make("codex"), model: CODEX_MODEL_SELECTION.model },
+        ),
+        workspace,
+      ),
+    );
+  });
+
+describe("automatic restart around a native background agent", () => {
+  it.effect("waits for a Claude agent that outlives its turn, and for its follow-up turn", () =>
     Effect.gen(function* () {
       const transcript = yield* readGatedTranscript;
       const workspace = yield* checkpointWorkspace(SCENARIO);
@@ -126,18 +210,6 @@ describe("automatic restart around a Claude background agent", () => {
         runtimePolicyOverride: { cwd: workspace },
       };
       const layerDatabase = SqlitePersistence.layerMemory;
-      // Its own command executor, so replay bookkeeping caught by the pause cannot refuse the
-      // restart by itself. Only what the server records as busy decides.
-      const layerSafety = DesktopUpdateSafety.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-            Layer.fresh(ThreadCommandExecutor.layer),
-            AppActionApprovalState.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-      );
 
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -194,7 +266,81 @@ describe("automatic restart around a Claude background agent", () => {
               runContinuationWorker: true,
               replayGate: gate,
             }),
-            layerSafety,
+            layerRestartCheck(layerDatabase),
+          ),
+        ),
+      );
+    }).pipe(
+      provideDeterministicTestRuntime,
+      Effect.provide(
+        Layer.merge(IdAllocator.layer, Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  );
+
+  // No continuation worker here, so the parent's follow-up turn is not part of this case.
+  it.effect("waits for a Codex agent that outlives its parent turn", () =>
+    Effect.gen(function* () {
+      const workspace = yield* checkpointWorkspace(CODEX_SCENARIO);
+      const transcript = yield* readOutlivingCodexChild(workspace);
+      const materialized = yield* materializeFixtureInput({
+        scenario: CODEX_SCENARIO,
+        fixtureInput: { steps: [{ type: "message", text: SUBAGENT_V2_PROMPT }] },
+        driver: ProviderDriverKind.make("codex"),
+        modelSelection: CODEX_MODEL_SELECTION,
+      });
+      const threadId = materialized.projectionThreadIds[0];
+      if (threadId === undefined) {
+        return yield* Effect.die("update idle scenario has no projection thread");
+      }
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const rootRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
+
+      const gate = makeProviderReplayGate([AGENT_STILL_WORKING]);
+      const scenario = {
+        name: `${CODEX_SCENARIO}:update-idle`,
+        transcript,
+        commands: materialized.commands,
+        projectionThreadIds: materialized.projectionThreadIds,
+        runtimePolicyOverride: { cwd: workspace },
+      };
+      const layerDatabase = SqlitePersistence.layerMemory;
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const advance = (steps: ReadonlyArray<OrchestratorV2ScenarioStep>) =>
+          runOrchestratorV2Scenario({ ...scenario, steps });
+        const state = Effect.map(orchestrator.getThreadProjection(threadId), (projection) => ({
+          runs: projection.runs.map((run) => run.status),
+          agents: projection.subagents.map((agent) => agent.status),
+        }));
+
+        yield* advance([
+          ...materialized.steps.filter((step) => step.type === "dispatch"),
+          { type: "await_run_status", threadId, runId: rootRunId, status: "completed" },
+        ]);
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached(AGENT_STILL_WORKING)));
+        assert.deepEqual(yield* state, { runs: ["completed"], agents: ["running"] });
+        const whileAgentWorks = yield* restartAllowed;
+
+        gate.release(AGENT_STILL_WORKING);
+        yield* advance([{ type: "await_no_background_work", threadId }]);
+        assert.deepEqual(yield* state, { runs: ["completed"], agents: ["completed"] });
+        const onceSettled = yield* restartAllowed;
+
+        assert.deepEqual(
+          { whileAgentWorks, onceSettled },
+          { whileAgentWorks: false, onceSettled: true },
+        );
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => gate.releaseAll())),
+        Effect.provide(
+          Layer.merge(
+            ProviderReplayHarness.layerProviderReplay(scenario, CodexOrchestratorReplayHarness, {
+              databaseLayer: layerDatabase,
+              replayGate: gate,
+            }),
+            layerRestartCheck(layerDatabase),
           ),
         ),
       );
