@@ -25,11 +25,14 @@ export const APPFLOWY_SOURCE = {
   buildArgs: ["make", "--profile", "production-mac-arm64", "appflowy"],
   checkoutBytes: 90_000_000,
   flutterVersion: "3.27.4",
+  /** The Dart plugin upstream's Rust build scripts run to generate protobuf code. */
+  protocPluginVersion: "21.1.2",
   editableRoots: ["frontend/appflowy_flutter/lib/"],
 } as const;
 
 const digestOf = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 
+const XCODE_APP_DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const BUILD_TIMEOUT_MS = 120 * 60_000;
 const BASE_TAG = "agent-native-base";
@@ -108,6 +111,8 @@ export interface AppFlowySourceOptions {
   readonly exec?: AppFlowySourceExec;
   /** Folders searched for build tools after PATH. Defaults to the usual install folders. */
   readonly toolDirs?: readonly string[];
+  /** Where Xcode is looked for when the selected developer directory cannot build. */
+  readonly xcodeDeveloperDirs?: readonly string[];
   /** Replaces the pinned upstream, for tests that use a local repository. */
   readonly upstream?: { readonly url: string; readonly commit: string };
   readonly reviewedPatchesSha256?: string;
@@ -246,7 +251,8 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     );
     const env: NodeJS.ProcessEnv = {
       ...options.env,
-      PATH: [...new Set(dirs)].join(NodePath.delimiter),
+      // Upstream's build scripts look for protoc-gen-dart on PATH; it is installed into this cache.
+      PATH: [...new Set([...dirs, NodePath.join(pubCache, "bin")])].join(NodePath.delimiter),
       PUB_CACHE: pubCache,
       FLUTTER_SUPPRESS_ANALYTICS: "true",
       CI: "true",
@@ -268,7 +274,32 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (!duck) missing.push("duckscript");
     if (!pod) missing.push("cocoapods");
     if (!xcodebuild) missing.push("xcode");
-    return { missing, env, cargo };
+    else {
+      // /usr/bin/xcodebuild exists on every Mac but only runs when full Xcode is the selected developer
+      // directory. Use an installed Xcode for this build only, and leave the Mac's selection alone.
+      const works = (candidate: NodeJS.ProcessEnv) =>
+        exec.run(xcodebuild, ["-version"], { cwd: "/", env: candidate, timeout: 60_000 }).then(
+          () => true,
+          () => false,
+        );
+      if (!(await works(env))) {
+        let found: string | undefined;
+        for (const dir of options.xcodeDeveloperDirs ?? [XCODE_APP_DEVELOPER_DIR]) {
+          if (await works({ ...env, DEVELOPER_DIR: dir })) {
+            found = dir;
+            break;
+          }
+        }
+        if (found) env.DEVELOPER_DIR = found;
+        else missing.push("xcode");
+      }
+    }
+    return {
+      missing,
+      env,
+      cargo,
+      dart: flutter ? NodePath.join(NodePath.dirname(flutter), "dart") : undefined,
+    };
   }
 
   async function plan(): Promise<AppFlowySetupPlan> {
@@ -388,6 +419,13 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       );
     }
     await NodeFSP.mkdir(pubCache, { recursive: true, mode: 0o700 });
+    if (!(await isFile(NodePath.join(pubCache, "bin", "protoc-gen-dart")))) {
+      await exec.run(
+        tools.dart!,
+        ["pub", "global", "activate", "protoc_plugin", APPFLOWY_SOURCE.protocPluginVersion],
+        { cwd: base, env: tools.env, timeout: 600_000 },
+      );
+    }
     await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
       cwd: frontendDir,
       env: tools.env,
