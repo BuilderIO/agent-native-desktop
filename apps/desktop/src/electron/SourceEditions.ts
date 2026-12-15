@@ -559,6 +559,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
     }
     await active.install();
+    if (!state.preview && !state.pendingTree)
+      await history.settle(() => active.assertClean(state.saved)).catch(() => undefined);
     await refresh(active.workspace);
     return active.workspace;
   }

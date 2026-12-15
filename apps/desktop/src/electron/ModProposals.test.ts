@@ -225,6 +225,13 @@ async function keep(manager: Manager, file: string, text: string) {
   await manager.save("figcraft");
 }
 
+// The state an older build left when it quit just after saving an added mod: nothing recorded yet,
+// and the marker exactly as it was when the mod was added.
+async function asCutOffByOlderBuild(folder: string) {
+  for (const name of await NodeFSP.readdir(folder)) await NodeFSP.rm(NodePath.join(folder, name));
+  await NodeFSP.writeFile(NodePath.join(folder, "staged"), "reviewed");
+}
+
 interface Entry {
   id: string;
   sha256: string;
@@ -415,6 +422,51 @@ it.each(["before", "after"] as const)(
     expect(installed.every((entry) => entry.kind === "reviewed")).toBe(true);
   },
 );
+
+it("marks a mod that is kept after a restart as installed", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Their change"));
+  const [theirs] = await history(workspace);
+
+  const profile = NodePath.join(tmp.path, "profile-b");
+  const recipient = harness.makeManager(profile);
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  await recipient.stageImported("figcraft", theirs!.patch, harness.revision);
+
+  const later = harness.makeManager(profile);
+  await later.prepare("figcraft");
+  await later.preview("figcraft", await later.diff("figcraft"));
+  await later.save("figcraft");
+
+  expect((await history(clean)).map((entry) => entry.kind)).toEqual(["reviewed"]);
+});
+
+it("keeps the next change the user's own after an older build's Keep was cut off", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Their change"));
+  const [theirs] = await history(workspace);
+
+  const profile = NodePath.join(tmp.path, "profile-b");
+  const recipient = harness.makeManager(profile);
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  await recipient.preview(
+    "figcraft",
+    await recipient.stageImported("figcraft", theirs!.patch, harness.revision),
+  );
+  quit.at = "after";
+  await expect(recipient.save("figcraft")).rejects.toThrow("quit");
+  await asCutOffByOlderBuild(NodePath.join(harness.profileRoot(profile), "history"));
+
+  const later = harness.makeManager(profile);
+  await later.prepare("figcraft");
+  await keep(later, menus(clean), footer("My own footer"));
+
+  expect((await history(clean)).map((entry) => entry.kind)).toEqual(["edit"]);
+});
 
 it("reviews the same draft again after a check is killed while git holds its lock", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
@@ -725,6 +777,37 @@ it("can still share a T3 change when the app quits while keeping it", async () =
   expect(entry?.kind).toBe("edit");
   await propose(workspace, pin, guestVersion, "t3", entry!.patch, [entry!]);
   await expect(readModProposal(workspace, "t3", pin)).resolves.toBeDefined();
+});
+
+it("keeps the next T3 change the user's own after an older build's Keep was cut off", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-t3 "));
+  const pin = await t3Fixture(root.path);
+  const first = createSourceEditions(root.path, pin);
+  await first.ensureTools(async () => true);
+  const workspace = await first.prepare();
+  await first.apply(
+    [
+      "diff --git a/apps/web/src/theme.css b/apps/web/src/theme.css",
+      "--- a/apps/web/src/theme.css",
+      "+++ b/apps/web/src/theme.css",
+      "@@ -1 +1 @@",
+      "-.card {}",
+      "+.card { top: 0 }",
+      "",
+    ].join("\n"),
+  );
+  await first.preview(await first.diff());
+  quit.at = "after";
+  await expect(first.save()).rejects.toThrow("quit");
+  await asCutOffByOlderBuild(NodePath.join(root.path, "history"));
+
+  const later = createSourceEditions(root.path, pin);
+  await later.prepare();
+  await NodeFSP.writeFile(NodePath.join(workspace, "apps/web/src/index.css"), "body { top: 0 }\n");
+  await later.preview(await later.diff());
+  await later.save();
+
+  expect((await history(workspace)).map((entry) => entry.kind)).toEqual(["edit"]);
 });
 
 it("isolates a saved T3 change across sessions and rejects it once stale", async () => {
