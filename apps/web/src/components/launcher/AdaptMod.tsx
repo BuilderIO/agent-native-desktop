@@ -210,13 +210,13 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
                     });
                     if (!reply.staged || !reply.workspace)
                       throw new Error("Review the suggestion again.");
-                    try {
-                      await applySourceDraft(item.appId, reply.workspace, patch, source);
-                    } finally {
-                      remember(id);
-                      setPatch("");
-                      await controller.refresh();
-                    }
+                    await applySourceDraft(item.appId, reply.workspace, patch, source).finally(
+                      async () => {
+                        remember(id);
+                        setPatch("");
+                        await controller.refresh();
+                      },
+                    );
                   })
                 }
               >

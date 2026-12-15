@@ -47,23 +47,19 @@ export function SourceDraftReview({
         ) !== digest
       ) {
         setError(gt("Your edits changed. Review them again before building."));
-        return;
+      } else {
+        setPatch(reply.patch);
       }
-      setPatch(reply.patch);
     } catch {
       setError(gt("Could not check source changes."));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
   async function apply() {
     setBusy(true);
     setPatch("");
-    try {
-      setApplied(await applySourceDraft(id, workspace, patch));
-    } finally {
-      setBusy(false);
-    }
+    const saved = await applySourceDraft(id, workspace, patch).finally(() => setBusy(false));
+    setApplied(saved);
   }
   if (applied) return <span>{gt("Installed")}</span>;
   return (
