@@ -54,6 +54,9 @@ export const layer = Layer.effect(
                     Effect.timeoutOption(Duration.seconds(2)),
                     Effect.ignore,
                   ),
+            // Let the deadline cancel a stalled POST and release earlier leases. The server
+            // expires any pause whose response never reached us.
+            { interruptible: true },
           );
           if (result.token === null) return false;
         }
