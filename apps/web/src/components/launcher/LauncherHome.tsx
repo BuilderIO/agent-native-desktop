@@ -710,7 +710,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
   );
   const savedSites = editors.filter(
-    (app) => !canGet(app) && library.installed[app.id] && canLaunch(app),
+    (app) =>
+      !canGet(app) &&
+      (!inStore || !isNativeApp(app)) &&
+      library.installed[app.id] &&
+      canLaunch(app),
   );
   const available = listed.filter(canLaunch).sort((a, b) => {
     const diff = appSort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
