@@ -31,6 +31,7 @@ type Editor = {
         threadId: string;
         capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
         expires: number;
+        confirming?: boolean;
       }
     | undefined;
 };
@@ -88,8 +89,9 @@ export async function createVisibleContent(
     grant.expires > Date.now() &&
     grant.capture === currentAppCaptureTarget(grant.capture.key) &&
     !!grant.capture.getElement?.()?.getClientRects().length;
-  if (!live()) return false;
+  if (grant.confirming || !live()) return false;
   if (input.confirm) {
+    grant.confirming = true;
     const expires = Date.now() + 50000;
     const message =
       id === "excalidraw"
