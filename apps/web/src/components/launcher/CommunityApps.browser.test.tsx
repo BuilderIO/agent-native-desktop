@@ -1,4 +1,4 @@
-import { ReviewMod } from "./CommunityMods";
+import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -182,9 +182,10 @@ it("requires review of the selected change and shows a blocked submission", asyn
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Publish draft" });
+  const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
+  expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
   await submit.click();
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
@@ -272,4 +273,57 @@ it("offers the catalog repository from the Store detail without opening the host
   } finally {
     closeEditor("local:studio");
   }
+});
+
+it("requires a separate public action for approved mods and links the pinned source", async () => {
+  const modDraft = {
+    mod: { app: "figcraft", base: listing.revision, patch: "-old\n+new" },
+    listing: {
+      title: "Focus mode",
+      summary: "Focus on the selected panel.",
+      extras: { icon: "🎯" },
+      screenshots: listing.tiles,
+    },
+  };
+  const receipt = { id: "review", status: "approved" };
+  const digest = "f".repeat(64);
+  const github = { repo: "designer/focus", revision: listing.revision };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ modDraft, proposalDigest: digest, receipt })
+    .mockResolvedValueOnce({ receipt: { ...receipt, ...github } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/saved" />
+    </GTProvider>,
+  );
+  const publish = page.getByRole("button", { name: "Publish on GitHub" });
+  await expect.element(publish).toBeEnabled();
+  expect(source).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByText(/screenshots public on GitHub/)).toBeVisible();
+  await publish.click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "modPublish",
+    id: "figcraft",
+    workspace: "/saved",
+    reviewedDigest: digest,
+  });
+  const link = page.getByRole("link", { name: /View source on GitHub/ });
+  const url = "https://github.com/designer/focus/tree/" + listing.revision;
+  await expect.element(link).toHaveAttribute("href", url);
+  await expect.element(publish).not.toBeInTheDocument();
+  source.mockResolvedValueOnce({
+    publicMods: [
+      { ...modDraft, digest, ...github },
+      { ...modDraft, digest: "unlinked" },
+    ],
+  });
+  await screen.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query="" />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("button", { name: "Download mod" })).toBeVisible();
+  await expect.element(link).toHaveAttribute("href", url);
+  expect(page.getByRole("article").all()).toHaveLength(1);
 });

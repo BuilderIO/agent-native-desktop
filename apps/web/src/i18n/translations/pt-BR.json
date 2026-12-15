@@ -7555,8 +7555,6 @@
   "0570f7a874f55037": "Notes added to all five slides",
   "bbac74cd5788fc78": "Ask your agent to prepare a Store listing.",
   "d816754af2c6f34d": "Could not load the listing.",
-  "2c8d6c8ac4a92a37": "Could not confirm GitHub export.",
-  "0020aaec4330b2df": "Could not save to GitHub.",
   "572739e6145dd7bd": "Your public repository is linked. The listing is awaiting approval.",
   "149b0e9e1b14843c": "Could not confirm submission. Try again.",
   "8c882651b7b21efa": "Submission failed. Try again.",
@@ -7567,8 +7565,6 @@
   "f80a1084df4cb17a": "Blocked by scan",
   "8bf6a8d4200352a1": "Rejected",
   "2f1aef87c8f33820": "Your draft is private until it passes review.",
-  "87c07a85dc15d3c2": "Saved to private GitHub repo {repo}",
-  "3007a11744d21500": "Save a private copy to GitHub",
   "bdd0c16cdae41a23": "This creates a public GitHub repository from the approved app and submits its link for Store review.",
   "27a036718bba60e4": "Refine in chat. Submissions go to private review.",
   "cf4fb6de429a0eb8": "What will be shared",
@@ -14852,5 +14848,11 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "149e30aee2c0cc60": "Ver código no GitHub",
+  "ac9e0f68a7aae8e3": "Publicado",
+  "fbed2078d79d6f26": "Seu mod, a descrição e as capturas de tela ficarão públicos no GitHub e na loja.",
+  "0f939ea22d2a2237": "A análise é privada. Para publicar, você precisa de um repositório público no GitHub.",
+  "170f18f50477fa4a": "Publicar no GitHub",
+  "3d039b1120dda18f": "Enviar para análise"
 }

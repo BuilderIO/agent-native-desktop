@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import { proposalHash } from "./CommunityModReview.ts";
 import { defaultRun, type CommandRunner } from "./CommunityApps.ts";
 
-export async function saveModRepository(
+export async function publishModRepository(
   proposal: Parameters<typeof proposalHash>[0],
   digest: string,
   run: CommandRunner = defaultRun,
@@ -14,7 +14,7 @@ export async function saveModRepository(
     throw new Error("The mod changed. Review it again before saving to GitHub.");
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "store-mod-"));
   const { listing, mod } = proposal;
-  const slug = "mod-" + mod.app + "-" + digest.slice(0, 12);
+  const slug = "store-mod-" + mod.app + "-" + digest.slice(0, 12);
   const tiles = ["tile-1.png", "tile-2.png"];
   const manifest = {
     version: 1,
@@ -32,6 +32,7 @@ export async function saveModRepository(
   const write = (name: string, data: string | Buffer) =>
     NodeFSP.writeFile(NodePath.join(tmp.path, name), data, { flag: "wx" });
   await Promise.all([
+    write("listing.json", JSON.stringify(listing, null, 2)),
     write("agent-native.json", JSON.stringify(manifest, null, 2)),
     write("mod.t3mod.json", JSON.stringify(mod, null, 2)),
     write("README.md", ["# " + listing.title, listing.summary, mod.instructions].join("\n\n")),
@@ -40,9 +41,14 @@ export async function saveModRepository(
       write(name, Buffer.from(listing.screenshots[i]?.split(",")[1] ?? "", "base64")),
     ),
   ]);
-  await run("gh", ["auth", "status", "--hostname", "github.com"], tmp.path).catch(() => {
-    throw new Error("Sign in to GitHub CLI to save a private copy.");
-  });
+  const owner = (
+    await run("gh", ["api", "--hostname", "github.com", "user", "--jq", ".login"], tmp.path).catch(
+      () => "",
+    )
+  ).trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner))
+    throw new Error("Sign in to GitHub CLI to publish a mod.");
+  const repo = owner + "/" + slug;
   await run("git", ["init", "-q", "-b", "main"], tmp.path);
   await run(
     "git",
@@ -51,6 +57,7 @@ export async function saveModRepository(
       "-f",
       "--",
       ...tiles,
+      "listing.json",
       "agent-native.json",
       "mod.t3mod.json",
       "README.md",
@@ -73,10 +80,30 @@ export async function saveModRepository(
     ],
     tmp.path,
   );
-  await run("gh", ["repo", "create", slug, "--private", "--source=.", "--push"], tmp.path).catch(
-    () => {
-      throw new Error("Check GitHub access and whether the private repository already exists.");
-    },
-  );
-  return slug;
+  // A previous attempt may have pushed successfully before the Store was reachable.
+  // Only create new repos. Never change visibility or push to an existing repo.
+  const tree = (await run("git", ["rev-parse", "HEAD^{tree}"], tmp.path)).trim();
+  await run(
+    "gh",
+    ["repo", "create", "github.com/" + repo, "--public", "--source=.", "--push"],
+    tmp.path,
+  ).catch(() => undefined);
+  const remote = (
+    await run(
+      "gh",
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/" + repo + "/commits/HEAD",
+        "--jq",
+        ".sha, .commit.tree.sha",
+      ],
+      tmp.path,
+    ).catch(() => "")
+  ).trim();
+  const [revision, remoteTree] = remote.split(/\s+/);
+  if (!revision || !/^[a-f0-9]{40}$/.test(revision) || !tree || remoteTree !== tree)
+    throw new Error("Could not verify the public GitHub upload. Check GitHub access and retry.");
+  return { repo, revision };
 }
