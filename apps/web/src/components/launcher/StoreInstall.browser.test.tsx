@@ -78,6 +78,9 @@ it("retries the same editor after a failed first download without installing ext
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
+    await expect
+      .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
+      .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const tabs = screen.getByRole("switch", { name: "Use Agent Native tabs" });
     await expect.element(tabs).toBeChecked();
@@ -455,6 +458,7 @@ const renderStore = (initialPage: "home" | "store" | "mods" | "updates") =>
 it("opens the Store on Discover with its four tabs and a My Apps link", async () => {
   await using screen = await renderStore("store");
   await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
+  await expect.element(screen.getByText(/Listings do not imply affiliation/)).toBeVisible();
   expect(
     [...screen.container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent),
   ).toEqual(["Discover", "Apps", "Mods", "Installed"]);
