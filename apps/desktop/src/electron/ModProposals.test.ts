@@ -346,6 +346,42 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   expect(await read()).toBeUndefined();
 });
 
+it("reviews the same draft again after a check is killed while git holds its lock", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Session A change"));
+  const [a] = await history(workspace);
+  await write(a!.patch, [a!]);
+  const draft = () =>
+    Promise.all(
+      ["mod.json", "listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+        NodeFSP.readFile(NodePath.join(workspace, ".agent-native-proposal", name)),
+      ),
+    );
+  const reviewed = await read();
+  const written = await draft();
+
+  const shim = NodePath.join(tmp.path, "bin", "git");
+  const passthrough = await NodeFSP.readFile(shim, "utf8");
+  await NodeFSP.writeFile(
+    shim,
+    passthrough.replace(
+      "\n",
+      '\nif [ -n "$GIT_INDEX_FILE" ]; then : > "$GIT_INDEX_FILE.lock"; kill -KILL $$; fi\n',
+    ),
+  );
+  await expect(read()).rejects.toThrow();
+  await NodeFSP.writeFile(shim, passthrough);
+  expect(await NodeFSP.readdir(NodePath.join(workspace, ".git"))).toEqual(
+    expect.arrayContaining([expect.stringMatching(/\.index\.lock$/)]),
+  );
+
+  // A restarted app reviews on its own, even while a second review is open.
+  await harness.makeManager().prepare("figcraft");
+  expect(await Promise.all([read(), read()])).toEqual([reviewed, reviewed]);
+  expect(await draft()).toEqual(written);
+});
+
 it("applies the accepted proposal to a clean install without the other change", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
   const { harness, first, workspace, propose: write, read } = await session(tmp.path);

@@ -612,7 +612,8 @@ export async function readModProposal(
   // Clean apply: against stock plus this app's bundled patches, then against what is installed now.
   const gitDir = NodePath.join(real, ".git");
   if (!(await NodeFSP.lstat(gitDir)).isDirectory()) throw new Error("Invalid source workspace.");
-  const index = NodePath.join(gitDir, "proposal.index");
+  // A private name per check: overlapping reviews cannot share it, and a killed git's lock is ignored.
+  const index = NodePath.join(gitDir, `proposal-${NodeCrypto.randomUUID()}.index`);
   const git = (args: string[], input?: string) =>
     host.git(real, ["-c", "core.hooksPath=/dev/null", ...args], {
       ...(input === undefined ? {} : { input }),
