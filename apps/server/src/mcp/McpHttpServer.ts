@@ -77,7 +77,11 @@ import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
-import { AgentNativeAppsToolkit } from "./toolkits/agentNativeApps/tools.ts";
+import {
+  AgentNativeAppsToolkit,
+  AppScreenshotTool,
+  AppScreenshotToolkit,
+} from "./toolkits/agentNativeApps/tools.ts";
 import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
@@ -966,6 +970,29 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
   });
 });
 
+const registerAppScreenshot = Effect.fn("McpHttpServer.registerAppScreenshot")(function* () {
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(AppScreenshotToolkit);
+  yield* registerImageTool(
+    AppScreenshotTool,
+    (payload) =>
+      built
+        .handle("agent_native_screenshot", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      ),
+    "screenshot",
+    (error) =>
+      isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "App screenshot failed."),
+  );
+});
+
 const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreenshot")(function* () {
   const devices = yield* DeviceService.DeviceService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -1475,9 +1502,9 @@ const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer)
 
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
-const layerAgentNativeAppsToolkit = toolkitRegistration(
-  AgentNativeAppsToolkit,
-  AgentNativeAppsHandlers.layer,
+export const layerAgentNativeAppsToolkit = Layer.mergeAll(
+  toolkitRegistration(AgentNativeAppsToolkit, AgentNativeAppsHandlers.layer),
+  imageToolRegistration(registerAppScreenshot(), AgentNativeAppsHandlers.layerScreenshot),
 );
 
 // Reports may name any tool this server advertises, read when a report arrives.

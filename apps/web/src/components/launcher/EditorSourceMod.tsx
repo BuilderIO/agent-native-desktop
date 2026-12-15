@@ -23,7 +23,7 @@ import { formatLauncherError } from "./launcherError";
 import { setEditor } from "./library";
 import { modDetails } from "./modDetails";
 import { source, type SourceStatus, type TeamEntry } from "./sourceClient";
-import { EditorModShare } from "./EditorModShare";
+import { EditorModShare, modPublish } from "./EditorModShare";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { useSourceChat } from "./useSourceChat";
 
@@ -262,7 +262,8 @@ function SourceSession({
     updateSession(appId, { busy: "", busyKind: null, busyStartedAt: null });
   }
 
-  function edit(prompt = "") {
+  // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
+  function edit(prompt = "", publish = false) {
     void run(
       gt("Preparing {name} source…", { name }),
       "prepare",
@@ -275,7 +276,7 @@ function SourceSession({
           });
           return;
         }
-        if (prompt) {
+        if (prompt && !publish) {
           const current = await source({ action: "editorReview", id: appId });
           if (setupInterrupted(current)) return;
           if (current.patch) {
@@ -753,6 +754,7 @@ function SourceSession({
                   appName={name}
                   disabled={!!busy}
                   onTeamShared={() => setTeamRefresh((count) => count + 1)}
+                  onShare={() => edit(modPublish.prompt(name), true)}
                 />
               </div>
             ) : null}

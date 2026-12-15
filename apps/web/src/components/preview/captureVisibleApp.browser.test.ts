@@ -1,0 +1,98 @@
+import { expect, it, vi } from "vite-plus/test";
+import { registerAppCaptureTarget, resetAppCaptureTargets } from "@agent-native/shell";
+import { captureVisibleApp } from "./captureVisibleApp";
+
+const state = vi.hoisted(() => ({ editor: null as string | null, panel: true, capture: vi.fn() }));
+vi.mock("../launcher/library", () => ({ visibleChatEditor: () => state.editor }));
+vi.mock("@agent-native/shell", async (original) => ({
+  ...(await original<typeof import("@agent-native/shell")>()),
+  effectiveWorkspaceAppMode: () => (state.panel ? "panel" : "fullPage"),
+  selectedWorkspaceAppKey: () => "workspace:docs",
+}));
+const data =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const reply = {
+  ok: true,
+  width: 1,
+  height: 1,
+  dataUrl: "data:image/png;base64," + data,
+  mimeType: "image/png",
+  byteLength: 68,
+  capturedAt: 1,
+};
+function setup() {
+  vi.stubGlobal("desktopBridge", { captureAppView: state.capture.mockResolvedValue(reply) });
+  mount();
+  return {
+    [Symbol.dispose]() {
+      vi.unstubAllGlobals();
+      resetAppCaptureTargets();
+      state.editor = null;
+      state.panel = true;
+      state.capture.mockReset();
+    },
+  };
+}
+function mount() {
+  registerAppCaptureTarget({
+    key: "workspace:docs",
+    token: "a",
+    appId: "content",
+    appName: "Docs",
+    kind: "workspace-webview",
+    getGuestWebContentsId: () => 37,
+  });
+}
+it("captures only on demand and returns pixels without app metadata", async () => {
+  using _fixture = setup();
+  expect(state.capture).not.toHaveBeenCalled();
+  expect(await captureVisibleApp(() => true)).toEqual({ data, width: 1, height: 1 });
+  expect(state.capture).toHaveBeenCalledExactlyOnceWith({
+    kind: "workspace-webview",
+    id: "content",
+    guestWebContentsId: 37,
+  });
+});
+it("rejects an inactive thread, a hidden pane and sign-in surfaces before capture", async () => {
+  using _fixture = setup();
+  expect(await captureVisibleApp(() => false)).toEqual({});
+  state.panel = false;
+  expect(await captureVisibleApp(() => true)).toEqual({});
+  state.panel = true;
+  registerAppCaptureTarget({
+    key: "workspace:docs",
+    token: "b",
+    appId: "content",
+    appName: "Docs",
+    kind: "unsupported",
+  });
+  expect(await captureVisibleApp(() => true)).toEqual({});
+  expect(state.capture).not.toHaveBeenCalled();
+});
+it("uses the editor beside chat even if a workspace app remains mounted", async () => {
+  using _fixture = setup();
+  state.editor = "drawdb";
+  registerAppCaptureTarget({
+    key: "editor:drawdb",
+    token: "b",
+    appId: "drawdb",
+    appName: "drawDB",
+    kind: "app-tab",
+  });
+  expect(await captureVisibleApp(() => true)).toEqual({ data, width: 1, height: 1 });
+  expect(state.capture).toHaveBeenCalledExactlyOnceWith({ kind: "app-tab", id: "drawdb" });
+});
+it.each(["thread", "pane", "remount"])("drops a reply after a %s change", async (change) => {
+  using _fixture = setup();
+  let visible = true;
+  state.capture.mockImplementationOnce(async () => {
+    if (change === "thread") visible = false;
+    if (change === "pane") state.panel = false;
+    if (change === "remount") {
+      mount();
+    }
+    return reply;
+  });
+  expect(await captureVisibleApp(() => visible)).toEqual({});
+  expect(state.capture).toHaveBeenCalledOnce();
+});

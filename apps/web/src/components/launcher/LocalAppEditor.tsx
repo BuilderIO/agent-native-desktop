@@ -1,3 +1,4 @@
+import { AppPublishing, AppListingPane } from "./CommunityApps";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
@@ -12,7 +13,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -62,12 +63,33 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(
     chatVisible && target?.kind === "server" ? target.threadRef : promoted,
   );
+  const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const writing = threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
+
+  const lastListing = useRef<{ id: string; stamp: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
+  useEffect(() => {
+    if (!visible || !app.saved || !chatVisible || writing) return;
+    let live = true;
+    void source({ action: "communityStamp", id }).then(
+      ({ proposalStamp }) => {
+        if (!live || proposalStamp === undefined) return;
+        const previous = lastListing.current;
+        lastListing.current = { id, stamp: proposalStamp };
+        if (previous?.id === id && proposalStamp && previous.stamp !== proposalStamp)
+          showListing(true);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, visible, app.saved, chatVisible, writing]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -162,7 +184,7 @@ export function LocalAppEditor({
   const emptyReason = gt("Preview the app before capturing its screen.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
-    if (!visible) return;
+    if (!visible || (listing && chatVisible)) return;
     if (!activeUrl) {
       return registerAppCaptureTarget({
         key: "editor:" + app.id,
@@ -181,10 +203,9 @@ export function LocalAppEditor({
       routeKind: "local",
       url: activeUrl,
       token: `${app.id}:${activeUrl}:${revision}`,
-      autoFallback: false,
       getElement: () => frameRef.current,
     });
-  }, [visible, app.id, app.name, activeUrl, revision, emptyReason]);
+  }, [visible, app.id, app.name, activeUrl, revision, emptyReason, listing, chatVisible]);
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
@@ -192,6 +213,8 @@ export function LocalAppEditor({
       if (!busy) void run(toggleChat, gt("Could not open the app workspace."));
     });
   }
+  if (listing && chatVisible && !writing)
+    return <AppListingPane id={id} close={() => showListing(false)} />;
   return (
     <div ref={bindChat} className="flex size-full min-w-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -228,6 +251,19 @@ export function LocalAppEditor({
           <Button size="sm" disabled={busy || writing} onClick={() => void change("localSave")}>
             {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
           </Button>
+        ) : null}
+        {app.saved && !preview ? (
+          <AppPublishing
+            onPublish={() =>
+              void run(async () => {
+                if (!chatVisible) await toggleChat();
+                showListing(true);
+              }, gt("Could not open the app workspace."))
+            }
+            key={revision}
+            id={id}
+            disabled={busy || writing}
+          />
         ) : null}
         <Menu>
           <MenuTrigger

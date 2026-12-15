@@ -20,6 +20,14 @@ import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
+import {
+  createModHistory,
+  modProposalGuide,
+  registerModProposalHost,
+  syncModAgentFiles,
+  type ModProposalHost,
+} from "./ModProposals.ts";
+import type { SourceModAppId } from "./SourceModPackage.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
@@ -308,6 +316,13 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  const proposal = modProposalGuide({
+    app: spec.id,
+    name: spec.name,
+    version: spec.version,
+    revision: spec.revision,
+    hasBasePatches: true,
+  });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
       spec.kind === "node-rollup"
@@ -327,6 +342,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
       "",
+      proposal,
     ].join("\n");
   }
   return [
@@ -340,6 +356,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
     `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
     "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
     "",
+    proposal,
   ].join("\n");
 }
 
@@ -478,6 +495,25 @@ export function createEditorSourceEditions(
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
+    const history = createModHistory(NodePath.join(paths.appDir, "history"), {
+      app: id,
+      version: spec.version,
+    });
+    const refresh = (workspace: string) =>
+      syncModAgentFiles(workspace, history, workspaceGuide(spec)).catch(() => undefined);
+    // The newest saved change is kept so a later chat can isolate it. History never blocks a save.
+    const remember = async (edition: Edition, active: Checkout, forced?: "reviewed") => {
+      const kind = forced ?? (await history.take().catch(() => "edit" as const));
+      const patch = await NodeFSP.readFile(paths.delta(edition), "utf8").catch(() => "");
+      await history
+        .record({
+          kind,
+          base: active.revision,
+          basePatchDigest: active.basePatchDigest,
+          patch,
+        })
+        .catch(() => undefined);
+    };
 
     async function verify(edition: Edition | undefined) {
       if (edition && (await fingerprint(paths.dir(edition))) !== edition.digest) {
@@ -668,6 +704,7 @@ export function createEditorSourceEditions(
         "packages/*/dist/",
         `${spec.webDir}/build/`,
         ".agent-native-mod-guide.md",
+        ".agent-native-proposal/",
         ".agent-native-base-patches/",
         ".agent-native-bun-prereqs-ready",
       ];
@@ -824,6 +861,7 @@ export function createEditorSourceEditions(
         const after = await tree();
         const review = await patch(before, after);
         await replace(before, after, state);
+        await history.stage().catch(() => undefined);
         return review;
       }
 
@@ -1168,7 +1206,9 @@ export function createEditorSourceEditions(
       const state = await read();
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
-        return checkout(state.active).workspace;
+        const workspace = checkout(state.active).workspace;
+        await refresh(workspace);
+        return workspace;
       }
       if (!setupAllowed.has(id)) {
         throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
@@ -1198,6 +1238,7 @@ export function createEditorSourceEditions(
           await repo.replace(rootTree, patchedBase);
         }
         await publish(state, { active: ref });
+        await refresh(repo.workspace);
         return repo.workspace;
       } finally {
         await NodeFSP.rm(stage, { recursive: true, force: true });
@@ -1266,6 +1307,11 @@ export function createEditorSourceEditions(
         build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
         retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
       });
+      const installed = (await read())?.saved;
+      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+        await remember(installed, state.active, "reviewed");
+        await refresh(repo.workspace);
+      }
       previewing.delete(id);
     }
 
@@ -1291,6 +1337,34 @@ export function createEditorSourceEditions(
       }
       return state;
     }
+
+    const proposalHost = (): ModProposalHost => ({
+      app: spec.id as SourceModAppId,
+      root: paths.appDir,
+      revision: spec.revision,
+      version: spec.version,
+      valid: (patch) => validEditorPatch(spec, patch),
+      history,
+      git: (cwd, args, options) =>
+        run(spec, cwd, "git", args, { input: options?.input, gitIndex: options?.index }),
+      read: async () => {
+        const existing = await read();
+        if (!existing) throw new Error(`Prepare ${spec.name} source first.`);
+        const state = await recoverPending(existing);
+        const base = await loadBasePatches(spec, basePatchesDir(id));
+        if (state.active.basePatchDigest !== base.digest)
+          throw new Error(`Stale proposal: ${spec.name} changed its bundled edits. Update first.`);
+        await verify(state.saved);
+        return {
+          id: state.active.id,
+          revision: state.active.revision,
+          basePatches: await checkout(state.active).readBasePatchesCopy(),
+          saved: state.saved
+            ? await NodeFSP.readFile(paths.changes(state.saved), "utf8")
+            : undefined,
+        };
+      },
+    });
 
     async function stageReviewed() {
       const existing = await read();
@@ -1436,6 +1510,8 @@ export function createEditorSourceEditions(
         previous: state.saved,
         skipAutomatic: state.skipAutomatic,
       });
+      await remember(shown, state.active);
+      await refresh(active.workspace);
       previewing.delete(id);
       return status();
     }
@@ -1452,6 +1528,7 @@ export function createEditorSourceEditions(
       }
       await active.replace(before, target, state);
       await publish(state, { ...state, preview: undefined, pendingTree: undefined });
+      await history.unstage().catch(() => undefined);
       previewing.delete(id);
       return status();
     }
@@ -1807,6 +1884,7 @@ export function createEditorSourceEditions(
     }
 
     return {
+      proposalHost,
       adapt: async (request: AdaptationRequest) => {
         const existing = await read();
         if (!existing || existing.preview) {
@@ -1818,7 +1896,9 @@ export function createEditorSourceEditions(
         }
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
-        return adaptSource(state, repo, state.active.revision, original, request);
+        const result = await adaptSource(state, repo, state.active.revision, original, request);
+        if (result.staged) await history.stage().catch(() => undefined);
+        return result;
       },
       batchPatch,
       applyReviewed,
@@ -1846,6 +1926,9 @@ export function createEditorSourceEditions(
       activeDist,
     };
   }
+
+  for (const { id } of editorSourceSpecs)
+    registerModProposalHost(NodePath.join(root, id), () => appManager(id).proposalHost());
 
   const queues = new Map<string, Promise<unknown>>();
   function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {

@@ -18,7 +18,6 @@ export function toTeamListing(listing: ModListing): TeamListing {
     extras: listing.extras,
   };
 }
-
 function knownTeamError(code: string, gt: (text: string) => string) {
   switch (code) {
     case "unauthorized":
@@ -195,6 +194,8 @@ export function TeamBrowse({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The team list lives in the signed-in team service, so it is read when the panel opens or the author refreshes.
   useEffect(() => {
     let current = true;
+    const refresh = () => setReload((n) => n + 1);
+    window.addEventListener("team-mod-shared", refresh);
     const key = teamRequestKey(appId, base, environmentId, refreshKey, reload);
     void source({
       action: "teamList",
@@ -221,6 +222,7 @@ export function TeamBrowse({
     );
     return () => {
       current = false;
+      window.removeEventListener("team-mod-shared", refresh);
     };
   }, [appId, base, environmentId, refreshKey, reload, gt]);
 
@@ -296,5 +298,86 @@ export function TeamBrowse({
         </p>
       ) : null}
     </section>
+  );
+}
+
+export function TeamShare({ workspace, digest }: { workspace: string; digest: string }) {
+  const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
+  const [target, setTarget] = useState<{ env: typeof environmentId; preview: boolean }>();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const env = environmentId ? { teamEnv: environmentId } : {};
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Show the team action only after the current session can read its directory.
+  useEffect(() => {
+    let active = true;
+    void source({
+      action: "teamList",
+      id: "t3",
+      ...(environmentId ? { teamEnv: environmentId } : {}),
+    }).then(
+      ({ team }) => {
+        if (active && team?.available) setTarget({ env: environmentId, preview: team.preview });
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [environmentId]);
+  if (!target || target.env !== environmentId) return null;
+  if (sent)
+    return (
+      <p role="status">
+        {target.preview ? gt("Saved to the team preview.") : gt("Shared with the team")}
+      </p>
+    );
+  async function share() {
+    setBusy(true);
+    setError("");
+    try {
+      const { team } = await source({
+        action: "teamSubmit",
+        id: "t3",
+        workspace,
+        reviewedDigest: digest,
+        ...env,
+      });
+      if (team?.available && team.submitted) {
+        setSent(true);
+        window.dispatchEvent(new Event("team-mod-shared"));
+      } else {
+        setError(gt("The team service is not reachable right now."));
+      }
+    } catch (failure) {
+      setError(teamErrorMessage(failure, gt("Could not share this mod. Try again."), gt));
+    }
+    setBusy(false);
+  }
+  if (!confirm)
+    return (
+      <Button variant="outline" onClick={() => setConfirm(true)}>
+        {gt("Share with team")}
+      </Button>
+    );
+  return (
+    <div className="space-y-2 text-sm">
+      <p>
+        {target.preview
+          ? gt("Only the local team preview will receive this mod.")
+          : gt(
+              "Your Builder teammates will immediately see this patch and listing without public Store review.",
+            )}
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <Button disabled={busy} onClick={() => void share()}>
+        {gt("Confirm team sharing")}
+      </Button>
+      <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
+        {gt("Cancel")}
+      </Button>
+    </div>
   );
 }

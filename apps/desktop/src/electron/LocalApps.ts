@@ -35,6 +35,11 @@ For example, wire an existing <output> and buttons calling change(1) and change(
 Adapt this to the requested data. Preserve keys and stored values on later edits.
 Before finishing, trace a reload with a non-default saved value. The page must
 display it immediately, and the first edit must start from that value.
+When the user asks to publish the app or refine its Store listing, prepare the
+listing locally. At the workspace root write app.yaml with setup steps (16 KiB),
+icon.png, tile-1.png and tile-2.png (512 KiB each) and listing.json with name
+matching app.json and a short one-sentence description. Use original artwork
+without private information. Write listing.json last, including after refinements.
 Do not deploy, publish or push. Leave Preview and Save to the launcher.
 Only app.json and public/ are included in previews and version history.
 `;

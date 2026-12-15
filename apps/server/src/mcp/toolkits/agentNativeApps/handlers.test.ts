@@ -27,8 +27,6 @@ import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
-import { layer as agentNativeAppsHandlersLayer } from "./handlers.ts";
-import { AgentNativeAppsToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment-apps-open-test");
 const threadId = ThreadId.make("thread-apps-open-test");
@@ -263,7 +261,7 @@ const run = <A, E>(
   return program(call, invocations).pipe(
     Effect.scoped,
     Effect.provide(
-      McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
+      McpHttpServer.layerAgentNativeAppsToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(
           Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -381,6 +379,87 @@ it.effect(
     );
   },
 );
+
+describe("agent_native_screenshot", () => {
+  const data =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const screenshot = { data, width: 1, height: 1 };
+
+  it.effect("returns only the current thread's app image with no pixels in text or metadata", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_screenshot", {});
+          expect(result.isError).toBe(false);
+          expect(result.content.map((entry) => entry.type)).toEqual(["text", "image"]);
+          expect(result.structuredContent).toEqual({
+            screenshot: { mimeType: "image/png", width: 1, height: 1 },
+          });
+          expect(text(result)).not.toContain(data);
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]?.input).toEqual({ operation: "captureVisibleApp" });
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            scope: { thread: { threadId } },
+            updateCurrentTab: false,
+          });
+          const invalid = yield* call("agent_native_screenshot", { app: "mail" });
+          expect(invalid.isError).toBe(true);
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => screenshot },
+    ),
+  );
+  it.effect("refuses capture without preview access", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_screenshot", {});
+        expect(result.isError).toBe(true);
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+  it.effect("refuses a request outside a thread even with the preview capability", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(call("agent_native_screenshot", {}));
+          expect(failure.message).toContain("agent_native_screenshot");
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      { ...outsideThread, capabilities: new Set(["preview"]) },
+    ),
+  );
+  it.effect("fails closed for hidden, malformed and inconsistent app images", () => {
+    const answers = [
+      {},
+      { ...screenshot, data: "invalid" },
+      { ...screenshot, width: 2 },
+      { ...screenshot, data: data.slice(0, -16) },
+      { ...screenshot, height: 20000 },
+    ];
+    let next = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          for (let i = 0; i < answers.length; i++) {
+            const result = yield* call("agent_native_screenshot", {});
+            expect(result.isError).toBe(true);
+            expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
+          }
+        }),
+      [],
+      undefined,
+      { paneResponse: () => answers[next++] },
+    );
+  });
+});
 
 describe("agent_native_app_open", () => {
   // Retired expectation, in the open: without the browser capability this used to fail (the

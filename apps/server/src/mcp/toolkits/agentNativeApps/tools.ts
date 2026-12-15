@@ -269,6 +269,34 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+export const AppScreenshotTool = Tool.make("agent_native_screenshot", {
+  description:
+    "Look at the app visible beside this Desktop chat when you need to see its current screen. Returns a PNG of that pane only. Cannot switch apps or capture the rest of the desktop.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({
+    screenshot: Schema.Struct({
+      mimeType: Schema.Literal("image/png"),
+      data: Schema.String,
+      width: Schema.Int,
+      height: Schema.Int,
+    }),
+  }),
+  failure: OrchestratorMcpFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    PreviewAutomationBroker.PreviewAutomationBroker,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "View current app")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const AppScreenshotToolkit = Toolkit.make(AppScreenshotTool);
+
 const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   ...shared,
   description:

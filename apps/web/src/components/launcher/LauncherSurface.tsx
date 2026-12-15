@@ -1,3 +1,4 @@
+import { ReviewMod } from "./CommunityMods";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { lazy, Suspense, useLayoutEffect, useState, useEffect, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
@@ -92,7 +93,6 @@ function AppTab({
       kind: "app-tab",
       routeKind: id === "hyperframes" || id === "plannotator" ? "local" : "hosted",
       token: `${id}:open`,
-      autoFallback: false,
     });
   }, [visible, id, name, feedback, closedReason]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
@@ -111,7 +111,8 @@ function AppTab({
 }
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
-  const { tabs, active, sideChat, library, panel } = useLibrary();
+  const { tabs, active, sideChat, library, panel, proposalMessage, styleWorkspace, sourceChat } =
+    useLibrary();
   const drawer = panel === "mods";
   const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
@@ -213,6 +214,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
+  const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
   const show = enabled && !!tab && (home || sideChat);
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
@@ -238,7 +240,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         aria-label={gt("Editor")}
       >
         <div className="relative flex min-h-0 flex-1">
-          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
+          <div
+            className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
+          >
             {tabs.map(({ app, url, version, photo, pendingMods }) => (
               <div
                 key={app.id}
@@ -253,21 +258,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <LocalAppEditor
                     app={app}
                     url={url}
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface visible={show && active === app.id} />
+                  <BlenderSurface visible={show && !listing && active === app.id} />
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}
                     id={app.id}
                     name={app.name}
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                   />
                 ) : app.id === "t3" ? (
                   <T3Editor
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                     drawer={drawer}
                     appearance={
                       enabled && !library.installed.t3?.mods.includes("independent-theme")
@@ -279,7 +284,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <>
                     <EditorFrame
                       key={editions[app.id] ?? 0}
-                      visible={show && active === app.id}
+                      visible={show && !listing && active === app.id}
                       editorId={app.id}
                       photo={photo}
                       name={app.name}

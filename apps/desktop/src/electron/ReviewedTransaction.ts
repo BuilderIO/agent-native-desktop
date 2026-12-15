@@ -64,16 +64,28 @@ export async function commitReviewed<
   if (state.preview) throw new Error("Keep or discard your preview before changing mods.");
   await ops.verify(state.saved);
   const base = await repo.savedTree();
-  if (state.pendingTree && (await repo.snapshot()) === state.pendingTree) {
-    await repo.replace(state.pendingTree, await repo.savedTree(state.saved), state);
+  let current = state;
+  if (current.pendingTree) {
+    const snap = await repo.snapshot();
+    const saved = await repo.savedTree(current.saved);
+    if (snap === current.pendingTree) {
+      await repo.replace(current.pendingTree, saved, current);
+      const cleaned = { ...current, pendingTree: undefined };
+      await ops.publish(current, cleaned);
+      current = cleaned;
+    } else if (snap === saved) {
+      const cleaned = { ...current, pendingTree: undefined };
+      await ops.publish(current, cleaned);
+      current = cleaned;
+    }
   }
-  const before = await repo.assertClean(state.saved);
+  const before = await repo.assertClean(current.saved);
   let after: string;
   const undo = operation === "undo";
   if (undo) {
-    if (!state.reviewedUndo) throw new Error("This change can no longer be undone.");
-    await ops.verify(state.previous);
-    after = await repo.savedTree(state.previous);
+    if (!current.reviewedUndo) throw new Error("This change can no longer be undone.");
+    await ops.verify(current.previous);
+    after = await repo.savedTree(current.previous);
   } else {
     const apply = (text: string, reverse: boolean) =>
       repo.indexed(
@@ -100,9 +112,9 @@ export async function commitReviewed<
   if (before === after) throw new Error("No source changes found.");
   const delta = await repo.patch(before, after);
   await repo.patch(base, after);
-  const pending = { ...state, pendingTree: after };
+  const pending = { ...current, pendingTree: after };
   signal.throwIfAborted();
-  await ops.publish(state, pending);
+  await ops.publish(current, pending);
   let candidate: E | undefined;
   try {
     await repo.replace(before, after, pending);
@@ -115,19 +127,19 @@ export async function commitReviewed<
       throw new Error("The draft changed during installation.");
     signal.throwIfAborted();
     await ops.publish(pending, {
-      ...state,
-      saved: undo ? state.previous : candidate,
-      previous: undo ? undefined : state.saved,
+      ...current,
+      saved: undo ? current.previous : candidate,
+      previous: undo ? undefined : current.saved,
       prior: undefined,
       reviewedUndo: undo ? undefined : patches.map((p) => p.id),
       pendingTree: undefined,
     });
   } catch (error) {
     if (candidate) await ops.retire(candidate).catch(() => undefined);
-    const current = await repo.snapshot();
-    if (current === after) await repo.replace(after, before, pending);
-    await ops.publish(pending, { ...state, pendingTree: undefined });
-    if (current !== after && current !== before)
+    const observed = await repo.snapshot();
+    if (observed === after) await repo.replace(after, before, pending);
+    await ops.publish(pending, { ...current, pendingTree: undefined });
+    if (observed !== after && observed !== before)
       throw new Error("Your draft changed during installation. It was left intact for review.", {
         cause: error,
       });

@@ -339,7 +339,10 @@ describe("Pi MCP tool exposure", () => {
         modern: true,
         activatesOnRegistration: true,
         toolSearchAvailable: true,
-        extraTools: appTools.map((name) => ({ name, description: name })),
+        extraTools: [...appTools, "agent_native_screenshot"].map((name) => ({
+          name,
+          description: name,
+        })),
         runtimeMode: "approval-required",
       });
       const ctx = { ...discoveryContext, model: { api: "openai-completions" } };
@@ -358,6 +361,7 @@ describe("Pi MCP tool exposure", () => {
       }
       assert.include(bridge.getActiveTools(), "read");
       assert.include(bridge.declaredTools(), "mcp__t3-code__orchestrator_capabilities");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_screenshot");
       for (const tool of bridge.tools) {
         assert.isFalse(
           appTools.some((app) => tool.name.endsWith("__" + app)),
@@ -445,6 +449,7 @@ describe("Pi MCP tool exposure", () => {
         activatesOnRegistration: true,
         extraTools: [
           { name: "agent_native_app_call", description: "Call an app tool." },
+          { name: "agent_native_screenshot", description: "Capture the app." },
           { name: "agent_native_edit_selection", description: "Edit a selection." },
         ],
       });
@@ -454,6 +459,7 @@ describe("Pi MCP tool exposure", () => {
       };
       await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
       assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_app_call");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_screenshot");
       const edit = "mcp__t3-code__agent_native_edit_selection";
       assert.include(bridge.declaredTools(), edit);
       const args = { target: "12345678-abcd-4000-8012-123456789012", fill: "#800080" };

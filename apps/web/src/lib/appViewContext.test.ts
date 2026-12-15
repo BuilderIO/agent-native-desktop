@@ -243,7 +243,7 @@ it("separates source work from canvas edits and never borrows another tab's sele
     kind: "rectangle",
     metadata: { editTool: "agent_native_edit_selection", editTarget: "fixture" },
   };
-  const payload = (value: typeof editor) =>
+  const payload = (value: typeof editor & { modWorkspace?: boolean }) =>
     appViewContextForSend("make it purple", null, "test", new Set(), {
       editor: value,
       selectedItem,
@@ -251,6 +251,9 @@ it("separates source work from canvas edits and never borrows another tab's sele
   expect(payload(editor)).toMatchObject({
     selection: expect.stringContaining("fixture"),
     note: expect.stringContaining("applied=true"),
+  });
+  expect(payload({ ...editor, source: true, modWorkspace: true })).toMatchObject({
+    note: expect.stringContaining(".agent-native-mod-guide.md"),
   });
   expect(payload({ ...editor, source: true })).toMatchObject({
     selection: "",
@@ -262,59 +265,15 @@ it("separates source work from canvas edits and never borrows another tab's sele
   });
 });
 
-it("emits truthful read-only notes when screenshots are attached or omitted for non-vision models", () => {
+it("keeps an editor side chat free of implicit screenshot attachments", () => {
   const editor = { id: "excalidraw", name: "Excalidraw", source: false };
-  const attached = appViewContextForSend("What is on my board?", null, "screen-1", new Set(), {
+  const payload = appViewContextForSend("What is on my board?", null, "screen-1", new Set(), {
     editor,
-    screenCapture: {
-      attached: true,
-      appKey: "editor:excalidraw",
-      appId: "excalidraw",
-      appName: "Excalidraw",
-      url: "https://excalidraw.com/",
-      routeKind: "hosted",
-    },
   })?.record.payload;
-  expect(attached).toMatchObject({
+  expect(payload).toMatchObject({
     appId: "excalidraw",
-    url: "https://excalidraw.com/",
-    routeKind: "hosted",
-    screenshotAttached: true,
-    note: expect.stringContaining("There is no verified live canvas edit tool"),
+    selection: "",
+    note: expect.stringContaining("No editable selection"),
   });
-
-  const nonVision = appViewContextForSend("What is on my board?", null, "screen-2", new Set(), {
-    editor,
-    screenCapture: {
-      attached: false,
-      appKey: "editor:excalidraw",
-      appId: "excalidraw",
-      appName: "Excalidraw",
-      url: "t3code://excalidraw.artcraft.invalid/",
-      routeKind: "local",
-      omittedReason: "non-vision-model",
-    },
-  })?.record.payload;
-  expect(nonVision).toMatchObject({
-    appId: "excalidraw",
-    routeKind: "local",
-    screenshotAttached: false,
-    note: expect.stringContaining("does not support images"),
-  });
-
-  const localStandalone = appViewContextForSend("Check this layout", null, "screen-3", new Set(), {
-    screenCapture: {
-      attached: true,
-      appKey: "editor:local:demo",
-      appId: "local:demo",
-      appName: "Demo App",
-      url: "t3code://local-demo.local/",
-      routeKind: "local",
-    },
-  })?.record.payload;
-  expect(localStandalone).toMatchObject({
-    appId: "local:demo",
-    app: "Demo App",
-    screenshotAttached: true,
-  });
+  expect(payload).not.toHaveProperty("screenshotAttached");
 });

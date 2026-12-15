@@ -428,6 +428,42 @@ it("refuses to share a patch with a secret in it", async () => {
   void screen;
 });
 
+it("opens the managed source chat with a publish request instead of a form", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockImplementation(async (request) =>
+    request.action === "editorPrepare"
+      ? { workspace: "/local/editor-source/figcraft/workspace" }
+      : request.action === "editorReview"
+        ? { patch: samplePatch }
+        : { prepared: true, saved: true, canRollback: true, coldBuild: false },
+  );
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+
+  await button("Publish").click();
+  await vi.waitFor(() =>
+    expect(mocks.editor).toHaveBeenCalledWith("figcraft", true, {
+      source: "/local/editor-source/figcraft/workspace",
+    }),
+  );
+  expect(mocks.chat).toHaveBeenCalledExactlyOnceWith(
+    "/local/editor-source/figcraft/workspace",
+    expect.any(String),
+  );
+  const prompt = mocks.chat.mock.calls[0]?.[1] ?? "";
+  expect(prompt.split("\n", 1)[0]).toBe("Publish my change · FigCraft");
+  expect(prompt).toContain(".agent-native-mod-guide.md");
+  expect(prompt).toContain(".agent-native-proposal/");
+  expect(prompt).toMatch(/ask me/i);
+  expect(prompt).toMatch(/not any unsaved edits/);
+  expect(mocks.source).toHaveBeenCalledWith({ action: "editorPrepare", id: "figcraft" });
+  for (const action of ["editorShare", "editorExport", "editorReview"]) {
+    expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
+  }
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  await expect.element(button("Save mod file")).not.toBeInTheDocument();
+  void screen;
+});
+
 it("imports a mod file into review and shows why a refused file failed", async () => {
   vi.clearAllMocks();
   let refuse = false;

@@ -10,7 +10,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CheckIcon,
-  FileDownIcon,
   FileUpIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -18,23 +17,12 @@ import {
   MessageSquareIcon,
   LoaderCircleIcon,
   SquareArrowOutUpRightIcon,
-  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Checkbox } from "../ui/checkbox";
-import {
-  EMPTY_DRAFT,
-  ModIntent,
-  ModTransferDescribe,
-  PrivacyFindings,
-  toDescription,
-  type Draft,
-} from "../customApps/ModTransfer";
-import { mergeModPrivacy, scanModText, scanPatchPrivacy } from "@t3tools/shared/modPrivacy";
+import { ModIntent } from "../customApps/ModTransfer";
 import {
   hasT3Shortcut,
   source,
@@ -58,10 +46,8 @@ import {
 import { T3AppearanceMod } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
-import { ModListingDraft } from "./ModListingDraft";
-import { ModPreviewCapture } from "./ModPreviewCapture";
-import { EMPTY_LISTING, type ModListing } from "./submitListing";
-import { TeamBrowse, TeamSourceLine, teamErrorMessage, toTeamListing } from "./TeamMods";
+import { modPublish } from "./EditorModShare";
+import { TeamBrowse, TeamSourceLine } from "./TeamMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { useSourceChat } from "./useSourceChat";
 
@@ -114,18 +100,10 @@ export function T3Editor({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [consented, setConsented] = useState(false);
   const [imported, setImported] = useState("");
+  const [review, setReview] = useState<{ patch: string } | null>(null);
   // Who shared the team mod now under review, so its source line never reads as a file or as reviewed.
   const [teamSource, setTeamSource] = useState<{ patch: string; by: string; revision: number }>();
-  const [name, setName] = useState("");
-  const [teamFor, setTeamFor] = useState("");
-  const [teamListing, setTeamListing] = useState<ModListing>(EMPTY_LISTING);
-  const [teamRefresh, setTeamRefresh] = useState(0);
-  const [review, setReview] = useState<
-    { patch: string; saved: false } | { patch: string; saved: true; base: string } | null
-  >(null);
   const requestedMod = status.previewing ? null : selected;
   const art = requestedMod ? modArtwork(requestedMod) : "custom";
   const intentDetails = requestedMod ? modDetails(requestedMod) : undefined;
@@ -141,32 +119,6 @@ export function T3Editor({
     catalog &&
     catalog !== "error" &&
     catalog.installedPatches?.includes(requestedMod.patch);
-  const details = toDescription(draft);
-  const patchPrivacy = review?.saved ? scanPatchPrivacy(review.patch) : null;
-  const privacy = patchPrivacy
-    ? mergeModPrivacy(
-        patchPrivacy,
-        scanModText(name, "name"),
-        scanModText(
-          [draft.intent, draft.context, draft.goal, draft.examples, draft.preservedBehaviors]
-            .concat(draft.surfaces, draft.changes, draft.acceptanceChecks)
-            .join("\n"),
-          "details",
-        ),
-      )
-    : null;
-  const canShare =
-    !status.updatePending &&
-    !!name.trim() &&
-    !!details &&
-    !!privacy &&
-    privacy.blocking.length === 0 &&
-    consented;
-  const describe = (next: Draft) => {
-    setDraft(next);
-    setConsented(false);
-  };
-
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
   const separateCaptureReason = gt("Move T3 back to this tab to capture its screen.");
@@ -190,7 +142,6 @@ export function T3Editor({
       kind: "t3-view",
       routeKind: "local",
       token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
-      autoFallback: false,
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
@@ -215,9 +166,6 @@ export function T3Editor({
   useEffect(() => {
     function updated() {
       setReview(null);
-      setName("");
-      setDraft(EMPTY_DRAFT);
-      setConsented(false);
       setNote("");
       setError("");
       refresh();
@@ -250,7 +198,7 @@ export function T3Editor({
   function matchesDraft(patch: string, expected: string) {
     if (patch === expected) return true;
     if (selected) selectSourceMod(null);
-    setReview(patch ? { patch, saved: false } : null);
+    setReview(patch ? { patch } : null);
     setNote(
       !patch
         ? gt("No changes found.")
@@ -269,11 +217,12 @@ export function T3Editor({
     const reply = await source({ action: "review" });
     return !setupInterrupted(reply) && matchesDraft(reply.patch ?? "", expected);
   }
-  function edit(mod?: Pick<SourceMod, "name" | "instructions">) {
+  // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
+  function edit(mod?: Pick<SourceMod, "instructions">, publish = false) {
     return run(
       gt("Preparing T3…"),
       async () => {
-        if (mod && !(await checkDraft())) return;
+        if (mod && !publish && !(await checkDraft())) return;
         const reply = await source({ action: "prepare" });
         if (setupInterrupted(reply)) return;
         const { workspace } = reply;
@@ -282,8 +231,6 @@ export function T3Editor({
           return;
         }
         await chat(workspace, mod?.instructions ?? "");
-        setName(mod?.name ?? "");
-        describe(EMPTY_DRAFT);
         setReview(null);
         setStatus((prev) => ({ ...prev, prepared: true }));
         setEditor("t3", true, { source: workspace });
@@ -291,21 +238,16 @@ export function T3Editor({
       gt("Could not open the mod chat. Check your local server and try again."),
     );
   }
-  function inspect(saved: boolean) {
+  function inspect() {
     return run(
       gt("Reading changes…"),
       async () => {
         const reply = await source({ action: "review" });
         if (setupInterrupted(reply)) return;
-        const { patch, savedPatch, base } = reply;
-        if (saved) {
-          if (savedPatch && base) setReview({ patch: savedPatch, saved: true, base });
-          else setNote(gt("The last change you kept cannot be shared on its own."));
-        } else {
-          if (selected) selectSourceMod(null);
-          setReview(patch ? { patch, saved: false } : null);
-          if (!patch) setNote(gt("No changes found."));
-        }
+        const { patch } = reply;
+        if (selected) selectSourceMod(null);
+        setReview(patch ? { patch } : null);
+        if (!patch) setNote(gt("No changes found."));
       },
       gt("Could not read changes. Check that your edits are limited to apps/web/src."),
     );
@@ -335,10 +277,6 @@ export function T3Editor({
         setStatus(await source(action === "discard" ? { action, reviewedPatch } : { action }));
         setReview(null);
         setPreviewPatch("");
-        if (action !== "save") {
-          setName("");
-          describe(EMPTY_DRAFT);
-        }
         if (action === "save") {
           markStoreStep("customization-kept");
           setNote(gt("Saved version"));
@@ -352,94 +290,6 @@ export function T3Editor({
         ? gt("Could not keep this preview. Review changes and build again.")
         : undefined,
     );
-  }
-  function share(action: "submit" | "export") {
-    if (!review?.saved || !canShare || !details) return;
-    const { patch, base } = review;
-    const failure = gt("Could not submit this mod. Try again.");
-    return run(
-      action === "submit" ? gt("Submitting…") : gt("Saving mod…"),
-      async () => {
-        const result = await source({
-          action,
-          mod: {
-            ...details,
-            name: name.trim(),
-            instructions: details.intent,
-            patch,
-            version: 1,
-            base,
-            app: "t3",
-            sharedAt: new Date().toISOString(),
-          },
-        });
-        if (action === "submit") {
-          if (!result.location) {
-            setError(failure);
-            return;
-          }
-          setReview(null);
-          setNote(
-            result.proposal
-              ? gt("Saved. Upload the file on the GitHub page that opened to send it for review.")
-              : gt("Submitted for review"),
-          );
-        }
-      },
-      action === "submit" ? failure : undefined,
-    );
-  }
-  function openTeamShare() {
-    if (!review?.saved) return;
-    setTeamListing({
-      ...EMPTY_LISTING,
-      title: name.trim(),
-      summary: draft.intent.trim().slice(0, 200),
-    });
-    setTeamFor(review.patch);
-    setConsented(false);
-  }
-  function shareTeam() {
-    if (!review?.saved || !canShare || !details || teamFor !== review.patch) return;
-    const { patch, base } = review;
-    const listing = toTeamListing(teamListing);
-    if (!listing.title || !listing.summary) {
-      setError(gt("Add a title and a short description before sharing with the team."));
-      return;
-    }
-    return run(gt("Sharing with team…"), async () => {
-      try {
-        const result = await source({
-          action: "teamSubmit",
-          ...(environmentId ? { teamEnv: environmentId } : {}),
-          mod: {
-            ...details,
-            name: name.trim(),
-            instructions: details.intent,
-            patch,
-            version: 1,
-            base,
-            app: "t3",
-            sharedAt: new Date().toISOString(),
-          },
-          listing,
-        });
-        const submitted = result.team?.available ? result.team.submitted : undefined;
-        if (!submitted) {
-          setError(gt("Could not share this mod. Try again."));
-          return;
-        }
-        setTeamFor("");
-        setTeamRefresh((count) => count + 1);
-        setNote(
-          submitted.revision > 1
-            ? gt("Shared version {revision} with the team", { revision: submitted.revision })
-            : gt("Shared with the team"),
-        );
-      } catch (failure) {
-        setError(teamErrorMessage(failure, gt("Could not share this mod. Try again."), gt));
-      }
-    });
   }
   function choose(mod: SourceMod | null) {
     selectSourceMod(mod);
@@ -476,11 +326,9 @@ export function T3Editor({
           const applied = await source({ action: "apply", mod });
           if (setupInterrupted(applied)) return;
           selectSourceMod(null);
-          setName(mod.name);
-          describe(EMPTY_DRAFT);
           setStatus((prev) => ({ ...prev, prepared: true }));
           patch = applied.patch;
-          setReview(patch ? { patch, saved: false } : null);
+          setReview(patch ? { patch } : null);
           if (patch && !applied.matchesMod) {
             setNote(gt("The changes differ from this mod. Review them before building."));
             return;
@@ -527,11 +375,7 @@ export function T3Editor({
               </Button>
             ) : null}
             <h2 className="min-w-0 flex-1 font-semibold tracking-tight">
-              {review?.saved && !requestedMod
-                ? gt("Share mod")
-                : review && !requestedMod
-                  ? gt("Review changes")
-                  : gt("T3 mods")}
+              {review && !requestedMod ? gt("Review changes") : gt("T3 mods")}
             </h2>
             <Button
               variant="ghost"
@@ -636,109 +480,6 @@ export function T3Editor({
                     </div>
                     <StoreHighlights id={art} />
                   </>
-                ) : review?.saved ? (
-                  <>
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-medium">{gt("Name")}</span>
-                      <Input
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        placeholder={gt("Compact rows")}
-                        maxLength={100}
-                      />
-                    </label>
-                    <ModTransferDescribe
-                      draft={draft}
-                      onChange={describe}
-                      disabled={!!busy}
-                      capture={
-                        <ModPreviewCapture draft={draft} onChange={describe} disabled={!!busy} />
-                      }
-                    />
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {gt(
-                        "Only the last change you kept goes to the team for review. Approved mods appear in the Mod Store.",
-                      )}
-                    </p>
-                    <ModListingDraft
-                      compact
-                      patch={review.patch}
-                      value={{ ...EMPTY_LISTING, title: name, summary: draft.intent }}
-                      onChange={(next) => {
-                        setName(next.title.slice(0, 100));
-                        describe({ ...draft, intent: next.summary.slice(0, 180) });
-                      }}
-                    />
-                    <ModCode patch={review.patch} />
-                    {privacy ? <PrivacyFindings privacy={privacy} /> : null}
-                    <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
-                      <Checkbox
-                        checked={consented}
-                        disabled={!privacy || privacy.blocking.length > 0 || !details}
-                        onCheckedChange={(checked) => setConsented(checked === true)}
-                      />
-                      <span className="min-w-0">
-                        {gt(
-                          "I reviewed the changes and details above. Anyone who gets this mod can read them. They leave this computer only when I send them.",
-                        )}
-                      </span>
-                    </label>
-                    {review.saved && teamFor === review.patch ? (
-                      <div className="space-y-2">
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {gt(
-                            "Team mods go straight to your Builder teammates. They are not reviewed for the public Mod Store.",
-                          )}
-                        </p>
-                        <ModListingDraft
-                          patch={review.patch}
-                          value={teamListing}
-                          onChange={setTeamListing}
-                        />
-                        <Button
-                          className="w-full"
-                          disabled={
-                            !canShare || !teamListing.title.trim() || !teamListing.summary.trim()
-                          }
-                          onClick={() => void shareTeam()}
-                        >
-                          <UsersIcon />
-                          {gt("Share with team")}
-                        </Button>
-                        <Button className="w-full" variant="ghost" onClick={() => setTeamFor("")}>
-                          {gt("Back")}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <Button
-                          className="w-full"
-                          disabled={!canShare}
-                          onClick={() => void share("export")}
-                        >
-                          <FileDownIcon />
-                          {gt("Save mod file")}
-                        </Button>
-                        <Button
-                          className="w-full"
-                          variant="outline"
-                          disabled={!canShare}
-                          onClick={() => void share("submit")}
-                        >
-                          {gt("Submit for review")}
-                        </Button>
-                        <Button
-                          className="w-full"
-                          variant="outline"
-                          disabled={!canShare}
-                          onClick={openTeamShare}
-                        >
-                          <UsersIcon />
-                          {gt("Share with team")}
-                        </Button>
-                      </div>
-                    )}
-                  </>
                 ) : review ? (
                   <>
                     {busy ? null : <ModCode patch={review.patch} />}
@@ -767,7 +508,7 @@ export function T3Editor({
                           <Button
                             size="compact"
                             variant="ghost-muted"
-                            onClick={() => void inspect(false)}
+                            onClick={() => void inspect()}
                           >
                             {gt("Review changes")}
                           </Button>
@@ -792,7 +533,7 @@ export function T3Editor({
                           <Button
                             variant={sideChat || status.preview ? "default" : "outline"}
                             className="w-full"
-                            onClick={() => void inspect(false)}
+                            onClick={() => void inspect()}
                           >
                             {gt("Review changes")}
                           </Button>
@@ -803,7 +544,9 @@ export function T3Editor({
                               size="sm"
                               variant="outline"
                               disabled={status.updatePending}
-                              onClick={() => void inspect(true)}
+                              onClick={() =>
+                                void edit({ instructions: modPublish.prompt(t3App.name) }, true)
+                              }
                             >
                               <ShareIcon />
                               {gt("Share mod")}
@@ -858,7 +601,7 @@ export function T3Editor({
                     <TeamBrowse
                       appId="t3"
                       disabled={!!busy || !!status.updatePending}
-                      refreshKey={teamRefresh}
+                      refreshKey={0}
                       onInstall={installTeam}
                     />
                     <details className="group/advanced border-t pt-3">

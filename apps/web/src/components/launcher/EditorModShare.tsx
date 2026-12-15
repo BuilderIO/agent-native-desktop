@@ -22,6 +22,12 @@ import { teamErrorMessage, toTeamListing } from "./TeamMods";
 
 type Share = { patch: string; base: string };
 
+/** First line is the draft title. The mod guide and the proposal folder carry the format. */
+export const modPublish = {
+  prompt: (appName: string) =>
+    `Publish my change · ${appName}\n\nI want to publish my last kept change to the Mod Store. Read .agent-native-mod-guide.md, then prepare the listing in .agent-native-proposal/ as it describes. Publish only the change I kept, not any unsaved edits. If anything is unclear, such as what to call it, what it does or which part of my change belongs in it, ask me before you generate. Do not commit, publish or deploy.`,
+};
+
 /**
  * Saves or shares the last kept change of a managed editor as a mod. The patch comes from the
  * desktop app and is never the live draft. Nothing leaves this computer until the person
@@ -32,11 +38,13 @@ export function EditorModShare({
   appName,
   disabled,
   onTeamShared,
+  onShare,
 }: {
   appId: string;
   appName: string;
   disabled: boolean;
   onTeamShared?: () => void;
+  onShare?: () => void;
 }) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
@@ -187,10 +195,17 @@ export function EditorModShare({
   if (!share) {
     return (
       <div className="space-y-2">
-        <Button size="compact" variant="outline" disabled={disabled || busy} onClick={open}>
-          <ShareIcon />
-          {gt("Share mod")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="compact" variant="outline" disabled={disabled || busy} onClick={open}>
+            <ShareIcon />
+            {gt("Share mod")}
+          </Button>
+          {onShare ? (
+            <Button size="compact" variant="outline" disabled={disabled || busy} onClick={onShare}>
+              {gt("Publish")}
+            </Button>
+          ) : null}
+        </div>
         {message ? (
           <p
             role={failed ? "alert" : "status"}

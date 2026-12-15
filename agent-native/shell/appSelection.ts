@@ -40,6 +40,7 @@ export function readAppSelection(value: unknown): AppSelection | null {
 // A document can be open with no selection. Null is an explicit start screen,
 // undefined means the guest has not identified its context.
 const contexts = new Map<string, { documentId: string | null; item: SelectedItem | null }>();
+const highlights = new Map<string, SelectedItem>();
 const listeners = new Set<() => void>();
 export function subscribeAppSelection(listener: () => void) {
   listeners.add(listener);
@@ -48,7 +49,36 @@ export function subscribeAppSelection(listener: () => void) {
   };
 }
 export function currentAppSelection(key: string) {
-  return contexts.get(key)?.item ?? null;
+  return highlights.get(key) ?? contexts.get(key)?.item ?? null;
+}
+
+// A text range temporarily takes precedence over an app's selected object. Repeated pane
+// snapshots must keep the same identity so they cannot restore a dismissed chip.
+export function publishHighlightedText(key: string, appId: string, appName: string, value: string) {
+  const text = value.slice(0, 2000).trim();
+  const previous = highlights.get(key);
+  if (!text) {
+    if (!highlights.delete(key)) return;
+  } else {
+    if (
+      previous?.metadata.text === text &&
+      previous.appId === appId &&
+      previous.appName === appName
+    )
+      return;
+    const excerpt = text.replace(/\s+/g, " ");
+    highlights.set(key, {
+      appId,
+      appName,
+      key,
+      kind: "text",
+      id: "highlight",
+      documentId: key,
+      title: excerpt.length > 60 ? excerpt.slice(0, 59) + "…" : excerpt,
+      metadata: { text },
+    });
+  }
+  for (const listener of listeners) listener();
 }
 export function currentAppDocument(key: string) {
   return contexts.get(key)?.documentId;
