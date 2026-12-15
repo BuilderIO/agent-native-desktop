@@ -545,7 +545,33 @@ export function createLauncherPackages(
       !release.url.startsWith("https://")
     )
       throw new Error("Unknown launcher package");
-    return withLocalModWork(() => enqueue(id, () => work(NodePath.join(base, id), release)));
+    const directory = NodePath.join(base, id);
+    try {
+      return await withLocalModWork(() => enqueue(id, () => work(directory, release)));
+    } catch (error) {
+      if (!(error instanceof Error) || !("path" in error) || !("code" in error)) throw error;
+      switch (error.code) {
+        case "EEXIST":
+        case "ENOTDIR":
+        case "EISDIR":
+          if (error.path === directory && error.code === "EEXIST")
+            throw new Error(
+              `A file named "${id}" blocks installation. Move it out of launcher-packages and try again.`,
+            );
+          throw new Error(
+            "Check for conflicting files or folders in launcher-packages and try again.",
+          );
+        case "ENOSPC":
+        case "EDQUOT":
+          throw new Error("Free up disk space and try again.");
+        case "EACCES":
+        case "EPERM":
+        case "EROFS":
+          throw new Error("Check write permissions for the app folder and try again.");
+        default:
+          throw error;
+      }
+    }
   }
 
   async function hasVerifiedPrevious(
