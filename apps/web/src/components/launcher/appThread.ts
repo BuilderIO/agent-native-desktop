@@ -9,7 +9,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { readAppLaunch, readThreadApp, rememberAppLaunch } from "~/appChatStore";
+import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
@@ -55,6 +55,7 @@ async function findOrCreate(
   const editor = tab.slice("editor:".length);
   const originApp = entry && shellAppKey(entry);
   const match = resolveAppShortcutThread({
+    source: "launcher",
     environmentId,
     appKey: originApp ?? editor,
     editor: !entry,
@@ -62,7 +63,6 @@ async function findOrCreate(
     drafts: store.draftThreadsByThreadKey,
     launcherThreads: useLauncherThreads.getState(),
     launchTab,
-    lastApp: readThreadApp,
   });
   if (match?.target.kind === "server") return match.target.threadRef;
   const draft = match && store.getDraftSession(match.target.draftId);

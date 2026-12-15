@@ -3,7 +3,7 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { appThread, launchTab } from "./appThread";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS, type ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,6 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { enableLauncherPreview } from "~/lib/appLauncher";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import {
+  currentWorkspaceAppMode,
   applyDispatchCatalog,
   DESKTOP_WORKSPACES,
   workspaceAppEntries,
@@ -59,6 +60,16 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
+
+const catalog = {
+  builder: true,
+  apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
+    path: app.startPath,
+    name: app.displayName,
+  })),
+};
+
 const project = { environmentId: ENVIRONMENT_ID, id: PROJECT_ID };
 const openScratchProject = vi.fn(async (): Promise<typeof project | null> => project);
 vi.mock("~/hooks/useScratchProject", () => ({
@@ -75,6 +86,7 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  openScratchProject.mockClear();
   // Fresh drafts wait for the workspace's t3.json defaults before first send.
   using _file = answerRpc(WS_METHODS.projectsReadFile, () =>
     Effect.succeed({
@@ -96,13 +108,6 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
   );
   enableLauncherPreview();
   try {
-    const catalog = {
-      builder: true,
-      apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
-        path: app.startPath,
-        name: app.displayName,
-      })),
-    };
     applyDispatchCatalog(catalog);
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
     await router.load();
@@ -229,6 +234,128 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     expect(sent()).toHaveLength(1);
     store.clearDraftThread(restored);
   } finally {
+    hideWorkspaceApp();
+    applyDispatchCatalog(null);
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+  }
+});
+
+it("keeps New tab in Clips and reopens the independent Docs conversation from My Apps", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  const launch = vi.fn(() => Effect.never);
+  using _noLaunch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  const store = useComposerDraftStore.getState();
+  const created = () => dispatchedCommands().filter((command) => command.type === "thread.create");
+  const ref = (threadId: ThreadId) => ({ environmentId: ENVIRONMENT_ID, threadId });
+  try {
+    applyDispatchCatalog(catalog);
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await page.viewport(1240, 800);
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const editor = page.getByTestId("composer-editor");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const path = (id: ThreadId) => "/" + ENVIRONMENT_ID + "/" + id;
+    const draft = (id: ThreadId) => store.getComposerDraft(ref(id))?.prompt ?? "";
+    async function showChat() {
+      await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+      if (currentWorkspaceAppMode() !== "panel") await button("Chat").click();
+      await expect.element(editor).toBeVisible();
+    }
+    async function openFromHome(name: string) {
+      if (router.state.location.pathname !== "/") await button("My Apps").first().click();
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+      await page
+        .getByRole("region", { name: "Apps", exact: true })
+        .getByRole("button", { name, exact: true })
+        .click();
+      await vi.waitFor(() =>
+        expect(router.state.location.pathname).toContain("/" + ENVIRONMENT_ID + "/"),
+      );
+      await showChat();
+    }
+    async function selectRecent(id: ThreadId, text: string) {
+      const key = scopedThreadKey(ref(id));
+      const row = app.container.querySelector<HTMLElement>('[data-sidebar-row="' + key + '"]')!;
+      await page.elementLocator(row).click();
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe(path(id)));
+      await showChat();
+      await expect.element(editor).toHaveTextContent(text);
+      expect(draft(id)).toBe(text);
+    }
+    async function shareDocsTab(clips: ThreadId) {
+      await button("New tab").click();
+      const picker = page.getByTestId("app-pane-picker");
+      await expect.element(picker).toBeVisible();
+      const docs = picker.getByRole("button", { name: "Docs", exact: true });
+      if (!docs.query()) await picker.getByRole("button", { name: /Show all/ }).click();
+      await docs.click();
+      await expect.element(picker).not.toBeInTheDocument();
+      await showChat();
+      const entry = workspaceAppEntries().find((app) => app.displayName === "Docs")!;
+      expect(useLauncherThreads.getState().get(scopedThreadKey(ref(clips)))?.active).toBe(
+        "workspace:" + shellAppKey(entry),
+      );
+      expect(router.state.location.pathname).toBe(path(clips));
+      await expect.element(editor).toHaveTextContent("amber");
+    }
+
+    await openFromHome("Clips");
+    const clips = created()[0]!.threadId;
+    await userEvent.click(editor);
+    await userEvent.keyboard("amber");
+    await shareDocsTab(clips);
+    expect(created()).toHaveLength(1);
+
+    await openFromHome("Docs");
+    expect(created()).toHaveLength(2);
+    const docs = created()[1]!.threadId;
+    expect(docs).not.toBe(clips);
+    expect(router.state.location.pathname).toBe(path(docs));
+    expect(draft(docs)).toBe("");
+    await expect.element(editor).not.toHaveTextContent("amber");
+    await userEvent.click(editor);
+    await userEvent.keyboard("violet");
+    await vi.waitFor(() => expect(draft(docs)).toBe("violet"));
+
+    await selectRecent(clips, "amber");
+    await shareDocsTab(clips);
+    await openFromHome("Docs");
+    expect(router.state.location.pathname).toBe(path(docs));
+    await expect.element(editor).toHaveTextContent("violet");
+    await selectRecent(clips, "amber");
+    await selectRecent(docs, "violet");
+
+    // Simulate a fresh window with only the persisted composer state.
+    await button("My Apps").first().click();
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await act(async () => {
+      window.dispatchEvent(new Event("beforeunload"));
+      useLauncherThreads.setState(new Map(), true);
+      using _noWrite = vi
+        .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
+        .mockImplementation(() => {});
+      useComposerDraftStore.setState({ draftsByThreadKey: {} });
+      expect([draft(clips), draft(docs)]).toEqual(["", ""]);
+      await useComposerDraftStore.persist.rehydrate();
+    });
+    await selectRecent(docs, "violet");
+    await selectRecent(clips, "amber");
+    await openFromHome("Docs");
+    expect(router.state.location.pathname).toBe(path(docs));
+    await expect.element(editor).toHaveTextContent("violet");
+    expect(created()).toHaveLength(2);
+    expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+    expect(launch).not.toHaveBeenCalled();
+  } finally {
+    for (const command of created()) store.clearDraftThread(ref(command.threadId));
     hideWorkspaceApp();
     applyDispatchCatalog(null);
     localStorage.removeItem("agent-native:launcher-preview");

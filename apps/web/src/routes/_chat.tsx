@@ -115,6 +115,7 @@ function shortcutDestination(
   threads = readThreadShells(),
 ) {
   return resolveAppShortcutThread({
+    source: "shortcut",
     appKey,
     environmentId,
     threads,
