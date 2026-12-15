@@ -172,6 +172,7 @@ it("requires a verified FigCraft fill, even when the engine accepted the command
 
 it("rechecks PhotoCraft's selection on the draw frame and consumes an edit once", () => {
   const { select, send, postMessage, api } = editor("photocraft").connect();
+  api.takeContent("false:7:1");
   send(select("7"), { opacity: 0.45 });
   const target = select("8");
   expect(api.takeEdit()).toBeUndefined();
@@ -181,6 +182,25 @@ it("rechecks PhotoCraft's selection on the draw frame and consumes an edit once"
   expect(api.takeEdit()).toBeUndefined();
   api.finishEdit(true);
   expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: true });
+});
+
+it("refuses PhotoCraft layer edits during a dialog and allows a fresh retry", () => {
+  const { select, send, postMessage, api } = editor("photocraft").connect();
+  api.takeContent("false:7:1");
+  const target = select("7");
+  send(target, { name: "Pending" });
+  api.takeContent("");
+  expect(api.takeEdit()).toBeUndefined();
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: false });
+
+  postMessage.mockClear();
+  send(target, { name: "Blocked" });
+  expect(postMessage).toHaveBeenCalledWith({ type: "editResult", id: "edit", ok: false });
+  api.takeContent("false:7:1");
+  expect(api.takeEdit()).toBeUndefined();
+
+  send(target, { name: "Retry" });
+  expect(JSON.parse(api.takeEdit()!)).toEqual({ doc: "7", layer: "2", name: "Retry" });
 });
 
 it("reports PhotoCraft start and document changes without selecting a layer", () => {

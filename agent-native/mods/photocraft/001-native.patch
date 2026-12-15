@@ -1,6 +1,6 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..23a7e97
+index 0000000..f9027c3
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
 @@ -0,0 +1,293 @@
@@ -140,7 +140,7 @@ index 0000000..23a7e97
 +    takeEdit() {
 +      const edit = pendingEdit;
 +      if (!edit || edit.started) return;
-+      if (Date.now() > edit.expires || selected?.metadata.editTarget !== edit.target) {
++      if (!current(edit) || selected?.metadata.editTarget !== edit.selection) {
 +        api.finishEdit(false);
 +        return;
 +      }
@@ -267,7 +267,7 @@ index 0000000..23a7e97
 +      }
 +      if (data.type === "editSelection") {
 +        const reply = (ok) => connection.postMessage({ type: "editResult", id: data.id, ok });
-+        if (!selected || !data.target || selected.metadata.editTarget !== data.target ||
++        if (!target || !selected || !data.target || selected.metadata.editTarget !== data.target ||
 +            selected.metadata.count !== 1 || Date.now() > data.expires) return reply(false);
 +        const props = {};
 +        if (typeof data.name === "string" && data.name.trim() && data.name.length <= 96)
@@ -276,7 +276,7 @@ index 0000000..23a7e97
 +          props.opacity = data.opacity;
 +        if (!Object.keys(props).length) return reply(false);
 +        if (pendingEdit || creation) return reply(false);
-+        pendingEdit = { target: data.target, expires: data.expires, reply,
++        pendingEdit = { target, selection: data.target, expires: data.expires, reply,
 +          payload: { doc: selected.documentId, layer: selected.id, ...props } };
 +        wake?.();
 +        return;
