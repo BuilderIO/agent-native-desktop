@@ -2,6 +2,7 @@ import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -37,21 +38,51 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 
 const QA_UPDATE_FLAG = "--agent-native-proof-update";
 
-// electron-updater's macOS install hands the staged bundle to Squirrel and then waits for
-// Electron's native `update-downloaded` event, which has been measured not to arrive: the app
-// never quits and the update is never installed. After a bounded wait, drive the platform
-// installer from the update Squirrel already staged.
 const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+
+// In electron-updater 6.8.9 MacUpdater.quitAndInstall() before Squirrel is ready adds a
+// permanent native listener, even on failure. Own that wait so recovery can cancel it.
+// Keep the ordinary handoff for updaters without this staging state.
+function pendingMacInstall(platform: NodeJS.Platform) {
+  if (platform !== "darwin" || !autoUpdater.autoInstallOnAppQuit) return;
+  const mac = autoUpdater as AutoUpdater & {
+    readonly squirrelDownloadedUpdate?: boolean;
+    readonly nativeUpdater?: Electron.AutoUpdater;
+  };
+  const native = mac.nativeUpdater;
+  if (!native || mac.squirrelDownloadedUpdate !== false) return;
+  return Effect.callback<void>((resume) => {
+    const ready = () => resume(Effect.void);
+    if (mac.squirrelDownloadedUpdate) ready();
+    else native.once("update-downloaded", ready);
+    return Effect.sync(() => native.removeListener("update-downloaded", ready));
+  });
+}
 
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
-): Effect.Effect<void, never, never> {
+  pending: Effect.Effect<void> | undefined,
+): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
-  return Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS).pipe(
-    Effect.andThen(Effect.sync(() => drivePlatformInstall(platform, autoUpdater))),
-    Effect.forkDetach,
-    Effect.asVoid,
-  );
+  // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
+  // second quit or leave the backends stopped indefinitely.
+  return Effect.gen(function* () {
+    if (pending) {
+      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
+      if (Option.isNone(ready)) {
+        const error = new Error("Timed out waiting for native update staging.");
+        autoUpdater.emit("error", error, error.message);
+        return;
+      }
+    } else {
+      yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
+    }
+    const result = drivePlatformInstall(platform, autoUpdater);
+    if (result.error !== undefined || result.driven === "unavailable") {
+      const error = new Error(result.error ?? "Platform installer unavailable");
+      autoUpdater.emit("error", error, error.message);
+    }
+  }).pipe(Effect.forkScoped, Effect.asVoid);
 }
 
 /** Mark this bundle as an isolated QA copy so a platform-installer relaunch cannot open the
@@ -159,7 +190,7 @@ export class ElectronUpdater extends Context.Service<
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
-    }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError>;
+    }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
       listener: (...args: Args) => void,
@@ -246,7 +277,7 @@ export const make = ElectronUpdater.of({
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
-    const quarantined = yield* Effect.try({
+    const { marked, pending } = yield* Effect.try({
       try: () => {
         const applied = applyQaUpdaterConfig();
         // An isolated install may be relaunched by the platform installer, so it first marks its
@@ -256,8 +287,9 @@ export const make = ElectronUpdater.of({
         if (applied.applied && marked) autoUpdater.autoRunAppAfterInstall = true;
         if (autoUpdater instanceof AppImageUpdater)
           relaunchWithoutInheritedDescriptors(autoUpdater);
-        autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
-        return marked;
+        const pending = marked ? pendingMacInstall(platform) : undefined;
+        if (!pending) autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        return { marked, pending };
       },
       catch: (cause) =>
         new ElectronUpdaterQuitAndInstallError({
@@ -267,7 +299,7 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (quarantined) yield* schedulePlatformInstallFallback(platform);
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {
