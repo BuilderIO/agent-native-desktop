@@ -6,9 +6,10 @@ import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { htmlPolicy, startOpenCodeGateway } from "./OpenCodeGateway.ts";
+import { htmlPolicy, OPEN_CODE_TOKEN_HEADER, startOpenCodeGateway } from "./OpenCodeGateway.ts";
 
 const password = "test-password";
+const token = "test-launch-token";
 const expected = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
 
 interface Seen {
@@ -98,7 +99,13 @@ async function upstreamServer() {
 
 function request(
   port: number,
-  options: { method?: string; path: string; headers?: NodeHttp.OutgoingHttpHeaders; body?: string },
+  options: {
+    method?: string;
+    path: string;
+    headers?: NodeHttp.OutgoingHttpHeaders;
+    body?: string;
+    anonymous?: boolean;
+  },
 ) {
   return new Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }>(
     (resolve, reject) => {
@@ -108,7 +115,9 @@ function request(
           port,
           method: options.method ?? "GET",
           path: options.path,
-          headers: options.headers,
+          headers: options.anonymous
+            ? options.headers
+            : { [OPEN_CODE_TOKEN_HEADER]: token, ...options.headers },
         },
         (res) => {
           const chunks: Buffer[] = [];
@@ -134,10 +143,27 @@ async function gateway(dist?: string) {
   const started = await startOpenCodeGateway({
     upstream: upstream.origin,
     password,
+    token,
     ...(dist ? { dist } : {}),
   });
   cleanups.push(() => started.close());
   return { ...upstream, gateway: started, gatewayPort: Number(new URL(started.origin).port) };
+}
+
+async function edition() {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "oc-gateway-"));
+  cleanups.push(() => NodeFSP.rm(root, { recursive: true, force: true }));
+  const dist = NodePath.join(root, "dist");
+  await NodeFSP.mkdir(NodePath.join(dist, "_assets"), { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(dist, "icons"));
+  await NodeFSP.writeFile(
+    NodePath.join(dist, "index.html"),
+    '<html><script id="oc-theme-preload-script">window.theme=1</script>edited</html>',
+  );
+  await NodeFSP.writeFile(NodePath.join(dist, "_assets/app.js"), "console.log(1)");
+  await NodeFSP.writeFile(NodePath.join(root, "secret.txt"), "do-not-leak");
+  await NodeFSP.symlink(NodePath.join(root, "secret.txt"), NodePath.join(dist, "icons/leak.txt"));
+  return dist;
 }
 
 describe("startOpenCodeGateway", () => {
@@ -151,6 +177,80 @@ describe("startOpenCodeGateway", () => {
     expect(seen.at(-1)?.headers.authorization).toBe(expected);
     expect(seen.at(-1)?.headers.cookie).toBeUndefined();
     expect(JSON.stringify(reply.headers)).not.toContain(password);
+  });
+
+  it("serves nothing and forwards nothing without this launch's token", async () => {
+    const { gatewayPort, seen, gateway: started } = await gateway(await edition());
+    const before = seen.length;
+    const wrong = { [OPEN_CODE_TOKEN_HEADER]: "another-launch" };
+    // A local process that sends no Origin, a right Host or even the page's own Origin still gets nothing.
+    for (const headers of [
+      {},
+      wrong,
+      { origin: started.origin },
+      { ...wrong, origin: started.origin, "sec-fetch-site": "same-origin" },
+      { [OPEN_CODE_TOKEN_HEADER]: "" },
+      { [OPEN_CODE_TOKEN_HEADER]: [token, token] },
+    ])
+      for (const path of ["/api/session", "/", "/_assets/app.js", "/session/abc"])
+        expect((await request(gatewayPort, { path, headers, anonymous: true })).status).toBe(403);
+    expect(
+      (await request(gatewayPort, { method: "POST", path: "/api/session", anonymous: true }))
+        .status,
+    ).toBe(403);
+    expect(seen).toHaveLength(before);
+  });
+
+  it("refuses a socket without the token and never reaches the server", async () => {
+    const { gatewayPort, seen } = await gateway();
+    const before = seen.length;
+    for (const headers of [{}, { [OPEN_CODE_TOKEN_HEADER]: "another-launch" }]) {
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = NodeHttp.request({
+          hostname: "127.0.0.1",
+          port: gatewayPort,
+          path: "/api/experimental/persistent-pty/p1/connect",
+          headers: {
+            connection: "Upgrade",
+            upgrade: "websocket",
+            "sec-websocket-version": "13",
+            "sec-websocket-key": NodeCrypto.randomBytes(16).toString("base64"),
+            ...headers,
+          },
+        });
+        req.on("upgrade", () => resolve(101));
+        req.on("response", (res) => resolve(res.statusCode ?? 0));
+        req.on("error", reject);
+        req.end();
+      });
+      expect(status).toBe(403);
+    }
+    expect(seen).toHaveLength(before);
+  });
+
+  it("keeps the token away from the server", async () => {
+    const { gatewayPort, seen } = await gateway();
+    await request(gatewayPort, { path: "/api/session" });
+    expect(JSON.stringify(seen.at(-1)?.headers)).not.toContain(token);
+  });
+
+  it("binds the requested port and refuses to share it", async () => {
+    const upstream = await upstreamServer();
+    const first = await startOpenCodeGateway({ upstream: upstream.origin, password, token });
+    cleanups.push(() => first.close());
+    const port = Number(new URL(first.origin).port);
+    await first.close();
+    const again = await startOpenCodeGateway({
+      upstream: upstream.origin,
+      password,
+      token,
+      port,
+    });
+    cleanups.push(() => again.close());
+    expect(again.origin).toBe(first.origin);
+    await expect(
+      startOpenCodeGateway({ upstream: upstream.origin, password, token, port }),
+    ).rejects.toMatchObject({ code: "EADDRINUSE" });
   });
 
   it("refuses wrong hosts, foreign origins and cross-site fetches", async () => {
@@ -201,7 +301,12 @@ describe("startOpenCodeGateway", () => {
     const first = Promise.withResolvers<string>();
     const done = Promise.withResolvers<string>();
     const req = NodeHttp.get(
-      { hostname: "127.0.0.1", port: gatewayPort, path: "/api/events" },
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        path: "/api/events",
+        headers: { [OPEN_CODE_TOKEN_HEADER]: token },
+      },
       (res) => {
         let text = "";
         res.on("data", (chunk: Buffer) => {
@@ -223,6 +328,7 @@ describe("startOpenCodeGateway", () => {
     const { gatewayPort, seen } = await gateway();
     const socket = new WebSocket(
       `ws://127.0.0.1:${gatewayPort}/api/experimental/persistent-pty/p1/connect`,
+      { headers: { [OPEN_CODE_TOKEN_HEADER]: token } } as unknown as string[],
     );
     cleanups.push(() => socket.close());
     const reply = Promise.withResolvers<string>();
@@ -232,7 +338,9 @@ describe("startOpenCodeGateway", () => {
     expect(await reply.promise).toBe("ping");
     expect(seen.at(-1)?.headers.authorization).toBe(expected);
     const rejected = Promise.withResolvers<string>();
-    const other = new WebSocket(`ws://127.0.0.1:${gatewayPort}/not-an-api-path`);
+    const other = new WebSocket(`ws://127.0.0.1:${gatewayPort}/not-an-api-path`, {
+      headers: { [OPEN_CODE_TOKEN_HEADER]: token },
+    } as unknown as string[]);
     other.addEventListener("error", () => rejected.resolve("refused"));
     other.addEventListener("open", () => rejected.resolve("opened"));
     expect(await rejected.promise).toBe("refused");
@@ -252,25 +360,6 @@ describe("startOpenCodeGateway", () => {
   });
 
   describe("with a kept edition", () => {
-    async function edition() {
-      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "oc-gateway-"));
-      cleanups.push(() => NodeFSP.rm(root, { recursive: true, force: true }));
-      const dist = NodePath.join(root, "dist");
-      await NodeFSP.mkdir(NodePath.join(dist, "_assets"), { recursive: true });
-      await NodeFSP.mkdir(NodePath.join(dist, "icons"));
-      await NodeFSP.writeFile(
-        NodePath.join(dist, "index.html"),
-        '<html><script id="oc-theme-preload-script">window.theme=1</script>edited</html>',
-      );
-      await NodeFSP.writeFile(NodePath.join(dist, "_assets/app.js"), "console.log(1)");
-      await NodeFSP.writeFile(NodePath.join(root, "secret.txt"), "do-not-leak");
-      await NodeFSP.symlink(
-        NodePath.join(root, "secret.txt"),
-        NodePath.join(dist, "icons/leak.txt"),
-      );
-      return dist;
-    }
-
     it("serves edition files and falls back to its index for app routes", async () => {
       const { gatewayPort, seen } = await gateway(await edition());
       const before = seen.length;
@@ -312,14 +401,14 @@ describe("startOpenCodeGateway", () => {
       const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "oc-gateway-"));
       cleanups.push(() => NodeFSP.rm(root, { recursive: true, force: true }));
       await expect(
-        startOpenCodeGateway({ upstream: "http://127.0.0.1:1234", password, dist: root }),
+        startOpenCodeGateway({ upstream: "http://127.0.0.1:1234", password, token, dist: root }),
       ).rejects.toThrow();
     });
   });
 
   it("accepts only a loopback upstream", async () => {
     for (const upstream of ["http://example.com:80", "https://127.0.0.1:443", "http://127.0.0.1"])
-      await expect(startOpenCodeGateway({ upstream, password })).rejects.toThrow(
+      await expect(startOpenCodeGateway({ upstream, password, token })).rejects.toThrow(
         "Invalid OpenCode upstream origin.",
       );
   });
