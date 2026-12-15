@@ -26,7 +26,19 @@ import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { readThreadShell } from "./state/entities";
 import { buildThreadRouteParams } from "./threadRoutes";
 
+// Persist only the launch identity and icon. Mounted tabs, guest URLs and
+// document IDs belong to the window that opened them.
+export type AppLaunch =
+  | { readonly editor: string }
+  | {
+      readonly workspace: Pick<
+        ShellAppEntry,
+        "workspaceId" | "appId" | "displayName" | "catalogId" | "icon"
+      >;
+    };
+
 interface AppChatStoreState {
+  readonly launchByThread: Readonly<Record<string, AppLaunch>>;
   /** Each workspace app's current chat, keyed by its shell app key. */
   readonly currentByApp: Readonly<Record<string, AppChatRef>>;
   readonly remember: (appKey: string, chat: AppChatRef) => void;
@@ -45,6 +57,7 @@ const THREAD_APP_LIMIT = 500;
 const useAppChatStore = create<AppChatStoreState>()(
   persist(
     (set) => ({
+      launchByThread: {},
       currentByApp: {},
       remember: (appKey, chat) =>
         set((state) => {
@@ -83,6 +96,7 @@ const useAppChatStore = create<AppChatStoreState>()(
       name: "agent-native:app-chats:v1",
       storage: createJSONStorage(() => layoutStorage),
       partialize: (state) => ({
+        launchByThread: state.launchByThread,
         currentByApp: state.currentByApp,
         lastAppByThread: state.lastAppByThread,
         lastShownAppByThread: state.lastShownAppByThread,
@@ -139,6 +153,24 @@ export function threadAppKeyForRoute(
   return scopedThreadKey(
     draft.promotedTo ?? { environmentId: draft.environmentId, threadId: draft.threadId },
   );
+}
+
+export function rememberAppLaunch(key: string, app: AppLaunch) {
+  useAppChatStore.setState((state) =>
+    state.launchByThread[key]
+      ? state
+      : {
+          launchByThread: withThreadEntry(state.launchByThread, key, app),
+        },
+  );
+}
+
+export function readAppLaunch(key: string) {
+  return useAppChatStore.getState().launchByThread[key];
+}
+
+export function useAppLaunch(key: string) {
+  return useAppChatStore((state) => state.launchByThread[key]);
 }
 
 export function rememberThreadApp(threadKey: string, appKey: string | null): void {

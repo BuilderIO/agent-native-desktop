@@ -25,6 +25,8 @@ type ShortcutDraft = Pick<
 export function resolveAppShortcutThread(input: {
   environmentId: EnvironmentId;
   appKey: string;
+  editor?: boolean;
+  launchTab?: (key: string) => string | undefined;
   threads: readonly ShortcutThread[];
   drafts: Readonly<Record<string, ShortcutDraft>>;
   launcherThreads: ReadonlyMap<string, LauncherThread>;
@@ -34,6 +36,9 @@ export function resolveAppShortcutThread(input: {
   let best: { key: string; target: ThreadRouteTarget; pinned: boolean; visited: number } | null =
     null;
   const matches = (key: string, originApp: string | null | undefined) => {
+    const tab = input.editor ? `editor:${appKey}` : `workspace:${appKey}`;
+    if (input.launchTab?.(key) === tab) return true;
+    if (input.editor) return launcherThreads.get(key)?.tabs[0] === tab;
     if (originApp === appKey) return true;
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;

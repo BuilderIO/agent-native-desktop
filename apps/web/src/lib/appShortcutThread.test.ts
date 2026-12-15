@@ -43,6 +43,18 @@ const pick = (overrides: Partial<Parameters<typeof resolveAppShortcutThread>[0]>
   });
 
 describe("desktop app shortcut destination", () => {
+  it("reuses the original editor pin after a restart, even when another app was focused", () => {
+    const editor = {
+      editor: true,
+      appKey: "photocraft",
+      launchTab: (id: string) =>
+        id === key(pin) || id === key(recent) ? "editor:photocraft" : undefined,
+    };
+    const threads = [recent, pin].map((row) => ({ ...row, originApp: null }));
+    expect(pick({ ...editor, threads })?.key).toBe(key(pin));
+    expect(pick({ ...editor, threads: [threads[0]!] })?.key).toBe(key(recent));
+    expect(pick({ ...editor, threads, appKey: "figcraft" })).toBeNull();
+  });
   it("prefers the last visited pin to a newer chat or unsent draft", () => {
     const newerPin = thread("other-pin", 30, true);
     expect(pick({ threads: [pin, newerPin, recent], drafts: { draft } })?.key).toBe(key(newerPin));

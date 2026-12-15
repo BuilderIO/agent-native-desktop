@@ -1,5 +1,8 @@
 import { SidebarThreadLeadingIcon } from "./SidebarThreadLeadingIcon";
-import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
+import { useAppLaunch } from "../../appChatStore";
+import { editors } from "../launcher/library";
+import { AppTile } from "../launcher/StoreArt";
+import { AppIcon, useInstalledWorkspaceAppEntries } from "@agent-native/shell";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
 import { useAtomMount } from "@effect/atom-react";
@@ -737,7 +740,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
-  const hasUnsentDraft = useThreadHasUnsentDraft(threadRef) && !props.isRouteThread;
+  const launch = useAppLaunch(threadKey);
+  const displayProject =
+    launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE ? null : props.projectDisplayName;
+  const hasUnsentDraft = useThreadHasUnsentDraft(threadRef) && !props.isRouteThread && !launch;
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -878,7 +884,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <SidebarThreadTooltip
       thread={checkoutThread}
       project={props.project}
-      projectDisplayName={props.projectDisplayName}
+      projectDisplayName={displayProject}
       environmentLabel={props.environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
@@ -1072,7 +1078,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: topStatus?.label ?? null,
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: displayProject,
     isActive: props.isActive,
   });
 
@@ -1123,13 +1129,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
   // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
   // scratch thread shows neither - never the "No project" placeholder.
-  const originAppEntry = resolveOriginAppLabel(workspaceAppEntries(), thread.originApp);
+  const entries = useInstalledWorkspaceAppEntries();
+  const editor =
+    launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
+  const originAppEntry =
+    resolveOriginAppLabel(entries, thread.originApp) ??
+    (launch && "workspace" in launch ? launch.workspace : null);
   const metaLabel = resolveThreadMetaLabel({
-    originAppName: originAppEntry?.displayName ?? null,
+    originAppName: editor?.name ?? originAppEntry?.displayName ?? null,
     projectDisplayName: props.projectDisplayName,
     scratchProjectTitle: SCRATCH_PROJECT_TITLE,
   });
-  const metaIcon = originAppEntry ? (
+  const metaIcon = editor ? (
+    <span
+      aria-hidden
+      data-app-icon={editor.id}
+      className="flex size-4 shrink-0 items-center justify-center [&>*]:size-4"
+    >
+      <AppTile app={editor} small />
+    </span>
+  ) : originAppEntry ? (
     <span
       aria-hidden
       data-origin-app={thread.originApp}
@@ -1366,7 +1385,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
               {accessibleTitle}
-              {multiline ? null : (
+              {launch || originAppEntry ? (
+                metaIcon
+              ) : multiline ? null : (
                 <SidebarThreadLeadingIcon
                   thread={thread}
                   providerEntryByInstanceId={props.providerEntryByInstanceId}
