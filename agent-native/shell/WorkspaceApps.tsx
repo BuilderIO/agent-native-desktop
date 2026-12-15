@@ -3103,7 +3103,6 @@ export function WorkspaceAppSurface({
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
-  useWorkspaceAppKeyboardFocus(guestRef, current?.partition, active && visible);
   useLayoutEffect(() => {
     const guest = guestRef.current as WorkspaceAppGuest | null;
     if (!active || !visible || !current?.partition || !guest) return;
@@ -3665,6 +3664,8 @@ export function WorkspaceAppSurface({
   }, [retry]);
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
+  // Dismissing New tab must not hand the keyboard to a guest covered by Retry.
+  useWorkspaceAppKeyboardFocus(guestRef, current?.partition, active && visible && !errorMessage);
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
   const navigating = useWorkspaceAppNavigating(entry);
   const loading =
@@ -3783,6 +3784,7 @@ export function WorkspaceAppSurface({
         ) : current?.partition ? (
           <webview
             ref={guestRef}
+            inert={!!errorMessage}
             {...({ allowpopups: "true" } as unknown as {
               readonly allowpopups?: boolean;
             })}
