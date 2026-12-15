@@ -11,6 +11,12 @@ import {
   type GitDesktopSelection,
   type GitDesktopStatus,
 } from "./gitDesktopClient";
+import {
+  clearGitShares,
+  dropGitShare,
+  reconcileGitShares,
+  shareGitRequest,
+} from "./gitReviewShare";
 
 export const GIT_SELECTION_KEY = "editor:agent-native-git";
 const GIT_APP_ID = "agent-native-git";
@@ -82,6 +88,9 @@ function withContext(message: string, label: string, context: string) {
 const findingsInstruction =
   'Report line-specific findings only for lines in this diff. End your reply with one fenced ```json block shaped {"findings":[{"filePath":"<repo-relative path>","side":"new"|"old","line":<number>,"severity":"info"|"warning"|"error","title":"<short>","body":"<what and why>"}]}, or an empty list. Findings stay on this computer; nothing is posted to GitHub.';
 
+const fullTextHint =
+  "If the diff below looks cut off, call agent_native_git_context for its full text. It returns only this shared diff and ends when the repository, selection or revision changes or the review closes.";
+
 export function buildGitPrompt(request: GitDesktopRequest): string | null {
   const selection = request.selection;
   if (request.kind !== "review-since-last-pass" && selection) {
@@ -90,7 +99,7 @@ export function buildGitPrompt(request: GitDesktopRequest): string | null {
         ? `line ${selection.startLine}`
         : `lines ${selection.startLine}-${selection.endLine}`;
     const subject = selection.kind === "line" ? `${lines} (${selection.side} side)` : "this hunk";
-    const message = `Review ${subject} of ${selection.filePath} in ${selection.repoName}. Explain what it changes, then point out bugs, risks and missing tests. ${findingsInstruction}`;
+    const message = `Review ${subject} of ${selection.filePath} in ${selection.repoName}. Explain what it changes, then point out bugs, risks and missing tests. ${fullTextHint} ${findingsInstruction}`;
     const context = [
       `Repository: ${selection.repoName}`,
       `Branch: ${selection.revision.branch ?? "(detached)"}`,
@@ -113,7 +122,7 @@ export function buildGitPrompt(request: GitDesktopRequest): string | null {
       review.mode === "since-last-pass"
         ? "Review only what changed since the last agent pass."
         : "Review all current changes.";
-    const message = `${scope} ${review.note ? `${review.note} ` : ""}${findingsInstruction}`;
+    const message = `${scope} ${review.note ? `${review.note} ` : ""}${fullTextHint} ${findingsInstruction}`;
     const context = [
       `Repository: ${request.repoName}`,
       `Files: ${review.files.map((file) => `${file.status} ${file.path}`).join(", ")}`,
@@ -220,6 +229,14 @@ export async function deliverGitRequest(
     },
   });
   const revisionKey = request.selection?.revision.headSha;
+  // The chat reads the full diff through MCP, so the share must exist before its first turn.
+  const headSha = request.selection
+    ? null
+    : await act("get_head").then(
+        (head) => (typeof head.headSha === "string" ? head.headSha : null),
+        () => null,
+      );
+  shareGitRequest(decoded.source.conversationId, request, headSha);
   const ok = await target.deliver(GIT_APP_ID, GIT_SELECTION_KEY, {
     ...decoded,
     prompt,
@@ -237,6 +254,7 @@ export async function deliverGitRequest(
       },
     },
   });
+  if (!ok) dropGitShare(decoded.source.conversationId);
   // A review pass counts only once the assistant actually has the diff.
   if (ok && request.kind === "review-since-last-pass") {
     await act("mark_reviewed", { requestId: request.id }).catch(() => {});
@@ -288,7 +306,10 @@ export function useGitDesktopBridge(
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live loopback bridge while mounted for queued ask-agent requests.
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      clearGitShares();
+      return;
+    }
     const controller = new AbortController();
     let inFlight = false;
     const tick = async () => {
@@ -298,6 +319,7 @@ export function useGitDesktopBridge(
         const next = await gitStatus();
         if (!controller.signal.aborted) {
           handleStatus(next);
+          reconcileGitShares(next.running ? next.bridge : null);
           if (next.running && (next.bridge?.pendingRequests ?? 0) > 0) {
             const claimed = await gitAction("claim_requests");
             const requests = Array.isArray(claimed.requests)
@@ -318,6 +340,7 @@ export function useGitDesktopBridge(
     return () => {
       controller.abort();
       window.clearInterval(timer);
+      clearGitShares();
     };
   }, [active]);
 

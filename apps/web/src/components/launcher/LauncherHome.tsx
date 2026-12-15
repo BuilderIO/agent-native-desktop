@@ -491,7 +491,13 @@ function Detail({
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
-        agents={app.id === posthogApp.id ? <AppDetailAgents name={app.name} /> : undefined}
+        agents={
+          app.id === posthogApp.id ? (
+            <AppDetailAgents name={app.name} />
+          ) : isGitDesktopApp(app) ? (
+            <AppDetailAgents name={app.name} diff />
+          ) : undefined
+        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />

@@ -184,6 +184,44 @@ describe("actions", () => {
     expect(calls).toHaveLength(before);
   });
 
+  it("reads only the open repository's HEAD, with a clean environment, and nothing else", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const sha = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+    const ran: { file: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] =
+      [];
+    let reply = "";
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (file, args, options) => {
+          ran.push({ file, args, cwd: options.cwd, env: options.env });
+          return { stdout: reply };
+        },
+      }),
+    );
+    process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
+    reply = `${sha}\n`;
+    expect(await app.action("get_head", { repoPath: "/etc", file: "x" })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+    });
+    // The path comes from the app's open repository, never from the caller.
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toMatchObject({
+      file: "git",
+      args: ["rev-parse", "--verify", "HEAD"],
+      cwd: "/work/repo",
+    });
+    expect(ran[0]?.env.AGENT_NATIVE_TEST_SECRET).toBeUndefined();
+    delete process.env.AGENT_NATIVE_TEST_SECRET;
+    reply = "fatal: not a git repository";
+    expect(await app.action("get_head")).toEqual({ repoPath: "/work/repo", headSha: null });
+    expect(isGitDesktopAction("get_head")).toBe(true);
+  });
+
   it("asks for the app to be open when no bridge is running", async () => {
     const root = await tempDir();
     await expect(createGitDesktopApp(root, runner()).action("get_context")).rejects.toThrow(

@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import { McpSchema } from "effect/ai";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import { gitReviewConversation } from "./GitReviewThreads.ts";
 
 export const toolRequestMetadata = Effect.gen(function* () {
   const request = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
@@ -234,6 +235,17 @@ export const hiddenFromOutsideClients = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
+};
+
+/** Only the discussion thread a Git review was shared with sees the read tool; no other chat does. */
+export const hiddenUnlessGitReview = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    scope.thread.subagent !== true &&
+    gitReviewConversation(scope.thread.threadId) !== undefined
+  );
 };
 
 export const mainAssistantOnly = (): boolean => {

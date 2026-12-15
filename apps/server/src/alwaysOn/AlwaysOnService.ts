@@ -66,6 +66,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { GIT_REVIEW_APP_ID, bindGitReviewThread } from "../mcp/GitReviewThreads.ts";
 import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -571,6 +572,15 @@ const make = Effect.gen(function* () {
           : yield* ensureBotLocked(bot.id);
       if (threadId === null || projectId === null)
         return yield* failure("The Assistant chat is unavailable.");
+      // Only this one discussion, opened by the owner's desktop for one shared diff, may read it.
+      if (
+        input.app === GIT_REVIEW_APP_ID &&
+        discussionThreadId !== null &&
+        input.source?.conversationId.startsWith("git:") &&
+        input.senderIsOwner === true &&
+        input.editorProvider === undefined
+      )
+        bindGitReviewThread(threadId, input.source.conversationId);
       const content = yield* encodeMentionContent(input).pipe(
         Effect.mapError((cause) => failure("Could not read the mention.", { cause })),
       );

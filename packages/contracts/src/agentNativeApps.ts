@@ -451,3 +451,28 @@ export const EditorContentRequest = Schema.Struct({
   operation: Schema.Literal("createContent"),
   confirm: Schema.Boolean,
 });
+
+/** Asks the desktop for the one Git diff a person shared with this discussion; names no repository. */
+export const GitContextRequest = Schema.Struct({
+  operation: Schema.Literal("gitContext"),
+  conversationId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,200}$/)),
+});
+export type GitContextRequest = typeof GitContextRequest.Type;
+
+export const GitContextText = Schema.String.check(Schema.isMaxLength(64_000));
+export const GitContextResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("shared"),
+    kind: Schema.Literals(["hunk", "line", "review"]),
+    repository: Schema.String.check(Schema.isMaxLength(200)),
+    branch: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+    headSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+    commitSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+    file: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+    lines: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    truncated: Schema.Boolean,
+    text: GitContextText,
+  }),
+  Schema.Struct({ status: Schema.Literal("revoked") }),
+]);
+export type GitContextResult = typeof GitContextResult.Type;

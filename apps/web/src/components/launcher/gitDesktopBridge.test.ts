@@ -12,6 +12,14 @@ import {
   type GitShellApis,
 } from "./gitDesktopBridge";
 import type { GitDesktopRequest, GitDesktopSelection } from "./gitDesktopClient";
+import { dropGitShare, shareGitRequest } from "./gitReviewShare";
+
+vi.mock("./gitReviewShare", () => ({
+  shareGitRequest: vi.fn(),
+  dropGitShare: vi.fn(),
+  clearGitShares: vi.fn(),
+  reconcileGitShares: vi.fn(),
+}));
 
 const ENV_ID = "env-test" as EnvironmentId;
 
@@ -195,6 +203,48 @@ describe("deliverGitRequest", () => {
     });
   });
 
+  it("shares the diff before the chat starts and withdraws it when delivery fails", async () => {
+    const order: string[] = [];
+    vi.mocked(shareGitRequest).mockImplementation(() => void order.push("share"));
+    const act = vi.fn(async () => ({ headSha: "a".repeat(40) }));
+    const signal = new AbortController().signal;
+    await deliverGitRequest(askRequest, {
+      signal,
+      environmentId: ENV_ID,
+      shellApis: shell(
+        vi.fn(async () => {
+          order.push("deliver");
+          return true;
+        }),
+      ),
+      act,
+    });
+    expect(order).toEqual(["share", "deliver"]);
+    expect(shareGitRequest).toHaveBeenCalledWith("git:req-ask", askRequest, null);
+    expect(dropGitShare).not.toHaveBeenCalled();
+
+    // A review has no revision of its own, so it is read from the open repository first.
+    await deliverGitRequest(reviewRequest, {
+      signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => false)),
+      act,
+    });
+    expect(act).toHaveBeenCalledWith("get_head");
+    expect(shareGitRequest).toHaveBeenLastCalledWith(
+      "git:req-review",
+      reviewRequest,
+      "a".repeat(40),
+    );
+    expect(dropGitShare).toHaveBeenCalledWith("git:req-review");
+  });
+
+  it("points the chat at the read tool in the part of the message that is never cut off", () => {
+    const prompt = buildGitPrompt(askRequest) ?? "";
+    expect(prompt.indexOf("agent_native_git_context")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("agent_native_git_context")).toBeLessThan(prompt.indexOf("<context"));
+  });
+
   it("marks a review pass only after the assistant received the diff", async () => {
     const act = vi.fn(async () => ({}));
     await deliverGitRequest(reviewRequest, {
@@ -213,7 +263,7 @@ describe("deliverGitRequest", () => {
       act,
     });
     expect(failed).toBe(false);
-    expect(act).not.toHaveBeenCalled();
+    expect(act).not.toHaveBeenCalledWith("mark_reviewed", expect.anything());
   });
 
   it("does nothing without a connected assistant or after the tab closes", async () => {

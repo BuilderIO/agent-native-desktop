@@ -23,7 +23,7 @@ import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
-import { mainAssistantOnly } from "../mcp/McpInvocationContext.ts";
+import { hiddenUnlessGitReview, mainAssistantOnly } from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import { BrowserApprovals } from "../preview/BrowserApprovals.ts";
@@ -185,6 +185,9 @@ it.effect("agent context matches the committed budget", () =>
     const mcp = yield* McpServer.McpServer;
     const assistantOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
       Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === mainAssistantOnly;
+    // Only the one chat a Git diff was shared with lists this tool; no ordinary chat pays for it.
+    const gitReviewOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
+      Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === hiddenUnlessGitReview;
     const measureTools = (tools: typeof mcp.tools) =>
       utf8Bytes(
         JSON.stringify(
@@ -199,8 +202,12 @@ it.effect("agent context matches the committed budget", () =>
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
-      mcpToolListJsonBytes: measureTools(mcp.tools.filter((entry) => !assistantOnly(entry))),
-      mcpAssistantToolListJsonBytes: measureTools(mcp.tools),
+      mcpToolListJsonBytes: measureTools(
+        mcp.tools.filter((entry) => !assistantOnly(entry) && !gitReviewOnly(entry)),
+      ),
+      mcpAssistantToolListJsonBytes: measureTools(
+        mcp.tools.filter((entry) => !gitReviewOnly(entry)),
+      ),
     };
 
     expect(

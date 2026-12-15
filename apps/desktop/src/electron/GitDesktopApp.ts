@@ -183,6 +183,7 @@ export function patchDigest(patches: readonly { readonly text: string }[]) {
 
 const actionNames = [
   "get_context",
+  "get_head",
   "claim_requests",
   "mark_reviewed",
   "request_review",
@@ -488,6 +489,20 @@ export function createGitDesktopApp(
     switch (name) {
       case "get_context":
         return bridge("GET", "/v1/context");
+      case "get_head": {
+        // One fixed read in the repository the app has open: the revision a shared diff belongs to.
+        const repoPath = (await context())?.repository?.path;
+        if (!repoPath) return { repoPath: null, headSha: null };
+        const { stdout } = await runner
+          .run("git", ["rev-parse", "--verify", "HEAD"], {
+            cwd: repoPath,
+            env: cleanEnv({ GIT_OPTIONAL_LOCKS: "0" }),
+            timeoutMs: 5_000,
+          })
+          .catch(() => ({ stdout: "" }));
+        const headSha = stdout.trim();
+        return { repoPath, headSha: /^[0-9a-f]{40,64}$/.test(headSha) ? headSha : null };
+      }
       case "claim_requests":
         return bridge("POST", "/v1/outbox/claim", {});
       case "mark_reviewed": {
