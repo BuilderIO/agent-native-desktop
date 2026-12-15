@@ -26,7 +26,7 @@ const selection = {
   kind: "hunk" as const,
   repoPath: "/work/repo",
   repoName: "repo",
-  revision: { headSha: HEAD, branch: "main", commitSha: null },
+  revision: { headSha: HEAD, branch: "main", commitSha: null, blobSha: "c".repeat(40) },
   filePath: "src/app.ts",
   hunkHeader: "@@ -7,7 +7,8 @@",
   side: "new" as const,
@@ -37,6 +37,8 @@ const selection = {
 };
 const ask: GitDesktopRequest = {
   id: "ask",
+  question: "Review this hunk",
+  agent: { handle: "claude", name: "Claude" },
   kind: "ask-hunk",
   createdAt: 1,
   selection,
@@ -46,6 +48,8 @@ const ask: GitDesktopRequest = {
 };
 const review: GitDesktopRequest = {
   id: "review",
+  question: null,
+  agent: null,
   kind: "review-since-last-pass",
   createdAt: 2,
   selection: null,
@@ -127,6 +131,13 @@ describe("readSharedGit", () => {
     [
       "the selection is replaced by another file",
       () => (liveContext = context({ selection: { ...selection, filePath: "src/other.ts" } })),
+    ],
+    [
+      "the file object changes even when the hunk text stays the same",
+      () =>
+        (liveContext = context({
+          selection: { ...selection, revision: { ...selection.revision, blobSha: "d".repeat(40) } },
+        })),
     ],
     [
       "the revision changes",

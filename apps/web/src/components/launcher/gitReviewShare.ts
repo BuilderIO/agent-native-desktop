@@ -34,6 +34,7 @@ function selectionKey(selection: NonNullable<LiveSelection>) {
     selection.repoPath,
     selection.revision.headSha,
     selection.revision.commitSha,
+    selection.revision.blobSha,
     selection.filePath,
     selection.hunkHeader,
     selection.side,
