@@ -1,12 +1,9 @@
 import { shellAppKey, workspaceAppEntries } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
-import {
-  forgetThreadTab,
-  hideThreadTabs,
-  showThreadTab,
-  useLauncherThreads,
-} from "../launcherThreadTabs";
+import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
+import { rememberAppLaunch } from "../appChatStore";
+import { page } from "vite-plus/test/browser";
 import { artcraftIcons } from "./launcher/icons";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -16,7 +13,8 @@ import { selectLauncherPage } from "./launcher/library";
 import { act, render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useProjects, useQuietThreadShells } from "../state/entities";
+import { useEnvironmentScope } from "../state/session";
+import { useServerConfigs, useProjects, useQuietThreadShells } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project } from "../types";
@@ -28,6 +26,7 @@ import "~/index.css";
 // The desktop shell adds the native Browser row.
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock("../state/entities", { spy: true });
+vi.mock("../state/session", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarChrome", () => ({
@@ -63,6 +62,8 @@ function renderSidebar(
   count: number,
   pinned: boolean,
   title = project.title,
+  threads?: ReturnType<typeof makeThreadFixture>[],
+  selected?: ThreadId,
 ) {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
@@ -75,17 +76,22 @@ function renderSidebar(
   useUiStateStore.getState().setChatsSectionCollapsed(false);
   vi.mocked(useProjects).mockReturnValue([{ ...project, title }]);
   vi.mocked(useQuietThreadShells).mockReturnValue(
-    Array.from({ length: count }, (_, index) =>
-      makeThreadFixture({
-        environmentId: project.environmentId,
-        id: ThreadId.make(`thread-${index}`),
-        projectId: project.id,
-        title: `Thread ${index}`,
-        ...(pinned && index === 0 ? { pinnedAt: project.createdAt } : {}),
-      }),
-    ),
+    threads ??
+      Array.from({ length: count }, (_, index) =>
+        makeThreadFixture({
+          environmentId: project.environmentId,
+          id: ThreadId.make(`thread-${index}`),
+          projectId: project.id,
+          title: `Thread ${index}`,
+          ...(pinned && index === 0 ? { pinnedAt: project.createdAt } : {}),
+        }),
+      ),
   );
-  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(
+    selected
+      ? { kind: "server", threadRef: { environmentId: project.environmentId, threadId: selected } }
+      : null,
+  );
   vi.mocked(useHandleNewThread).mockReturnValue({
     activeDraftThread: null,
     activeThread: null,
@@ -155,8 +161,7 @@ describe("sidebar apps section", () => {
     expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
   });
 
-  it("keeps the launch icon on app Recents and the pencil on unsent chats", async () => {
-    // These fixture drafts would otherwise persist into the next browser file.
+  it("mixes app launches with threads, preserves manual order and reserves draft styling for chats", async () => {
     using _storage = vi
       .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
       .mockImplementation(() => {});
@@ -166,49 +171,97 @@ describe("sidebar apps section", () => {
     const tabs = useLauncherThreads.getState();
     stack.defer(() => useComposerDraftStore.setState(store, true));
     stack.defer(() => useLauncherThreads.setState(tabs, true));
-    const ref = { environmentId: project.environmentId, projectId: project.id };
-    const fig = DraftId.make("design");
-    const chat = DraftId.make("chat");
-    const clips = DraftId.make("clips");
-    const key = (id: DraftId) =>
-      scopedThreadKey({
-        environmentId: project.environmentId,
-        threadId: store.getDraftSession(id)!.threadId,
+    const environmentId = project.environmentId;
+    const ref = (name: string) => ({ environmentId, threadId: ThreadId.make("launch-" + name) });
+    const key = (name: string) => scopedThreadKey(ref(name));
+    const entry = workspaceAppEntries().find((app) => app.displayName === "Calendar")!;
+    const clips = workspaceAppEntries().find((app) => app.displayName === "Clips")!;
+    const make = (title: string, minute: number) => {
+      const time = new Date(Date.parse("2026-01-01T01:00:00.000Z") - minute * 60000).toISOString();
+      return makeThreadFixture({
+        title,
+        environmentId,
+        id: ref(title).threadId,
+        projectId: project.id,
+        createdAt: time,
+        updatedAt: time,
       });
-    const app = workspaceAppEntries().find((entry) => entry.displayName === "Clips")!;
-    store.setProjectDraftThreadId(ref, chat);
-    store.setPrompt(chat, "Unsent note");
-    store.setProjectDraftThreadId(ref, fig);
-    showThreadTab(key(fig), "editor:figcraft", false, "FigCraft");
-    store.setLogicalProjectDraftThreadId("clips", ref, clips, { originApp: shellAppKey(app) });
-    showThreadTab(key(clips), `workspace:${shellAppKey(app)}`, false, app.displayName);
-
-    await using screen = await renderSidebar(stack, 1, false, "No project");
-    const row = (id: DraftId) =>
-      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="draft:${id}"]`)!;
-    await expect
-      .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
-      .toBeInTheDocument();
-    expect(row(chat).querySelector(".lucide-square-pen")).not.toBeNull();
-    expect(row(fig).querySelector(".lucide-square-pen")).toBeNull();
-    expect(row(clips).getAttribute("aria-label")).toBe("Clips");
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
-    expect(row(clips).querySelector(".lucide-square-pen")).toBeNull();
-    expect(row(clips).querySelectorAll("[data-app-icon]")).toHaveLength(1);
-    await act(() => showThreadTab(key(fig), "editor:photocraft", false));
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
-    await act(() => hideThreadTabs(key(fig)));
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
-    await act(() => showThreadTab(key(fig), "editor:photocraft", true));
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
-    await act(() => forgetThreadTab(key(fig), "editor:figcraft"));
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.photocraft);
-    expect(row(fig).textContent).toContain("PhotoCraft");
-    await act(() => store.setPrompt(fig, "Review this design"));
-    expect(row(fig).querySelector(".lucide-square-pen")).not.toBeNull();
-    expect(row(fig).textContent).toContain("Review this design");
-    await act(() => store.setPrompt(fig, ""));
-    expect(row(fig).querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.photocraft);
+    };
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
+      ]) as unknown as ReturnType<typeof useServerConfigs>,
+    );
+    const rows = [
+      { ...make("Calendar", 4), originApp: shellAppKey(entry) },
+      make("PhotoCraft", 2),
+      make("Review changes", 3),
+      make("Plan next steps", 1),
+      { ...make("Clips", 5), originApp: shellAppKey(clips), pinnedAt: project.createdAt },
+      { ...make("FigCraft", 0), activeOrderKey: "zzn" },
+    ];
+    rememberAppLaunch(key("PhotoCraft"), { editor: "photocraft" });
+    rememberAppLaunch(key("FigCraft"), { editor: "figcraft" });
+    rememberAppLaunch(key("Calendar"), { workspace: entry });
+    rememberAppLaunch(key("Clips"), { workspace: clips });
+    store.setPrompt(ref("PhotoCraft"), "Keep my edits");
+    useLauncherThreads.setState(new Map(), true);
+    await using screen = await renderSidebar(
+      stack,
+      0,
+      false,
+      "No project",
+      rows,
+      ref("Calendar").threadId,
+    );
+    const row = (name: string) =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="' + key(name) + '"]')!;
+    const order = () =>
+      Array.from(screen.container.querySelectorAll("[data-thread-item]"), (node) =>
+        node.getAttribute("data-thread-item"),
+      );
+    await vi.waitFor(() =>
+      expect(order()).toEqual(
+        ["Clips", "Plan next steps", "PhotoCraft", "Review changes", "Calendar", "FigCraft"].map(
+          key,
+        ),
+      ),
+    );
+    expect(screen.container.querySelector('[data-testid="sidebar-draft-row"]')).toBeNull();
+    for (const title of ["Clips", "PhotoCraft", "Calendar", "FigCraft"]) {
+      expect(row(title).querySelectorAll("[data-app-icon]")).toHaveLength(1);
+      expect(row(title).querySelector(".lucide-square-pen")).toBeNull();
+      expect(row(title).getAttribute("aria-label")).not.toMatch(/Unsent draft|No project/);
+      expect(row(title).querySelector('[aria-label="Settle thread"]')).not.toBeNull();
+      expect(row(title).className).not.toMatch(/amber/);
+    }
+    expect(row("PhotoCraft").querySelector("img")?.getAttribute("src")).toBe(
+      artcraftIcons.photocraft,
+    );
+    expect(row("FigCraft").querySelector("img")?.getAttribute("src")).toBe(artcraftIcons.figcraft);
+    expect(row("Clips").querySelector('[aria-label="Unpin thread"]')).not.toBeNull();
+    await page.elementLocator(row("PhotoCraft")).hover();
+    await vi.waitFor(() =>
+      expect(
+        getComputedStyle(row("PhotoCraft").querySelector('[aria-label="Settle thread"]')!).opacity,
+      ).toBe("1"),
+    );
+    await act(() => showThreadTab(key("PhotoCraft"), "editor:figcraft", true));
+    expect(row("PhotoCraft").querySelector("img")?.getAttribute("src")).toBe(
+      artcraftIcons.photocraft,
+    );
+    expect(store.getComposerDraft(ref("PhotoCraft"))?.prompt).toBe("Keep my edits");
+    const chat = DraftId.make("chat");
+    await act(() => {
+      store.setProjectDraftThreadId({ environmentId, projectId: project.id }, chat);
+      store.setPrompt(chat, "Unsent note");
+    });
+    await expect.element(screen.getByTestId("sidebar-draft-row")).toHaveLength(1);
+    expect(
+      screen.container.querySelector('[data-sidebar-row="draft:chat"] .lucide-square-pen'),
+    ).not.toBeNull();
+    expect(order()).toHaveLength(6);
   });
 
   it("keeps pinned and recent conversations accessible while switching store pages", async () => {

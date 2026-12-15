@@ -1,8 +1,4 @@
-import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { AppIcon, useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
-import { editors } from "../launcher/library";
-import { AppTile } from "../launcher/StoreArt";
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
@@ -11,7 +7,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
   memo,
@@ -72,26 +68,8 @@ export function draftTerminalLabel(
   return terminalLabels.get(`${session.environmentId}:${session.threadId}`) ?? null;
 }
 
-function resolveLaunchApp(
-  tab: LauncherTabKey,
-  entries: readonly ShellAppEntry[],
-  name: string | undefined,
-) {
-  if (tab.startsWith("workspace:")) {
-    const app = resolveOriginAppLabel(entries, tab.slice("workspace:".length));
-    return { app, name: app?.displayName ?? name };
-  }
-  const id = tab.slice("editor:".length);
-  const photo = id.startsWith("photo-copy-");
-  const app = editors.find((editor) => editor.id === (photo ? "photocraft" : id));
-  return { app, name: photo ? name : (app?.name ?? name) };
-}
-
 const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
-  appName: string | undefined;
-  launchTab: LauncherTabKey | undefined;
-  entries: readonly ShellAppEntry[];
   composer: ComposerThreadDraftState | null;
   terminalLabel: string | null;
   project: ProjectFaviconProject | null;
@@ -111,12 +89,10 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const { draftId, onContextMenu, onDiscard, onNavigate } = props;
   const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
   const gt = useGT();
-  const originAppEntry = resolveOriginAppLabel(props.entries, props.originApp);
-  // Tab order survives focus changes and hiding the pane. The active tab does not.
-  const launch =
-    props.launchTab && props.terminalLabel === null && !composerDraftHasUserContent(props.composer)
-      ? resolveLaunchApp(props.launchTab, props.entries, props.appName)
-      : null;
+  // A draft started from an app is that app's draft (Steve 11/4: never "No project" for something tied
+  // to an app), so it shows the app's icon and name exactly as a thread row does; a plain scratch draft
+  // shows neither instead of the placeholder.
+  const originAppEntry = resolveOriginAppLabel(workspaceAppEntries(), props.originApp);
   const metaLabel = resolveThreadMetaLabel({
     originAppName: originAppEntry?.displayName ?? null,
     projectDisplayName: props.projectDisplayName,
@@ -150,24 +126,19 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.previewAnnotations.length +
     composer.reviewComments.length;
   const preview =
-    launch?.name ??
-    (promptPreview.length > 0
+    promptPreview.length > 0
       ? promptPreview
       : attachmentCount === 0 && props.terminalLabel !== null
         ? props.terminalLabel
         : gt("{count, plural, one {{count} attachment} other {{count} attachments}}", {
             count: attachmentCount,
-          }));
+          });
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
-    statusLabel: launch ? null : gt("Unsent draft"),
-    projectDisplayName:
-      launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE
-        ? null
-        : props.projectDisplayName,
+    statusLabel: gt("Unsent draft"),
+    projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
-  const discardLabel = launch ? gt("Close {name}", { name: preview }) : gt("Discard draft");
   const handleActivate = () => onNavigate(draftId);
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     // Keys targeting the nested discard button belong to the button:
@@ -203,11 +174,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         data-testid="sidebar-draft-row"
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          props.isActive
-            ? "bg-sidebar-row-active"
-            : launch
-              ? "hover:bg-sidebar-row-hover"
-              : draftSurfaceClassName,
+          props.isActive ? "bg-sidebar-row-active" : draftSurfaceClassName,
         )}
         onClick={handleActivate}
         onContextMenu={handleContextMenu}
@@ -216,8 +183,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         <span className="sr-only">{metaLabel ?? preview}</span>
         <div className="relative z-10 flex h-9 items-center px-2.5">
           <div className="flex h-5 min-w-0 flex-1 items-center gap-2.5">
-            {!launch && <SquarePenIcon aria-hidden className={draftPenClassName} />}
-            {launch?.app ? <AppTile app={launch.app} small /> : metaIcon}
+            <SquarePenIcon aria-hidden className={draftPenClassName} />
+            {metaIcon}
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">
               {preview}
             </span>
@@ -232,7 +199,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                   render={
                     <button
                       type="button"
-                      aria-label={discardLabel}
+                      aria-label={gt("Discard draft")}
                       onClick={handleDiscard}
                       className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
                     >
@@ -240,7 +207,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                     </button>
                   }
                 />
-                <TooltipPopup side="top">{discardLabel}</TooltipPopup>
+                <TooltipPopup side="top">
+                  <T>Discard draft</T>
+                </TooltipPopup>
               </Tooltip>
               {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
             </span>
@@ -279,7 +248,6 @@ export function useSidebarDrafts(
   }
   const routeDraftComposer =
     frozenRoute.routeDraftId === routeDraftId ? frozenRoute.composer : null;
-  const launcherThreads = useLauncherThreads();
   const draftIds = useComposerDraftStore(
     useShallow((store) => {
       const listed: [string, DraftSessionState][] = [];
@@ -293,9 +261,6 @@ export function useSidebarDrafts(
         }
         // Composer edits stay frozen while open; terminals come and go live.
         const isListed =
-          launcherThreads.has(
-            scopedThreadKey({ environmentId: session.environmentId, threadId: session.threadId }),
-          ) ||
           draftTerminalLabel(session, terminalLabels) !== null ||
           (draftKey === routeDraftId
             ? routeDraftComposer !== null
@@ -324,8 +289,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     source: ContextMenuSource,
   ) => void;
 }) {
-  const launcherThreads = useLauncherThreads();
-  const entries = useWorkspaceAppEntries();
   const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
   const draftsByThreadKey = useComposerDraftStore(
     useShallow((store) =>
@@ -349,16 +312,10 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     <>
       {drafts.map(({ composer, draftId, session }) => {
         const projectKey = `${session.environmentId}:${session.projectId}`;
-        const launcher = launcherThreads.get(
-          scopedThreadKey({ environmentId: session.environmentId, threadId: session.threadId }),
-        );
         return (
           <SidebarDraftRow
             key={draftId}
             draftId={draftId}
-            entries={entries}
-            appName={launcher?.name}
-            launchTab={launcher?.tabs[0]}
             composer={composer}
             terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
             project={props.projectByKey.get(projectKey) ?? null}
