@@ -315,7 +315,7 @@ function loadView(editionId: string, bytes: Buffer) {
     setTimeout,
     clearTimeout,
     atob,
-    WebAssembly,
+    WebAssembly: { compile: async () => ({}) },
     document: {
       getElementById: () => loading,
       createElement: () => ({}),
@@ -323,7 +323,9 @@ function loadView(editionId: string, bytes: Buffer) {
     },
   });
   const host = (data: object) => receive({ source: parent, data: { jsonrpc: "2.0", ...data } });
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 25));
+  const flush = async () => {
+    for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+  };
   const until = async (count: number) => {
     for (let wait = 0; sent.length < count && wait < 100; wait++) await flush();
   };
