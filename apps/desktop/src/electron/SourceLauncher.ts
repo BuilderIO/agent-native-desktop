@@ -859,10 +859,15 @@ export function createSourceLauncher(
   }
   // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
   // always continue through the same manual review a private import does.
-  // An explicit directory preview must stay local even when the launcher has a Labs environment.
+  // Boot strips unsupported fixture settings. Never fall back to Labs in an isolated profile
+  // or when only part of the directory preview was configured.
+  const localTeamOnly =
+    process.env.AGENT_NATIVE_ISOLATED === "1" ||
+    process.env.AGENT_NATIVE_TEAM_MODS_DIR !== undefined ||
+    process.env.AGENT_NATIVE_TEAM_MODS_AS !== undefined;
   const previewTeam = createPreviewTeamService(process.env);
   const teamFor = (environmentId: string | undefined) => ({
-    service: previewTeam ?? teamServiceFor?.(environmentId),
+    service: localTeamOnly ? previewTeam : teamServiceFor?.(environmentId),
     preview: !!previewTeam,
   });
   async function submitTeam(

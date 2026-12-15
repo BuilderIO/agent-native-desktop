@@ -930,6 +930,43 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
   }
 });
 
+it.each(["AGENT_NATIVE_ISOLATED", "AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TEAM_MODS_AS"])(
+  "never resolves live Team with only %s set",
+  async (key) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "team-proof-"),
+    );
+    const resolveTeam = vi.fn(() => undefined);
+    vi.stubEnv(key, "1");
+    try {
+      const launcher = createSourceLauncher(
+        root.path,
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        resolveTeam,
+      );
+      try {
+        const request = { id: "figcraft", teamEnv: "primary" };
+        await expect(launcher.handle({ action: "teamList", ...request })).resolves.toMatchObject({
+          team: { available: false },
+        });
+        await expect(
+          launcher.handle({ action: "editorStageTeam", ...request, teamKey: "a".repeat(64) }),
+        ).rejects.toThrow("not available");
+        expect(resolveTeam).not.toHaveBeenCalled();
+      } finally {
+        await launcher.dispose();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 it("installs only the current team revision through the private review path and never marks it reviewed", async () => {
   const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const { createSourceModStore } = await import("./SourceModStore.ts");
