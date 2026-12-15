@@ -428,7 +428,8 @@ export function createSourceLauncher(
     if (updating) return { updating, updatePending: true, previewing, hostCapabilities };
     return { ...(await editions.status()), previewing, updating, updateError, hostCapabilities };
   }
-  async function catalog(selected?: SourceMod) {
+  let verifiedPatches = new Set<string>();
+  async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
     if (!reviewed) {
       const cached = await team.cached();
       reviewed ??= cached;
@@ -444,7 +445,15 @@ export function createSourceLauncher(
     // A private import may never appear on a reviewed page. Check the saved edition without
     // adding the imported recipe to the catalog or its offline cache.
     if (selected?.base === base) seen.add(validate(selected).patch);
-    const installedPatches = updating ? [] : await editions.installedPatches([...seen]);
+    // A browsing request must not queue behind applyReviewed on the same checkout.
+    // Preserve the last verified manual patches and overlay committed reviewed rows.
+    // Imports and the installer's own validation always read the saved edition.
+    const installedPatches = updating
+      ? []
+      : active
+        ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
+        : await editions.installedPatches([...seen]);
+    if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
   }
@@ -1232,7 +1241,8 @@ export function createSourceLauncher(
       return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
-    if (action === "catalog") return catalog(mod ? validate(mod) : undefined);
+    if (action === "catalog")
+      return mod ? catalog(validate(mod)) : catalog(undefined, installer.activePatches("t3"));
     if (busy && action === "close") {
       closeRequested = true;
       const closing = view?.dispose();
