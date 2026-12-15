@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { AppUpdateSuggestion, WorkspaceAppTurnGrantResult } from "./agentNativeApps.ts";
+import {
+  AppUpdateSuggestion,
+  EditorContent,
+  WorkspaceAppTurnGrantResult,
+} from "./agentNativeApps.ts";
 
 it("validates suggestion bounds and question labels without changing the request", () => {
   const decode = Schema.decodeUnknownSync(AppUpdateSuggestion);
@@ -43,4 +47,39 @@ it("accepts only 1 to 512 visible ASCII characters without spaces for turn grant
     "x".repeat(513),
   ])
     expect(() => decode({ grantId })).toThrow();
+});
+
+it("says why a drawing batch was rejected, so the next call can differ", () => {
+  const decode = Schema.decodeUnknownSync(EditorContent);
+  const target = "12345678-abcd-4000-8012-123456789012";
+  const color = "#2980b9";
+  const box = { type: "rectangle", x: 40, y: 40, width: 200, height: 70, color };
+  const arrow = { type: "arrow", x: 140, y: 110, width: 0, height: 60, color };
+  const frame = { type: "frame", name: "Sign up", x: 0, y: 0, width: 400, height: 300, color };
+
+  const rejection = (elements: ReadonlyArray<object>) => {
+    try {
+      decode({ target, elements });
+    } catch (error) {
+      return String((error as Error).message);
+    }
+    throw new Error("Expected the batch to be rejected.");
+  };
+  // The first JSON value quoted after "for example: ".
+  const example = (message: string) =>
+    JSON.parse(/for example: (\[[^\]]*\]|\{[^}]*\})/.exec(message)![1]!) as object | object[];
+
+  const framedArrow = rejection([frame, arrow]);
+  expect(framedArrow).toContain("remove every frame");
+  expect(() => decode({ target, elements: example(framedArrow) })).not.toThrow();
+
+  const lateFrame = rejection([box, frame]);
+  expect(lateFrame).toContain("FigCraft screen");
+  expect(() => decode({ target, elements: example(lateFrame) })).not.toThrow();
+
+  const labelledArrow = rejection([{ ...arrow, text: "goes to" }]);
+  expect(labelledArrow).toContain("Remove text from the arrow");
+  expect(() => decode({ target, elements: [example(labelledArrow)] })).not.toThrow();
+
+  expect(() => decode({ target, elements: [box, arrow] })).not.toThrow();
 });
