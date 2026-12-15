@@ -1,10 +1,18 @@
-import { type ShellAppEntry } from "@agent-native/shell";
-import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { hideWorkspaceApp, type ShellAppEntry } from "@agent-native/shell";
+import { useRouter } from "@tanstack/react-router";
 import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import { AppTile } from "../launcher/StoreArt";
-import { acquire, recordLaunch, useLibrary } from "../launcher/library";
+import {
+  acquire,
+  activeEditor,
+  editors,
+  recordLaunch,
+  setEditor,
+  useLibrary,
+} from "../launcher/library";
 import { deriveRecentApps, isRecentAppActive, type RecentAppRow } from "./recentApps.logic";
 
 const RecentAppItem = memo(function RecentAppItem(props: {
@@ -58,19 +66,32 @@ export function SidebarRecentApps(props: {
   openWorkspaceApp: ShellAppEntry | null;
   onOpenWorkspaceApp: (entry: ShellAppEntry) => void;
 }) {
-  const { library, active: activeEditorId } = useLibrary();
+  const router = useRouter();
+  const { library, active: activeEditorId, panel, styleWorkspace, appPaneHidden } = useLibrary();
   const rows = deriveRecentApps({
     recent: library.recent,
     workspaceEntries: props.entries,
-    editors: artcraftCatalog,
+    editors,
     installed: library.installed,
   });
   const { onOpenWorkspaceApp } = props;
   const open = (row: RecentAppRow) => {
     if (row.kind === "workspace") {
+      // Release the pane before the workspace chat navigates. The editor tabs stay mounted.
+      if (activeEditorId) setEditor(null);
       recordLaunch(row.entry.profileId);
       onOpenWorkspaceApp(row.entry);
-    } else void acquire(row.app, "open");
+      return;
+    }
+    if (row.app.id === activeEditorId && !appPaneHidden) return;
+    const follow = panel === "chat" && !styleWorkspace;
+    void acquire(row.app, "open").then(() => {
+      if (activeEditor() !== row.app.id) return;
+      hideWorkspaceApp();
+      if (follow) setEditor(row.app.id, true);
+      else if (!isLauncherIndex(router.state.location))
+        void router.navigate({ to: "/", search: {} });
+    });
   };
   const active = {
     workspaceProfileId: props.openWorkspaceApp?.profileId ?? null,
