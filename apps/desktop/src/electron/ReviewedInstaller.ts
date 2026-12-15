@@ -122,7 +122,9 @@ export function createReviewedInstaller(driver: {
       }
     } catch (error) {
       for (const id of batch.ids) {
-        if (tasks.get(id)?.phase === "cancelled") continue;
+        // A card cancelled or asked again while this batch unwinds now belongs to the newer request.
+        const phase = tasks.get(id)?.phase;
+        if (phase !== "preparing" && phase !== "building") continue;
         tasks.set(
           id,
           signal.aborted

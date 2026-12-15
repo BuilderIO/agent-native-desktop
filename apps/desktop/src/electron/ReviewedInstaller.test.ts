@@ -180,3 +180,29 @@ it("queues an immediate retry after cancelling a removal while the aborted batch
   expect(items[0]?.installed).toBe(false);
   expect(items[0]?.phase).toBe("idle");
 });
+
+it("keeps a cancelled Undo cancelled when another action starts while the aborted batch unwinds", async () => {
+  const job = fixture();
+  await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  job.apply.mockImplementationOnce(async (_, change) => {
+    started.resolve();
+    await hold.promise;
+    change.signal.throwIfAborted();
+  });
+  await job.handle("reviewedUndo", ["t3"]);
+  await started.promise;
+  await job.handle("reviewedCancel", ["t3:a"]);
+  await job.handle("reviewedRemove", ["t3:a"]);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(
+    items.filter((row) => row.appId === "t3").map((row) => [row.id, row.installed, row.phase]),
+  ).toEqual([
+    ["t3:a", false, "idle"],
+    ["t3:b", true, "cancelled"],
+  ]);
+});
