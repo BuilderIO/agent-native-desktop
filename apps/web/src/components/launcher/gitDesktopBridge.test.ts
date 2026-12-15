@@ -12,10 +12,11 @@ import {
   type GitShellApis,
 } from "./gitDesktopBridge";
 import type { GitDesktopRequest, GitDesktopSelection } from "./gitDesktopClient";
-import { dropGitShare, shareGitRequest } from "./gitReviewShare";
+import { confirmGitReview, dropGitShare, shareGitRequest } from "./gitReviewShare";
 
 vi.mock("./gitReviewShare", () => ({
   shareGitRequest: vi.fn(),
+  confirmGitReview: vi.fn(),
   dropGitShare: vi.fn(),
   clearGitShares: vi.fn(),
   reconcileGitShares: vi.fn(),
@@ -206,7 +207,7 @@ describe("deliverGitRequest", () => {
   it("shares the diff before the chat starts and withdraws it when delivery fails", async () => {
     const order: string[] = [];
     vi.mocked(shareGitRequest).mockImplementation(() => void order.push("share"));
-    const act = vi.fn(async () => ({ headSha: "a".repeat(40) }));
+    const act = vi.fn(async () => ({ headSha: "a".repeat(40), treeSha: "b".repeat(40) }));
     const signal = new AbortController().signal;
     await deliverGitRequest(askRequest, {
       signal,
@@ -223,20 +224,36 @@ describe("deliverGitRequest", () => {
     expect(shareGitRequest).toHaveBeenCalledWith("git:req-ask", askRequest, null);
     expect(dropGitShare).not.toHaveBeenCalled();
 
-    // A review has no revision of its own, so it is read from the open repository first.
+    // A review has no revision of its own, so revision and working tree are read first.
     await deliverGitRequest(reviewRequest, {
       signal,
       environmentId: ENV_ID,
       shellApis: shell(vi.fn(async () => false)),
       act,
     });
-    expect(act).toHaveBeenCalledWith("get_head");
-    expect(shareGitRequest).toHaveBeenLastCalledWith(
-      "git:req-review",
-      reviewRequest,
-      "a".repeat(40),
-    );
+    expect(act).toHaveBeenCalledWith("get_head", { tree: true });
+    expect(shareGitRequest).toHaveBeenLastCalledWith("git:req-review", reviewRequest, {
+      headSha: "a".repeat(40),
+      treeSha: "b".repeat(40),
+    });
     expect(dropGitShare).toHaveBeenCalledWith("git:req-review");
+  });
+
+  it("withdraws the share when delivery throws, so no half-started chat can read it", async () => {
+    vi.mocked(dropGitShare).mockClear();
+    await expect(
+      deliverGitRequest(askRequest, {
+        signal: new AbortController().signal,
+        environmentId: ENV_ID,
+        shellApis: shell(
+          vi.fn(async () => {
+            throw new Error("server unreachable");
+          }),
+        ),
+        act: vi.fn(async () => ({})),
+      }),
+    ).rejects.toThrow("server unreachable");
+    expect(dropGitShare).toHaveBeenCalledWith("git:req-ask");
   });
 
   it("points the chat at the read tool in the part of the message that is never cut off", () => {
@@ -246,7 +263,9 @@ describe("deliverGitRequest", () => {
   });
 
   it("marks a review pass only after the assistant received the diff", async () => {
-    const act = vi.fn(async () => ({}));
+    const pass = { headSha: "a".repeat(40), treeSha: "b".repeat(40), at: 5 };
+    const act = vi.fn(async (name: string) => (name === "get_context" ? { lastPass: pass } : {}));
+    vi.mocked(confirmGitReview).mockClear();
     await deliverGitRequest(reviewRequest, {
       signal: new AbortController().signal,
       environmentId: ENV_ID,
@@ -254,6 +273,21 @@ describe("deliverGitRequest", () => {
       act,
     });
     expect(act).toHaveBeenCalledWith("mark_reviewed", { requestId: "req-review" });
+    // The recorded pass is the snapshot the share must match.
+    expect(confirmGitReview).toHaveBeenCalledWith("git:req-review", pass);
+
+    // A pass that could not be recorded cannot vouch for the share.
+    vi.mocked(confirmGitReview).mockClear();
+    await deliverGitRequest(reviewRequest, {
+      signal: new AbortController().signal,
+      environmentId: ENV_ID,
+      shellApis: shell(vi.fn(async () => true)),
+      act: vi.fn(async (name: string) => {
+        if (name === "mark_reviewed") throw new Error("bridge gone");
+        return {};
+      }),
+    });
+    expect(confirmGitReview).toHaveBeenCalledWith("git:req-review", null);
 
     act.mockClear();
     const failed = await deliverGitRequest(reviewRequest, {

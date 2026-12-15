@@ -14,6 +14,8 @@ type Shared = Extract<GitContextResult, { status: "shared" }>;
 interface Share {
   readonly repoPath: string;
   readonly headSha: string;
+  /** A review is the working tree as of its snapshot; any later edit ends the share. */
+  readonly treeSha: string | null;
   /** A hunk or line share ends when the open selection changes; a review has none. */
   readonly selectionKey: string | null;
   readonly expiresAt: number;
@@ -37,6 +39,7 @@ function selectionKey(selection: NonNullable<LiveSelection>) {
     selection.side,
     selection.startLine,
     selection.endLine,
+    selection.hunkText,
   ]);
 }
 
@@ -58,20 +61,22 @@ export function reconcileGitShares(context: GitDesktopContext | null) {
 
 /**
  * Records the one diff a request carries as readable by the chat it was delivered to.
- * `headSha` is the revision the diff belongs to; without one nothing is shared.
+ * A review also needs the revision and working tree it was captured at; without them nothing is
+ * shared.
  */
 export function shareGitRequest(
   conversationId: string,
   request: GitDesktopRequest,
-  headSha: string | null,
+  captured: { readonly headSha: string | null; readonly treeSha: string | null } | null,
   now = Date.now(),
 ) {
   shares.clear();
   const selection = request.selection;
   const review = request.review;
   const repoPath = selection?.repoPath ?? request.repoPath;
-  const revisionSha = selection?.revision.headSha ?? headSha;
-  if (!revisionSha) return;
+  const revisionSha = selection?.revision.headSha ?? captured?.headSha ?? null;
+  const treeSha = selection ? null : (captured?.treeSha ?? null);
+  if (!revisionSha || (!selection && !treeSha)) return;
   let result: Shared | null = null;
   if (request.kind !== "review-since-last-pass" && selection) {
     result = {
@@ -105,6 +110,7 @@ export function shareGitRequest(
   shares.set(conversationId, {
     repoPath,
     headSha: revisionSha,
+    treeSha,
     selectionKey: selection && result.kind !== "review" ? selectionKey(selection) : null,
     expiresAt: now + SHARE_TTL_MS,
     result,
@@ -113,6 +119,16 @@ export function shareGitRequest(
 
 export function dropGitShare(conversationId: string) {
   shares.delete(conversationId);
+}
+
+/**
+ * Once the fork has recorded the pass, its snapshot is the review's identity. If the repository
+ * moved between the snapshot and this share, the text and the identity differ: end the share.
+ */
+export function confirmGitReview(conversationId: string, pass: GitDesktopContext["lastPass"]) {
+  const share = shares.get(conversationId);
+  if (share?.treeSha && (pass?.headSha !== share.headSha || pass.treeSha !== share.treeSha))
+    shares.delete(conversationId);
 }
 
 /** The shared diff while the repository, selection and revision still match; otherwise revoked. */
@@ -127,11 +143,18 @@ export async function readSharedGit(
     return REVOKED;
   }
   try {
-    const [status, head] = await Promise.all([gitStatus(), gitAction("get_head")]);
+    const [status, head] = await Promise.all([
+      gitStatus(),
+      share.treeSha ? gitAction("get_head", { tree: true }) : gitAction("get_head"),
+    ]);
     reconcileGitShares(status.running ? status.bridge : null);
     // A change that landed while this read was in flight wins.
     if (shares.get(conversationId) !== share) return REVOKED;
-    if (head.repoPath !== share.repoPath || head.headSha !== share.headSha) {
+    if (
+      head.repoPath !== share.repoPath ||
+      head.headSha !== share.headSha ||
+      (share.treeSha !== null && head.treeSha !== share.treeSha)
+    ) {
       shares.delete(conversationId);
       return REVOKED;
     }

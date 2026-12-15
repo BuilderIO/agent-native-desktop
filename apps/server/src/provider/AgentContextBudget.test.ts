@@ -185,7 +185,7 @@ it.effect("agent context matches the committed budget", () =>
     const mcp = yield* McpServer.McpServer;
     const assistantOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
       Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === mainAssistantOnly;
-    // Only the one chat a Git diff was shared with lists this tool; no ordinary chat pays for it.
+    // Listed only to the chat a Git diff was shared with, so ordinary chats never carry it.
     const gitReviewOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
       Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === hiddenUnlessGitReview;
     const measureTools = (tools: typeof mcp.tools) =>
@@ -207,6 +207,9 @@ it.effect("agent context matches the committed budget", () =>
       ),
       mcpAssistantToolListJsonBytes: measureTools(
         mcp.tools.filter((entry) => !gitReviewOnly(entry)),
+      ),
+      mcpGitReviewDiscussionToolListJsonBytes: measureTools(
+        mcp.tools.filter((entry) => !assistantOnly(entry)),
       ),
     };
 

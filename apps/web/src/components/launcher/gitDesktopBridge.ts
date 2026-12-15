@@ -7,12 +7,14 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   gitAction,
   gitStatus,
+  type GitDesktopContext,
   type GitDesktopRequest,
   type GitDesktopSelection,
   type GitDesktopStatus,
 } from "./gitDesktopClient";
 import {
   clearGitShares,
+  confirmGitReview,
   dropGitShare,
   reconcileGitShares,
   shareGitRequest,
@@ -230,34 +232,52 @@ export async function deliverGitRequest(
   });
   const revisionKey = request.selection?.revision.headSha;
   // The chat reads the full diff through MCP, so the share must exist before its first turn.
-  const headSha = request.selection
+  const captured = request.selection
     ? null
-    : await act("get_head").then(
-        (head) => (typeof head.headSha === "string" ? head.headSha : null),
+    : await act("get_head", { tree: true }).then(
+        (head) => ({
+          headSha: typeof head.headSha === "string" ? head.headSha : null,
+          treeSha: typeof head.treeSha === "string" ? head.treeSha : null,
+        }),
         () => null,
       );
-  shareGitRequest(decoded.source.conversationId, request, headSha);
-  const ok = await target.deliver(GIT_APP_ID, GIT_SELECTION_KEY, {
-    ...decoded,
-    prompt,
-    response: {
-      signal: options.signal,
-      send(text: string) {
-        if (options.signal.aborted) return;
-        const findings = parseGitFindings(text);
-        if (findings.length === 0) return;
-        void act("add_findings", {
-          findings,
-          repoPath: request.repoPath,
-          ...(revisionKey ? { revisionKey } : {}),
-        }).catch(() => {});
+  shareGitRequest(decoded.source.conversationId, request, captured);
+  const ok = await target
+    .deliver(GIT_APP_ID, GIT_SELECTION_KEY, {
+      ...decoded,
+      prompt,
+      response: {
+        signal: options.signal,
+        send(text: string) {
+          if (options.signal.aborted) return;
+          const findings = parseGitFindings(text);
+          if (findings.length === 0) return;
+          void act("add_findings", {
+            findings,
+            repoPath: request.repoPath,
+            ...(revisionKey ? { revisionKey } : {}),
+          }).catch(() => {});
+        },
       },
-    },
-  });
+    })
+    .catch((error: unknown) => {
+      dropGitShare(decoded.source.conversationId);
+      throw error;
+    });
   if (!ok) dropGitShare(decoded.source.conversationId);
   // A review pass counts only once the assistant actually has the diff.
   if (ok && request.kind === "review-since-last-pass") {
-    await act("mark_reviewed", { requestId: request.id }).catch(() => {});
+    const marked = await act("mark_reviewed", { requestId: request.id }).then(
+      () => true,
+      () => false,
+    );
+    const pass = marked
+      ? await act("get_context").then(
+          (context) => (context.lastPass ?? null) as GitDesktopContext["lastPass"],
+          () => null,
+        )
+      : null;
+    confirmGitReview(decoded.source.conversationId, pass);
   }
   return ok;
 }

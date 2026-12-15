@@ -6,7 +6,7 @@ Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https
 
 - Right-click a line number or hunk in a diff and choose **Ask Agent**. The connected assistant (Claude when available) receives the repository, branch, commit, file, line range and hunk text, and answers in the Agents tab.
 - **Review since last pass** sends only what changed in the working tree since the assistant last received a review. The first pass sends everything, and says so.
-- The chat opened by Ask Agent or Review since last pass can read the full text of that one diff through a read-only tool, `agent_native_git_context`, which exists only in that chat. It returns the shared hunk or changes with their repository and revision, and nothing else from the repository. The share ends the moment you change repository, selection or revision (a new commit or checkout), start another Ask Agent, close the Agent Native Git tab, or after ten minutes. The tool then answers revoked. Other chats never see the tool. The Agents tab on the app's Store page says the same.
+- The chat opened by Ask Agent or Review since last pass can read the full text of that one diff through a read-only tool, `agent_native_git_context`, which exists only in that chat. It returns the shared hunk or changes with their repository and revision, and nothing else from the repository. The share ends the moment you change repository, selection or revision (a new commit or checkout), edit the working tree of a Review since last pass or the hunk you shared, start another Ask Agent, close the Agent Native Git tab, or after ten minutes. The tool then answers revoked. Other chats never see the tool. The Agents tab on the app's Store page says the same.
 - Line findings appear as badges on the exact diff lines and in the Agent Native Git tab. They are stored on this computer. Nothing is posted to GitHub.
 
 ## How it is installed
@@ -21,5 +21,4 @@ The fork has no GitHub sign-in, no update check, no usage reporting and no URL s
 
 - Apple silicon only, and the preview flag must be on.
 - Ask Agent sends a fixed review prompt. There is no custom question box yet.
-- A Review since last pass share notices a new commit or checkout, but not edits to the working tree after it was sent. It stays the diff you sent.
 - Welcome artwork and the Windows icon still show upstream imagery.

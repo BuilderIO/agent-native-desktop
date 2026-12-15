@@ -12,6 +12,7 @@ vi.mock("./gitDesktopClient", () => ({
 
 import {
   clearGitShares,
+  confirmGitReview,
   dropGitShare,
   readSharedGit,
   reconcileGitShares,
@@ -19,6 +20,8 @@ import {
 } from "./gitReviewShare";
 
 const HEAD = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+const TREE = "7e1d9c1c3d5a0b8f9e2a4c6d8f0b1a3c5e7f9a2b";
+const captured = { headSha: HEAD, treeSha: TREE };
 const selection = {
   kind: "hunk" as const,
   repoPath: "/work/repo",
@@ -59,7 +62,7 @@ const review: GitDesktopRequest = {
 
 let liveContext: GitDesktopContext;
 let running: boolean;
-let liveHead: { repoPath: string | null; headSha: string | null };
+let liveHead: { repoPath: string | null; headSha: string | null; treeSha?: string | null };
 
 function context(over: Partial<GitDesktopContext> = {}): GitDesktopContext {
   return {
@@ -77,7 +80,7 @@ beforeEach(() => {
   clearGitShares();
   liveContext = context();
   running = true;
-  liveHead = { repoPath: "/work/repo", headSha: HEAD };
+  liveHead = { repoPath: "/work/repo", headSha: HEAD, treeSha: TREE };
   live.status.mockImplementation(
     async () => ({ running, bridge: running ? liveContext : null }) as GitDesktopStatus,
   );
@@ -184,19 +187,100 @@ describe("readSharedGit", () => {
     expect(await pending).toEqual({ status: "revoked" });
   });
 
-  it("shares a review only against the revision it was captured at", async () => {
+  it("asks for the working tree only when the share is a review", async () => {
+    shareGitRequest("git:ask", ask, null);
+    await readSharedGit("git:ask");
+    expect(live.action).toHaveBeenLastCalledWith("get_head");
+    shareGitRequest("git:review", review, captured);
+    await readSharedGit("git:review");
+    expect(live.action).toHaveBeenLastCalledWith("get_head", { tree: true });
+  });
+
+  it("shares a review only against the revision and tree it was captured at", async () => {
     shareGitRequest("git:review", review, null);
     expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+    shareGitRequest("git:review", review, { headSha: HEAD, treeSha: null });
+    expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+    shareGitRequest("git:review", review, { headSha: null, treeSha: TREE });
+    expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
 
-    shareGitRequest("git:review", review, HEAD);
+    shareGitRequest("git:review", review, captured);
     liveContext = context({ selection: null });
     expect(await readSharedGit("git:review")).toMatchObject({
       status: "shared",
       kind: "review",
       text: expect.stringContaining("+later"),
     });
-    liveHead = { repoPath: "/work/repo", headSha: "c".repeat(40) };
+    liveHead = { repoPath: "/work/repo", headSha: "c".repeat(40), treeSha: TREE };
     expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+  });
+
+  it("ends a review share when the working tree changes after it was sent", async () => {
+    shareGitRequest("git:review", review, captured);
+    liveContext = context({ selection: null });
+    expect(await readSharedGit("git:review")).toMatchObject({ status: "shared" });
+    liveHead = { repoPath: "/work/repo", headSha: HEAD, treeSha: "d".repeat(40) };
+    expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+    // Undoing the edit does not bring the old diff back.
+    liveHead = { repoPath: "/work/repo", headSha: HEAD, treeSha: TREE };
+    expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+
+    shareGitRequest("git:review", review, captured);
+    liveHead = { repoPath: "/work/repo", headSha: HEAD, treeSha: null };
+    expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+  });
+
+  it("ends a hunk share when the working tree edits the shared hunk's text", async () => {
+    shareGitRequest("git:ask", ask, null);
+    liveContext = context({
+      selection: { ...selection, hunkText: `${selection.hunkText}+edit\n` },
+    });
+    expect(await readSharedGit("git:ask")).toEqual({ status: "revoked" });
+  });
+
+  it("keeps a review only if the recorded pass is the snapshot it was shared from", async () => {
+    const pass = { headSha: HEAD, treeSha: TREE, at: 9 };
+    shareGitRequest("git:review", review, captured);
+    liveContext = context({ selection: null });
+    confirmGitReview("git:review", pass);
+    expect(await readSharedGit("git:review")).toMatchObject({ status: "shared" });
+
+    // A commit or edit landed between the snapshot and the share, or the pass was not recorded.
+    for (const recorded of [
+      { ...pass, headSha: "e".repeat(40) },
+      { ...pass, treeSha: "f".repeat(40) },
+      null,
+    ]) {
+      shareGitRequest("git:review", review, captured);
+      confirmGitReview("git:review", recorded);
+      expect(await readSharedGit("git:review")).toEqual({ status: "revoked" });
+    }
+
+    // Confirming never revives a share or touches another conversation's.
+    confirmGitReview("git:review", pass);
+    shareGitRequest("git:ask", ask, null);
+    confirmGitReview("git:ask", null);
+    liveContext = context();
+    expect(await readSharedGit("git:ask")).toMatchObject({ status: "shared" });
+  });
+
+  it("revokes a share whose selection or revision changed while the chat was still being opened", async () => {
+    // The poll does not run during delivery, so only the read itself can notice.
+    shareGitRequest("git:ask", ask, null);
+    liveContext = context({ selection: { ...selection, startLine: 1 } });
+    expect(await readSharedGit("git:ask")).toEqual({ status: "revoked" });
+
+    shareGitRequest("git:ask", ask, null);
+    liveHead = { repoPath: "/work/repo", headSha: "b".repeat(40), treeSha: TREE };
+    expect(await readSharedGit("git:ask")).toEqual({ status: "revoked" });
+
+    // The next request's share withdraws the previous chat's before that chat is bound.
+    liveContext = context();
+    liveHead = { repoPath: "/work/repo", headSha: HEAD, treeSha: TREE };
+    shareGitRequest("git:first", ask, null);
+    shareGitRequest("git:second", ask, null);
+    expect(await readSharedGit("git:first")).toEqual({ status: "revoked" });
+    expect(await readSharedGit("git:second")).toMatchObject({ status: "shared" });
   });
 });
 

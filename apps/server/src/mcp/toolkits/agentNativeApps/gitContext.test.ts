@@ -58,6 +58,34 @@ const threadScope = (
   issuedAt: 1,
 });
 
+const clientScope = (
+  token: string,
+  client: McpInvocationContext.McpClientCaller,
+): McpInvocationContext.McpInvocationScope => ({
+  environmentId,
+  requestNamespace: token,
+  thread: undefined,
+  client,
+  capabilities: new Set(),
+  issuedAt: 1,
+});
+
+const outsideScopes = new Map<string, McpInvocationContext.McpInvocationScope>([
+  [
+    "outside",
+    clientScope("outside", { sessionId: "outside", label: "Claude Code", access: "full-access" }),
+  ],
+  [
+    "linked",
+    clientScope("linked", {
+      sessionId: "linked",
+      label: "Peer",
+      access: "full-access",
+      linked: true,
+    }),
+  ],
+]);
+
 const scopes = new Map<string, McpInvocationContext.McpThreadInvocationScope>([
   ["review", threadScope("review", reviewThread)],
   ["other", threadScope("other", otherReviewThread)],
@@ -91,10 +119,19 @@ const connect = (desktop: (conversationId: string, threadId: string) => unknown)
     ).pipe(
       Layer.provide(broker),
       Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
       Layer.provide(
         Layer.mock(McpSessionRegistry.McpSessionRegistry)({
           resolve: (presented) => Effect.succeed(scopes.get(presented)),
+        }),
+      ),
+      // Outside clients arrive through this authenticator, never through a thread credential.
+      Layer.provide(
+        Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+          authenticate: (request) =>
+            Effect.succeed(
+              outsideScopes.get(request.headers.authorization?.replace("Bearer ", "") ?? ""),
+            ),
         }),
       ),
     );
@@ -170,6 +207,24 @@ it.effect("offers the read tool only to the discussion a diff was shared with", 
       // A delegated child of the bound thread is not the discussion.
       bindGitReviewThread(subagentThread, "git:sub");
       expect(yield* (yield* client("subagent")).listed()).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("never offers or answers the tool to an outside client, even with a diff shared", () =>
+  run(
+    Effect.gen(function* () {
+      bindGitReviewThread(reviewThread, "git:one");
+      const { asked, client } = yield* connect(() => shared);
+      for (const token of ["outside", "linked"]) {
+        const outside = yield* client(token);
+        expect(yield* outside.listed()).toEqual([]);
+        expect((yield* outside.call()).isError).toBe(true);
+        expect((yield* outside.call({ conversationId: "git:one" })).isError).toBe(true);
+      }
+      expect(asked).toEqual([]);
+      // The refusal did not spend the thread's own share.
+      expect(gitReviewConversation(reviewThread)).toBe("git:one");
     }),
   ),
 );
