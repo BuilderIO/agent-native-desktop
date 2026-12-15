@@ -593,6 +593,10 @@ async function t3Fixture(root: string) {
   await NodeFSP.writeFile(NodePath.join(web$, "src/index.css"), "body {}\n");
   await NodeFSP.writeFile(NodePath.join(web$, "src/theme.css"), ".card {}\n");
   await NodeFSP.writeFile(NodePath.join(bin, "vp"), builder, { mode: 0o755 });
+  const target = NodePath.join(web$, "node_modules/vite-plus/bin");
+  await NodeFSP.mkdir(target, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(target, "../package.json"), '{"bin":{"vp":"./bin/vp"}}');
+  await NodeFSP.writeFile(NodePath.join(target, "vp"), builder);
   run(origin, "init", "--quiet");
   run(origin, "add", "--force", "apps");
   run(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
