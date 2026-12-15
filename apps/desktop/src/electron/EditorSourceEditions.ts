@@ -1627,6 +1627,8 @@ export function createEditorSourceEditions(
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
+        if (!state.preview && !state.pendingTree)
+          await history.settle(() => repo.assertClean(state.saved)).catch(() => undefined);
         if (spec.kind === "node-angular") {
           const stockOk = state.stock
             ? await verify(state.stock).then(
