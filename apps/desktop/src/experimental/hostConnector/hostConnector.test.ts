@@ -2,8 +2,9 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { listenDesktop } from "./desktopSocket.ts";
+import * as EditorEdition from "./editorEdition.ts";
 import { manageDesktopGrants, parseHostConnectorArgs, stableNodePath } from "./cli.ts";
 import { buildHostConnectorManifests } from "./hostManifests.ts";
 import {
@@ -111,11 +112,12 @@ describe("Experimental unified host MCP Apps connector", () => {
       method: "tools/call",
       params: { name: "open_app", arguments: { appId: "figcraft" } },
     });
-    expect(deniedReply).not.toBeNull();
-    const deniedStructured = (
-      deniedReply!.result as { structuredContent: { status: string; requiredScope: string } }
-    ).structuredContent;
-    expect(deniedStructured).toMatchObject({ status: "needs_consent", requiredScope: "read" });
+    expect(deniedReply).toMatchObject({
+      result: {
+        isError: true,
+        structuredContent: { status: "needs_consent", requiredScope: "read" },
+      },
+    });
 
     await core.consent.grant({ hostId: "claude-desktop", appId: "figcraft", scopes: ["read"] });
     const allowedReply = await core.handleMessage({
@@ -156,10 +158,9 @@ describe("Experimental unified host MCP Apps connector", () => {
       method: "tools/call",
       params: { name: "open_app", arguments: { appId: "figcraft" } },
     });
-    expect(revokedReply).not.toBeNull();
-    const revokedStructured = (revokedReply!.result as { structuredContent: { status: string } })
-      .structuredContent;
-    expect(revokedStructured.status).toBe("needs_consent");
+    expect(revokedReply).toMatchObject({
+      result: { isError: true, structuredContent: { status: "needs_consent" } },
+    });
   });
 
   it("serves Streamable HTTP for ChatGPT Desktop and degrades gracefully for non-UI CLI hosts", async () => {
@@ -302,3 +303,60 @@ it("grants, lists and revokes exact Desktop app access from the terminal only", 
   await expect(grants("--revoke-all")).resolves.toEqual([]);
   expect((await NodeFSP.stat(NodePath.join(root, "host-consent.json"))).mode & 0o777).toBe(0o600);
 });
+
+it.each(["list", "read", "stale", "context"])(
+  "does not reveal an edition when read access is revoked during %s",
+  async (mode) => {
+    const launcherRoot = await makeTempDir();
+    const hostId = "claude-desktop";
+    const appId = "figcraft";
+    await NodeFSP.mkdir(NodePath.join(launcherRoot, appId));
+    await NodeFSP.writeFile(
+      NodePath.join(launcherRoot, appId, "installed.json"),
+      JSON.stringify({ version: "0.20.0" }),
+    );
+    const core = createHostConnectorCore({
+      hostId,
+      launcherRoot,
+      consentFilePath: NodePath.join(launcherRoot, "host-consent.json"),
+      desktop: mode !== "context",
+      blenderSupported: false,
+    });
+    const allow = () => core.consent.grant({ hostId, appId, scopes: ["read"] });
+    await allow();
+    const read = EditorEdition.readEditorEdition;
+    using _lookup = vi
+      .spyOn(EditorEdition, "readEditorEdition")
+      .mockImplementationOnce(async (...args) => {
+        const edition = await read(...args);
+        await core.consent.revoke(hostId, appId);
+        return edition;
+      });
+    const uri = "agent-native://editor/figcraft/edition/stock";
+    const request =
+      mode === "context"
+        ? { method: "tools/call", params: { name: "app_get_context", arguments: { appId } } }
+        : mode === "list"
+          ? { method: "resources/list" }
+          : {
+              method: "resources/read",
+              params: { uri: mode === "stale" ? uri.replace("stock", "edition-ABC123") : uri },
+            };
+    const reply = await core.handleMessage({ id: 1, ...request });
+    if (mode === "list") expect(reply).toMatchObject({ result: { resources: [] } });
+    else if (mode === "context")
+      expect(reply).toMatchObject({
+        result: { isError: true, structuredContent: { status: "needs_consent" } },
+      });
+    else expect(reply).toMatchObject({ error: { code: -32003 } });
+    expect(JSON.stringify(reply)).not.toContain(uri);
+    await allow();
+    const resource = { uri, mimeType: mode === "context" ? "application/json" : "text/plain" };
+    expect(await core.handleMessage({ id: 2, method: "resources/list" })).toMatchObject({
+      result: { resources: expect.arrayContaining([expect.objectContaining(resource)]) },
+    });
+    expect(
+      await core.handleMessage({ id: 3, method: "resources/read", params: { uri } }),
+    ).toMatchObject({ result: { contents: [resource] } });
+  },
+);

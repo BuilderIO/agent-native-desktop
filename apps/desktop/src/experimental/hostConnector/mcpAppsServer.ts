@@ -206,6 +206,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
   if (options.figcraftView && !options.desktop)
     throw new Error("The experimental view requires Desktop mode.");
   const figcraft = options.figcraftView ? createFigcraftMcpApp(options) : undefined;
+  // Anthropic's resource helper accepts text/* documents but rejects application/json.
+  // Keep the same JSON text and preserve the existing MIME type for other hosts.
+  const editionMimeType = options.desktop ? "text/plain" : "application/json";
   const active = new Map<string | number, AbortController>();
   const consent = createConsentStore(options.consentFilePath);
   const blender = createBlenderApp(
@@ -350,7 +353,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       message: `Scoped consent required: host "${options.hostId}" does not have "${scope}" permission for app "${appId}". Grant consent explicitly before retrying.`,
     };
     return {
-      isError: false,
+      isError: true,
       structuredContent: payload,
       content: [{ type: "text", text: JSON.stringify(payload) }],
     };
@@ -456,6 +459,8 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       }
       if (app.capabilities.readEdition) {
         const edition = await readEditorEdition(options.launcherRoot, appId);
+        const revoked = await requireConsent(appId, "read");
+        if (revoked) return revoked;
         const expected = args.expectedEditionId;
         if (typeof expected === "string" && expected !== edition.editionId) {
           const stale = {
@@ -647,18 +652,30 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       // Edition resources carry app data, so only apps this host was granted read access to appear.
       const editions = [];
       const view = await figcraftResource(signal);
-      if (view) editions.push(view.resource);
+
       for (const app of apps) {
         if (!app.capabilities.readEdition) continue;
         if (!(await consent.check(options.hostId, app.id, "read", { exactApp: true }))) continue;
         const edition = await readEditorEdition(options.launcherRoot, app.id);
         editions.push({
-          uri: edition.resourceUri,
-          name: `${app.name} saved edition`,
-          description: "Read-only summary of the Kept edition: id, version and changed files.",
-          mimeType: "application/json",
+          appId: app.id,
+          resource: {
+            uri: edition.resourceUri,
+            name: `${app.name} saved edition`,
+            description: "Read-only summary of the Kept edition: id, version and changed files.",
+            mimeType: editionMimeType,
+          },
         });
       }
+      // A later lookup can outlive an earlier app's grant. Filter the whole reply together.
+      const grants = await consent.list(options.hostId);
+      const allowed = (appId: string, embed = false) =>
+        grants.some(
+          (grant) =>
+            grant.appId === appId &&
+            grant.scopes.includes("read") &&
+            (!embed || grant.scopes.includes("embed")),
+        );
       return {
         jsonrpc: "2.0",
         id,
@@ -670,7 +687,8 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
               description: app.hostSupport.note,
               mimeType: MCP_APP_MIME_TYPE,
             })),
-            ...editions,
+            ...(view && allowed("figcraft", true) ? [view.resource] : []),
+            ...editions.filter(({ appId }) => allowed(appId)).map(({ resource }) => resource),
           ],
         },
       };
@@ -707,18 +725,20 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
             error: { code: -32002, message: `Unknown resource: ${uri}` },
           };
         }
-        if (!(await consent.check(options.hostId, target.appId, "read", { exactApp: true }))) {
-          return {
-            jsonrpc: "2.0",
-            id,
-            error: {
-              code: -32003,
-              message: `Scoped consent required: host "${options.hostId}" has no "read" grant for app "${target.appId}".`,
-              data: { status: "needs_consent", appId: target.appId, requiredScope: "read" },
-            },
-          };
-        }
+        const canRead = () =>
+          consent.check(options.hostId, target.appId, "read", { exactApp: true });
+        const denied = {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32003,
+            message: `Scoped consent required: host "${options.hostId}" has no "read" grant for app "${target.appId}".`,
+            data: { status: "needs_consent", appId: target.appId, requiredScope: "read" },
+          },
+        };
+        if (!(await canRead())) return denied;
         const edition = await readEditorEdition(options.launcherRoot, target.appId);
+        if (!(await canRead())) return denied;
         if (edition.editionId !== target.editionId) {
           return {
             jsonrpc: "2.0",
@@ -734,9 +754,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           jsonrpc: "2.0",
           id,
           result: {
-            contents: [
-              { uri, mimeType: "application/json", text: JSON.stringify(edition, null, 2) },
-            ],
+            contents: [{ uri, mimeType: editionMimeType, text: JSON.stringify(edition, null, 2) }],
           },
         };
       }
