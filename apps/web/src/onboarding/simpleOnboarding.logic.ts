@@ -91,12 +91,24 @@ export function deriveOnboardingPlanSummary(
   };
 }
 
+/**
+ * The state of the sign-in attempt this page started. `seen` is the last state shown for it: a
+ * stream that reported the attempt and now reports idle belongs to a restarted server, so the
+ * attempt is lost. An idle that arrives first is the state from before the start.
+ */
 export function currentOnboardingAuth(
   started: ProviderAuthState | null,
   streamed: ProviderAuthState | null,
+  seen: ProviderAuthState | null = null,
 ): ProviderAuthState | null {
   if (started === null) return null;
-  return streamed?.flowId === started.flowId ? streamed : started;
+  if (streamed?.flowId === started.flowId) return streamed;
+  if (seen?.flowId !== started.flowId) return started;
+  if (seen.phase === "succeeded" || seen.phase === "failed" || seen.phase === "cancelled") {
+    return seen;
+  }
+  if (streamed?.phase !== "idle") return started;
+  return { ...seen, phase: "failed", message: null, authorizationUrl: null, interaction: null };
 }
 
 export function formatInstallProgressPercent(state: ProviderInstallState | null): number | null {
