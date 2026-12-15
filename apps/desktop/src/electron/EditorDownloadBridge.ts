@@ -15,6 +15,7 @@ export interface EditorDownloadFrameLike {
 
 export interface EditorDownloadWebContentsLike {
   isDestroyed?: () => boolean;
+  readonly focusedFrame?: EditorDownloadFrameLike | null;
   readonly mainFrame?: {
     readonly framesInSubtree?: readonly EditorDownloadFrameLike[];
   };
@@ -22,6 +23,7 @@ export interface EditorDownloadWebContentsLike {
 
 export interface EditorDownloadItemLike {
   getURL: () => string;
+  getMimeType?: () => string;
   once: (event: "done", listener: (_event: unknown, state: EditorDownloadState) => void) => unknown;
 }
 
@@ -91,7 +93,8 @@ export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDe
 /**
  * Forward Electron `will-download` completion (`completed` | `cancelled` | `interrupted`)
  * for packaged editor `blob:` downloads (`*.artcraft.invalid`) back to the matching
- * editor frame via `window.dispatchEvent(new CustomEvent("agentNative.download", ...))`.
+ * editor frame. Excalidraw image exports also work on the hosted board and
+ * receive only the format and result, never the blob URL.
  */
 export function attachEditorDownloadBridge(
   session: Electron.Session | EditorDownloadSessionLike,
@@ -102,6 +105,36 @@ export function attachEditorDownloadBridge(
     webContents: EditorDownloadWebContentsLike,
   ) => {
     const url = item.getURL();
+    if (!url.startsWith("blob:") || webContents.isDestroyed?.()) return;
+
+    // Image exports are distinct from document saves. Only the initiating
+    // drawing gets the result, without sharing a blob URL with the hosted page.
+    const frame = webContents.focusedFrame;
+    const source = frame && !frame.isDestroyed?.() ? frame.url : undefined;
+    if (
+      frame &&
+      source &&
+      (source === "https://excalidraw.com/" ||
+        /^[a-z][a-z0-9+.-]*:\/\/excalidraw\.artcraft\.invalid\/$/.test(source)) &&
+      url.startsWith("blob:" + source)
+    ) {
+      const mime = item.getMimeType?.();
+      const format = mime === "image/png" ? "PNG" : mime === "image/svg+xml" ? "SVG" : null;
+      if (format) {
+        item.once("done", (_event, state) => {
+          if (webContents.isDestroyed?.() || frame.isDestroyed?.() || frame.url !== source) return;
+          const detail = JSON.stringify({ format, state });
+          void frame
+            .executeJavaScript(
+              `window.dispatchEvent(new CustomEvent("agentNative.imageExport", {detail: ${detail}}));`,
+            )
+            .catch(() => {
+              // The originating guest may have closed during dispatch.
+            });
+        });
+        return;
+      }
+    }
     const targetOriginKey = parseEditorBlobOriginKey(url);
     if (!targetOriginKey) return;
 
