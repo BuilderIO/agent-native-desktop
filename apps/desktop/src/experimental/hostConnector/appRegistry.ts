@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { createBlenderApp, type BlenderStatus } from "../../electron/BlenderApp.ts";
+import { createGitDesktopApp } from "../../electron/GitDesktopApp.ts";
 import { isEditionEditor } from "./editorEdition.ts";
 
 export type HostDisplayMode = "embedded_mcp_app" | "native_launch_with_companion";
@@ -55,12 +56,34 @@ export async function discoverInstalledApps(
     capabilities: { readEdition: false, liveControl: true },
   });
 
+  // Agent Native Git (unofficial GitHub Desktop fork) is a native app with a local review bridge.
+  const git = await createGitDesktopApp(NodePath.join(launcherRoot, "agent-native-git")).status();
+  if (git.installed) {
+    apps.push({
+      id: "agent-native-git",
+      name: "Agent Native Git",
+      category: "Developer tools",
+      installed: true,
+      version: git.version,
+      runtimeKind: "native-desktop",
+      hostSupport: {
+        embeddedMcpApp: false,
+        nativeLaunch: true,
+        mode: "native_launch_with_companion",
+        note: "Native app with a local loopback bridge. Read the open repository and selected hunk, claim ask-agent requests, and record line findings that stay on this computer.",
+      },
+      resourceUri: "ui://agent-native/app/agent-native-git",
+      capabilities: { readEdition: false, liveControl: git.running },
+    });
+  }
+
   // Discover installed packaged web editors (e.g. FigCraft, PhotoCraft) under launcherRoot/<id>/installed.json
   const entries = await NodeFSP.readdir(launcherRoot, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (
       !entry.isDirectory() ||
       entry.name === "blender" ||
+      entry.name === "agent-native-git" ||
       entry.name === "projects" ||
       entry.name === "craft-anything"
     )

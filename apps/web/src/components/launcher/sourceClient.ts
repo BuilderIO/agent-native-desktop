@@ -1,6 +1,7 @@
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
+import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 
@@ -209,6 +210,11 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "gitStatus"
+    | "gitInstall"
+    | "gitLaunch"
+    | "gitAction"
+    | "gitRemove"
     | "appflowyStatus"
     | "appflowyInstall"
     | "appflowyLaunch"
@@ -265,6 +271,9 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  gitAction?: string;
+  gitParams?: Record<string, unknown>;
+  gitRepo?: string;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -366,6 +375,8 @@ type Reply = Partial<SourceStatus> & {
   blender?: BlenderStatus;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
+  git?: GitDesktopStatus;
+  gitResult?: Record<string, unknown>;
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;

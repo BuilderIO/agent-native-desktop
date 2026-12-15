@@ -6,6 +6,7 @@ import { Badge } from "../ui/badge";
 import {
   canLaunch,
   canOpenSourceEdition,
+  isGitDesktopApp,
   isNativeApp,
   localPackage,
   posthogApp,
@@ -24,6 +25,7 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
+  if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
@@ -133,6 +135,8 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "git":
+        return gt("Opens in its own window. Diffs go to your agent; nothing is posted to GitHub.");
       case "documents":
         return gt(
           "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",

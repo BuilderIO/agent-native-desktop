@@ -1,0 +1,270 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  createGitDesktopApp,
+  isGitDesktopAction,
+  patchDigest,
+  readVerifiedPatches,
+  type GitDesktopRunner,
+} from "./GitDesktopApp.ts";
+
+const patchesDir = NodePath.resolve(
+  import.meta.dirname,
+  "../../../../agent-native/mods/github-desktop",
+);
+const token = "a".repeat(64);
+const cleanup: string[] = [];
+
+async function tempDir() {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "git-desktop-test-"));
+  cleanup.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    cleanup.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+function runner(overrides: Partial<GitDesktopRunner> = {}): GitDesktopRunner {
+  return {
+    run: async () => ({ stdout: "" }),
+    spawn: () => ({ pid: process.pid }),
+    fetchImpl: async () => new Response("{}", { status: 200 }),
+    patchesDir: () => patchesDir,
+    enabled: true,
+    ...overrides,
+  };
+}
+
+async function writeDescriptor(root: string, pid = process.pid, port = 4321) {
+  const dir = NodePath.join(root, "bridge");
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  await NodeFSP.writeFile(NodePath.join(dir, "bridge.json"), JSON.stringify({ pid, port, token }), {
+    mode: 0o600,
+  });
+}
+
+describe("pinned patches", () => {
+  it("ship exactly the bytes the pin names", async () => {
+    const patches = await readVerifiedPatches(patchesDir);
+    expect(patches.map((patch) => patch.name)).toEqual(
+      githubDesktopSource.patches.map((patch) => patch.name),
+    );
+    expect(patchDigest(patches)).toMatch(/^[a-f0-9]{16}$/);
+  });
+
+  it("refuse a patch that was edited after review", async () => {
+    const dir = await tempDir();
+    for (const spec of githubDesktopSource.patches) {
+      await NodeFSP.copyFile(NodePath.join(patchesDir, spec.name), NodePath.join(dir, spec.name));
+    }
+    await NodeFSP.appendFile(
+      NodePath.join(dir, githubDesktopSource.patches[0]!.name),
+      "\n+changed\n",
+    );
+    await expect(readVerifiedPatches(dir)).rejects.toThrow(/does not match the reviewed version/);
+  });
+
+  it("keep the upstream MIT notice next to them", () => {
+    expect(NodeFS.readFileSync(NodePath.join(patchesDir, "LICENSE.upstream"), "utf8")).toMatch(
+      /Permission is hereby granted, free of charge/,
+    );
+    expect(githubDesktopSource.license).toBe("MIT");
+    expect(githubDesktopSource.revision).toMatch(/^[a-f0-9]{40}$/);
+  });
+});
+
+describe("status and gating", () => {
+  it("is unavailable off Apple silicon, and until the preview is on", async () => {
+    const root = await tempDir();
+    expect((await createGitDesktopApp(root, runner(), false).status()).supported).toBe(false);
+    const off = createGitDesktopApp(root, runner({ enabled: false }));
+    const status = await off.status();
+    expect(status).toMatchObject({ supported: false, installed: false, running: false });
+    expect(status.unavailable).toMatch(/preview/i);
+    await expect(off.install()).rejects.toThrow(/preview/i);
+    await expect(off.launch()).rejects.toThrow(/preview/i);
+  });
+
+  it("reports a running bridge and never keeps a token for a dead process", async () => {
+    const root = await tempDir();
+    await NodeFSP.mkdir(NodePath.join(root, "app", "Agent Native Git.app", "Contents", "MacOS"), {
+      recursive: true,
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(root, "app", "Agent Native Git.app", "Contents", "MacOS", "Agent Native Git"),
+      "",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(root, "state.json"),
+      JSON.stringify({
+        revision: githubDesktopSource.revision,
+        patchDigest: "0123456789abcdef",
+        version: "4.0.0",
+      }),
+    );
+    const requests: { url: string; auth: string | null }[] = [];
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async (input, init) => {
+          requests.push({
+            url: String(input),
+            auth: new Headers(init?.headers).get("authorization"),
+          });
+          return Response.json({
+            app: { name: "Agent Native Git", version: "4.0.0" },
+            repository: null,
+          });
+        },
+      }),
+    );
+    await writeDescriptor(root);
+    const live = await app.status();
+    expect(live).toMatchObject({ installed: true, running: true, version: "4.0.0+01234567" });
+    expect(requests[0]).toEqual({
+      url: "http://127.0.0.1:4321/v1/context",
+      auth: `Bearer ${token}`,
+    });
+
+    await writeDescriptor(root, 2 ** 22 - 1);
+    expect((await app.status()).running).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(root, "bridge", "bridge.json"))).toBe(false);
+  });
+});
+
+describe("actions", () => {
+  it("map to the bridge routes and reject bad input before any request", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async (input, init) => {
+          const url = new URL(String(input));
+          calls.push({
+            method: init?.method ?? "GET",
+            path: url.pathname + url.search,
+            body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+          });
+          return Response.json({ ok: true });
+        },
+      }),
+    );
+    await app.action("claim_requests");
+    await app.action("mark_reviewed", { requestId: "req-1" });
+    await app.action("add_findings", {
+      findings: [{ filePath: "a.ts", line: 2 }],
+      repoPath: "/repo",
+      revisionKey: "abc",
+    });
+    await app.action("list_findings", { repoPath: "/repo", filePath: "a.ts" });
+    await app.action("dismiss_finding", { id: "f-1" });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      "POST /v1/outbox/claim",
+      "POST /v1/review/mark",
+      "POST /v1/findings",
+      "GET /v1/findings?repoPath=%2Frepo&filePath=a.ts",
+      "POST /v1/findings/dismiss",
+    ]);
+
+    const before = calls.length;
+    await expect(app.action("mark_reviewed", {})).rejects.toThrow();
+    await expect(app.action("add_findings", { findings: [] })).rejects.toThrow();
+    await expect(app.action("post_review_comment", {})).rejects.toThrow(/Unknown/);
+    expect(isGitDesktopAction("post_review_comment")).toBe(false);
+    expect(calls).toHaveLength(before);
+  });
+
+  it("asks for the app to be open when no bridge is running", async () => {
+    const root = await tempDir();
+    await expect(createGitDesktopApp(root, runner()).action("get_context")).rejects.toThrow(
+      /Open Agent Native Git first/,
+    );
+  });
+});
+
+describe("install", () => {
+  it("builds the pinned revision with the reviewed patches and a clean environment", async () => {
+    const root = await tempDir();
+    process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
+    const commands: string[] = [];
+    const envs: NodeJS.ProcessEnv[] = [];
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        run: async (file, args, options) => {
+          commands.push(
+            [NodePath.basename(file), ...args].join(" ").replace(options.cwd, "<stage>"),
+          );
+          envs.push(options.env);
+          if (args[0] === "--version") return { stdout: "v24.14.0\n" };
+          if (args[0] === "rev-parse") return { stdout: `${githubDesktopSource.revision}\n` };
+          if (args[0] === "run" && args[1] === "build:prod") {
+            const built = NodePath.join(
+              options.cwd,
+              "dist",
+              "Agent Native Git-darwin-arm64",
+              "Agent Native Git.app",
+              "Contents",
+              "MacOS",
+            );
+            await NodeFSP.mkdir(built, { recursive: true });
+            await NodeFSP.writeFile(NodePath.join(built, "Agent Native Git"), "");
+          }
+          return { stdout: "" };
+        },
+      }),
+    );
+    try {
+      const status = await app.install();
+      expect(status).toMatchObject({
+        installed: true,
+        supported: true,
+        revision: githubDesktopSource.revision,
+      });
+    } finally {
+      delete process.env.AGENT_NATIVE_TEST_SECRET;
+    }
+    const steps = commands.filter((command) => !command.endsWith("--version"));
+    expect(steps.slice(0, 6)).toEqual([
+      "git init --quiet",
+      `git remote add origin ${githubDesktopSource.upstream}`,
+      `git fetch --quiet --depth 1 origin ${githubDesktopSource.revision}`,
+      "git checkout --quiet --detach FETCH_HEAD",
+      "git rev-parse HEAD",
+      "git submodule update --init --quiet --depth 1",
+    ]);
+    expect(steps.filter((step) => step.startsWith("git apply"))).toHaveLength(4);
+    expect(steps.at(-2)).toBe("npm ci --no-audit --no-fund");
+    expect(steps.at(-1)).toBe("npm run build:prod");
+    for (const env of envs) expect(env.AGENT_NATIVE_TEST_SECRET).toBeUndefined();
+    // The stage directory is gone, only the app and its state remain.
+    expect((await NodeFSP.readdir(root)).sort()).toEqual(["app", "state.json"]);
+  });
+
+  it("stops if the fetched source is not the pinned revision", async () => {
+    const root = await tempDir();
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        run: async (_file, args) =>
+          args[0] === "--version"
+            ? { stdout: "v24.14.0\n" }
+            : args[0] === "rev-parse"
+              ? { stdout: `${"b".repeat(40)}\n` }
+              : { stdout: "" },
+      }),
+    );
+    await expect(app.install()).rejects.toThrow(/not the pinned revision/);
+    expect((await NodeFSP.readdir(root)).filter((entry) => entry.startsWith("build-"))).toEqual([]);
+  });
+});
