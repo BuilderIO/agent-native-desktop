@@ -21,6 +21,7 @@ import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./Review
 import {
   canLaunch,
   canMatchTheme,
+  isGitDesktopApp,
   isNativeApp,
   localPackage,
   t3App,
@@ -293,6 +294,8 @@ export function AppDetailMods({
   }
 
   if (isNativeApp(app) && canLaunch(app)) {
+    if (isGitDesktopApp(app))
+      return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? (
       <AppFlowyDetailMods />

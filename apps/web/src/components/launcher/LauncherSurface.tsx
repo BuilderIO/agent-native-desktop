@@ -33,6 +33,7 @@ import {
   canMatchTheme,
   isAppTab,
   isLocalApp,
+  isGitDesktopApp,
   isNativeApp,
   setPickerOpen,
   setTabEdition,
@@ -42,6 +43,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { BlenderSurface } from "./BlenderSurface";
+import { GitDesktopSurface } from "./GitDesktopSurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
@@ -415,6 +417,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     visible={show && !listing && active === app.id}
                     chatVisible={active === app.id && panel === "chat"}
                   />
+                ) : isGitDesktopApp(app) ? (
+                  <GitDesktopSurface visible={show && !listing && active === app.id} />
                 ) : isNativeApp(app) ? (
                   app.id === "appflowy" ? (
                     <AppFlowySurface visible={show && !listing && active === app.id} />
