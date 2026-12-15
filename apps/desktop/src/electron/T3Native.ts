@@ -9,7 +9,7 @@ import * as NodeUtil from "node:util";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
-export const nativeBuild = "1";
+export const nativeBuild = "2";
 const release = {
   version: "0.1.16",
   hash: "872a5a8b8349c1dca75fa4fc1e03ec0ea113a4daa5bd78e504fcf135248d991a",
@@ -58,7 +58,10 @@ export async function nativeArchive(input: Buffer, root: string, clientDir?: str
   const marker = 'current: "t3code-v2"';
   if (main.split(marker).length !== 2 || !boot.includes('require("./main.cjs")'))
     throw new Error("Check the native profile layout for this release.");
-  // Electron session/cache storage must not collide with a separately installed T3.
+  // Electron session/cache storage and macOS Safe Storage Keychain service name must not collide with a separately installed T3.
+  const pkg = JSON.parse(read(find("package.json"))) as Record<string, unknown>;
+  pkg["name"] = "agent-native-t3-custom";
+  header.files!["package.json"] = append(Buffer.from(JSON.stringify(pkg, null, 2) + "\n"));
   desktop["main.cjs"] = append(
     Buffer.from(main.replace(marker, 'current: "agent-native-t3-custom"')),
   );
