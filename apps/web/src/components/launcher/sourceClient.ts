@@ -138,6 +138,7 @@ type Request = {
     | "modProposal"
     | "modSubmit"
     | "modPublish"
+    | "modWithdraw"
     | "modDirectory"
     | "modDownload"
     | "githubImport"
@@ -269,6 +270,7 @@ type Request = {
   enabled?: boolean;
   reviewedCss?: string;
   reviewedDigest?: string;
+  receiptId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   gitAction?: string;
@@ -314,7 +316,7 @@ export type ReviewReceipt = {
   repo?: string;
   revision?: string;
   id: string;
-  status: "pending" | "approved" | "rejected" | "blocked";
+  status: "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {

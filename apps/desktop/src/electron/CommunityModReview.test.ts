@@ -55,6 +55,32 @@ it("reviews the exact package and assets and retrieves its decision after restar
   expect(await next.list()).toMatchObject([{ listing: proposal.listing, ...github }]);
 });
 
+it("withdraws only the confirmed receipt and retries an interrupted response", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "review-"));
+  const transport = vi
+    .fn()
+    .mockResolvedValueOnce({ status: 200, json: { id: "one", status: "pending" } })
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ status: 200, json: { id: "other", status: "withdrawn" } })
+    .mockResolvedValueOnce({ status: 200, json: { id: "one", status: "withdrawn" } });
+  const client = createModReview(dir.path, transport);
+  const digest = proposalHash(proposal);
+  await client.submit(proposal, digest);
+  await expect(client.withdraw(digest, "other")).rejects.toThrow(/current submission/);
+  expect(transport).toHaveBeenCalledTimes(1);
+  await expect(client.withdraw(digest, "one")).rejects.toThrow(/Offline/);
+  await expect(client.withdraw(digest, "one")).rejects.toThrow(/confirm withdrawal/);
+  await expect(createModReview(dir.path, transport).withdraw(digest, "one")).resolves.toEqual({
+    id: "one",
+    status: "withdrawn",
+  });
+  expect(transport).toHaveBeenLastCalledWith({
+    method: "DELETE",
+    path: "/_agent-native/community-mod-review?id=one",
+    headers: { "X-Agent-Native-CSRF": "1" },
+  });
+});
+
 it("publishes only the reviewed mod, listing and assets at the verified commit", async () => {
   let files: string[] = [];
   let listing = "";
