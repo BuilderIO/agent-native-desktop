@@ -39,6 +39,9 @@ const maxDownloadBytes = 200 * 1024 * 1024;
 const BRIDGE_PATHS = new Set(["/health", "/action"]);
 const LOCAL_MODE_KEY = "flutter.kCloudType";
 
+const OFFICIAL_LAUNCH_BLOCKED =
+  "Agent Native can't open the official AppFlowy privately. It keeps its settings in one place that every AppFlowy on this Mac shares, and Agent Native will not change them. Set up your own edition to open AppFlowy with its own settings.";
+
 interface AppFlowyBridgeContext {
   readonly ok: boolean;
   readonly modVersion?: string;
@@ -72,8 +75,6 @@ interface StoredState {
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
-  /** Preference domains this app created, so Remove deletes only what it made. */
-  seededDomains?: string[] | undefined;
 }
 
 interface BridgeDescriptor {
@@ -222,12 +223,9 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
-        seededDomains: Array.isArray(parsed.seededDomains)
-          ? parsed.seededDomains.filter((entry): entry is string => typeof entry === "string")
-          : [],
       };
     } catch {
-      return { assistantEnabled: false, seededDomains: [] };
+      return { assistantEnabled: false };
     }
   }
 
@@ -497,38 +495,42 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     });
   }
 
-  async function readDefault(domain: string) {
+  /**
+   * Only the edition's own preference domain is ever read or written, and only its missing local-mode
+   * key is set; a failed read stops the launch rather than counting as unset.
+   */
+  async function ensureEditionLocalMode() {
+    let current: string | null = null;
     try {
       const { stdout } = await runner.execFile("/usr/bin/defaults", [
         "read",
-        domain,
+        APPFLOWY_EDITION_BUNDLE_ID,
         LOCAL_MODE_KEY,
       ]);
-      return stdout.trim();
-    } catch {
-      return null;
+      current = stdout.trim();
+    } catch (error) {
+      const detail = `${error instanceof Error ? error.message : ""} ${
+        (error as { stderr?: unknown } | null)?.stderr ?? ""
+      }`;
+      if (!/does not exist/i.test(detail)) {
+        throw new Error("Could not read the AppFlowy edition's settings, so it was not launched.", {
+          cause: error,
+        });
+      }
     }
-  }
-
-  /**
-   * AppFlowy opens at an account sign-in unless its saved settings say "local". The settings live in
-   * a per-app macOS preference domain that the launch's private home folder cannot redirect, so this
-   * sets only that one key, and only when the domain has no choice yet. An existing account setup in
-   * the same domain is never changed.
-   */
-  async function ensureLocalMode(domain: string, state: StoredState) {
-    const current = await readDefault(domain);
-    if (current === "0") return state;
+    if (current === "0") return;
     if (current !== null) {
       throw new Error(
-        "AppFlowy on this Mac is already set up with an account. Open it directly; Agent Native will not change that.",
+        "Your AppFlowy edition is already set up with an account. Open it directly; Agent Native will not change that.",
       );
     }
-    await runner.execFile("/usr/bin/defaults", ["write", domain, LOCAL_MODE_KEY, "-string", "0"]);
-    const seeded = [...new Set([...(state.seededDomains ?? []), domain])];
-    const next = { ...state, seededDomains: seeded };
-    await writeState(next);
-    return next;
+    await runner.execFile("/usr/bin/defaults", [
+      "write",
+      APPFLOWY_EDITION_BUNDLE_ID,
+      LOCAL_MODE_KEY,
+      "-string",
+      "0",
+    ]);
   }
 
   async function launch(options?: {
@@ -542,10 +544,10 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
         throw new Error("Build a preview before trying it.");
       }
       if (!detected) throw new Error("Install AppFlowy before launching it.");
+      if (detected.source !== "edition") throw new Error(OFFICIAL_LAUNCH_BLOCKED);
 
       let state = await readState();
-      const assistantEnabled =
-        detected.source === "edition" && (options?.assistantEnabled ?? state.assistantEnabled);
+      const assistantEnabled = options?.assistantEnabled ?? state.assistantEnabled;
       if (options?.assistantEnabled !== undefined && assistantEnabled !== state.assistantEnabled) {
         state = { ...state, assistantEnabled };
         await writeState(state);
@@ -556,7 +558,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
         return statusImpl();
       }
 
-      state = await ensureLocalMode(detected.bundleId, state);
+      await ensureEditionLocalMode();
       await NodeFSP.mkdir(homeDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
@@ -599,13 +601,10 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
   async function remove(): Promise<AppFlowyStatus> {
     return serialize(async () => {
       if ((await runningPid()) !== undefined) throw new Error("Quit AppFlowy before removing it.");
-      const state = await readState();
-      // The profile home holds the user's own pages; only the app and its wiring go.
+      // The profile home holds the user's own pages; only the app and its wiring go. Preferences are
+      // never touched, whatever the saved state says.
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
-      for (const domain of state.seededDomains ?? []) {
-        await runner.execFile("/usr/bin/defaults", ["delete", domain]).catch(() => {});
-      }
       await NodeFSP.rm(statePath, { force: true }).catch(() => {});
       signatureCache.clear();
       return statusImpl();

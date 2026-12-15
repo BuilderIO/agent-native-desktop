@@ -4,11 +4,13 @@ AppFlowy is a free, open-source workspace for notes, documents and databases. In
 
 ## Install and open
 
-**Get** downloads AppFlowy's own signed 0.15.3 release, checks its checksum and Apple signature, and keeps it inside Agent Native. A copy you already have in Applications is used instead, after the same signature check. **Open** starts it with a private home folder, so its pages and databases live in Agent Native's data folder and your own AppFlowy data is never read.
+**Get** downloads AppFlowy's own signed 0.15.3 release, checks its checksum and Apple signature, and keeps it inside Agent Native. A copy you already have in Applications is used instead, after the same signature check.
 
-AppFlowy asks for an account unless its saved settings say local. Open sets that one setting, only when AppFlowy has not yet made a choice on this Mac. If your own AppFlowy already uses an account, Open stops and leaves it alone.
+The official release keeps its settings, including whether it uses an account and where its data lives, in one macOS preference list that every copy of it shares. macOS offers no way to give a signed app a private one, and Agent Native never changes your preferences. So **Open** does not start the official release. If you have it in Applications, open it from there, or set up your own edition (below), which has its own settings.
 
-Removing AppFlowy deletes the app and the setting Open created. Your pages stay in the private folder. macOS keeps a few AppFlowy preferences, such as window size, in your normal preferences under AppFlowy's own name. Remove clears them.
+An edition opens with a private home folder, so its pages and databases live in Agent Native's data folder and your own AppFlowy data is never read. It asks for an account unless its saved settings say local, so Open sets that one setting, only in the edition's own preferences and only when it has no value yet. If the edition already uses an account, Open stops and leaves it alone.
+
+Removing AppFlowy deletes the app and its wiring. Your pages stay in the private folder, and no preferences are changed or deleted.
 
 ## Notion
 
