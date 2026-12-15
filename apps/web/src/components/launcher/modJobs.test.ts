@@ -155,7 +155,7 @@ describe("mod job conversation", () => {
     expect(store.get(job.id)).toMatchObject({ chat: "ready", asked: false });
   });
 
-  it("marks chat unavailable when no thread can be made, and does not retry", async () => {
+  it("does not retry a missing chat in the background or send when opening still fails", async () => {
     const store = createModJobStore(memory());
     const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
     const api = gateway({ createThread: vi.fn(async () => null) });
@@ -164,7 +164,33 @@ describe("mod job conversation", () => {
     expect(store.get(job.id)?.chat).toBe("unavailable");
     expect(api.createThread).toHaveBeenCalledTimes(1);
     await expect(askModJobAgent(store, job.id, "help", api)).rejects.toThrow();
+    expect(api.createThread).toHaveBeenCalledTimes(2);
     expect(api.sendTurn).not.toHaveBeenCalled();
+  });
+
+  it("recovers an unavailable chat on request after reload without background retries", async () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const job = store.beginT3Update();
+    const api = gateway();
+    vi.mocked(api.createThread).mockRejectedValueOnce(new Error("disconnected"));
+    await attachModJobChat(store, job.id, api);
+    store.finishT3Update("succeeded");
+    const resumed = createModJobStore(storage);
+    resumeModJobChats(resumed, api);
+    expect(api.createThread).toHaveBeenCalledTimes(1);
+    const open = () => attachModJobChat(resumed, job.id, api, "user");
+    const thread = { environmentId: "env", threadId: "thread-1" };
+    expect(await Promise.all([open(), open()])).toEqual([thread, thread]);
+    expect(await open()).toEqual(thread);
+    expect(api.createThread).toHaveBeenCalledTimes(2);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    expect(createModJobStore(storage).get(job.id)).toMatchObject({
+      chat: "ready",
+      thread,
+      status: "succeeded",
+      asked: false,
+    });
   });
 
   it("starts a model turn only when asked, with the summary and job id but no raw error", async () => {

@@ -22,11 +22,12 @@ export function attachModJobChat(
   store: ModJobStore,
   jobId: string,
   gateway: ModJobGateway,
+  trigger: "background" | "user" = "background",
 ): Promise<ModJobThread | null> {
   const job = store.get(jobId);
   if (!job) return Promise.resolve(null);
   if (job.thread) return Promise.resolve(job.thread);
-  if (job.chat === "unavailable") return Promise.resolve(null);
+  if (job.chat === "unavailable" && trigger === "background") return Promise.resolve(null);
   const pending = inFlight.get(jobId);
   if (pending) return pending;
   const attach = gateway
@@ -62,7 +63,7 @@ export async function askModJobAgent(
   const job = store.get(jobId);
   if (!job) throw new Error("This update is no longer listed.");
   if (!question.trim()) throw new Error("Write a message first.");
-  const thread = await attachModJobChat(store, jobId, gateway);
+  const thread = await attachModJobChat(store, jobId, gateway, "user");
   if (!thread) throw new Error("Chat is not ready yet.");
   await gateway.sendTurn(thread, jobPrompt(store.get(jobId) ?? job, question));
   store.patch(jobId, (current) => (current.asked ? current : { ...current, asked: true }));
