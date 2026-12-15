@@ -11,9 +11,11 @@ import {
   type EnvironmentId,
   type ProviderAuthState,
   type ProviderInstanceConfig,
+  ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -71,6 +73,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
+const isProviderSetupError = Schema.is(ProviderSetupError);
 
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
@@ -1043,19 +1046,27 @@ function CliPlanConnectStep({
   const handleManualSubmit = async () => {
     if (!auth?.flowId || !manualInput.trim() || submittingManual) return;
     setSubmittingManual(true);
-    const completed = await runCommand(
-      () =>
-        completeAuth({
-          environmentId,
-          input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
-        }),
-      gt("Sign-in did not finish. Please try again."),
-    );
+    setError(null);
+    const signal = operationRef.current?.signal;
+    const result = await completeAuth({
+      environmentId,
+      input: { instanceId, flowId: auth.flowId, callbackUrl: manualInput.trim() },
+    });
     setSubmittingManual(false);
-    if (completed) {
+    if (signal?.aborted) return;
+    if (result._tag === "Success") {
       setManualInput("");
       setStep("finishing");
+      return;
     }
+    const failure = squashAtomCommandFailure(result);
+    // The server never used this paste and is still waiting, so keep the code box up.
+    if (isProviderSetupError(failure) && failure.operation === "validate") {
+      setError(failure.detail);
+      return;
+    }
+    setError(gt("Sign-in did not finish. Please try again."));
+    setStep("error");
   };
 
   if (summary.status === "connected") {

@@ -118,14 +118,109 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ClaudeAuth", (it
       assert.isNotNull(started.flowId);
       const verifying = yield* controller.complete("session-1", {
         flowId: started.flowId!,
-        callbackUrl: "auth-code-123",
+        callbackUrl: "auth-code-123#state-xyz",
       });
       assert.strictEqual(verifying.phase, "verifying");
-      assert.strictEqual(child.written, "auth-code-123\n");
+      assert.strictEqual(child.written, "auth-code-123#state-xyz\n");
 
       const cancelled = yield* controller.cancel("session-1", started.flowId!);
       assert.strictEqual(cancelled.phase, "cancelled");
       assert.isTrue(child.killed);
+    }).pipe(Effect.scoped),
+  );
+
+  // `claude auth login` answers each of these with an error line and keeps waiting for another,
+  // so forwarding one would leave the app on "Checking your account..." until the timeout.
+  it.effect("keeps sign-in waiting when the pasted text is not a full code", () =>
+    Effect.gen(function* () {
+      const child = new FakeChildProcess();
+      const controller = yield* makeClaudeAuthController({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        resolveBinaryPath: Effect.succeed("claude"),
+        environment: {},
+        onAuthChanged: Effect.void,
+        spawn: () => child,
+      });
+
+      const started = yield* controller.start("session-1");
+      const flowId = started.flowId!;
+      child.stdout.write("visit: https://claude.com/cai/oauth/authorize?state=xyz\n");
+      const current = controller.subscribe("session-1").pipe(
+        Stream.filter((state) => state.phase !== "starting"),
+        Stream.runHead,
+      );
+      yield* current;
+
+      for (const [pasted, detail] of [
+        ["abc123", /including the # in the middle/u],
+        ["abc123#", /including the # in the middle/u],
+        ["#state-xyz", /including the # in the middle/u],
+        ["http://localhost:54545/callback?code=abc123&state=xyz", /web address/u],
+        ["https://platform.claude.com/oauth/code/callback?code=abc123&state=xyz", /web address/u],
+      ] as const) {
+        const error = yield* Effect.flip(
+          controller.complete("session-1", { flowId, callbackUrl: pasted }),
+        );
+        assert.strictEqual(error.operation, "validate");
+        assert.match(error.message, detail);
+        const state = yield* current;
+        assert.strictEqual(Option.getOrThrow(state).phase, "waiting");
+      }
+      assert.strictEqual(child.written, "");
+
+      const verifying = yield* controller.complete("session-1", {
+        flowId,
+        callbackUrl: " abc123#state-xyz ",
+      });
+      assert.strictEqual(verifying.phase, "verifying");
+      assert.strictEqual(child.written, "abc123#state-xyz\n");
+    }).pipe(Effect.scoped),
+  );
+
+  // An expired or already used code makes the CLI exit non-zero.
+  it.effect("offers a fresh link on an immediate retry after the CLI refuses a code", () =>
+    Effect.gen(function* () {
+      const children = [new FakeChildProcess(), new FakeChildProcess()];
+      let spawnCount = 0;
+      const controller = yield* makeClaudeAuthController({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        resolveBinaryPath: Effect.succeed("claude"),
+        environment: {},
+        onAuthChanged: Effect.void,
+        spawn: () => children[spawnCount++]!,
+      });
+      const next = (phase: string) =>
+        controller.subscribe("session-1").pipe(
+          Stream.filter((state) => state.phase === phase),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+      const first = yield* controller.start("session-1");
+      children[0]!.stdout.write("visit: https://claude.com/cai/oauth/authorize?state=one\n");
+      yield* next("waiting");
+      yield* controller.complete("session-1", {
+        flowId: first.flowId!,
+        callbackUrl: "expired#one",
+      });
+      children[0]!.emit("exit", 1, null);
+      const failed = yield* next("failed");
+      assert.strictEqual(failed.message, "Claude sign-in did not finish. Try again.");
+
+      const second = yield* controller.start("session-1");
+      assert.notStrictEqual(second.flowId, first.flowId);
+      assert.isNull(second.authorizationUrl);
+      children[1]!.stdout.write("visit: https://claude.com/cai/oauth/authorize?state=two\n");
+      const waiting = yield* next("waiting");
+      assert.strictEqual(
+        waiting.authorizationUrl,
+        "https://claude.com/cai/oauth/authorize?state=two",
+      );
+      const stale = yield* Effect.flip(
+        controller.complete("session-1", { flowId: first.flowId!, callbackUrl: "expired#one" }),
+      );
+      assert.match(stale.message, /no longer active/u);
+      assert.strictEqual(children[1]!.written, "");
     }).pipe(Effect.scoped),
   );
 });
