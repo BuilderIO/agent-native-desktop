@@ -404,6 +404,7 @@ it("refreshes the open Team list after the author confirms sharing a reviewed pr
       <TeamShare workspace="/managed/app" digest={digest} />
     </GTProvider>,
   );
+  expect(teamCalls().map(([request]) => request.action)).toEqual(["teamList"]);
   await button("Share with team").click();
   expect(shared).toBe(false);
   await button("Confirm team sharing").click();
