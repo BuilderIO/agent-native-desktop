@@ -491,7 +491,7 @@ export function ProviderAuthenticationSection({
             >
               <label className="grid gap-1">
                 {usesSignInCode ? (
-                  <T>Paste sign-in code</T>
+                  gt("Paste sign-in code")
                 ) : (
                   <T>If the final localhost page does not load, paste its full URL here.</T>
                 )}
