@@ -46,7 +46,7 @@ const mocks = await vi.hoisted(async () => {
     webContents = Object.assign(this.events, {
       send: vi.fn(),
       setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
-      session: { fetch },
+      session: { fetch, setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn() },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(),
       reload: vi.fn(),
@@ -249,9 +249,15 @@ it("rejects untrusted pairing targets and prevents non-web popup launches", asyn
   await t3.load(url);
   t3.bounds(owner, rect);
   const [view] = mocks.owner.contentView.children;
-  const open = view!.webContents.setWindowOpenHandler.mock.calls[0]![0];
+  const open = view!.webContents.setWindowOpenHandler.mock.calls.at(-1)![0];
   for (const target of [url, "file:///tmp/example", "custom://app", "https://user@example.org/"]) {
     expect(open({ url: target } as Electron.HandlerDetails)).toEqual({ action: "deny" });
   }
   expect(Electron.shell.openExternal).not.toHaveBeenCalled();
+  const external = "https://example.invalid/setup";
+  vi.mocked(Electron.shell.openExternal).mockRejectedValueOnce(new Error("Browser unavailable"));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(open({ url: external } as Electron.HandlerDetails)).toEqual({ action: "deny" });
+  }
+  expect(vi.mocked(Electron.shell.openExternal).mock.calls).toEqual([[external], [external]]);
 });
