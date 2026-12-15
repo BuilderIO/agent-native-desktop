@@ -31,6 +31,7 @@ import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
+import { storeCollections } from "./storeCollections";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
@@ -106,20 +107,6 @@ type Props = {
 };
 type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
-// Mix publishers on Discover only. Explicit name and GitHub star sorts stay exact.
-function discoveryRows(apps: readonly ArtcraftApp[]) {
-  const craft = apps.filter((app) => artcraftCatalog.includes(app));
-  const others = apps.filter((app) => !artcraftCatalog.includes(app));
-  const result: ArtcraftApp[] = [];
-  for (let i = 0; i < 3; i++) {
-    const first = craft[i];
-    const second = others[i];
-    if (first) result.push(first);
-    if (second) result.push(second);
-  }
-  const github = apps.find((app) => app.source === "https://github.com/desktop/desktop");
-  return (github ? [github, ...result.filter((app) => app !== github)] : result).slice(0, 3);
-}
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? app.displayName : app.name);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
@@ -142,7 +129,7 @@ function Title({
   readonly action?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
       {action}
     </div>
@@ -419,7 +406,9 @@ function Detail({
   app,
   back,
   reviewed,
+  category,
 }: {
+  readonly category: string | undefined;
   readonly app: ArtcraftApp;
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
@@ -499,7 +488,9 @@ function Detail({
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
-          <span>{app.category}</span>
+          <span>
+            {category && category !== app.category ? `${category} · ${app.category}` : app.category}
+          </span>
           <span>
             {sourceApp
               ? canLaunch(app)
@@ -683,7 +674,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     hasSource && (page === "store" || (!!detail && !("appId" in detail))),
   );
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"stars" | "name">("stars");
+  const [sort, setSort] = useState<"category" | "stars" | "name">("category");
+  const appSort = sort === "category" ? "stars" : sort;
+  const [collection, setCollection] = useState<string | null>(null);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
     (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
@@ -692,7 +685,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     (app) => !canGet(app) && library.installed[app.id] && canLaunch(app),
   );
   const available = listed.filter(canLaunch).sort((a, b) => {
-    const diff = sort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
+    const diff = appSort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
     return diff || a.name.localeCompare(b.name);
   });
 
@@ -790,35 +783,38 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </div>
     );
   }
-  const picks = ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"].flatMap((id) => {
-    const app = listed.find((entry) => entry.id === id);
-    return app && (inStore || editableSource(app)) ? [app] : [];
+  const workspace = builtin.filter(isWorkspaceApp);
+  const groups = inStore ? storeCollections(available, workspace) : [];
+  const otherWorkspace =
+    sort === "category" ? builtin.filter((app) => !isWorkspaceApp(app)) : builtin;
+  const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
+  const selected = groups.find(({ id }) => id === collection);
+  const featuredIds =
+    !inStore || (!workspace.length && tab === "discover")
+      ? ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"]
+      : tab === "apps"
+        ? ["calendar-2", "excalidraw", "content-2", "t3"]
+        : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
+  const picks = featuredIds.flatMap((id) => {
+    const app =
+      (inStore ? available : listed).find((entry) => entry.id === id) ??
+      workspace.find((entry) => entry.catalogId === id && hasWorkspaceDetail(entry));
+    return app && (inStore || (!("appId" in app) && editableSource(app))) ? [{ id, app }] : [];
   });
-  const otherApps = available.filter((app) => isHosted(app) || !picks.includes(app));
-  const creative = new Set([
-    "pixelorama",
-    "opencut",
-    "squoosh",
-    "svgedit",
-    "jspaint",
-    "excalidraw",
-    "blender",
-    "hyperframes",
-  ]);
-  const categoryOf = (app: ArtcraftApp) =>
-    creative.has(app.id) || (artcraftCatalog.includes(app) && app.category !== "Productivity")
-      ? gt("Creative tools")
-      : app.category;
-  const categories = [
-    ...otherApps.reduce((groups, app) => {
-      const category = categoryOf(app);
-      groups.set(category, [...(groups.get(category) ?? []), app]);
-      return groups;
-    }, new Map<string, ArtcraftApp[]>()),
-  ]
-    .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, 6);
+  const discovery = groups
+    .map(({ items, ...group }) => ({
+      ...group,
+      items: items
+        .filter(
+          (app) => !picks.some((pick) => pick.app === app) || (!("appId" in app) && isHosted(app)),
+        )
+        .slice(0, 3),
+    }))
+    .filter(({ items }) => items.length > 0);
   const pitches: Record<string, string> = {
+    "mail-2": gt("Catch up on conversations and follow up on replies."),
+    "calendar-2": gt("Plan your week and find time to meet."),
+    "content-2": gt("Write notes and build a team wiki."),
     excalidraw: gt("Sketch a diagram and share it with your team."),
     t3: gt("Run coding agents side by side in one workspace."),
     photocraft: gt("Retouch photos and edit layered PSD files."),
@@ -827,32 +823,47 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   };
   const cards = (
     <>
-      {" "}
-      {picks.map((app) => (
-        <article key={app.id} className="@container min-w-0 snap-start">
-          <div className={styles.cover} data-art={app.id}>
+      {picks.map(({ app, id }) => (
+        <article key={id} className="@container flex min-w-0 snap-start">
+          <div className={cn(styles.cover, "w-full")} data-art={id}>
             <button
               type="button"
               className={styles.feature}
-              aria-labelledby={`feature-name-${app.id} feature-action-${app.id}`}
-              aria-describedby={`feature-scope-${app.id} feature-pitch-${app.id}`}
+              aria-labelledby={`feature-name-${id} feature-action-${id}`}
+              aria-describedby={`feature-scope-${id} feature-pitch-${id}`}
               onClick={() => setDetail(app)}
             >
-              <StoreCapability app={app} placement="feature" id={`feature-scope-${app.id}`} />
-              <span id={`feature-name-${app.id}`} className={styles.coverName}>
-                {app.name}
+              <StoreCapability app={app} placement="feature" id={`feature-scope-${id}`} />
+              <span id={`feature-name-${id}`} className={styles.coverName}>
+                {label(app)}
               </span>
-              <span id={`feature-pitch-${app.id}`} className={styles.coverPitch}>
-                {pitches[app.id]}
+              <span id={`feature-pitch-${id}`} className={styles.coverPitch}>
+                {pitches[id]}
               </span>
-              <span id={`feature-action-${app.id}`} className="sr-only">
+              <span
+                id={`feature-action-${id}`}
+                className={inStore && tab === "apps" ? styles.previewLink : "sr-only"}
+              >
                 <T>View app</T>
               </span>
-              <FeatureArt app={app} />
+              <FeatureArt id={id} />
             </button>
-            <div className={styles.action}>
-              <AppAction app={app} reviewed={reviewed} />
-            </div>
+            {(!inStore || tab !== "apps") && (
+              <div className={styles.action}>
+                {"appId" in app ? (
+                  <Button
+                    size="sm-pill"
+                    variant="outline"
+                    onClick={() => open(app)}
+                    aria-label={gt("Open {name}", { name: label(app) })}
+                  >
+                    <T>Open</T>
+                  </Button>
+                ) : (
+                  <AppAction app={app} reviewed={reviewed} />
+                )}
+              </div>
+            )}
           </div>
         </article>
       ))}
@@ -882,7 +893,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <h1 className={cn("font-bold", styles.title)}>
                 {inStore ? gt("Store") : gt("My Apps")}
               </h1>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {inStore ? (
                   <Button variant="ghost-muted" onClick={() => selectLauncherPage("home")}>
                     <LayoutGridIcon />
@@ -937,7 +948,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   aria-selected={tab === id}
                   size="sm-pill"
                   variant={tab === id ? "secondary" : "ghost-muted"}
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    setTab(id);
+                    setCollection(null);
+                  }}
                 >
                   {name}
                 </Button>
@@ -1027,17 +1041,23 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </div>
           ) : null}
           {hasSource && !detail && inStore && (tab === "discover" || tab === "apps") && query ? (
-            <CommunityApps query={query} sort={sort} />
+            <CommunityApps query={query} sort={appSort} />
           ) : null}
           {detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
+              category={category}
               back={() => setDetail(null)}
               open={() => open(detail)}
               onOpenMods={onOpenMods}
             />
           ) : detail ? (
-            <Detail app={detail} reviewed={reviewed} back={() => setDetail(null)} />
+            <Detail
+              app={detail}
+              category={category}
+              reviewed={reviewed}
+              back={() => setDetail(null)}
+            />
           ) : inStore && tab === "installed" ? (
             <Updates />
           ) : inStore && tab === "mods" ? (
@@ -1098,15 +1118,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   </div>
                 ) : null}
                 <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                  {categories.map(([category, apps]) => (
-                    <section key={category} aria-label={category} className="min-w-0">
+                  {discovery.map(({ id, title: category, items }) => (
+                    <section key={id} aria-label={category} className="min-w-0">
                       <Title
                         action={
                           <Button
                             variant="ghost-muted"
                             size="sm"
                             aria-label={gt("See all {category} apps", { category })}
-                            onClick={() => setTab("apps")}
+                            onClick={() => {
+                              setCollection(id);
+                              setTab("apps");
+                            }}
                           >
                             {gt("See all")}
                             <ChevronRightIcon />
@@ -1115,55 +1138,82 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       >
                         {category}
                       </Title>
-                      {discoveryRows(apps).map((app) => row(app))}
+                      {items.map((app) => row(app))}
                     </section>
                   ))}
                 </div>
               </StoreListings>
-              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
+              {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
             </>
           ) : (
             <>
-              {available.length ? (
-                <section>
-                  <Title
-                    action={
-                      <Select
-                        value={sort}
-                        onValueChange={(value) => {
-                          if (value === "stars" || value === "name") setSort(value);
-                        }}
+              {selected ? (
+                <section className="space-y-3">
+                  <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
+                    <ChevronLeftIcon />
+                    {gt("All apps")}
+                  </Button>
+                  <Title>{selected.title}</Title>
+                  {list(selected.items)}
+                </section>
+              ) : (
+                <>
+                  {featured}
+                  {available.length ? (
+                    <section>
+                      <Title
+                        action={
+                          <Select
+                            value={sort}
+                            onValueChange={(value) => {
+                              if (value === "category" || value === "stars" || value === "name")
+                                setSort(value);
+                            }}
+                          >
+                            <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                              <SelectValue>
+                                {sort === "category"
+                                  ? gt("Category")
+                                  : sort === "stars"
+                                    ? gt("GitHub stars")
+                                    : gt("Name")}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectPopup>
+                              <SelectItem value="category">{gt("Category")}</SelectItem>
+                              <SelectItem value="stars">
+                                <T>GitHub stars</T>
+                              </SelectItem>
+                              <SelectItem value="name">
+                                <T>Name</T>
+                              </SelectItem>
+                            </SelectPopup>
+                          </Select>
+                        }
                       >
-                        <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                          <SelectValue>
-                            {sort === "stars" ? gt("GitHub stars") : gt("Name")}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          <SelectItem value="stars">
-                            <T>GitHub stars</T>
-                          </SelectItem>
-                          <SelectItem value="name">
-                            <T>Name</T>
-                          </SelectItem>
-                        </SelectPopup>
-                      </Select>
-                    }
-                  >
-                    <T>Open-source apps</T>
-                  </Title>
-                  {list(available)}
-                </section>
-              ) : null}
-              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
-              {builtin.length ? (
-                <section>
-                  <Title>
-                    <T>In your workspace</T>
-                  </Title>
-                  {list(builtin)}
-                </section>
-              ) : null}
+                        {sort === "category" ? gt("All apps") : <T>Open-source apps</T>}
+                      </Title>
+                      {sort !== "category" && list(available)}
+                    </section>
+                  ) : null}
+                  {sort === "category" &&
+                    groups.map(({ id, title, items }) => (
+                      <section key={id} aria-label={title}>
+                        <Title>{title}</Title>
+                        {list(items)}
+                      </section>
+                    ))}
+                  {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+                  {otherWorkspace.length ? (
+                    <section>
+                      <Title>
+                        <T>In your workspace</T>
+                      </Title>
+                      {list(otherWorkspace)}
+                    </section>
+                  ) : null}
+                </>
+              )}
             </>
           )}
           {inStore && !detail ? (

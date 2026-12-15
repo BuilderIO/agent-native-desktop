@@ -37,11 +37,13 @@ export function hasWorkspaceDetail(app: ShellAppEntry) {
 }
 export function WorkspaceAppDetail({
   detail,
+  category,
   back,
   open,
   onOpenMods,
 }: {
   readonly detail: ShellAppEntry;
+  readonly category: string | undefined;
   readonly back: () => void;
   readonly open: () => void;
   readonly onOpenMods: () => void;
@@ -54,8 +56,15 @@ export function WorkspaceAppDetail({
         <T>Back</T>
       </Button>
       <div className="flex flex-wrap items-center gap-4">
-        <AppTile app={detail} />
-        <h1 className="flex-1 text-2xl font-bold tracking-tight">{detail.displayName}</h1>
+        <div className="shrink-0 [&>*]:size-16">
+          <AppTile app={detail} />
+        </div>
+        <div className="min-w-32 flex-1">
+          <h1 className="text-2xl font-bold tracking-tight">{detail.displayName}</h1>
+          <p className="text-sm text-muted-foreground">
+            {[category, detail.workspaceName].filter(Boolean).join(" · ")}
+          </p>
+        </div>
         <Button
           variant="secondary"
           size="sm-pill"
