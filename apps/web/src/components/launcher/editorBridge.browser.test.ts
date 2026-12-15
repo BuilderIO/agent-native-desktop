@@ -86,8 +86,17 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       setEditor("other", true);
       expect(await editVisibleSelection(edit, visible)).toBe(false);
       setEditor(id, true);
-      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(false);
-      expect(await editVisibleSelection({ ...edit, confirm: true }, visible)).toBe(false);
+      const confirm = vi.mocked(requestConfirmDialog).mockClear();
+      const decision = Promise.withResolvers<boolean>();
+      confirm.mockReturnValueOnce(decision.promise);
+      const supervised = { ...edit, confirm: true };
+      const pending = editVisibleSelection(supervised, visible);
+      const duplicate = editVisibleSelection(supervised, visible);
+      const concurrent = editVisibleSelection(edit, visible);
+      decision.resolve(false);
+      expect(await Promise.all([pending, duplicate, concurrent])).toEqual([false, false, false]);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(delivered).toEqual([]);
       vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
         await select("b", "12345678-abcd-4000-8012-123456789013");
         return true;
@@ -96,7 +105,12 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       expect(await editVisibleSelection(edit, visible)).toBe(false);
       expect(delivered).toEqual([]);
       const fresh = currentAppSelection("editor:" + id)!.metadata.editTarget as string;
-      expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(true);
+      confirm.mockClear().mockResolvedValueOnce(true);
+      const retry = { ...supervised, target: fresh };
+      const approved = editVisibleSelection(retry, visible);
+      const repeated = editVisibleSelection(retry, visible);
+      expect(await Promise.all([approved, repeated])).toEqual([true, false]);
+      expect(confirm).toHaveBeenCalledOnce();
       unbind?.();
       expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
       expect(delivered).toEqual([
