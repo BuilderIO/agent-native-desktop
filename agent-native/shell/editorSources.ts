@@ -1,3 +1,5 @@
+import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
+
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
   readonly id: "figcraft" | "photocraft" | "pdfcraft";
@@ -54,11 +56,30 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
+// Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
+// base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
+export interface NpmViteEditorSourceSpec {
+  readonly kind: "npm-vite";
+  readonly id: "skyline";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 24;
+  readonly nodeMinMinor: 15;
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+  readonly modsDir: string;
+  readonly baseOnlyPaths: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | BunViteEditorSourceSpec
+  | NpmViteEditorSourceSpec
 ) & {
   readonly reviewedPatchSha256?: string;
   readonly additionalReviewedPatches?: readonly {
@@ -66,6 +87,26 @@ export type EditorSourceSpec = (
     readonly description: string;
     readonly sha256: string;
   }[];
+};
+
+export const skylineEditorSpec: NpmViteEditorSourceSpec = {
+  kind: "npm-vite",
+  id: skylineSource.id,
+  name: skylineSource.name,
+  source: skylineSource.upstream,
+  version: skylineSource.version,
+  revision: skylineSource.revision,
+  webDir: ".",
+  nodeMajor: 24,
+  nodeMinMinor: 15,
+  entryMarker: "skyline",
+  editableRoots: ["src/"],
+  modsDir: "telegram",
+  baseOnlyPaths: [
+    "index.html",
+    "plugins/webManifest.ts",
+    "src/assets/localization/fallback.strings",
+  ],
 };
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
@@ -185,6 +226,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["packages/app/src/", "packages/gui-plugins/src/review/"],
     workspacePrereqFilters: [],
   },
+  ...(skylineRelease ? [skylineEditorSpec] : []),
 ];
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {

@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { BlenderDetailMods } from "./BlenderSurface";
+import { DBeaverDetailMods } from "./DBeaverSurface";
 import { summaryFor } from "./storeDescriptions";
 import { ModIcon } from "./ModListing";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
@@ -291,7 +292,13 @@ export function AppDetailMods({
   }
 
   if (isNativeApp(app) && canLaunch(app)) {
-    return app.id === "appflowy" ? <AppFlowyDetailMods /> : <BlenderDetailMods />;
+    return app.id === "appflowy" ? (
+      <AppFlowyDetailMods />
+    ) : app.id === "dbeaver" ? (
+      <DBeaverDetailMods />
+    ) : (
+      <BlenderDetailMods />
+    );
   }
   const included = fig || photo ? <CommentPreview photo={photo} /> : null;
   if (!reviewed && !included && !theme)

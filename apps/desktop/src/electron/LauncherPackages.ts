@@ -18,7 +18,7 @@ import {
 } from "./ExcalidrawLocalAssets.ts";
 import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
-import { skylineSource } from "@agent-native/shell/skylineSource";
+import { skylineMaxEntries, skylineSource } from "@agent-native/shell/skylineSource";
 
 export interface LauncherRequest {
   readonly signal: AbortSignal;
@@ -224,7 +224,8 @@ async function mount(
   try {
     const files = new Map<string, Yauzl.Entry>();
     let size = 0;
-    if (zip.entryCount > 10_000) throw new Error("Too many package entries");
+    const maxEntries = check?.id === skylineSource.id ? skylineMaxEntries : 10_000;
+    if (zip.entryCount > maxEntries) throw new Error("Too many package entries");
     for await (const entry of zip.eachEntry()) {
       const name = entry.fileName;
       const type = (entry.externalFileAttributes >>> 16) & 0o170000;

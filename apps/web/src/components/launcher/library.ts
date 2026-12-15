@@ -7,6 +7,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
@@ -80,6 +81,7 @@ const skylineApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/Ajaxy/telegram-tt",
+  ...(skylineRelease ? { web: skylineRelease } : {}),
 };
 const plannotator: ArtcraftApp = {
   id: "plannotator",
@@ -133,8 +135,20 @@ const appflowyApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/AppFlowy-IO/AppFlowy",
 };
+const dbeaverApp: ArtcraftApp = {
+  id: "dbeaver",
+  name: "DBeaver",
+  get summary() {
+    return m(msg("Browse and query databases, and ask an assistant about selected SQL."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/dbeaver/dbeaver",
+};
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id || app.id === appflowyApp.id;
+  return app.id === blenderApp.id || app.id === appflowyApp.id || app.id === dbeaverApp.id;
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -143,6 +157,7 @@ export const editors = [
   t3App,
   blenderApp,
   appflowyApp,
+  dbeaverApp,
   studioApp,
   plannotator,
   skylineApp,
@@ -735,6 +750,10 @@ export async function acquire(
       app.id === appflowyApp.id
         ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
         : null;
+    const nativeDBeaver =
+      app.id === dbeaverApp.id
+        ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
+        : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
@@ -751,12 +770,14 @@ export async function acquire(
         : null;
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || nativeAppFlowy
+      : nativeBlender || nativeAppFlowy || nativeDBeaver
         ? {
             url: "",
             version: nativeBlender
               ? (nativeBlender.blender?.version ?? "5.3.1")
-              : (nativeAppFlowy?.appflowy?.version ?? "0.15.3"),
+              : app.id === appflowyApp.id
+                ? (nativeAppFlowy?.appflowy?.version ?? "0.15.3")
+                : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
         : app.web && runtime
@@ -948,6 +969,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
+    else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

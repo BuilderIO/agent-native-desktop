@@ -103,6 +103,15 @@ const desktopTools = [
     source: "https://github.com/AppFlowy-IO/AppFlowy",
   },
   {
+    id: "dbeaver",
+    name: "DBeaver",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Browse and query databases."));
+    },
+    source: "https://github.com/dbeaver/dbeaver",
+  },
+  {
     id: "hyperframes",
     name: "HyperFrames",
     category: "Video",

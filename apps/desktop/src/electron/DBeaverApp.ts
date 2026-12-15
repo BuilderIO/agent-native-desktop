@@ -1,0 +1,611 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
+// @effect-diagnostics globalDate:off -- Imperative Electron process launch records timestamps and polls readiness.
+// @effect-diagnostics globalTimers:off -- Imperative Electron process launch polls local readiness.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeUtil from "node:util";
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+export const DBEAVER_RELEASE = {
+  version: "26.3.0",
+  sha256: "039e17ab96283211c8a649da4612036f305fe51978c84e4f7bf171cc95ec7eda",
+  bytes: 125_913_020,
+  bundleId: "org.jkiss.dbeaver.core.product",
+  teamId: "42B6MDKMW8",
+  license: "Apache-2.0",
+  urls: [
+    "https://github.com/dbeaver/dbeaver/releases/download/26.3.0/dbeaver-ce-26.3.0-macos-aarch64.dmg",
+  ],
+} as const;
+
+/** The reviewed Agent Native bundle built from native/dbeaver-assistant (`build.ts --check` proves it). */
+export const DBEAVER_ASSISTANT = {
+  id: "com.agentnative.dbeaver.assistant",
+  version: "1.0.0",
+  jarSha256: "48460071b6a64b15ed8ee292c6599cf0614d916f1609f6a6b756325e12bcd94f",
+} as const;
+
+/** The only actions the desktop forwards to the plugin. */
+const BRIDGE_ACTIONS = new Set(["sync_assistants", "claim_pending_mentions", "post_thread_reply"]);
+
+const maxDownloadBytes = 200 * 1024 * 1024;
+const BRIDGE_PATHS = new Set(["/health", "/action"]);
+
+interface DBeaverBridgeContext {
+  readonly ok: boolean;
+  readonly modId?: string;
+  readonly modVersion?: string;
+  readonly dbeaverVersion?: string;
+  readonly pendingMentionCount?: number;
+  readonly assistants?: ReadonlyArray<{ readonly handle: string; readonly name: string }>;
+}
+
+export interface DBeaverEdition {
+  readonly appPath: string;
+  /** A JVM launcher library for builds that do not carry their own runtime. */
+  readonly vm: string;
+}
+
+export interface DBeaverStatus {
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly source: "managed" | "system" | "edition" | null;
+  readonly appPath: string | null;
+  readonly version: string | null;
+  readonly verified: boolean;
+  readonly teamId: string | null;
+  readonly assistantEnabled: boolean;
+  readonly assistantId: string;
+  readonly running: boolean;
+  readonly bridge: DBeaverBridgeContext | null;
+}
+
+interface StoredState {
+  assistantEnabled: boolean;
+  installedAt?: number | undefined;
+  source?: "managed" | "system" | undefined;
+  version?: string | undefined;
+}
+
+interface BridgeDescriptor {
+  readonly pid: number;
+  readonly port: number;
+  readonly token: string;
+  readonly modVersion?: string;
+}
+
+export interface DBeaverRunner {
+  readonly execFile: (
+    file: string,
+    args: readonly string[],
+  ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
+  readonly spawn: (
+    file: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv,
+  ) => { readonly pid?: number | undefined };
+  readonly fetchImpl: typeof fetch;
+  readonly systemSearchPaths: readonly string[];
+  /** Reads the bundled, reviewed assistant jar. */
+  readonly readAssistantJar: () => Promise<Buffer>;
+  /** A kept source build, when the user has one. */
+  readonly edition?: (() => Promise<DBeaverEdition | null>) | undefined;
+  /** A built but unsaved source edition, for a trial launch before Keep. */
+  readonly previewEdition?: (() => Promise<DBeaverEdition | null>) | undefined;
+  /** How long Launch waits for the assistant bridge before returning. */
+  readonly readyTimeoutMs?: number | undefined;
+}
+
+const defaultRunner: Omit<DBeaverRunner, "readAssistantJar"> = {
+  execFile: (file, args) =>
+    execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
+  spawn: (file, args, env) => {
+    const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
+    child.unref();
+    return child;
+  },
+  fetchImpl: fetch,
+  systemSearchPaths: [
+    "/Applications/DBeaver.app",
+    NodePath.join(NodeOS.homedir(), "Applications", "DBeaver.app"),
+  ],
+};
+
+export function defaultDBeaverRunner(
+  readAssistantJar: DBeaverRunner["readAssistantJar"],
+  edition?: DBeaverRunner["edition"],
+  previewEdition?: DBeaverRunner["previewEdition"],
+): DBeaverRunner {
+  return { ...defaultRunner, readAssistantJar, edition, previewEdition };
+}
+
+function parsePlistValue(plist: string, key: string): string | null {
+  const match = new RegExp(`<key>${key}<\\/key>\\s*<string>([^<]+)<\\/string>`).exec(plist);
+  return match?.[1]?.trim() ?? null;
+}
+
+async function readAppMetadata(appPath: string) {
+  const execPath = NodePath.join(appPath, "Contents", "MacOS", "dbeaver");
+  const plist = await NodeFSP.readFile(
+    NodePath.join(appPath, "Contents", "Info.plist"),
+    "utf8",
+  ).catch(() => undefined);
+  const execStat = await NodeFSP.stat(execPath).catch(() => undefined);
+  if (!execStat?.isFile() || !plist) return null;
+  return {
+    execPath,
+    bundleId: parsePlistValue(plist, "CFBundleIdentifier"),
+    version: parsePlistValue(plist, "CFBundleShortVersionString"),
+    mtimeMs: execStat.mtimeMs,
+  };
+}
+
+async function verifyCodeSignature(appPath: string, runner: DBeaverRunner) {
+  try {
+    const detail = await runner.execFile("/usr/bin/codesign", ["-dv", "--verbose=2", appPath]);
+    const combined = `${detail.stdout}\n${detail.stderr}`;
+    const id = /^Identifier=(.+)$/m.exec(combined)?.[1]?.trim() ?? null;
+    const teamId = /^TeamIdentifier=(.+)$/m.exec(combined)?.[1]?.trim() ?? null;
+    if (id !== DBEAVER_RELEASE.bundleId || teamId !== DBEAVER_RELEASE.teamId) {
+      return { verified: false, teamId };
+    }
+    await runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    return { verified: true, teamId };
+  } catch {
+    return { verified: false, teamId: null };
+  }
+}
+
+async function sha256File(filePath: string) {
+  const hash = NodeCrypto.createHash("sha256");
+  await NodeStreamPromises.pipeline(NodeFS.createReadStream(filePath), hash);
+  return hash.digest("hex");
+}
+
+function isProcessAlive(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function fileUrlForBundles(path: string) {
+  return `file:${encodeURI(path).replaceAll(",", "%2C")}`;
+}
+
+export function createDBeaverApp(root: string, supported: boolean, runner: DBeaverRunner) {
+  const base = NodePath.resolve(root);
+  const managedAppPath = NodePath.join(base, "DBeaver.app");
+  const statePath = NodePath.join(base, "state.json");
+  const profileDir = NodePath.join(base, "profile");
+  const configDir = NodePath.join(profileDir, "configuration");
+  const workspaceDir = NodePath.join(profileDir, "workspace");
+  const pluginDir = NodePath.join(profileDir, "plugins");
+  const runtimeDir = NodePath.join(profileDir, "runtime");
+  const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
+  const signatureCache = new Map<
+    string,
+    { mtimeMs: number; verified: boolean; teamId: string | null }
+  >();
+  let busy: Promise<unknown> | null = null;
+
+  async function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
+    busy = task;
+    try {
+      return await task;
+    } finally {
+      if (busy === task) busy = null;
+    }
+  }
+
+  async function readState(): Promise<StoredState> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
+      return {
+        assistantEnabled: parsed.assistantEnabled === true,
+        installedAt: parsed.installedAt,
+        source: parsed.source,
+        version: parsed.version,
+      };
+    } catch {
+      return { assistantEnabled: false };
+    }
+  }
+
+  async function writeState(next: StoredState) {
+    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+    const temp = NodePath.join(base, `.state-${NodeCrypto.randomUUID()}.tmp`);
+    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+    await NodeFSP.rename(temp, statePath);
+  }
+
+  async function verifyCached(appPath: string, mtimeMs: number) {
+    const cached = signatureCache.get(appPath);
+    if (cached && cached.mtimeMs === mtimeMs) return cached;
+    const result = await verifyCodeSignature(appPath, runner);
+    const entry = { mtimeMs, ...result };
+    signatureCache.set(appPath, entry);
+    return entry;
+  }
+
+  async function detectInstall(preview = false) {
+    const edition =
+      (await (preview ? runner.previewEdition : runner.edition)?.().catch(() => null)) ?? null;
+    if (edition) {
+      const meta = await readAppMetadata(edition.appPath);
+      if (meta?.bundleId === DBEAVER_RELEASE.bundleId) {
+        return {
+          source: "edition" as const,
+          appPath: edition.appPath,
+          execPath: meta.execPath,
+          version: meta.version,
+          verified: false,
+          teamId: null,
+          vm: edition.vm,
+        };
+      }
+    }
+    const candidates: Array<{ source: "managed" | "system"; path: string }> = [
+      { source: "managed", path: managedAppPath },
+      ...runner.systemSearchPaths.map((path) => ({ source: "system" as const, path })),
+    ];
+    for (const candidate of candidates) {
+      const meta = await readAppMetadata(candidate.path);
+      if (!meta || meta.bundleId !== DBEAVER_RELEASE.bundleId) continue;
+      const sig = await verifyCached(candidate.path, meta.mtimeMs);
+      if (sig.verified) {
+        return {
+          source: candidate.source,
+          appPath: candidate.path,
+          execPath: meta.execPath,
+          version: meta.version,
+          verified: true,
+          teamId: sig.teamId,
+          vm: undefined,
+        };
+      }
+    }
+    return null;
+  }
+
+  async function readBridgeDescriptor(): Promise<BridgeDescriptor | null> {
+    try {
+      const parsed = JSON.parse(
+        await NodeFSP.readFile(bridgeFilePath, "utf8"),
+      ) as Partial<BridgeDescriptor>;
+      if (
+        typeof parsed.pid !== "number" ||
+        typeof parsed.port !== "number" ||
+        typeof parsed.token !== "string" ||
+        !parsed.token ||
+        parsed.port < 1024 ||
+        parsed.port > 65535 ||
+        parsed.modVersion !== DBEAVER_ASSISTANT.version
+      ) {
+        return null;
+      }
+      if (!isProcessAlive(parsed.pid)) {
+        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+        return null;
+      }
+      return parsed as BridgeDescriptor;
+    } catch {
+      return null;
+    }
+  }
+
+  async function queryBridge(
+    method: "GET" | "POST",
+    path: "/health" | "/action",
+    body?: Record<string, unknown>,
+    timeoutMs = 1500,
+  ) {
+    if (!BRIDGE_PATHS.has(path)) return null;
+    const desc = await readBridgeDescriptor();
+    if (!desc) return null;
+    try {
+      const response = await runner.fetchImpl(`http://127.0.0.1:${desc.port}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${desc.token}`,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) return null;
+      const json = (await response.json()) as Record<string, unknown>;
+      if (path === "/health" && json.modVersion !== DBEAVER_ASSISTANT.version) return null;
+      return json;
+    } catch {
+      return null;
+    }
+  }
+
+  async function statusImpl(): Promise<DBeaverStatus> {
+    const state = await readState();
+    const [detected, health] = await Promise.all([
+      supported ? detectInstall() : Promise.resolve(null),
+      supported && state.assistantEnabled
+        ? queryBridge("GET", "/health", undefined, 2_000)
+        : Promise.resolve(null),
+    ]);
+    const running = Boolean(health?.ok);
+    return {
+      supported,
+      installed: Boolean(detected),
+      source: detected?.source ?? null,
+      appPath: detected?.appPath ?? null,
+      version: detected?.version ?? null,
+      verified: detected?.verified ?? false,
+      teamId: detected?.teamId ?? null,
+      assistantEnabled: state.assistantEnabled,
+      assistantId: DBEAVER_ASSISTANT.id,
+      running,
+      bridge: running ? (health as unknown as DBeaverBridgeContext) : null,
+    };
+  }
+
+  async function downloadVerifiedDmg(tempDmgPath: string) {
+    let lastError: unknown;
+    for (const url of DBEAVER_RELEASE.urls) {
+      try {
+        await NodeFSP.rm(tempDmgPath, { force: true }).catch(() => {});
+        const response = await runner.fetchImpl(url, {
+          credentials: "omit",
+          signal: AbortSignal.timeout(300_000),
+        });
+        if (!response.ok || !response.body) {
+          throw new Error(`DBeaver download returned HTTP ${response.status}`);
+        }
+        let downloaded = 0;
+        await NodeStreamPromises.pipeline(
+          response.body,
+          async function* (stream) {
+            for await (const chunk of stream) {
+              downloaded += chunk.byteLength;
+              if (downloaded > maxDownloadBytes) {
+                throw new Error("DBeaver installer exceeds size limit.");
+              }
+              yield chunk;
+            }
+          },
+          NodeFS.createWriteStream(tempDmgPath, { flags: "wx", mode: 0o600 }),
+        );
+        const digest = await sha256File(tempDmgPath);
+        if (digest !== DBEAVER_RELEASE.sha256) {
+          throw new Error(
+            `DBeaver SHA-256 mismatch (expected ${DBEAVER_RELEASE.sha256}, got ${digest}).`,
+          );
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Could not download the verified DBeaver installer.");
+  }
+
+  async function install(): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver installation requires an Apple silicon Mac.");
+    return serialize(async () => {
+      const state = await readState();
+      const found = await detectInstall();
+      const existing = found && found.source !== "edition" ? found : null;
+      if (existing) {
+        await writeState({
+          ...state,
+          source: existing.source,
+          version: existing.version ?? DBEAVER_RELEASE.version,
+          installedAt: state.installedAt ?? Date.now(),
+        });
+        return statusImpl();
+      }
+
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      const workDir = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));
+      const dmgPath = NodePath.join(workDir, `dbeaver-ce-${DBEAVER_RELEASE.version}.dmg`);
+      const mountPoint = NodePath.join(workDir, "mount");
+      const stagedApp = NodePath.join(workDir, "DBeaver.app");
+      let mounted = false;
+      try {
+        await downloadVerifiedDmg(dmgPath);
+        await NodeFSP.mkdir(mountPoint, { recursive: true, mode: 0o700 });
+        await runner.execFile("/usr/bin/hdiutil", [
+          "attach",
+          "-nobrowse",
+          "-readonly",
+          "-mountpoint",
+          mountPoint,
+          dmgPath,
+        ]);
+        mounted = true;
+        await runner.execFile("/usr/bin/ditto", [
+          NodePath.join(mountPoint, "DBeaver.app"),
+          stagedApp,
+        ]);
+        await runner.execFile("/usr/bin/hdiutil", ["detach", mountPoint]);
+        mounted = false;
+
+        const sig = await verifyCodeSignature(stagedApp, runner);
+        if (!sig.verified) {
+          throw new Error("Downloaded DBeaver failed Apple Developer ID verification.");
+        }
+
+        const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
+        const hadPrev = await NodeFSP.stat(managedAppPath).then(
+          () => true,
+          () => false,
+        );
+        if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
+        try {
+          await NodeFSP.rename(stagedApp, managedAppPath);
+        } catch (error) {
+          if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
+          throw error;
+        }
+        if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
+
+        signatureCache.delete(managedAppPath);
+        await writeState({
+          assistantEnabled: state.assistantEnabled,
+          source: "managed",
+          version: DBEAVER_RELEASE.version,
+          installedAt: Date.now(),
+        });
+        return statusImpl();
+      } finally {
+        if (mounted) {
+          await runner
+            .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
+            .catch(() => {});
+        }
+        await NodeFSP.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      }
+    });
+  }
+
+  async function setAssistant(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      const state = await readState();
+      await writeState({ ...state, assistantEnabled: enabled });
+      if (!enabled) await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      return statusImpl();
+    });
+  }
+
+  /**
+   * Writes a private configuration area next to the isolated workspace. The app bundle is never
+   * modified, so its Developer ID signature stays valid and DBeaver's own data folder is not read.
+   */
+  async function prepareProfile(appPath: string, withAssistant: boolean) {
+    const installConfig = NodePath.join(appPath, "Contents", "Eclipse", "configuration");
+    const bundlesDir = NodePath.join(configDir, "org.eclipse.equinox.simpleconfigurator");
+    await NodeFSP.rm(configDir, { recursive: true, force: true });
+    await NodeFSP.mkdir(bundlesDir, { recursive: true, mode: 0o700 });
+    await NodeFSP.mkdir(workspaceDir, { recursive: true, mode: 0o700 });
+    await NodeFSP.copyFile(
+      NodePath.join(installConfig, "config.ini"),
+      NodePath.join(configDir, "config.ini"),
+    );
+    let bundles = await NodeFSP.readFile(
+      NodePath.join(installConfig, "org.eclipse.equinox.simpleconfigurator", "bundles.info"),
+      "utf8",
+    );
+    if (withAssistant) {
+      const jar = await runner.readAssistantJar();
+      const digest = NodeCrypto.createHash("sha256").update(jar).digest("hex");
+      if (digest !== DBEAVER_ASSISTANT.jarSha256) {
+        throw new Error("The bundled DBeaver assistant did not match its reviewed version.");
+      }
+      await NodeFSP.mkdir(pluginDir, { recursive: true, mode: 0o700 });
+      const jarPath = NodePath.join(pluginDir, `assistant-${digest.slice(0, 12)}.jar`);
+      await NodeFSP.writeFile(jarPath, jar, { mode: 0o600 });
+      if (!bundles.endsWith("\n")) bundles += "\n";
+      bundles += `${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},${fileUrlForBundles(jarPath)},4,true\n`;
+    }
+    await NodeFSP.writeFile(NodePath.join(bundlesDir, "bundles.info"), bundles, { mode: 0o600 });
+  }
+
+  async function launch(options?: {
+    readonly assistantEnabled?: boolean;
+    readonly preview?: boolean;
+  }): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      const detected = await detectInstall(options?.preview === true);
+      if (options?.preview && detected?.source !== "edition") {
+        throw new Error("Build a preview before trying it.");
+      }
+      if (!detected) throw new Error("Install DBeaver before launching it.");
+
+      const state = await readState();
+      const assistantEnabled = options?.assistantEnabled ?? state.assistantEnabled;
+      if (assistantEnabled !== state.assistantEnabled) {
+        await writeState({ ...state, assistantEnabled });
+      }
+
+      const live = assistantEnabled ? await queryBridge("GET", "/health", undefined, 800) : null;
+      if (live?.ok) {
+        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        return statusImpl();
+      }
+
+      await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+      await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      await prepareProfile(detected.appPath, assistantEnabled);
+
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      delete env.AGENT_NATIVE_DBEAVER_TOKEN;
+      delete env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE;
+      if (assistantEnabled) {
+        env.AGENT_NATIVE_DBEAVER_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
+        env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE = bridgeFilePath;
+      }
+      runner.spawn(
+        detected.execPath,
+        [
+          ...(detected.vm ? ["-vm", detected.vm] : []),
+          "-data",
+          workspaceDir,
+          "-configuration",
+          configDir,
+          "-nosplash",
+        ],
+        env,
+      );
+
+      if (assistantEnabled) {
+        // DBeaver's own first-run wizard can keep the bridge down for a while; status polling picks it up.
+        const deadline = Date.now() + (runner.readyTimeoutMs ?? 20_000);
+        while (Date.now() < deadline) {
+          if ((await queryBridge("GET", "/health", undefined, 1_000))?.ok) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
+      return statusImpl();
+    });
+  }
+
+  async function action(
+    name: string,
+    params?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    if (!BRIDGE_ACTIONS.has(name)) throw new Error("That DBeaver action is not available.");
+    const reply = await queryBridge("POST", "/action", { ...params, action: name }, 10_000);
+    if (!reply) throw new Error("DBeaver is not connected. Launch DBeaver from Agent Native.");
+    if (reply.ok === false) {
+      throw new Error(typeof reply.error === "string" ? reply.error : "DBeaver action failed.");
+    }
+    return reply;
+  }
+
+  async function remove(): Promise<DBeaverStatus> {
+    return serialize(async () => {
+      // The workspace holds the user's own connections and scripts; only the app and its wiring go.
+      await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(statePath, { force: true }).catch(() => {});
+      signatureCache.clear();
+      return statusImpl();
+    });
+  }
+
+  return { status: statusImpl, install, launch, setAssistant, action, remove, workspaceDir };
+}

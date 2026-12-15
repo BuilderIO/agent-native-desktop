@@ -17,7 +17,8 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
-  if (isNativeApp(app)) return app.id === "appflowy" ? "documents" : "native";
+  if (isNativeApp(app))
+    return app.id === "appflowy" ? "documents" : app.id === "dbeaver" ? "sql" : "native";
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.url && !localPackage(app)) {
@@ -115,6 +116,8 @@ export function StoreCapability({
         return gt(
           "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
         );
+      case "sql":
+        return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
       case "stock":

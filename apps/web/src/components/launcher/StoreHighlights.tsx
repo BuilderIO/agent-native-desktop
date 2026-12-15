@@ -819,6 +819,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  dbeaver: [
+    [
+      msg("Browse and query"),
+      msg("Open tables, follow relationships and run queries against the database you connect."),
+      msg("Work with PostgreSQL, MySQL, SQLite, DuckDB and many other databases in one window."),
+    ],
+    [
+      msg("Ask about selected SQL"),
+      msg("Select a query, right-click and ask an assistant to explain it or find problems."),
+      msg("Only the selection and your question are sent. Nothing runs and no results are shared."),
+    ],
+    [
+      msg("Make it yours"),
+      msg(
+        "Edit the full Community source, rebuild it on this Mac and keep the build once you like it.",
+      ),
+      msg("Roll back to the official app at any time."),
+    ],
+  ],
   hyperframes: [
     [
       msg("Video and motion graphics"),
