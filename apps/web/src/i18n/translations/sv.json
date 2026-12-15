@@ -6734,7 +6734,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7145,7 +7144,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "Redigera ett lokalt projekt. Rendering och export är inte tillgängliga här.",
   "10ee5f312e08a366": "Använd originalappen. Källkoden kan inte redigeras här.",
-  "5eafe2769a1851cb": "Moddar tillämpas på en lokal kopia av appen.",
   "d9c427b8eee47ebd": "Om {name}",
   "4da52d5ad32af71c": "{name}, skärmbild {number} av {count}",
   "7779d3262e25fcdb": "Föregående skärmbild",
@@ -15049,5 +15047,12 @@
   "28302b03fe8bfd13": "Kunde inte läsa in moddar.",
   "a9008638969c73eb": "Den första konfigurationen kräver cirka {size} GB ledigt utrymme.",
   "c0d49d5d3cb7ce2d": "Välj kodfönstret, klistra in koden och välj språk. Dubbelklicka på blocket för att redigera det igen.",
-  "560f798d3f652b53": "Fäst ett läge i historiken och dra avdelaren för att jämföra med den aktuella bilden."
+  "560f798d3f652b53": "Fäst ett läge i historiken och dra avdelaren för att jämföra med den aktuella bilden.",
+  "59a271473dde2ae2": "Använd appens installationsprogram om det finns. Andra kodarkiv öppnas som lokala webbappar utan skrivbordsintegration eller bakgrundstjänster.",
+  "925025ad7ed75c6c": "Använd installationsprogrammet för {name} för att få rätt körmiljö och uppdateringar.",
+  "fa0d6c456a14934a": "Visa {name} i butiken",
+  "cfbbc04aa465abb2": "Importer från GitHub körs som lokala webbplatser. Skrivbordsintegration och bakgrundstjänster kräver ett inbyggt installationsprogram. Granska versionen innan du sparar.",
+  "e90532648b333ec9": "Den inbäddade förhandsvisningen använder en separat lokal profil. Välj Fönsteralternativ → Installera som Mac-app för att logga in med T3 Connect och hitta datorer automatiskt.",
+  "0796200f95a9be9f": "OpenCode kör en lokal server och en webbklient med en separat profil.",
+  "2a360e09a433032d": "Moddar körs i en lokal webbversion. Vissa skrivbordsfunktioner kanske saknas."
 }

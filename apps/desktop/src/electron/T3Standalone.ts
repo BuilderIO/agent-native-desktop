@@ -9,6 +9,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { stageNativeT3, nativeBuild } from "./T3Native.ts";
 import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -33,6 +34,8 @@ export interface T3StandaloneSpec {
   readonly runtimeDir: string;
   readonly editionsRoot: string;
   readonly pin?: T3StandalonePin;
+  /** A verified, kept edition from SourceEditions.current(). Never a preview. */
+  readonly native?: { readonly clientDir: string | undefined };
   /** Dock and Spotlight name. Defaults to the bundle file name without `.app`. */
   readonly name?: string;
   readonly bundleId?: string;
@@ -289,6 +292,65 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
   const cfg = validate(spec);
   if (HostProcess.Platform.defaultValue() !== "darwin")
     throw new Error("Standalone T3 apps are macOS only.");
+  if (spec.native) {
+    if (cfg.bundleId !== standaloneBundleId || cfg.name !== "T3 (Custom)")
+      throw new Error("Unexpected native T3 identity.");
+    const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
+    const client = spec.native.clientDir;
+    if (
+      client &&
+      (!isInside(cfg.editionsRoot, client) ||
+        !isInside(await NodeFSP.realpath(cfg.editionsRoot), await NodeFSP.realpath(client)) ||
+        NodePath.basename(client) !== "dist" ||
+        !(await NodeFSP.lstat(client)).isDirectory())
+    )
+      throw new Error("Invalid saved T3 edition.");
+    const edition = client ? NodePath.basename(NodePath.dirname(client)) : "stock";
+    const info = replacing
+      ? await readPlist(NodePath.join(cfg.appPath, "Contents", "Info.plist"))
+      : {};
+    if (
+      info["T3NativeDesktop"] === nativeBuild &&
+      info["T3StandaloneBuild"] === cfg.pin.version &&
+      info["T3Edition"] === edition
+    )
+      return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
+    const parent = NodePath.dirname(cfg.appPath);
+    await NodeFSP.mkdir(parent, { recursive: true });
+    const stage = await NodeFSP.mkdtemp(NodePath.join(parent, ".t3-build-"));
+    try {
+      const bundle = await stageNativeT3({
+        stage,
+        root: cfg.root,
+        cache: NodePath.join(cfg.root, "desktop-cache"),
+        version: cfg.pin.version,
+        clientDir: client,
+      });
+      const contents = NodePath.join(bundle, "Contents");
+      await renameHelpers(NodePath.join(contents, "Frameworks"), cfg.name, cfg.bundleId);
+      await writeIcon(stage, NodePath.join(contents, "Resources", "icon.icns"));
+      await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+      await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+      const previous = NodePath.join(stage, "previous.app");
+      if (await assertReplaceable(cfg.appPath, cfg.bundleId)) {
+        // The running Electron process may still open resources by bundle path.
+        const { stdout } = await execFile("/bin/ps", ["-ax", "-o", "comm="]);
+        if (stdout.split("\n").some((path) => path.trim().startsWith(cfg.appPath + "/Contents/")))
+          throw new Error("Quit T3 (Custom) before updating its Mac app.");
+        await NodeFSP.rename(cfg.appPath, previous);
+      }
+      try {
+        await NodeFSP.rename(bundle, cfg.appPath);
+      } catch (error) {
+        if (await exists(previous)) await NodeFSP.rename(previous, cfg.appPath);
+        throw error;
+      }
+    } finally {
+      await NodeFSP.rm(stage, { recursive: true, force: true });
+    }
+    if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
+    return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
+  }
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
   const sourceContents = NodePath.join(cfg.electronApp, "Contents");
   const sourcePlist = await readPlist(NodePath.join(sourceContents, "Info.plist")).catch(() => {
