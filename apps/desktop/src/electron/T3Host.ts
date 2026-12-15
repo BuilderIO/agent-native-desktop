@@ -327,15 +327,28 @@ export async function configureFirstLaunch(
     )
   )
     return;
-  if (!(await choose())) return;
-  const { homedir, username, shell } = account();
+  // The guest defaults to full access. Match restored drafts even when skipping Mac agents.
+  const providerInstances = (await choose()) ? macProviders(account()) : undefined;
+  await NodeFSP.mkdir(dir, { mode: 0o700 });
+  await NodeFSP.writeFile(
+    file,
+    JSON.stringify({ providerInstances, defaultRuntimeMode: "approval-required" }),
+    { flag: "wx", mode: 0o600 },
+  );
+}
+
+function macProviders({
+  homedir,
+  username,
+  shell,
+}: Pick<NodeOS.UserInfo<string>, "homedir" | "username" | "shell">) {
   const environment = [
     { name: "HOME", value: homedir },
     { name: "USER", value: username },
     { name: "LOGNAME", value: username },
     { name: "SHELL", value: shell || "/bin/zsh" },
   ];
-  const providerInstances = {
+  return {
     codex: {
       driver: "codex",
       enabled: true,
@@ -344,12 +357,6 @@ export async function configureFirstLaunch(
     },
     claudeAgent: { driver: "claudeAgent", enabled: true, environment },
   };
-  await NodeFSP.mkdir(dir, { mode: 0o700 });
-  await NodeFSP.writeFile(
-    file,
-    JSON.stringify({ providerInstances, defaultRuntimeMode: "approval-required" }),
-    { flag: "wx", mode: 0o600 },
-  );
 }
 
 async function offerAgents() {
@@ -380,12 +387,13 @@ async function launch(
     [profile, workspace, temp].map((dir) => NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 })),
   );
   if (
-    !deferMacAgents &&
     (process.env.AGENT_NATIVE_LAUNCHER === "1" ||
       (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
     !process.argv.includes("--agent-native-desktop-smoke")
   ) {
-    await configureFirstLaunch(profile, offerAgents, () => NodeOS.userInfo());
+    await configureFirstLaunch(profile, deferMacAgents ? async () => false : offerAgents, () =>
+      NodeOS.userInfo(),
+    );
   }
   const directory = client ? await NodeFSP.mkdtemp(NodePath.join(temp, "client-")) : runtime;
   const cleanup = async () => {

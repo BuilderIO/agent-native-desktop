@@ -128,15 +128,48 @@ it("aborts installation and all queued opens on stop, then allows a fresh open",
   expect(test.download).toHaveBeenCalledTimes(2);
 });
 
+it("starts Explore supervised without a Mac offer or provider settings", async () => {
+  await using test = await fixture();
+  const runtime = await makeRuntimeTarball(test.root, "0.1.16");
+  const host = createT3Host(test.root, runtime.spec);
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(runtime.tarball)));
+  vi.stubEnv("AGENT_NATIVE_LAUNCHER", "1");
+  try {
+    await host.open(undefined, { deferMacAgents: true });
+    const settings = NodePath.join(test.root, "profile", "userdata", "settings.json");
+    expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
+      defaultRuntimeMode: "approval-required",
+    });
+  } finally {
+    await host.stop();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("starts supervised after Set up later and preserves later user choices", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-later-"));
+  const account = vi.fn(() => ({ homedir: "/Users/example", username: "example", shell: null }));
+  const settings = NodePath.join(root.path, "userdata", "settings.json");
+  await configureFirstLaunch(root.path, async () => false, account);
+  expect(account).not.toHaveBeenCalled();
+  expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
+    defaultRuntimeMode: "approval-required",
+  });
+  const custom = JSON.stringify({ defaultRuntimeMode: "full-access", theme: "dark" });
+  await NodeFSP.writeFile(settings, custom);
+  const choose = vi.fn(async () => true);
+  await configureFirstLaunch(root.path, choose, account);
+  expect(choose).not.toHaveBeenCalled();
+  expect(account).not.toHaveBeenCalled();
+  expect(await NodeFSP.readFile(settings, "utf8")).toBe(custom);
+});
+
 it("offers Mac agents only on first use, without rewriting existing T3 settings", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "t3-onboarding-"),
   );
   const account = vi.fn(() => ({ homedir: "/Users/example", username: "example", shell: null }));
   const settings = NodePath.join(root.path, "userdata", "settings.json");
-  await configureFirstLaunch(root.path, async () => false, account);
-  expect(account).not.toHaveBeenCalled();
-  await expect(NodeFSP.stat(settings)).rejects.toMatchObject({ code: "ENOENT" });
   await configureFirstLaunch(root.path, async () => true, account);
   const bytes = await NodeFSP.readFile(settings, "utf8");
   const data = JSON.parse(bytes);
