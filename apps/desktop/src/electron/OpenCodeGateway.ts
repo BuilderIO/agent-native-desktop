@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Loopback gateway in front of the pinned OpenCode server: it adds the server credential, so the page never holds it, and serves a kept frontend edition.
+// @effect-diagnostics nodeBuiltinImport:off -- Loopback gateway in front of the pinned OpenCode server: it adds the server credential, so the page never holds it, and serves a kept frontend edition. Only this launch's host-held token opens it.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -60,8 +60,13 @@ export interface OpenCodeGateway {
 export interface OpenCodeGatewayOptions {
   readonly upstream: string;
   readonly password: string;
+  // Authorizes every request and socket. The host adds it outside the page, so no other local process can use the server credential.
+  readonly token: string;
+  readonly port?: number;
   readonly dist?: string;
 }
+
+export const OPEN_CODE_TOKEN_HEADER = "x-agent-native-launch";
 
 const text = { "Content-Type": "text/plain; charset=utf-8" };
 
@@ -77,6 +82,8 @@ export async function startOpenCodeGateway(
     throw new Error("Invalid OpenCode upstream origin.");
   const upstreamOrigin = upstream.origin;
   const authorization = `Basic ${Buffer.from(`opencode:${options.password}`).toString("base64")}`;
+  if (!options.token) throw new Error("Invalid OpenCode gateway token.");
+  const token = NodeCrypto.createHash("sha256").update(options.token).digest();
   const root = options.dist ? await NodeFSP.realpath(options.dist) : undefined;
   if (root) {
     const index = await NodeFSP.lstat(NodePath.join(root, "index.html"));
@@ -93,6 +100,7 @@ export async function startOpenCodeGateway(
       const name = key.toLowerCase();
       if (
         name === "authorization" ||
+        name === OPEN_CODE_TOKEN_HEADER ||
         name === "cookie" ||
         name === "forwarded" ||
         name.startsWith("x-forwarded-")
@@ -109,6 +117,12 @@ export async function startOpenCodeGateway(
   }
 
   function allowed(req: NodeHttp.IncomingMessage) {
+    const presented = req.headers[OPEN_CODE_TOKEN_HEADER];
+    if (
+      typeof presented !== "string" ||
+      !NodeCrypto.timingSafeEqual(NodeCrypto.createHash("sha256").update(presented).digest(), token)
+    )
+      return false;
     if (req.headers.host?.toLowerCase() !== new URL(origin).host) return false;
     if (!sameOrigin(req.headers.origin, origin)) return false;
     const site = req.headers["sec-fetch-site"];
@@ -268,7 +282,7 @@ export async function startOpenCodeGateway(
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
+    server.listen(options.port ?? 0, "127.0.0.1", () => resolve());
   });
   const address = server.address();
   if (!address || typeof address === "string") {
