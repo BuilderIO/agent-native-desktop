@@ -259,6 +259,9 @@ it("separates source work from canvas edits and never borrows another tab's sele
     selection: "",
     note: expect.stringContaining("mod workspace"),
   });
+  expect(payload({ ...editor, source: true })).toMatchObject({
+    note: expect.stringContaining("instead of generating files"),
+  });
   expect(payload({ id: "vectorcraft", name: "VectorCraft", source: false })).toMatchObject({
     selection: "",
     note: expect.stringContaining("No editable selection"),
