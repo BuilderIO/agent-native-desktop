@@ -859,7 +859,14 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 toGoogle &&
                 request.resourceType === "mainFrame" &&
                 contentsId !== undefined &&
-                divertGoogleConsent(request.url, contentsId)
+                divertGoogleConsent(request.url, contentsId, () => {
+                  runFork(
+                    electronDialog.showErrorBox(
+                      m(msg("Could not open your browser")),
+                      m(msg("Check your default browser, then try signing in with Google again.")),
+                    ),
+                  );
+                })
               ) {
                 const current = electronWebContents.fromId(contentsId)?.getURL();
                 callback(

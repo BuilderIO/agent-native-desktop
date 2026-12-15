@@ -360,6 +360,29 @@ it("limits package hosts to the catalog and serves PhotoCraft's split files with
   }
 });
 
+it("lets only Skyline reach Telegram's web transport", async () => {
+  await using cache = await tempCache();
+  const archive = zip({ "index.html": "<body>chat</body>" });
+  const catalog = ["skyline", "figcraft"].map((id) => ({ id, web: pin(archive, "1") }));
+  const packages = createLauncherPackages(cache.path, origin, catalog);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(archive));
+  try {
+    const connect = async (id: string) => {
+      const { url } = await packages.ensure(id, "manual");
+      const policy = (await packages.serve(new Request(url))).headers.get(
+        "Content-Security-Policy",
+      );
+      return /connect-src ([^;]*)/.exec(policy ?? "")?.[1];
+    };
+    expect(await connect("skyline")).toBe(
+      "'self' blob: wss://*.web.telegram.org https://*.web.telegram.org",
+    );
+    expect(await connect("figcraft")).toBe("'self' blob:");
+  } finally {
+    packages.close();
+  }
+});
+
 it("loads offline PhotoCraft fonts across editions without falling back to bundled code", async () => {
   await using cache = await tempCache();
   const bundled = NodePath.join(cache.path, "bundled");
@@ -1293,11 +1316,27 @@ it("cancels a connector download before publication and refuses changes to the a
     controller.abort();
     await expect(install).rejects.toThrow("cancelled");
     expect(await packages.status("editor")).toEqual({ canRollback: false });
-    await packages.ensure("editor", "manual");
+    for (const cancel of [true, false]) {
+      const late = new AbortController();
+      download.mockResolvedValueOnce(new Response(data));
+      await expect(
+        packages.ensure("editor", "manual", {
+          ...request,
+          signal: late.signal,
+          beforeApply: async () => {
+            if (cancel) late.abort();
+            else throw new Error("declined");
+          },
+        }),
+      ).rejects.toThrow(cancel ? /abort/i : "declined");
+      packages.close();
+      expect(await packages.status("editor")).toEqual({ canRollback: false });
+    }
+    await packages.ensure("editor", "manual", { ...request, signal: new AbortController().signal });
     await expect(
       packages.ensure("editor", "manual", { ...request, signal: new AbortController().signal }),
     ).rejects.toThrow("changed");
-    expect(download).toHaveBeenCalledTimes(2);
+    expect(download).toHaveBeenCalledTimes(4);
   } finally {
     packages.close();
   }

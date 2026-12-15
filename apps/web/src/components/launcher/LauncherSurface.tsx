@@ -419,11 +419,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     key={editions[app.id] ?? 0}
                     id={app.id}
                     name={app.name}
-                    visible={show && !listing && active === app.id}
+                    visible={show && !listing && !pickerOpen && active === app.id}
                   />
                 ) : app.id === "t3" ? (
                   <T3Editor
-                    visible={show && !listing && active === app.id}
+                    visible={show && !listing && !pickerOpen && active === app.id}
                     drawer={drawer}
                     appearance={
                       enabled && !library.installed.t3?.mods.includes("independent-theme")

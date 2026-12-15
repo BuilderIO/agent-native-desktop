@@ -117,7 +117,8 @@ function discoveryRows(apps: readonly ArtcraftApp[]) {
     if (first) result.push(first);
     if (second) result.push(second);
   }
-  return result.slice(0, 3);
+  const github = apps.find((app) => app.source === "https://github.com/desktop/desktop");
+  return (github ? [github, ...result.filter((app) => app !== github)] : result).slice(0, 3);
 }
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? app.displayName : app.name);
@@ -703,7 +704,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
 
   const query = search.trim().toLowerCase();
   const builtin = entries
-    .filter((a) => a.appId !== "browser")
+    .filter(
+      (a) => a.appId !== "browser" && !(inStore && a.catalogId === "merge-2" && isWorkspaceApp(a)),
+    )
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
   const mine: App[] = [...localApps, ...installed, ...builtin];

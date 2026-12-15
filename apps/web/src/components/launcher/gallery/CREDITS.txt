@@ -1145,6 +1145,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Skyline
+The Skyline icon is original artwork made for this project, released under the MIT license of this
+repository. It does not use Telegram's logo or any Telegram artwork. Skyline is a modified copy of
+Telegram Web A (https://github.com/Ajaxy/telegram-tt), licensed GPL-3.0; see agent-native/mods/telegram.
+Telegram is a trademark of its owner, and Skyline is not made or endorsed by Telegram.
+
 App detail mod previews
 FigCraft and PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window, Linked narration and

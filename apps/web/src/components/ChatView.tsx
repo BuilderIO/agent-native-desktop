@@ -195,6 +195,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
+import { copyTabsForNewChat, useLauncherThreads } from "~/launcherThreadTabs";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
 import { composerRequiresModifier } from "../composer-logic";
 import {
@@ -1309,11 +1310,15 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && draftFallback
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
+  const hasAppTabs = useLauncherThreads(
+    (threads) => !!activeThreadKey && !!threads.get(activeThreadKey)?.active,
+  );
   const handleNewThreadInActiveProject = () => {
     if (launcherChat) {
       if (activeProjectRef)
         void handleNewThread(activeProjectRef, {
           fresh: true,
+          ...copyTabsForNewChat(activeThreadKey, activeProjectRef.environmentId),
           localSource: true,
           envMode: "local",
           startFromOrigin: false,
@@ -3773,7 +3778,7 @@ export default function ChatView(props: ChatViewProps) {
       showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
       {...appChatActions}
-      newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty}
+      newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty && !hasAppTabs}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

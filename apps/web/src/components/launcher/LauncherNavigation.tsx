@@ -1,3 +1,4 @@
+import { useWorkspaceApp } from "@agent-native/shell";
 import { useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { LayoutGridIcon, SquarePenIcon, StoreIcon } from "lucide-react";
@@ -13,6 +14,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
   const { page: chosenPage, active } = useLibrary();
   const hash = useLocation({ select: (location) => location.hash });
   const page = hash === "store" || hash === "mods" ? hash : chosenPage;
+  const workspaceApp = useWorkspaceApp();
   const index = useLocation({ select: isLauncherIndex });
   const { isMobile, setOpenMobile } = useSidebar();
   const destinations = [
@@ -29,7 +31,8 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
           </SidebarMenuButton>
         </SidebarMenuItem>
         {destinations.map(([id, label, Icon]) => {
-          const current = index && !active && (id === "home" ? page === id : page !== "home");
+          const current =
+            index && !active && !workspaceApp && (id === "home" ? page === id : page !== "home");
           return (
             <SidebarMenuItem key={id}>
               <SidebarMenuButton

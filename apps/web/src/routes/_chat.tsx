@@ -36,7 +36,7 @@ import {
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
@@ -47,7 +47,15 @@ import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
-import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
+import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
+import {
+  visitThreadTabs,
+  showThreadTab,
+  useLauncherThreads,
+  type LauncherTabKey,
+} from "~/launcherThreadTabs";
+import { isLauncherHome, readLauncherPreview, useLauncherPreview } from "~/lib/appLauncher";
+import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
@@ -91,11 +99,51 @@ import { resolveThreadAppSelection } from "../lib/originAppLabel";
 import { runPrimaryHttp } from "../lib/runtime";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { useAlwaysOnStateForEnvironment } from "../state/alwaysOn";
-import { readThreadShell } from "../state/entities";
+import { readThreadShell, readThreadShells, useThreadShells } from "../state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { previewEnvironment } from "../state/preview";
 import { useAtomCommand } from "../state/use-atom-command";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
+
+function shortcutDestination(
+  appKey: string,
+  environmentId: EnvironmentId,
+  threads = readThreadShells(),
+) {
+  return resolveAppShortcutThread({
+    appKey,
+    environmentId,
+    threads,
+    drafts: useComposerDraftStore.getState().draftThreadsByThreadKey,
+    launcherThreads: useLauncherThreads.getState(),
+    lastApp: readThreadApp,
+  });
+}
+
+// The main process toggles the window before sending an open request. Only
+// advertise a visible app when this is the thread the shortcut would choose.
+function ShortcutSelection({
+  appKey,
+  threadKey,
+  launcher,
+}: {
+  appKey: string | null;
+  threadKey: string | null;
+  launcher: boolean;
+}) {
+  const threads = useThreadShells(launcher && !!appKey);
+  const environmentId = readPrimaryEnvironmentId();
+  const preferred =
+    launcher && appKey && environmentId
+      ? shortcutDestination(appKey, environmentId, threads)
+      : null;
+  const selection = preferred && preferred.key !== threadKey ? null : appKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mirror the active shortcut destination to the native window controller.
+  useEffect(() => {
+    void window.desktopBridge?.appShortcuts.reportSelection({ appKey: selection }).catch(() => {});
+  }, [selection]);
+  return null;
+}
 
 function threadRouteTargetKey(target: ThreadRouteTarget | null) {
   if (!target) return null;
@@ -204,7 +252,7 @@ function ChatRouteLayout() {
   const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
   // An editor's side chat is only a chat: never the launcher, My Apps or a nested app.
-  const { sideChat, pickerOpen } = useLibrary();
+  const { sideChat, pickerOpen, active, tabs, panel, styleWorkspace, appPaneHidden } = useLibrary();
   const editorChatOpen = sideChat && launcher;
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
@@ -219,6 +267,7 @@ function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   const chooseChatForApp = useEffectEvent((appKey: string) => {
+    if (launcher && shownTarget) return;
     const currentChat =
       shownTarget === null
         ? null
@@ -317,6 +366,82 @@ function ChatRouteLayout() {
     );
   }, [legacyAppSurface, modalOpen, primaryEnvironmentId, shownThreadAppKey]);
   const selectedAppKey = workspaceApp ? shellAppKey(workspaceApp) : null;
+  const selectedTab: LauncherTabKey | null = selectedAppKey
+    ? `workspace:${selectedAppKey}`
+    : active && !appPaneHidden
+      ? `editor:${active}`
+      : null;
+  const selectedName =
+    workspaceApp?.displayName ?? tabs.find((tab) => tab.app.id === active)?.app.name;
+  const chatVisible = workspaceApp ? appMode === "panel" : panel === "chat";
+  const scratchEnvironment = scratch.scratchEnvironmentId(null);
+  const createAppThread = useEffectEvent(
+    async (tab: LauncherTabKey, name: string, signal: AbortSignal) => {
+      if (!scratchEnvironment) return;
+      const project = await scratch.openScratchProject(scratchEnvironment);
+      if (!project || signal.aborted || !isLauncherHome(router.state.location)) return;
+      await handleNewThread(
+        { environmentId: project.environmentId, projectId: project.id },
+        {
+          fresh: true,
+          originApp: selectedAppKey,
+          onFreshDraft: (threadId) =>
+            showThreadTab(
+              scopedThreadKey({ environmentId: project.environmentId, threadId }),
+              tab,
+              false,
+              name,
+            ),
+        },
+      );
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a successful full-page launch creates one draft, never on a cancelled Get or a tab switch
+  useEffect(() => {
+    if (
+      !launcher ||
+      modalOpen ||
+      shownTarget ||
+      !selectedTab ||
+      !selectedName ||
+      sideChat ||
+      !scratchEnvironment ||
+      !isLauncherHome(router.state.location)
+    )
+      return;
+    const cancel = new AbortController();
+    void createAppThread(selectedTab, selectedName, cancel.signal);
+    return () => cancel.abort();
+  }, [
+    launcher,
+    modalOpen,
+    shownTarget,
+    selectedTab,
+    selectedName,
+    sideChat,
+    scratchEnvironment,
+    router,
+  ]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- record the committed guest only for its current route, including picker and keyboard opens
+  useLayoutEffect(() => {
+    if (
+      !launcher ||
+      modalOpen ||
+      !shownThreadAppKey ||
+      threadSelection.current !== shownThreadAppKey ||
+      styleWorkspace
+    )
+      return;
+    if (selectedTab) showThreadTab(shownThreadAppKey, selectedTab, chatVisible, selectedName);
+  }, [
+    launcher,
+    modalOpen,
+    shownThreadAppKey,
+    selectedTab,
+    selectedName,
+    chatVisible,
+    styleWorkspace,
+  ]);
   const recordedAppKey = useRef(selectedAppKey);
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
@@ -325,14 +450,63 @@ function ChatRouteLayout() {
     recordedAppKey.current = selectedAppKey;
     if (shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
   }, [selectedAppKey, shownThreadAppKey]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
-  useEffect(() => {
-    void window.desktopBridge?.appShortcuts
-      .reportSelection({
-        appKey: modalOpen || !workspaceApp ? null : shellAppKey(workspaceApp),
-      })
-      .catch(() => {});
-  }, [workspaceApp, modalOpen]);
+  async function openShortcutThread(entry: ShellAppEntry) {
+    const environmentId = readPrimaryEnvironmentId();
+    if (!environmentId) return false;
+    const appKey = shellAppKey(entry);
+    const match = shortcutDestination(appKey, environmentId);
+    let key = match?.key ?? null;
+    const chat = match ? (useLauncherThreads.getState().get(match.key)?.chat ?? true) : false;
+    try {
+      if (match) {
+        threadSelection.shortcut = match.key;
+        const target = match.target;
+        if (target.kind === "server") {
+          await navigate({ to: "/$environmentId/$threadId", params: target.threadRef });
+        } else {
+          await navigate({ to: "/draft/$draftId", params: { draftId: target.draftId } });
+        }
+      } else {
+        const location = router.state.location;
+        const project = await scratch.openScratchProject(environmentId);
+        if (
+          !project ||
+          router.state.location !== location ||
+          readPrimaryEnvironmentId() !== environmentId
+        )
+          return false;
+        await handleNewThread(
+          { environmentId, projectId: project.id },
+          {
+            fresh: true,
+            originApp: appKey,
+            onFreshDraft: (threadId) => {
+              key = scopedThreadKey({ environmentId, threadId });
+              threadSelection.shortcut = key;
+            },
+          },
+        );
+      }
+    } catch {
+      threadSelection.shortcut = null;
+      return false;
+    }
+    threadSelection.shortcut = null;
+    const current = () =>
+      key !== null &&
+      threadSelection.current === key &&
+      readPrimaryEnvironmentId() === environmentId &&
+      !isAppModalPage(router.state.location.pathname);
+    if (!key || !current()) return false;
+    setEditor(null);
+    const opened = await openWorkspaceApp(entry, chat ? "panel" : "fullPage", {
+      persist: false,
+      canCommit: current,
+    });
+    if (!opened || !current()) return false;
+    showThreadTab(key, `workspace:${appKey}`, chat, entry.displayName);
+    return true;
+  }
   const handleShortcutOpen = useEffectEvent(
     async (request: { requestId: string; appKey: string | null }) => {
       const bridge = window.desktopBridge?.appShortcuts;
@@ -341,6 +515,7 @@ function ChatRouteLayout() {
         entries: workspaceAppLinkEntries(),
         appKeyOf: shellAppKey,
         releaseEditor: () => setEditor(null),
+        ...(launcher ? { openThread: openShortcutThread } : {}),
         openApp: openWorkspaceApp,
         focusApp: focusWorkspaceAppFromShortcut,
         closeApp: closeWorkspaceApp,
@@ -459,6 +634,11 @@ function ChatRouteLayout() {
   return (
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
       <>
+        <ShortcutSelection
+          launcher={launcher}
+          appKey={modalOpen ? null : selectedAppKey}
+          threadKey={shownThreadAppKey}
+        />
         <AlwaysOnAppReveal
           visibleThread={
             !modalOpen &&
@@ -595,12 +775,16 @@ export const Route = createFileRoute("/_chat")({
   onEnter: ({ context, params }) => handleThreadRouteSelection(context.appModalPage, params),
   onStay: ({ context, params }) => handleThreadRouteSelection(context.appModalPage, params),
   onLeave: () => {
-    selectedThreadRouteKey = null;
+    threadSelection.current = null;
     retainThreadFindForRoute({ modalPage: false, threadRef: null });
   },
 });
 
-let selectedThreadRouteKey: string | null = null;
+// The route lifecycle and lazy layout share one live selection across split modules.
+const threadSelection: { current: string | null; shortcut: string | null } = {
+  current: null,
+  shortcut: null,
+};
 
 function handleThreadRouteSelection(
   modalPage: boolean,
@@ -616,8 +800,8 @@ function handleThreadRouteSelection(
     return;
   }
   const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
-  if (selectedThreadRouteKey === key) return;
-  selectedThreadRouteKey = key;
+  if (threadSelection.current === key) return;
+  threadSelection.current = key;
   cancelWorkspaceAppRouting();
   const thread =
     target?.kind === "server"
@@ -632,6 +816,30 @@ function handleThreadRouteSelection(
       ? useComposerDraftStore.getState().getDraftThreadByRef(target.threadRef)?.originApp
       : null);
   if (target) rememberAppChatForRoute(originApp, target);
+  if (readLauncherPreview() && target && key) {
+    const saved = useLauncherThreads.getState().get(key);
+    const local =
+      (target.kind === "server" ? target.threadRef.environmentId : thread?.environmentId) ===
+      readPrimaryEnvironmentId();
+    // Native shortcut activations are serialized. The caller selects the requested
+    // tab after navigation, so don't race it with the previously active tab.
+    if (key === threadSelection.shortcut) {
+      restoreThreadTab(key, null, true);
+      return;
+    }
+    if (saved && local) {
+      visitThreadTabs(key);
+      restoreThreadTab(key, saved.active, saved.chat);
+      return;
+    }
+    // Source-chat drafts are explicitly bound to their editor by the caller.
+    // A plain conversation never inherits the last thread's open guests.
+    if (!local || (!readThreadApp(key) && !originApp)) {
+      restoreThreadTab(key, null, true);
+      return;
+    }
+    setEditor(null);
+  }
   if (!thread) return;
   const entries = workspaceAppEntries();
   const currentApp =

@@ -102,7 +102,14 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const byId = (id: string) => library.editors.find((app) => app.id === id)!;
-  for (const id of ["drawdb", "worldmonitor", "super-productivity", "markmap", "fontcraft"]) {
+  for (const id of [
+    "drawdb",
+    "worldmonitor",
+    "super-productivity",
+    "markmap",
+    "fontcraft",
+    "skyline",
+  ]) {
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }

@@ -5,7 +5,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { AppPanePicker } from "./AppPanePicker";
-import { activeEditor, setEditor, setPickerOpen, useLibrary } from "./library";
+import { source } from "./sourceClient";
+import {
+  acquire,
+  activeEditor,
+  closeEditor,
+  removeEditor,
+  setEditor,
+  setPickerOpen,
+  t3App,
+  useLibrary,
+} from "./library";
 import { useSideToolBridge } from "./sideTools";
 
 const entry = (appId: string, displayName: string): ShellAppEntry => ({
@@ -19,15 +29,24 @@ const entry = (appId: string, displayName: string): ShellAppEntry => ({
   source: "workspace-app",
   capabilities: [],
 });
-const entries = vi.hoisted(() => ({ current: [] as ShellAppEntry[] }));
+const entries = vi.hoisted(() => ({ current: [] as ShellAppEntry[], includeT3: false }));
 const openWorkspaceApp = vi.hoisted(() => vi.fn(async () => {}));
 const hideWorkspaceApp = vi.hoisted(() => vi.fn());
 
 // Keep this workspace-only fixture independent of editors installed by other suites.
-vi.mock("./library", async (original) => ({
-  ...(await original<typeof import("./library")>()),
-  editors: [],
-}));
+vi.mock("./library", async (original) => {
+  const lib = await original<typeof import("./library")>();
+  return {
+    ...lib,
+    editors: [lib.t3App],
+    useLibrary() {
+      const state = lib.useLibrary();
+      return entries.includeT3
+        ? state
+        : { ...state, library: { installed: {}, pins: [], recent: [] } };
+    },
+  };
+});
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: false, source: vi.fn() }));
 vi.mock("@agent-native/shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agent-native/shell")>()),
@@ -136,4 +155,60 @@ it("dismisses on Escape and leaves the pane when the active tab changes", async 
   expect(activeEditor()).toBe("figcraft");
   await expect.element(screen.getByRole("button", { name: "Mail" })).not.toBeInTheDocument();
   await act(() => setEditor(null));
+});
+
+it("shows progress, retries a failed T3 open and drops an abandoned launch", async () => {
+  const call = vi.mocked(source);
+  call.mockResolvedValue({ version: "test" });
+  entries.current = [];
+  entries.includeT3 = true;
+  await act(async () => {
+    await acquire(t3App, "get");
+    closeEditor("t3");
+    setEditor("figcraft", true);
+    setPickerOpen(true);
+  });
+  const dismiss = vi.fn(() => setPickerOpen(false));
+  await using screen = await render(<Picker onDismiss={dismiss} />);
+  const tile = screen.getByRole("button", { name: "T3" });
+  try {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof source>>>();
+    call.mockClear().mockReturnValueOnce(pending.promise);
+    await tile.click();
+    await expect.element(tile).toHaveAttribute("aria-busy", "true");
+    await expect.element(tile).toHaveAttribute("aria-disabled", "true");
+    await expect.element(tile).toHaveFocus();
+    expect(call).toHaveBeenCalledOnce();
+    await act(async () => {
+      pending.reject(new Error("Startup failed"));
+    });
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(activeEditor()).toBe("figcraft");
+    expect(dismiss).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Retry" }).click();
+    expect(call).toHaveBeenLastCalledWith({ action: "open", retryStartup: true });
+    expect(activeEditor()).toBe("t3");
+    expect(dismiss).toHaveBeenCalledOnce();
+    const late = Promise.withResolvers<Awaited<ReturnType<typeof source>>>();
+    await act(() => {
+      closeEditor("t3");
+      setEditor("figcraft", true);
+      setPickerOpen(true);
+    });
+    call.mockReturnValueOnce(late.promise);
+    await tile.click();
+    await userEvent.keyboard("{Escape}");
+    await act(async () => {
+      late.resolve({ version: "test" });
+    });
+    expect(activeEditor()).toBe("figcraft");
+    await expect.element(tile).not.toBeInTheDocument();
+  } finally {
+    await act(async () => {
+      closeEditor("t3");
+      setEditor(null);
+      entries.includeT3 = false;
+      await removeEditor(t3App);
+    });
+  }
 });

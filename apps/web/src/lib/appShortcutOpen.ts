@@ -11,6 +11,7 @@ export interface AppShortcutOpenDeps {
   readonly appKeyOf: (entry: ShellAppEntry) => string;
   /** Releases the launcher editor tab, its side chat and its panel, as a tab click does. */
   readonly releaseEditor: () => void;
+  readonly openThread?: (entry: ShellAppEntry) => Promise<boolean>;
   readonly openApp: (entry: ShellAppEntry) => Promise<unknown>;
   readonly focusApp: () => void;
   readonly closeApp: () => Promise<unknown>;
@@ -34,15 +35,18 @@ export async function handleAppShortcutOpen(
   let opened = false;
   try {
     const entry = deps.entries.find((candidate) => deps.appKeyOf(candidate) === request.appKey);
+    const route = entry && deps.openThread;
     if (request.appKey === null) {
       deps.releaseEditor();
       await deps.closeApp();
+    } else if (entry && route) {
+      opened = await route(entry);
     } else if (entry) {
       deps.releaseEditor();
       await deps.openApp(entry);
     }
-    opened = deps.selectedAppKey() === request.appKey;
-    if (opened && deps.modalOpen) await deps.leaveModal();
+    opened = (!route || opened) && deps.selectedAppKey() === request.appKey;
+    if (opened && !route && deps.modalOpen) await deps.leaveModal();
     if (entry && opened && deps.selectedAppKey() === request.appKey) deps.focusApp();
   } catch {
     opened = false;

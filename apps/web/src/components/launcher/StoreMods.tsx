@@ -460,7 +460,8 @@ export function BuiltInMods({
   const [filter, setFilter] = useState("all");
   const available = discoverMods("all").filter(
     (item) =>
-      !item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id)),
+      (!store || item.appCatalogId !== "merge-2") &&
+      (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
   );
   const apps = new Map(available.map((item) => [item.appCatalogId, m(item.appName)]));
   const sourceState = useSourceCatalog(store && hasT3);
