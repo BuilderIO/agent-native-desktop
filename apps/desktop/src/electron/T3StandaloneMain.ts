@@ -1,3 +1,6 @@
+import { configureGuestWrites, installGuestLinks } from "./T3GuestLinks.ts";
+
+export const guestPreload = `if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") require("electron").contextBridge.executeInMainWorld({ func: ${installGuestLinks.toString()}, args: [] });`;
 /**
  * Main process of a standalone T3 app, written into its app.asar. `<root>/standalone.json` is untrusted: it can only
  * pick a client directory inside the baked editions root, and nothing in it is executed.
@@ -167,7 +170,7 @@ function openWindow() {
     show: false,
     title: baked.name,
     backgroundColor: "#0b0b0f",
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
+    webPreferences: { preload: path.join(__dirname, "guest.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
   });
   const contents = window.webContents;
   contents.setWindowOpenHandler(({ url }) => {
@@ -181,7 +184,7 @@ function openWindow() {
     const external = safeExternal(url);
     if (external) void shell.openExternal(external).catch(() => {});
   });
-  contents.session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === "clipboard-sanitized-write" || permission === "notifications"));
+  (${configureGuestWrites.toString()})(contents, "http://" + host + ":" + server.port, true);
   window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
     window = undefined;

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
 import * as NodePath from "node:path";
+import { configureGuestWrites } from "./T3GuestLinks.ts";
 import { createLocalTab, webPreferences } from "./LocalTab.ts";
 import * as Option from "effect/Option";
 import * as Electron from "electron";
@@ -16,6 +17,7 @@ import { createT3GuestPreview } from "./T3GuestPreview.ts";
 function createGuest(origin: string) {
   const tab = createLocalTab(origin, NodePath.join(__dirname, "t3-appearance-preload.cjs"));
   const contents = tab.view.webContents;
+  configureGuestWrites(contents, origin);
   contents.setWindowOpenHandler(({ url }) => {
     const safe = parseWebExternalUrl(url);
     if (Option.isSome(safe)) {
