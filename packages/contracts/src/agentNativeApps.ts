@@ -389,7 +389,8 @@ export const EditorSelectionRequest = Schema.Struct({
 const CanvasPosition = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4095 }));
 const CanvasSpan = Schema.Int.check(Schema.isBetween({ minimum: -4095, maximum: 4096 }));
 const CanvasElement = Schema.Struct({
-  type: Schema.Literals(["rectangle", "ellipse", "text", "arrow"]),
+  type: Schema.Literals(["rectangle", "ellipse", "text", "arrow", "frame"]),
+  name: EditorSelectionEdit.fields.name,
   x: CanvasPosition,
   y: CanvasPosition,
   width: CanvasSpan,
@@ -406,15 +407,44 @@ const CanvasElement = Schema.Struct({
         : item.width > 0 && item.height > 0) &&
       item.x + item.width <= 4096 &&
       item.y + item.height <= 4096 &&
+      (item.type === "frame" ? !!item.name?.trim() : item.name === undefined) &&
       (item.type === "text"
         ? !!item.text?.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.text.replaceAll("\n", ""))
         : item.text === undefined),
-    { expected: "Fit within 4096 × 4096 and provide plain, nonblank text only for text elements." },
+    {
+      expected:
+        "Fit within 4096 × 4096. Only frames require a name. Only text elements take nonblank text.",
+    },
   ),
 );
 export const EditorContent = Schema.Struct({
   target: Schema.String.check(Schema.isUUID(4)),
-  elements: Schema.Array(CanvasElement).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  elements: Schema.Array(CanvasElement).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(64),
+    Schema.makeFilter(
+      (items) => {
+        let frame: typeof CanvasElement.Type | undefined;
+        for (const item of items) {
+          if (item.type === "frame") {
+            if (!frame && item !== items[0]) return false;
+            frame = item;
+          } else if (
+            frame &&
+            (item.type === "arrow" ||
+              item.x + item.width > frame.width ||
+              item.y + item.height > frame.height)
+          )
+            return false;
+        }
+        return true;
+      },
+      {
+        expected:
+          "Start a screen batch with a named frame. Fit each rectangle, ellipse or text layer inside its preceding frame.",
+      },
+    ),
+  ),
 });
 export const EditorContentRequest = Schema.Struct({
   ...EditorContent.fields,

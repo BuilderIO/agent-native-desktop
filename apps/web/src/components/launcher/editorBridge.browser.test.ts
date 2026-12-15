@@ -323,8 +323,12 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       getElement: () => frame,
     });
     const detach = attachEditorBridge(guest, id, app, origin + "/")!;
+    const prompt =
+      app === "figcraft"
+        ? "Add three editable phone screens to this canvas: Home, Search, and Profile."
+        : "Draw an orange circle";
     const prepare = () =>
-      appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
+      appViewContextForSend(prompt, null, "test", new Set(), {
         editor: editorForSend("thread", "local"),
       });
     const payload = () => {
@@ -340,7 +344,20 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       height: 0,
       color: "#201B90",
     } as const;
+    const frames = ["Home", "Search", "Profile"].flatMap((name, index) => [
+      {
+        type: "frame" as const,
+        name,
+        x: index * 420,
+        y: 0,
+        width: 390,
+        height: 844,
+        color: "#ffffff",
+      },
+      { type: "text" as const, text: name, x: 16, y: 16, width: 200, height: 40, color: "#222222" },
+    ]);
     const elements = [
+      ...(app === "figcraft" ? frames : []),
       ...(app === "excalidraw" ? [arrow] : []),
       { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" },
     ] as const;
@@ -393,6 +410,19 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         ).toBe(false);
         expect(sent).toEqual([]);
       }
+      if (app === "figcraft") {
+        expect(initial).toMatchObject({ note: expect.stringContaining("frame") });
+      } else {
+        expect(
+          await createVisibleContent(
+            { operation: "createContent", target: String(token), confirm: false, elements: frames },
+            "thread",
+            "local",
+            visible,
+          ),
+        ).toBe(false);
+        expect(sent).toEqual([]);
+      }
       expect(token).not.toBe(target);
       expect(await apply(token, false, "other")).toBe(false);
       expect(await apply(token, false, "thread", "remote")).toBe(false);
@@ -434,7 +464,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(await apply(unused)).toBe(false);
       // A failed send restores both the inline reference and its original record.
       const retry = appViewContextForSend(
-        "Draw an orange circle\n\n" + original.reference,
+        prompt + "\n\n" + original.reference,
         null,
         "test",
         new Set([original.record.contextId]),
@@ -453,6 +483,10 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         false,
       ]);
       expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+      if (app === "figcraft")
+        expect(requestConfirmDialog).toHaveBeenCalledWith(
+          expect.stringContaining("Home · Search · Profile"),
+        );
       expect(await apply(fresh)).toBe(false);
       expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
     } finally {
