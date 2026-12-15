@@ -1,3 +1,4 @@
+import { ReviewMod } from "./CommunityMods";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
 import {
@@ -234,7 +235,18 @@ function AppTab({
 }
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
-  const { tabs, active, sideChat, library, panel, pickerOpen, appPaneHidden } = useLibrary();
+  const {
+    tabs,
+    active,
+    sideChat,
+    library,
+    panel,
+    pickerOpen,
+    appPaneHidden,
+    proposalMessage,
+    styleWorkspace,
+    sourceChat,
+  } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
   const enabled = useLauncherPreview();
@@ -337,6 +349,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
+  const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   const show = enabled && !!tab && !appPaneHidden && (home || sideChat);
   return (
@@ -357,7 +370,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       >
         {show && !workspaceApp ? <LauncherTabs /> : null}
         <div className="relative flex min-h-0 flex-1">
-          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
+          <div
+            className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
+          >
             {tabs.map(({ app, url, version, photo, pendingMods }) => (
               <div
                 key={app.id}
@@ -372,21 +388,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <LocalAppEditor
                     app={app}
                     url={url}
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  <BlenderSurface visible={show && active === app.id} />
+                  <BlenderSurface visible={show && !listing && active === app.id} />
                 ) : isAppTab(app.id) ? (
                   <AppTab
                     key={editions[app.id] ?? 0}
                     id={app.id}
                     name={app.name}
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                   />
                 ) : app.id === "t3" ? (
                   <T3Editor
-                    visible={show && active === app.id}
+                    visible={show && !listing && active === app.id}
                     drawer={drawer}
                     appearance={
                       enabled && !library.installed.t3?.mods.includes("independent-theme")
@@ -398,7 +414,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <>
                     <EditorFrame
                       key={editions[app.id] ?? 0}
-                      visible={show && active === app.id}
+                      visible={show && !listing && active === app.id}
                       editorId={app.id}
                       photo={photo}
                       name={app.name}

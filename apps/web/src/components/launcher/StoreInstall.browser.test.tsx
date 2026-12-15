@@ -253,6 +253,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       source.mock.calls.every(
         ([request]) =>
           request.action === "localList" ||
+          request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
           ((request.action === "editorStatus" || request.action === "editorPrepare") &&

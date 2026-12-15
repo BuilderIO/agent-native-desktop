@@ -1,0 +1,643 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, saved history across sessions and proposal files in disposable directories.
+// @effect-diagnostics globalDate:off -- History entries need explicit, increasing save times.
+import { type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import { expect, it, vi } from "vite-plus/test";
+import { createEditorSourceEditions } from "./EditorSourceEditions.ts";
+import { createModHistory, readModProposal } from "./ModProposals.ts";
+import { createSourceEditions } from "./SourceEditions.ts";
+
+const fixture = vi.hoisted(() => ({ origin: "" }));
+vi.mock("./T3BuildTools.ts", () => ({
+  createT3BuildTools: (_root: string, env: NodeJS.ProcessEnv) => ({
+    ensure: async () => {},
+    hasGit: async () => true,
+    command: async (program: string) => ({
+      program: program === "pnpm" ? NodePath.join(fixture.origin, "fixture-pnpm") : program,
+      env,
+    }),
+  }),
+}));
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  const { promisify } = await import("node:util");
+  const remote = "https://github.com/pingdotgg/t3code.git";
+  function execFile(
+    command: string,
+    args: string[],
+    options: NodeChildProcess.ExecFileOptionsWithStringEncoding,
+    callback: (
+      error: NodeChildProcess.ExecFileException | null,
+      stdout: string,
+      stderr: string,
+    ) => void,
+  ) {
+    const translated =
+      command !== "git" ? args : args.map((arg) => (arg === remote ? fixture.origin : arg));
+    if (command === "git" && args.includes("fetch") && !args.includes(remote)) {
+      options = { ...options, env: { ...options.env, GIT_EXEC_PATH: fixture.origin } };
+    }
+    return real.execFile(command, translated, options, callback);
+  }
+  Object.defineProperty(execFile, promisify.custom, {
+    value: (real.execFile as unknown as Record<symbol, unknown>)[promisify.custom],
+  });
+  return { ...real, execFile };
+});
+
+const guestVersion = t3Guest.version;
+
+async function git(cwd: string, args: string[]) {
+  return NodeChildProcess.execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@localhost",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@localhost",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  }).trim();
+}
+
+async function makeFixtureRepo(dir: string, files: Record<string, string>) {
+  await NodeFSP.mkdir(dir, { recursive: true });
+  await git(dir, ["init", "--quiet"]);
+  for (const [rel, content] of Object.entries(files)) {
+    const full = NodePath.join(dir, rel);
+    await NodeFSP.mkdir(NodePath.dirname(full), { recursive: true });
+    await NodeFSP.writeFile(full, content);
+  }
+  await git(dir, ["add", "."]);
+  await git(dir, ["commit", "--quiet", "-m", "initial"]);
+  return git(dir, ["rev-parse", "HEAD"]);
+}
+
+function chunk(type: string, data: Buffer) {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.byteLength);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(NodeZlib.crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+function png(seed: number, extra: Buffer[] = []) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(64, 0);
+  header.writeUInt32BE(64, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const pixels = Buffer.alloc(64 * (1 + 64 * 3), seed);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    ...extra,
+    chunk("IDAT", NodeZlib.deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function webText(title = "Stock", subtitle = "Sub") {
+  return `pub const TITLE: &str = "${title}";\npub const SUBTITLE: &str = "${subtitle}";\n`;
+}
+
+async function editorHarness(basePath: string) {
+  const upstreamDir = NodePath.join(basePath, "upstream");
+  const fontsDir = NodePath.join(basePath, "fonts");
+  const patchesDir = NodePath.join(basePath, "patches");
+  const binDir = NodePath.join(basePath, "bin");
+  const sysroot = NodePath.join(basePath, "sysroot");
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
+    recursive: true,
+  });
+  const writeExe = (name: string, script: string) =>
+    NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const realGit = NodeChildProcess.execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeExe(
+    "rustc",
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
+  );
+  await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
+  await writeExe("trunk", `echo "trunk 0.22.2"`);
+  await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
+
+  const revision = await makeFixtureRepo(upstreamDir, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/web.rs": webText(),
+    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+  });
+  const fontsRevision = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(patchesDir, "001-native.patch"),
+    [
+      "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+      "--- a/crates/ui-egui/src/menus.rs",
+      "+++ b/crates/ui-egui/src/menus.rs",
+      "@@ -1,2 +1,2 @@",
+      `-pub const MENU: &str = "Copy";`,
+      `+pub const MENU: &str = "Edit copy in PhotoCraft";`,
+      ` pub const FOOTER: &str = "Default";`,
+      "",
+    ].join("\n"),
+  );
+  const resolveSpec = (id: string): EditorSourceSpec | undefined =>
+    id === "figcraft"
+      ? {
+          kind: "rust-trunk",
+          id: "figcraft",
+          name: "FigCraft",
+          source: upstreamDir,
+          version: "0.20.0",
+          revision,
+          webDir: "apps/figcraft-web",
+          cargoBin: "figcraft-web",
+          cargoProfile: "web-release",
+          wasmBindgen: "0.2.129" as const,
+          minRustMinor: 95,
+          fontsSource: fontsDir,
+          fontsRevision,
+          canvasId: "figcraft_canvas",
+          editableRoots: ["apps/figcraft-web/", "crates/"],
+        }
+      : undefined;
+  const buildCommand = async ({ workspace, distDir }: { workspace: string; distDir: string }) => {
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(distDir, "index.html"),
+      await NodeFSP.readFile(NodePath.join(workspace, "apps/figcraft-web/index.html"), "utf8"),
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), "js");
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  };
+  const storeRoot = NodePath.join(basePath, "store");
+  return {
+    revision,
+    makeManager(profile = storeRoot) {
+      return createEditorSourceEditions(profile, {
+        resolveSpec,
+        basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
+        env: { PATH: binDir },
+        buildCommand,
+      });
+    },
+    profileRoot: (profile = storeRoot) => NodePath.join(profile, "figcraft"),
+  };
+}
+
+type Manager = ReturnType<Awaited<ReturnType<typeof editorHarness>>["makeManager"]>;
+
+const web = (workspace: string) => NodePath.join(workspace, "apps/figcraft-web/src/web.rs");
+const menus = (workspace: string) => NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+const footer = (label: string) =>
+  `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "${label}";\n`;
+
+async function keep(manager: Manager, file: string, text: string) {
+  await NodeFSP.writeFile(file, text);
+  await manager.preview("figcraft", await manager.diff("figcraft"));
+  await manager.save("figcraft");
+}
+
+interface Entry {
+  id: string;
+  sha256: string;
+  kind: string;
+  patch: string;
+}
+async function history(workspace: string): Promise<Entry[]> {
+  const folder = NodePath.join(workspace, ".git/agent-native/history");
+  const index = JSON.parse(await NodeFSP.readFile(NodePath.join(folder, "INDEX.json"), "utf8"));
+  return Promise.all(
+    index.entries.map(async (entry: Entry & { patchFile: string }) => ({
+      ...entry,
+      patch: await NodeFSP.readFile(NodePath.join(folder, entry.patchFile), "utf8"),
+    })),
+  );
+}
+
+async function propose(
+  workspace: string,
+  base: string,
+  version: string,
+  app: string,
+  patch: string,
+  entries: Entry[],
+  tweak: {
+    mod?: Record<string, unknown>;
+    listing?: Record<string, unknown>;
+    tiles?: [Buffer, Buffer];
+  } = {},
+) {
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  await NodeFSP.rm(folder, { recursive: true, force: true });
+  await NodeFSP.mkdir(folder, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(folder, "mod.json"),
+    JSON.stringify({
+      version: 1,
+      app,
+      base,
+      appVersion: version,
+      name: "Dark footer",
+      instructions: "Changes the footer label. Review the single edited line.",
+      patch,
+      ...tweak.mod,
+    }),
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(folder, "listing.json"),
+    JSON.stringify({
+      title: "Dark footer",
+      summary: "A footer label tuned for dark themes.",
+      tags: ["footer"],
+      icon: "🌙",
+      entries: entries.map(({ id, sha256 }) => ({ id, sha256 })),
+      ...tweak.listing,
+    }),
+  );
+  const [one, two] = tweak.tiles ?? [png(1), png(2)];
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), one);
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), two);
+}
+
+async function session(tmp: string) {
+  const harness = await editorHarness(tmp);
+  const first = harness.makeManager();
+  await first.ensureTools("figcraft", async () => true);
+  const workspace = await first.prepare("figcraft");
+  const propose$ = (
+    patch: string,
+    entries: Entry[],
+    tweak?: Parameters<typeof propose>[6],
+    version = "0.20.0",
+  ) => propose(workspace, harness.revision, version, "figcraft", patch, entries, tweak);
+  const read = (revision = harness.revision, app = "figcraft") =>
+    readModProposal(workspace, app, revision);
+  return { harness, first, workspace, propose: propose$, read };
+}
+
+it("isolates a requested change from an earlier session's unrelated change", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+
+  expect(await read()).toBeUndefined();
+  await keep(first, web(workspace), webText("Session A change"));
+
+  // A week later, a new app run and a new chat: only the saved history remains.
+  const later = harness.makeManager();
+  expect(await later.prepare("figcraft")).toBe(workspace);
+  await keep(later, menus(workspace), footer("Dark footer"));
+
+  const [a, b] = await history(workspace);
+  expect(a?.patch).toContain("Session A change");
+  expect(b?.patch).toContain("Dark footer");
+  expect(b?.patch).not.toContain("Session A change");
+  expect([a?.kind, b?.kind]).toEqual(["edit", "edit"]);
+  const guide = await NodeFSP.readFile(
+    NodePath.join(workspace, ".agent-native-mod-guide.md"),
+    "utf8",
+  );
+  expect(guide).toContain("Ask the user");
+  expect(guide).toContain("Never publish");
+
+  await write(b!.patch, [b!]);
+  const proposal = await read();
+  expect(proposal?.mod).toMatchObject({
+    version: 1,
+    app: "figcraft",
+    base: harness.revision,
+    appVersion: "0.20.0",
+  });
+  expect(proposal?.mod.patch).toContain("Dark footer");
+  expect(proposal?.mod.patch).not.toContain("Session A change");
+  expect(proposal?.listing).toMatchObject({
+    title: "Dark footer",
+    summary: "A footer label tuned for dark themes.",
+    tags: ["footer"],
+    extras: { icon: "🌙" },
+  });
+  expect(proposal?.listing.screenshots).toHaveLength(2);
+  for (const shot of proposal!.listing.screenshots) {
+    expect(shot.startsWith("data:image/png;base64,")).toBe(true);
+    expect(Buffer.from(shot.split(",")[1]!, "base64").byteLength).toBeLessThanOrEqual(200 * 1024);
+  }
+
+  // The cumulative edition carries session A too. Declaring only B makes it mixed.
+  await write(a!.patch + b!.patch, [b!]);
+  await expect(read()).rejects.toThrow("Mixed proposal");
+  await write(b!.patch, [a!, b!]);
+  await expect(read()).rejects.toThrow("contributes nothing");
+  await write(a!.patch + b!.patch, [a!, b!]);
+  expect((await read())?.mod.patch).toContain("Session A change");
+
+  // Publishing from a workspace that did not write anything yields no proposal.
+  await NodeFSP.rm(NodePath.join(workspace, ".agent-native-proposal"), { recursive: true });
+  expect(await read()).toBeUndefined();
+});
+
+it("applies the accepted proposal to a clean install without the other change", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Session A change"));
+  await keep(first, menus(workspace), footer("Dark footer"));
+  const entries = await history(workspace);
+  const b = entries.at(-1)!;
+  await write(b.patch, [b]);
+  const { mod } = (await read())!;
+
+  const profile = NodePath.join(tmp.path, "profile-b");
+  const recipient = harness.makeManager(profile);
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  const staged = await recipient.stageImported("figcraft", mod.patch, mod.base);
+  expect(staged).toContain("Dark footer");
+  expect(staged).not.toContain("Session A change");
+  expect(await NodeFSP.readFile(web(clean), "utf8")).toContain("Stock");
+
+  // What the recipient keeps came from a mod. It is never offered as their own change.
+  await recipient.preview("figcraft", staged);
+  await recipient.save("figcraft");
+  const received = await history(clean);
+  expect(received.map((entry) => entry.kind)).toEqual(["reviewed"]);
+  await propose(clean, harness.revision, "0.20.0", "figcraft", received[0]!.patch, received);
+  await expect(readModProposal(clean, "figcraft", harness.revision)).rejects.toThrow(
+    "not the user's own change",
+  );
+});
+
+it("cuts a neighbouring change in the same file against stock source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Title A"));
+  const later = harness.makeManager();
+  await later.prepare("figcraft");
+  await keep(later, web(workspace), webText("Title A", "Sub B"));
+  const [a, b] = await history(workspace);
+  expect(b?.patch).toContain("Title A");
+
+  // The saved delta carries the neighbour's line as context, so it alone is not a stock patch.
+  await write(b!.patch, [b!]);
+  await expect(read()).rejects.toThrow("depends on another change");
+
+  // The guide's recipe turns it into a stock-context patch without the neighbour.
+  const run = (args: string[], index: string, input?: string) =>
+    NodeChildProcess.execFileSync("git", args, {
+      cwd: workspace,
+      encoding: "utf8",
+      input,
+      env: { PATH: process.env.PATH, GIT_INDEX_FILE: index, GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+  const index = NodePath.join(tmp.path, "recipe.index");
+  run(["read-tree", harness.revision], index);
+  for (const name of await NodeFSP.readdir(NodePath.join(workspace, ".agent-native-base-patches")))
+    run(["apply", "--cached", NodePath.join(workspace, ".agent-native-base-patches", name)], index);
+  const stock = run(["write-tree"], index).trim();
+  run(["apply", "--cached", "-C0", "-"], index, b!.patch);
+  const next = run(["write-tree"], index).trim();
+  const cut = run(["diff", "--no-renames", "--no-ext-diff", "--full-index", stock, next], index);
+  expect(cut).toContain("Sub B");
+  expect(cut).not.toContain("Title A");
+
+  await write(cut, [b!]);
+  const proposal = await read();
+  expect(proposal?.mod.patch).toBe(cut);
+
+  const recipient = harness.makeManager(NodePath.join(tmp.path, "profile-b"));
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  const staged = await recipient.stageImported("figcraft", cut, harness.revision);
+  expect(staged).toContain("Sub B");
+  expect(await NodeFSP.readFile(web(clean), "utf8")).toBe(webText("Stock", "Sub B"));
+
+  // Taking A's change together with B's needs both declared.
+  await write(cut, [a!, b!]);
+  await expect(read()).rejects.toThrow("contributes nothing");
+  const guide = await NodeFSP.readFile(
+    NodePath.join(workspace, ".agent-native-mod-guide.md"),
+    "utf8",
+  );
+  expect(guide).toContain("apply --cached -C0");
+  const exclude = await NodeFSP.readFile(NodePath.join(workspace, ".git/info/exclude"), "utf8");
+  expect(exclude).toContain(".agent-native-proposal/");
+});
+
+it("rejects a change that depends on another saved change instead of guessing", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, menus(workspace), footer("Footer one"));
+  await keep(first, menus(workspace), footer("Footer two"));
+  const [one, two] = await history(workspace);
+  expect(two?.patch).toContain("Footer one");
+
+  await write(two!.patch, [two!]);
+  await expect(read()).rejects.toThrow("depends on another change");
+  // The earlier change was replaced by the later one, so it is no longer what is installed.
+  await write(one!.patch, [one!]);
+  await expect(read()).rejects.toThrow("rolled back or replaced");
+});
+
+it("rejects stale proposals", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Session A change"));
+  await keep(first, menus(workspace), footer("Dark footer"));
+  const [a, b] = await history(workspace);
+  await write(b!.patch, [b!]);
+  expect(await read()).toBeDefined();
+
+  await expect(read("1".repeat(40))).rejects.toThrow("another version");
+  await expect(read(harness.revision, "photocraft")).rejects.toThrow("Expected a figcraft");
+  await write(b!.patch, [b!], { mod: { appVersion: "0.19.0" } });
+  await expect(read()).rejects.toThrow("version 0.19.0");
+  await write(b!.patch, [b!], { mod: { base: "2".repeat(40) } });
+  await expect(read()).rejects.toThrow("Stale proposal");
+  await write(b!.patch, [{ ...b!, sha256: "0".repeat(64) }]);
+  await expect(read()).rejects.toThrow("gone or changed");
+  await write(b!.patch, [{ ...b!, id: "h-20200101000000000-aaaaaaaaaaaa" }]);
+  await expect(read()).rejects.toThrow("gone or changed");
+
+  // Rolling the change back means the proposal no longer describes the installed edition.
+  await write(b!.patch, [b!]);
+  await first.rollback("figcraft");
+  await expect(read()).rejects.toThrow("rolled back or replaced");
+  await write(a!.patch, [a!]);
+  expect((await read())?.mod.patch).toContain("Session A change");
+  await first.rollback("figcraft");
+  await expect(read()).rejects.toThrow("nothing to share");
+});
+
+it("rejects private details, bad tiles and bad listings", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { first, workspace, propose: write, read } = await session(tmp.path);
+  await keep(first, menus(workspace), footer("Dark footer"));
+  const [b] = await history(workspace);
+  const ok = async () => {
+    await write(b!.patch, [b!]);
+    expect(await read()).toBeDefined();
+  };
+  await ok();
+
+  await write(b!.patch, [b!], { mod: { instructions: "Edited in /Users/someone/secret/app" } });
+  await expect(read()).rejects.toThrow("local folder path");
+  await write(b!.patch, [b!], { listing: { summary: "Mail me at person@example.com" } });
+  await expect(read()).rejects.toThrow("email address");
+  await write(b!.patch, [b!], { mod: { instructions: `token = "ghp_${"a".repeat(30)}"` } });
+  await expect(read()).rejects.toThrow("GitHub token");
+  await write(b!.patch, [b!], { mod: { screenshots: [] } });
+  await expect(read()).rejects.toThrow("tile-1.png");
+  await write(b!.patch, [b!], { mod: { surprise: true } });
+  await expect(read()).rejects.toThrow("Invalid source mod field");
+
+  const text = chunk("tEXt", Buffer.from("Comment\0from /private/home"));
+  await write(b!.patch, [b!], { tiles: [png(1, [text]), png(2)] });
+  await expect(read()).rejects.toThrow("tile-1.png carries a tEXt section");
+  await write(b!.patch, [b!], { tiles: [png(3), png(3)] });
+  await expect(read()).rejects.toThrow("must differ");
+  await write(b!.patch, [b!], { tiles: [Buffer.from("not a png"), png(2)] });
+  await expect(read()).rejects.toThrow("tile-1.png is not a PNG");
+  await write(b!.patch, [b!], {
+    tiles: [png(1), Buffer.concat([png(2), Buffer.alloc(201 * 1024)])],
+  });
+  await expect(read()).rejects.toThrow("tile-2.png");
+  for (const icon of ["moon", "🌙🌙", ""]) {
+    await write(b!.patch, [b!], { listing: { icon } });
+    await expect(read()).rejects.toThrow("single emoji");
+  }
+  await write(b!.patch, [b!], { listing: { entries: [] } });
+  await expect(read()).rejects.toThrow("saved changes");
+  await write(b!.patch, [b!], {
+    mod: { patch: b!.patch.replace("crates/ui-egui/src/menus.rs", "Cargo.toml") },
+  });
+  await expect(read()).rejects.toThrow();
+
+  const outside = NodePath.join(tmp.path, "elsewhere");
+  await NodeFSP.mkdir(outside);
+  await expect(readModProposal(outside, "figcraft", b!.sha256.slice(0, 40))).rejects.toThrow(
+    "not a managed",
+  );
+  await ok();
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  await NodeFSP.rm(NodePath.join(folder, "tile-1.png"));
+  await NodeFSP.symlink(NodePath.join(folder, "tile-2.png"), NodePath.join(folder, "tile-1.png"));
+  await expect(read()).rejects.toThrow();
+});
+
+it("keeps bounded private history", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-hist-"));
+  const store = createModHistory(NodePath.join(tmp.path, "history"), { app: "t3", version: "1" });
+  const patch = (n: number) =>
+    [
+      "diff --git a/apps/web/src/a.ts b/apps/web/src/a.ts",
+      "--- a/apps/web/src/a.ts",
+      "+++ b/apps/web/src/a.ts",
+      "@@ -1 +1 @@",
+      "-old",
+      `+new ${n}`,
+      "",
+    ].join("\n");
+  for (let n = 0; n < 45; n++)
+    await store.record({
+      kind: "edit",
+      base: "a".repeat(40),
+      patch: patch(n),
+      at: new Date(Date.UTC(2026, 0, 1, 0, 0, n)),
+    });
+  const kept = await store.list();
+  expect(kept).toHaveLength(40);
+  expect(kept[0]?.patch).toContain("new 5");
+  expect(
+    await store.record({ kind: "edit", base: "a".repeat(40), patch: "not a patch\n" }),
+  ).toBeUndefined();
+  const info = await NodeFSP.stat(NodePath.join(tmp.path, "history", `${kept[0]!.id}.json`));
+  expect(info.mode & 0o077).toBe(0);
+});
+
+const builder = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat src/index.css > "$3/index.html"\n';
+
+async function t3Fixture(root: string) {
+  const origin = NodePath.join(root, "upstream");
+  fixture.origin = origin;
+  const run = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=f@localhost",
+        ...args,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  const web$ = NodePath.join(origin, "apps/web");
+  const bin = NodePath.join(web$, "node_modules/.bin");
+  await NodeFSP.mkdir(NodePath.join(web$, "src"), { recursive: true });
+  await NodeFSP.mkdir(bin, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(origin, "git-upload-pack"), "#!/bin/sh\nexit 1\n", {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(web$, "vite.config.ts"), "// pinned\n");
+  await NodeFSP.writeFile(NodePath.join(web$, "src/index.css"), "body {}\n");
+  await NodeFSP.writeFile(NodePath.join(web$, "src/theme.css"), ".card {}\n");
+  await NodeFSP.writeFile(NodePath.join(bin, "vp"), builder, { mode: 0o755 });
+  run(origin, "init", "--quiet");
+  run(origin, "add", "--force", "apps");
+  run(origin, "commit", "--quiet", "--no-gpg-sign", "-m", "fixture");
+  return run(origin, "rev-parse", "HEAD");
+}
+
+it("isolates a saved T3 change across sessions and rejects it once stale", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-t3 "));
+  const pin = await t3Fixture(root.path);
+  const first = createSourceEditions(root.path, pin);
+  await first.ensureTools(async () => true);
+  const workspace = await first.prepare();
+  const css = NodePath.join(workspace, "apps/web/src/index.css");
+  const theme = NodePath.join(workspace, "apps/web/src/theme.css");
+  const keepT3 = async (engine: typeof first, file: string, text: string) => {
+    await NodeFSP.writeFile(file, text);
+    await engine.preview(await engine.diff());
+    await engine.save();
+  };
+  const read = () => readModProposal(workspace, "t3", pin);
+
+  await keepT3(first, theme, ".card { color: red; }\n");
+  const later = createSourceEditions(root.path, pin);
+  await later.prepare();
+  await keepT3(later, css, "body { color: blue; }\n");
+
+  const [a, b] = await history(workspace);
+  expect(a?.patch).toContain("theme.css");
+  expect(b?.patch).toContain("index.css");
+  expect(
+    await NodeFSP.readFile(NodePath.join(workspace, ".agent-native-mod-guide.md"), "utf8"),
+  ).toContain("Ask the user");
+
+  await propose(workspace, pin, guestVersion, "t3", b!.patch, [b!]);
+  const proposal = await read();
+  expect(proposal?.mod.patch).toContain("color: blue");
+  expect(proposal?.mod.patch).not.toContain("color: red");
+  expect(proposal?.listing.screenshots).toHaveLength(2);
+  await propose(workspace, pin, guestVersion, "t3", a!.patch + b!.patch, [b!]);
+  await expect(read()).rejects.toThrow("Mixed proposal");
+
+  await propose(workspace, pin, guestVersion, "t3", b!.patch, [b!]);
+  await later.rollback();
+  await expect(read()).rejects.toThrow("rolled back or replaced");
+  // The guide file never counts as an edit outside the web source.
+  expect(await later.diff()).toBe("");
+  await expect(readModProposal(workspace, "t3", "3".repeat(40))).rejects.toThrow("another version");
+});

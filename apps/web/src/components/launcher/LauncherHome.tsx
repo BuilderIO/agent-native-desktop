@@ -1,4 +1,6 @@
 import { ModActivity } from "./ModActivity";
+import { CommunityMods } from "./CommunityMods";
+import { GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -883,6 +885,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {gt("Import app")}
                   </Button>
                 ) : null}
+                {hasSource && inStore && (tab === "discover" || tab === "apps") ? (
+                  <GitHubImport />
+                ) : null}
                 {tab !== "installed" || !inStore ? (
                   <div className="w-52 max-w-full">
                     <Input
@@ -991,6 +996,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </span>
             </div>
           ) : null}
+          {hasSource && !detail && inStore && (tab === "discover" || tab === "apps") && query ? (
+            <CommunityApps query={query} sort={sort} />
+          ) : null}
           {detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
@@ -1003,7 +1011,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : inStore && tab === "installed" ? (
             <Updates />
           ) : inStore && tab === "mods" ? (
-            <StoreMods onManage={onOpenMods} query={query} />
+            <>
+              <StoreMods onManage={onOpenMods} query={query} />
+              {hasSource && <CommunityMods query={query} />}
+            </>
           ) : query ? (
             <>
               {list([...localApps, ...builtin, ...available, ...savedSites])}
@@ -1079,6 +1090,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   ))}
                 </div>
               </StoreListings>
+              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
             </>
           ) : (
             <>
@@ -1113,6 +1125,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   {list(available)}
                 </section>
               ) : null}
+              {hasSource ? <CommunityApps query={query} sort={sort} /> : null}
               {builtin.length ? (
                 <section>
                   <Title>

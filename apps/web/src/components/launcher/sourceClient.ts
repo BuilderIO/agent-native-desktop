@@ -1,3 +1,4 @@
+import type { ModListing } from "./submitListing";
 import type { BlenderStatus } from "./blenderClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
@@ -127,6 +128,20 @@ type Request = {
     | "localRollback"
     | "localRemove"
     | "localExport"
+    | "modProposal"
+    | "modSubmit"
+    | "modRepository"
+    | "modDirectory"
+    | "modDownload"
+    | "githubImport"
+    | "githubStatus"
+    | "githubUpdate"
+    | "communityList"
+    | "communityPreview"
+    | "communityDraft"
+    | "communityStamp"
+    | "communityPublish"
+    | "communityGenerate"
     | "localImport"
     | "styleStatus"
     | "styleDraftDigest"
@@ -197,6 +212,8 @@ type Request = {
   reviewedUrl?: string;
   id?: string;
   version?: string;
+  repo?: string;
+  slug?: string;
   revision?: string;
   editionId?: string;
   enabled?: boolean;
@@ -212,7 +229,53 @@ type Request = {
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
 };
+export type AppListing = {
+  name: string;
+  description: string;
+  icon: string;
+  tiles: [string, string];
+  recipe: string;
+  repo?: string;
+  revision?: string;
+};
+export type CommunityListing = AppListing & {
+  id: string;
+  repo: string;
+  revision: string;
+  stars: number;
+};
+export type ProposedMod = {
+  mod: SourceMod;
+  listing: Pick<ModListing, "title" | "summary"> & {
+    tags: string[];
+    screenshots: string[];
+    extras: Record<string, string>;
+  };
+};
+export type ReviewReceipt = {
+  id: string;
+  status: "pending" | "approved" | "rejected" | "blocked";
+  reason?: string;
+};
 type Reply = Partial<SourceStatus> & {
+  hasProposal?: boolean;
+  proposalStamp?: string;
+  modDraft?: ProposedMod;
+  proposalDigest?: string;
+  receipt?: ReviewReceipt;
+  publicMods?: (ProposedMod & { digest: string })[];
+  downloaded?: boolean;
+  repository?: string;
+  github?: {
+    repo: string;
+    revision: string;
+    isPrivate: boolean;
+    update?: string;
+    pending?: string;
+  };
+  listings?: CommunityListing[];
+  listing?: AppListing;
+  submission?: { repo: string; status: "pending" };
   prompt?: string;
   staged?: boolean;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
