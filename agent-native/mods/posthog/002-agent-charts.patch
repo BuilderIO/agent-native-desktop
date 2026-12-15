@@ -1,9 +1,9 @@
 diff --git a/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx b/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx
 new file mode 100644
-index 000000000..9d7a6ea1b
+index 000000000..9998439e7
 --- /dev/null
 +++ b/frontend/src/lib/components/Cards/InsightCard/AskAgent.tsx
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,164 @@
 +import { useValues } from 'kea'
 +import { router } from 'kea-router'
 +import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -80,11 +80,13 @@ index 000000000..9d7a6ea1b
 +    const target = agents.find((a) => a.handle === handle) ?? agents[0]
 +    const moved = location.pathname + location.search !== openedAt
 +
-+    const key = chartKey(chart)
++    // What the agent may read is exactly what was selected. Any change to the chart's title or
++    // details selects it again, which ends the shell's access until the agent is asked again.
++    const shared = JSON.stringify([chartKey(chart), chart.title, chart.metadata])
 +    useEffect(() => {
 +        selectChart(chart)
 +        return () => selectChart(null)
-+    }, [key])
++    }, [shared])
 +
 +    useEffect(() => {
 +        if (moved) {

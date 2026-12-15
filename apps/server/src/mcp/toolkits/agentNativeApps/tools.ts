@@ -334,7 +334,8 @@ export const AgentNativeAppsToolkit = Toolkit.make(
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog
-// chart mention opened lists it, so none of the tool lists AgentContextBudget.test.ts measures does.
+// chart mention opened lists it, so no ordinary tool list carries it. AgentContextBudget.test.ts
+// pins that chat's list on its own (mcpPosthogDiscussionToolListJsonBytes).
 const SelectedChartTool = Tool.make("agent_native_selected_chart", {
   ...shared,
   description:
