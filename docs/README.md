@@ -8,7 +8,7 @@
 
 ## T3 Code guides
 
-Desktop builds on [T3 Code](https://github.com/pingdotgg/t3code). The upstream installers and update instructions below apply to T3 Code. For Agent-Native releases, use the [Desktop download](https://www.agent-native.com/download/).
+Desktop builds on [T3 Code](https://github.com/pingdotgg/t3code). The upstream installers and update instructions below apply to T3 Code. [Download Agent-Native Desktop for Mac with Apple silicon](https://www.agent-native.com/download/) or [join the Windows or Linux waitlist](https://www.agent-native.com/download/#platforms).
 
 - [Install T3 Code](./user/install.md)
 - [Messages and context](./user/composer.md)
