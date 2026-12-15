@@ -1,5 +1,6 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { publishAppSelection, publishHighlightedText, readAppSelection } from "@agent-native/shell";
 import { selectedItemForSend } from "~/lib/selectedItem";
 import { appViewContextForSend } from "~/lib/appViewContext";
@@ -153,28 +154,31 @@ it("attaches a bounded Docs highlight only while its chip is visible", async () 
   const text = "Follow up on the design\nreview";
   try {
     await highlight(text);
-    await expect.element(screen.getByText("Follow up on the design review")).toBeVisible();
+    await expect.element(screen.getByText("Selected text")).toBeVisible();
+    expect(screen.getByText("Follow up on the design review").query()).toBeNull();
     expect(selectedItemForSend("docs-chat")).toMatchObject({
       kind: "text",
       appName: "Docs",
       metadata: { text },
     });
     expect(selectedItemForSend("another-chat")).toBeNull();
-    await screen
-      .getByRole("button", { name: "Remove Follow up on the design review from context" })
-      .click();
+    await screen.getByText("Selected text").hover();
+    await expect.element(page.getByText("Docs · Selected text")).toBeVisible();
+    await screen.getByRole("button", { name: "Remove Selected text from context" }).click();
     await highlight(text);
     expect(selectedItemForSend("docs-chat")).toBeNull();
     await highlight("");
     await highlight(text);
     expect(selectedItemForSend("docs-chat")?.metadata.text).toBe(text);
     await highlight("a".repeat(3000));
+    await expect.element(screen.getByText("Selected text")).toBeVisible();
     expect(selectedItemForSend("docs-chat")?.metadata.text).toHaveLength(2000);
     expect(selectedItemForSend("docs-chat")?.title).toHaveLength(60);
     await act(() => publishAppSelection("doc-view", "content-2", "Docs", layer));
     expect(selectedItemForSend("docs-chat")?.kind).toBe("text");
     await highlight("");
     expect(selectedItemForSend("docs-chat")?.kind).toBe("layer");
+    await expect.element(screen.getByText("Cover")).toBeVisible();
   } finally {
     await highlight("");
     await act(() => publishAppSelection("doc-view", "content-2", "Docs", null));
