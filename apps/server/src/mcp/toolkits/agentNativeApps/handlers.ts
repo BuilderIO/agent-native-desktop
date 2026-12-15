@@ -1227,7 +1227,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 Effect.orElseSucceed(Option.none),
                 Effect.map((current): ToolSearchEntryResult =>
                   Option.isSome(current) &&
-                  current.value.headers.Authorization === result.connection?.headers.Authorization
+                  Equal.equals(current.value.headers, result.connection?.headers)
                     ? result
                     : {
                         ...result,

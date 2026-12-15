@@ -207,12 +207,9 @@ export function WorkspaceAppAutomation({
       readAccount: readWorkspaceAccount,
       onAccountChange: async (origin, account) => {
         reportingAccountOrigin = origin;
-        try {
-          reportWorkspaceAccount(origin, account);
-          if (origin === LABS_ORIGIN && account === null) clearSignedOutLabsCatalog();
-        } finally {
-          reportingAccountOrigin = null;
-        }
+        reportWorkspaceAccount(origin, account);
+        reportingAccountOrigin = null;
+        if (origin === LABS_ORIGIN && account === null) clearSignedOutLabsCatalog();
         await pushCatalog();
       },
       applyCatalog: (value, entry) =>
