@@ -947,7 +947,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </p>
           ) : null}
           {error ? (
-            <div className="rounded-lg border p-3 text-sm text-destructive" role="alert">
+            <div
+              className="sticky top-2 z-10 rounded-lg border bg-background p-3 text-sm text-destructive shadow-sm"
+              role="alert"
+            >
               <div className="flex items-center gap-2">
                 <CircleAlertIcon className="size-4 shrink-0" />
                 <span className="flex-1 break-words">{errorText.summary}</span>
@@ -975,7 +978,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </div>
           ) : null}
           {busy && preparing?.web ? (
-            <div role="status" className="rounded-lg bg-muted px-4 py-2 text-sm">
+            <div
+              role="status"
+              className="sticky top-2 z-10 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"
+            >
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
                   <Spinner size="md" aria-hidden />
