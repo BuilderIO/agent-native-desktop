@@ -18,6 +18,67 @@ function installDrawing(origin: string, url: string) {
     port?.postMessage({ type: "canvas", target });
   };
 
+  function enableHostedUndo(root: HTMLElement) {
+    if (url !== "https://excalidraw.com/") return;
+
+    // The hosted page doesn't expose the editor API. Only use the component directly
+    // owning this board, and leave other React layouts and store versions alone.
+    type Position = { x: number; y: number };
+    type Editor = {
+      excalidrawContainerRef: { current: HTMLElement };
+      state: unknown;
+      scene: { getSelectedElements(state: unknown): Position[] };
+      store: { scheduleCapture?(): void; shouldCaptureIncrement?(): void };
+    };
+    const key = Object.keys(root).find((name) => name.startsWith("__reactFiber$"));
+    if (!key) return;
+    const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
+    const editor = fiber?.return?.stateNode;
+    if (editor?.excalidrawContainerRef?.current !== root) return;
+    const capture = editor.store?.scheduleCapture ?? editor.store?.shouldCaptureIncrement;
+    if (typeof capture !== "function" || typeof editor.scene?.getSelectedElements !== "function")
+      return;
+
+    const focused = (event: KeyboardEvent) =>
+      event.isTrusted &&
+      event.target === root &&
+      document.activeElement === root &&
+      available() &&
+      !document.querySelector(".Modal, .excalidraw-wysiwyg");
+    const arrow = /^Arrow(Left|Right|Up|Down)$/;
+    let moved: (() => boolean) | undefined;
+    const begin = (event: KeyboardEvent) => {
+      if (!arrow.test(event.key) || !focused(event) || (event.repeat && moved)) return;
+      moved = undefined;
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.isComposing ||
+        event.defaultPrevented
+      )
+        return;
+
+      // Both builds move selected elements in place and prevent default on document keydown.
+      const selected = editor.scene.getSelectedElements(editor.state);
+      if (!Array.isArray(selected) || !selected.length) return;
+      const before = selected.map((item) => ({ item, x: item.x, y: item.y }));
+      moved = () =>
+        event.defaultPrevented && before.some(({ item, x, y }) => item.x !== x || item.y !== y);
+    };
+    // Schedule once before Excalidraw's document keyup finalizes arrow bindings.
+    const finish = (event: KeyboardEvent) => {
+      if (!event.isTrusted || !arrow.test(event.key)) return;
+      if (focused(event) && moved?.()) capture.call(editor.store);
+      moved = undefined;
+    };
+    root.addEventListener("keydown", begin, { passive: true });
+    root.addEventListener("keyup", finish, { passive: true });
+    root.addEventListener("blur", () => {
+      moved = undefined;
+    });
+  }
+
   function aimAtBoard() {
     const root = board();
     if (!root || document.querySelector(".Modal, .excalidraw-wysiwyg")) return;
@@ -177,10 +238,15 @@ function installDrawing(origin: string, url: string) {
     };
     refresh();
   });
-  if (!board()?.querySelector("canvas")) {
+  const root = board();
+  if (root?.querySelector("canvas")) {
+    enableHostedUndo(root);
+  } else {
     const mounted = new MutationObserver(() => {
-      if (!board()?.querySelector("canvas")) return;
+      const current = board();
+      if (!current?.querySelector("canvas")) return;
       mounted.disconnect();
+      enableHostedUndo(current);
       refresh();
     });
     mounted.observe(document.body, { subtree: true, childList: true });
