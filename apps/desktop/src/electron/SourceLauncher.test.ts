@@ -1169,6 +1169,8 @@ it("stages the selected Store revision for review without a file and refuses sta
       listing: { ...listing, screenshots: [], extras: {} },
     },
   ];
+  const basePatchesDir = vi.fn(editorOpts.basePatchesDir);
+  let withdrawn = false;
   const launch = () =>
     createSourceLauncher(
       NodePath.join(tmp.path, "community"),
@@ -1177,9 +1179,9 @@ it("stages the selected Store revision for review without a file and refuses sta
       true,
       undefined,
       undefined,
-      async () => ({ status: 200, json: { mods: directory } }),
+      async () => ({ status: 200, json: { mods: withdrawn ? [] : directory } }),
       undefined,
-      editorOpts,
+      { ...editorOpts, basePatchesDir },
     );
   let community = launch();
   try {
@@ -1198,6 +1200,17 @@ it("stages the selected Store revision for review without a file and refuses sta
     await expect(
       community.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Refresh the Mod Store");
+    // The author withdraws the listing while the editor prepares its source.
+    basePatchesDir.mockImplementationOnce(() => {
+      withdrawn = true;
+      return editorOpts.basePatchesDir();
+    });
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(
+      community.handle({ action: "editorReview", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ patch: "" });
+    withdrawn = false;
     await expect(community.handle(request, recipient)).resolves.toMatchObject({
       patch: modV1.patch,
     });

@@ -1737,14 +1737,19 @@ export function createSourceLauncher(
         case "editorStageCommunity": {
           if (!owner || owner.isDestroyed() || !reviewedDigest)
             throw new Error("Refresh the Mod Store.");
-          // The digest covers the public repo, commit, listing and validated mod package.
-          const entry = (await modReview.list()).find(
-            (row) => row.mod.app === id && proposalHash(row) === reviewedDigest,
-          );
-          if (!entry || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+          const currentEntry = async () => {
+            const entry = (await modReview.list()).find(
+              (row) => row.mod.app === id && proposalHash(row) === reviewedDigest,
+            );
+            if (!entry || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+            return entry;
+          };
+          // Reject stale requests before setup, then recheck the same commit and bytes after it.
+          await currentEntry();
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
+          const entry = await currentEntry();
           const patch = await editorEditions.stageImported(id, entry.mod.patch, entry.mod.base);
           return { item: entry.mod, patch };
         }
