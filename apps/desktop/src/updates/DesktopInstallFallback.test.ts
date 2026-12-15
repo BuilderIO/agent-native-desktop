@@ -6,6 +6,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { afterAll, beforeEach, vi } from "vite-plus/test";
 import { MacUpdater } from "electron-updater";
 
+import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
@@ -56,9 +57,12 @@ beforeEach(() => {
   updater.logger = null;
 });
 
-const makeMacHarness = () =>
+const makeMacHarness = (checkForUpdates?: Effect.Effect<void>) =>
   makeHarness({
     platform: "darwin",
+    ...(checkForUpdates ? { idleSeconds: 600, checkForUpdates } : {}),
+    readyForAutomaticInstall: ElectronUpdater.make.readyForAutomaticInstall,
+    pauseBackends: Effect.succeed(true),
     quitAndInstall: ElectronUpdater.make
       .quitAndInstall({ isSilent: true, isForceRunAfter: true })
       .pipe(Effect.provideService(HostProcess.Platform, "darwin")),
@@ -155,4 +159,28 @@ it.effect("restores the session when the Mac fallback throws", () => {
     assert.include(harness.installSteps, "startBackend");
     assert.isUndefined(harness.updateInProgressMarker());
   }).pipe(Effect.scoped, Effect.provide(harness.layer));
+});
+
+it.effect("waits for native staging and an idle turn before automatic restart", () => {
+  let busy = false;
+  const release = trackLocalModWork(() => busy);
+  const harness = makeMacHarness(Effect.sync(() => harness.emit("update-not-available")));
+  return Effect.gen(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    yield* updates.configure;
+    harness.emit("update-downloaded", { version: "1.2.4" });
+    yield* flushCallbacks;
+    yield* TestClock.adjust("1 minute");
+    busy = true;
+    native.emit("update-downloaded");
+    yield* flushCallbacks;
+    assert.equal(native.quitAndInstall.mock.calls.length, 0);
+    assert.notInclude(harness.installSteps, "closeSshTunnels");
+    assert.equal(harness.updateRestartMarkers.size, 0);
+    yield* TestClock.adjust("1 minute");
+    assert.equal(native.quitAndInstall.mock.calls.length, 0);
+    busy = false;
+    yield* TestClock.adjust("1 minute");
+    assert.equal(native.quitAndInstall.mock.calls.length, 1);
+  }).pipe(Effect.ensuring(Effect.sync(release)), Effect.scoped, Effect.provide(harness.layer));
 });
