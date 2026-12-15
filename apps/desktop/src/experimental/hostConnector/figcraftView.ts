@@ -93,8 +93,16 @@ window.addEventListener("message", ({source,data}) => {
     pending = undefined;
   }
 });
+// MCP Apps web hosts proxy the view through a second origin with allow-same-origin, so the
+// view's own origin proves nothing. Refuse only a view that can reach the host's page.
+function reachesHost() {
+  try { return Boolean(window.top.document); } catch { return false; }
+}
 async function connect() {
-  if (window === parent || self.origin !== "null") return stop();
+  if (window === parent || reachesHost()) return stop();
+  // FigCraft keeps crash-recovery copies in localStorage, which that second origin would hand
+  // to the next view. This document is temporary, so the module gets no storage.
+  Object.defineProperty(window, "localStorage", {value:null, configurable:true});
   const host = await request(0, "ui/initialize", {
     protocolVersion, appInfo:{name:"FigCraft",version:"1.0.0"}, appCapabilities:{}
   });
