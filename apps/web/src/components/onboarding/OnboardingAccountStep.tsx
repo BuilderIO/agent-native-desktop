@@ -59,10 +59,14 @@ export function OnboardingAccountStep({
   useEffect(() => {
     if (!bridge || !DISPATCH_ENTRY) return;
     let current = true;
-    bridge.readAgentNativeAccount(environmentId, DISPATCH_ENTRY.profileId, DISPATCH_ENTRY.url).then(
-      (next) => current && setResult({ check: checkCount, account: next }),
-      () => current && setResult({ check: checkCount, account: { status: "unavailable" } }),
-    );
+    const finish = (next: DesktopPreviewAccount) => {
+      if (!current) return;
+      if (next.status === "unavailable") setSigningIn(false);
+      setResult({ check: checkCount, account: next });
+    };
+    bridge
+      .readAgentNativeAccount(environmentId, DISPATCH_ENTRY.profileId, DISPATCH_ENTRY.url)
+      .then(finish, () => finish({ status: "unavailable" }));
     return () => {
       current = false;
     };

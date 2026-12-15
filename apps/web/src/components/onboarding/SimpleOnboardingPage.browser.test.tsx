@@ -215,6 +215,30 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
     .toBeVisible();
 });
 
+it("reopens a failed ChatGPT handoff and ignores a late callback after cancellation", async () => {
+  const bridge = setup();
+  bridge.receiveProviderAuthCallback.mockRejectedValueOnce(new Error("browser unavailable"));
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await screen.getByRole("button", { name: "Open sign-in page" }).click();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledTimes(2);
+  expect(mocks.start).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await act(() => bridge.callback.resolve(callbackUrl));
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+  expect(mocks.complete).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("keeps app readiness separate from agent setup", async () => {
   setup();
   const open = vi.fn();
@@ -591,6 +615,37 @@ it("keeps the sign-in form open until a return to Dispatch confirms the account"
   expect(onDone).not.toHaveBeenCalled();
 });
 
+it("retries a failed account check after Dispatch returns without repeating sign-in", async () => {
+  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Skip for now" }).click();
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
+  const guest = screen.container.querySelector("webview")!;
+  const check = Promise.withResolvers<DesktopPreviewAccount>();
+  readAgentNativeAccount.mockReturnValueOnce(check.promise);
+  await act(() => {
+    guest.dispatchEvent(
+      Object.assign(new Event("did-navigate"), { url: DISPATCH_ENTRY!.url + "/apps" }),
+    );
+  });
+  expect(screen.container.querySelector("webview")).toBe(guest);
+  await act(() => check.resolve({ status: "unavailable" }));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.container.querySelector("webview")).toBeNull();
+  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("switches the Desktop email only after confirmation and verified logout, preserving the last Dispatch view", async ({
   onTestFinished,
 }) => {
@@ -644,7 +699,7 @@ it("switches the Desktop email only after confirmation and verified logout, pres
   expect(onDone).not.toHaveBeenCalled();
 });
 
-it("lets the user leave a sign-in pane manually and rechecks even when still signed out", async () => {
+it("ignores a slow Dispatch account check after cancelling and reopening sign-in", async () => {
   const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
   await using screen = await render(
@@ -654,11 +709,23 @@ it("lets the user leave a sign-in pane manually and rechecks even when still sig
   );
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
+  const guest = screen.container.querySelector("webview")!;
+  const pending = Promise.withResolvers<DesktopPreviewAccount>();
+  readAgentNativeAccount.mockReturnValueOnce(pending.promise);
+  await act(() => {
+    guest.dispatchEvent(
+      Object.assign(new Event("did-navigate"), { url: DISPATCH_ENTRY!.url + "/apps" }),
+    );
+  });
   await screen.getByRole("button", { name: "Cancel sign-in" }).click();
   await expect
     .element(screen.getByRole("button", { name: "Sign in or create account" }))
     .toBeVisible();
-  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
+  expect(readAgentNativeAccount).toHaveBeenCalledTimes(3);
+  await screen.getByRole("button", { name: "Sign in or create account" }).click();
+  await act(() => pending.resolve({ status: "unavailable" }));
+  await expect.element(screen.getByRole("button", { name: "Cancel sign-in" })).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();
 });
 
