@@ -10,7 +10,7 @@ import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
-import { validate, type SourceMod } from "./SourceModStore.ts";
+import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
 import { createDirectoryTeamService } from "./TeamModClient.ts";
 
@@ -62,6 +62,18 @@ vi.mock("electron", () => ({
   shell: { openPath: desktop.openPath },
   BrowserWindow: { fromWebContents: vi.fn() },
 }));
+// Lets one test serve a synthetic proposal from disk without a managed source checkout.
+const proposalOnDisk = vi.hoisted(() => ({
+  read: undefined as undefined | ((workspace: string) => Promise<unknown>),
+}));
+vi.mock("./ModProposals.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./ModProposals.ts")>();
+  return {
+    ...real,
+    readModProposal: (...args: Parameters<typeof real.readModProposal>) =>
+      proposalOnDisk.read ? proposalOnDisk.read(args[0]) : real.readModProposal(...args),
+  };
+});
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
 vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
@@ -1694,4 +1706,106 @@ it("protects an in-flight launcher import and releases on cancel or rejection", 
   desktop.showOpenDialog.mockRejectedValueOnce(new Error("cancelled"));
   await expect(app.handle({ action: "localImport" })).rejects.toThrow("cancelled");
   expect(localModWorkActive()).toBe(false);
+});
+
+it("keeps a private mod draft through an offline Refresh and reconnect", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "offline-"));
+  const workspace = NodePath.join(dir.path, "workspace");
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  await NodeFSP.mkdir(folder, { recursive: true });
+  const listing = NodePath.join(folder, "listing.json");
+  const write = (summary: string) =>
+    NodeFSP.writeFile(listing, JSON.stringify({ title: "Synthetic mod", summary }));
+  await write("First synthetic summary.");
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), "one");
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "two");
+  proposalOnDisk.read = async () => ({
+    mod: createSourceModStore().list()[0]!,
+    listing: {
+      ...JSON.parse(await NodeFSP.readFile(listing, "utf8")),
+      tags: [],
+      screenshots: await Promise.all(
+        ["tile-1.png", "tile-2.png"].map(
+          async (name) =>
+            `data:image/png;base64,${await NodeFSP.readFile(NodePath.join(folder, name), "base64")}`,
+        ),
+      ),
+      extras: { icon: "x" },
+    },
+  });
+  const bytes = () =>
+    Promise.all(
+      ["listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+        NodeFSP.readFile(NodePath.join(folder, name), "base64"),
+      ),
+    );
+
+  let online = true;
+  const calls: string[] = [];
+  const launcher = createSourceLauncher(
+    dir.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    async ({ method }) => {
+      calls.push(`${method} ${online ? "online" : "offline"}`);
+      if (!online) throw new Error("net::ERR_INTERNET_DISCONNECTED");
+      return { status: 200, json: { id: "one", status: "pending" } };
+    },
+  );
+  const owner = { isDestroyed: () => false } as Parameters<typeof launcher.handle>[1];
+  const open = () => launcher.handle({ action: "modProposal", id: "t3", workspace });
+  const submit = (reviewedDigest: string) =>
+    launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
+  try {
+    const first = (await open()) as { proposalDigest: string };
+    expect(calls).toEqual([]);
+    await submit(first.proposalDigest);
+    expect(calls).toEqual(["POST online"]);
+    const submitted = await bytes();
+
+    // Offline Refresh of the submitted draft. Soft, so the unsent edit is exercised either way.
+    online = false;
+    const offline = await open().then(
+      (value) => value as Record<string, unknown>,
+      (error: Error) => ({ rejected: error.message }),
+    );
+    expect.soft(offline).toMatchObject({
+      modDraft: { listing: { summary: "First synthetic summary." } },
+      proposalDigest: first.proposalDigest,
+      receiptError: "net::ERR_INTERNET_DISCONNECTED",
+    });
+    expect.soft(offline).not.toHaveProperty("receipt");
+    expect(await bytes()).toEqual(submitted);
+
+    // An unsent edit has no receipt, so offline it needs no request at all.
+    await write("Edited while offline.");
+    const edited = await bytes();
+    const before = calls.length;
+    const draft = (await open()) as { proposalDigest: string; receipt?: unknown };
+    expect(draft).toMatchObject({ modDraft: { listing: { summary: "Edited while offline." } } });
+    expect(draft.receipt).toBeUndefined();
+    expect(calls).toHaveLength(before);
+    await expect(submit(draft.proposalDigest)).rejects.toThrow("ERR_INTERNET_DISCONNECTED");
+    await expect(open()).resolves.toMatchObject({ proposalDigest: draft.proposalDigest });
+    expect(await bytes()).toEqual(edited);
+
+    // Reconnect: looking again sends nothing new, and the submitted draft reads its receipt.
+    online = true;
+    const after = calls.length;
+    await expect(open()).resolves.toMatchObject({ proposalDigest: draft.proposalDigest });
+    expect(calls).toHaveLength(after);
+    await write("First synthetic summary.");
+    await expect(open()).resolves.toMatchObject({
+      proposalDigest: first.proposalDigest,
+      receipt: { id: "one", status: "pending" },
+    });
+    expect(calls.slice(after)).toEqual(["GET online"]);
+    expect(calls.filter((call) => call === "POST online")).toHaveLength(1);
+  } finally {
+    proposalOnDisk.read = undefined;
+    await launcher.dispose();
+  }
 });
