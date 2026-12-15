@@ -116,6 +116,8 @@ export function createReviewedInstaller(driver: {
       for (const row of items) {
         if (row.appId !== appId) continue;
         row.canUndo = operation !== "undo" && batch.ids.includes(row.id);
+        // A new saved change supersedes retries for this app's previous Undo group.
+        if (!row.canUndo && tasks.get(row.id)?.operation === "undo") tasks.delete(row.id);
         if (batch.ids.includes(row.id))
           row.installed = operation === "undo" ? !row.installed : operation === "install";
         delete row.setupGB;

@@ -6960,6 +6960,7 @@
   "25117af5d6964fce": "Could not start a new app. Try again.",
   "90d145b22f6896bd": "Could not import that folder. It needs an app.json and a public/index.html, and no links or hidden files.",
   "00299c33fd1ca9c6": "Could not load local apps.",
+  "8ed78afbb02b68b1": "Add mods",
   "6ce97c482160c9ae": "Preparing {app}…",
   "4dd012e9559bc62b": "Agent Native checks the download against the pinned release before opening it.",
   "a01e407d8e5ef285": "See all mods",
