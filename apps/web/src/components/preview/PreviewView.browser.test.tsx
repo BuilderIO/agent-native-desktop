@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
 
@@ -250,7 +250,59 @@ function setup() {
   useBrowserPointerStore.setState({ byTabId: {} });
 }
 
+function stubSystemBrowser(openExternal: (url: string) => Promise<boolean>) {
+  return stubGlobal("desktopBridge", {
+    openExternal,
+    getLocalEnvironmentEnabled: () => false,
+    getWindowZoomFactor: () => 1,
+    getLocalEnvironmentBootstraps: () => [],
+    onMenuAction: () => () => {},
+  });
+}
+
+async function openInSystemBrowser() {
+  await page.getByPlaceholder("Search or enter URL").hover();
+  await page.getByRole("button", { name: "Open in system browser" }).click();
+}
+
 describe("PreviewView", () => {
+  it("reports a blocked system browser launch and keeps the original tab for retry", async () => {
+    setup();
+    await using _screen = await render(<ToastProvider timeout={0}>{view()}</ToastProvider>);
+    const openExternal = vi.fn(async (_url: string) => true).mockResolvedValueOnce(false);
+    using _bridge = stubSystemBrowser(openExternal);
+    const address = page.getByPlaceholder("Search or enter URL");
+    await openInSystemBrowser();
+
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith("http://example.com/");
+    const failure = page.getByText("Unable to open browser");
+    await expect.element(failure).toBeVisible();
+    await expect.element(address).toHaveValue("http://example.com/");
+    await openInSystemBrowser();
+    expect(openExternal.mock.calls).toEqual([["http://example.com/"], ["http://example.com/"]]);
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  it("ignores a delayed system browser refusal after a second click succeeds", async () => {
+    setup();
+    await using _screen = await render(<ToastProvider timeout={0}>{view()}</ToastProvider>);
+    const first = Promise.withResolvers<boolean>();
+    const openExternal = vi.fn(async (_url: string) => true).mockReturnValueOnce(first.promise);
+    using _bridge = stubSystemBrowser(openExternal);
+    const address = page.getByPlaceholder("Search or enter URL");
+    await openInSystemBrowser();
+    await openInSystemBrowser();
+    expect(openExternal).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      first.resolve(false);
+      await first.promise;
+    });
+    await expect.element(page.getByText("Unable to open browser")).not.toBeInTheDocument();
+    await expect.element(address).toHaveValue("http://example.com/");
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
   it.each(["mailto:alice@example.com", "http://"])(
     "reports rejected address %s without navigating or recording it",
     async (address) => {

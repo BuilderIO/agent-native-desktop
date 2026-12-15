@@ -487,11 +487,18 @@ export function PreviewView({
     else if (previewBridge && runtimeTabId) void previewBridge.goForward(runtimeTabId);
   };
 
+  const browserLaunch = useRef<{ errorId?: string } | null>(null);
   const handleOpenInBrowser = () => {
     if (!localApi || !url) return;
     // A desktop tab's localhost is the environment's; the system browser needs its own route there.
     const externalUrl = isServerTab ? url : resolveExternalServerUrl(threadRef.environmentId, url);
-    void localApi.shell.openExternal(externalUrl).catch(() => undefined);
+    if (browserLaunch.current?.errorId) toastManager.close(browserLaunch.current.errorId);
+    const attempt: { errorId?: string } = {};
+    browserLaunch.current = attempt;
+    void localApi.shell.openExternal(externalUrl).catch(() => {
+      if (browserLaunch.current !== attempt) return;
+      attempt.errorId = toastManager.add({ type: "error", title: gt("Unable to open browser") });
+    });
   };
 
   const moveTarget = alternatePreviewRuntime(
