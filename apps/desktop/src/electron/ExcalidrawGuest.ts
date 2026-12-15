@@ -262,10 +262,11 @@ function installDrawing(origin: string, url: string) {
     };
     const endpoint = (x: number, y: number) => {
       // Arrows often stop short of their shapes. A shape within the arrowhead gap
-      // wins; otherwise accept the farthest the editor binds by dragging (32px).
-      // Either way, never snap through a shape or choose between two.
-      for (const gap of [12, 32]) {
+      // wins; otherwise reach as far as dragging an arrow onto that shape would
+      // bind. Either way, never snap through a shape or choose between two.
+      for (const drag of [false, true]) {
         const nearby = nodes.filter((node) => {
+          const gap = drag ? Math.max(16, Math.min(node.width / 4, node.height / 4, 32)) : 12;
           const rx = node.width / 2;
           const ry = node.height / 2;
           const dx = Math.abs(x - node.x - rx);
