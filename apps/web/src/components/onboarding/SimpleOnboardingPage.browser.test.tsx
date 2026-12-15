@@ -17,12 +17,14 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSetupError,
   type DesktopPreviewAccount,
   type ProviderAuthState,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
-import { Atom } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
@@ -242,6 +244,48 @@ it("reopens a failed ChatGPT handoff and ignores a late callback after cancellat
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   expect(mocks.complete).not.toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
+});
+
+it("keeps the Claude code box open after a partial code and accepts the full one", async () => {
+  const bridge = setup();
+  mocks.complete.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  mocks.complete.mockResolvedValueOnce(
+    AsyncResult.failure(
+      Cause.fail(
+        new ProviderSetupError({
+          instanceId: claudeId,
+          operation: "validate",
+          detail: "That isn't the full code.",
+        }),
+      ),
+    ),
+  );
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: "Have a sign-in code?" }).click();
+  const code = screen.getByPlaceholder("Paste sign-in code");
+  await code.fill("abc123");
+  await screen.getByRole("button", { name: "Continue" }).click();
+
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("That isn't the full code.");
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+
+  await code.fill("abc123#state");
+  await screen.getByRole("button", { name: "Continue" }).click();
+
+  await expect.element(screen.getByRole("heading", { name: "Finishing sign-in..." })).toBeVisible();
+  expect(mocks.complete).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId, callbackUrl: "abc123#state" },
+  });
+  expect(mocks.start).toHaveBeenCalledOnce();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
 it("keeps app readiness separate from agent setup", async () => {

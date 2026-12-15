@@ -15,6 +15,8 @@ export class DesktopUpdateSafety extends Context.Service<
   DesktopUpdateSafety,
   {
     readonly prepare: Effect.Effect<string | null>;
+    /** False once the pause has lapsed, work is waiting on it, or other work has started. */
+    readonly confirm: (token: string) => Effect.Effect<boolean>;
     readonly cancel: (token: string) => Effect.Effect<void>;
   }
 >()("t3/desktopUpdate/DesktopUpdateSafety") {}
@@ -35,7 +37,24 @@ export const layer = Layer.effect(
       Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (lease) => lease.resume })),
     );
     yield* Effect.addFinalizer(() => cancel);
+    // An app approval card outlives its turn and is held in memory, so a restart would drop it.
+    const busy = Effect.suspend(() =>
+      approvals.snapshot().some((thread) => thread.approvals.length > 0)
+        ? Effect.succeed(true)
+        : store.hasUpdateBlockingWork.pipe(Effect.orElseSucceed(() => true)),
+    );
     return DesktopUpdateSafety.of({
+      confirm: Effect.fn("DesktopUpdateSafety.confirm")((token: string) =>
+        mutex.withPermit(
+          Effect.gen(function* () {
+            const current = yield* Ref.get(release);
+            if (Option.isNone(current) || current.value.token !== token) return false;
+            // Some work starts before it reaches a thread lock, so look for it again.
+            if (yield* busy) return false;
+            return !(yield* executor.pauseHeldWork);
+          }),
+        ),
+      ),
       cancel: Effect.fn("DesktopUpdateSafety.cancel")((token: string) =>
         mutex.withPermit(
           Ref.get(release).pipe(
@@ -50,12 +69,7 @@ export const layer = Layer.effect(
           if (Option.isSome(yield* Ref.get(release))) return null;
           const paused = yield* executor.tryPause;
           if (Option.isNone(paused)) return null;
-          // An app approval card outlives its turn and is held in memory, so a restart would drop it.
-          const cardWaiting = approvals.snapshot().some((thread) => thread.approvals.length > 0);
-          const busy =
-            cardWaiting ||
-            (yield* store.hasUpdateBlockingWork.pipe(Effect.orElseSucceed(() => true)));
-          if (busy) {
+          if (yield* busy) {
             yield* paused.value;
             return null;
           }
