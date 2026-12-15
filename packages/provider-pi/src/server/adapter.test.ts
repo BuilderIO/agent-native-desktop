@@ -5694,7 +5694,9 @@ describe("PiAdapterV2", () => {
       yield* fake.takeRequest("prompt");
       for (const [id, title, requestKind] of [
         ["ui-edit", "Allow edit?", "file-change"],
+        ["ui-write", "Allow write?", "file-change"],
         ["ui-bash", "Allow bash?", "command"],
+        ["ui-grep", "Allow grep?", "command"],
         ["ui-ext", "Deploy to staging?", "command"],
       ] as const) {
         yield* fake.emit({ type: "extension_ui_request", id, method: "confirm", title });
