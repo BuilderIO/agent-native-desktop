@@ -1939,6 +1939,7 @@ describe("VcsStatusBroadcaster", () => {
         const cancelled = yield* Deferred.make<void>();
         let nativeWatches = 0;
         let probes = 0;
+        let indexProbes = 0;
         let reads = 0;
         const state: Parameters<typeof layerTestFor>[0] = {
           ...newState(),
@@ -1952,6 +1953,10 @@ describe("VcsStatusBroadcaster", () => {
             realPath: (cwd) => Effect.succeed(cwd),
             stat: (file) =>
               Effect.suspend(() => {
+                if (file === path.join(gitDir, "index")) {
+                  indexProbes++;
+                  return Effect.succeed(info);
+                }
                 assert.equal(file, headPath);
                 probes++;
                 return stalled
@@ -1985,6 +1990,7 @@ describe("VcsStatusBroadcaster", () => {
             info = yield* fs.stat(headPath);
             yield* TestClock.adjust("1 second");
             assert.equal(probes, 3);
+            assert.equal(indexProbes, 3);
             assert.deepEqual(yield* first, [{ refName: "next", isRepo: true }]);
             assert.equal(state.localStatusCalls, 0);
             stalled = true;
@@ -2082,6 +2088,66 @@ describe("VcsStatusBroadcaster", () => {
 
         assert.deepEqual(yield* branches, [{ refName: "repro", isRepo: true }]);
         assert.equal(state.localStatusCalls, 0);
+      }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("a terminal commit clears a local-only subscriber's Changes totals", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const gitDir = yield* fs.makeTempDirectoryScoped({ prefix: "vcs-head-watch-" });
+      const headPath = path.join(gitDir, "HEAD");
+      yield* fs.writeFileString(headPath, "ref: refs/heads/main\n");
+      yield* fs.makeDirectory(path.join(gitDir, "refs", "heads"), { recursive: true });
+      const dirty: VcsStatusLocalResult = {
+        ...baseLocalStatus,
+        refName: "main",
+        hasWorkingTreeChanges: true,
+        workingTree: {
+          files: [{ path: "lib.txt", insertions: 40, deletions: 0 }],
+          insertions: 40,
+          deletions: 0,
+        },
+      };
+      const state = {
+        currentLocalStatus: dirty,
+        currentRemoteStatus: null,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+        headPath,
+      };
+
+      yield* Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const clean = yield* Deferred.make<void>();
+        const subscribed = yield* Deferred.make<void>();
+        let latest: VcsStatusResult | null = null;
+        // The collapsed repository row in Thread Details subscribes like this.
+        yield* Stream.runForEach(
+          broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }),
+          (event) =>
+            Effect.gen(function* () {
+              latest = applyGitStatusStreamEvent(latest, event);
+              yield* Deferred.succeed(subscribed, undefined);
+              if (latest.workingTree.files.length === 0) yield* Deferred.succeed(clean, undefined);
+            }),
+        ).pipe(Effect.forkScoped);
+        yield* Deferred.await(subscribed);
+
+        // What `git commit` in a terminal does: the index and the branch ref move, HEAD does not.
+        state.currentLocalStatus = { ...baseLocalStatus, refName: "main" };
+        const indexLock = path.join(gitDir, "index.lock");
+        yield* fs.writeFileString(indexLock, "index");
+        yield* fs.rename(indexLock, path.join(gitDir, "index"));
+        const refLock = path.join(gitDir, "refs", "heads", "main.lock");
+        yield* fs.writeFileString(refLock, "88a38bfa\n");
+        yield* fs.rename(refLock, path.join(gitDir, "refs", "heads", "main"));
+
+        const result = yield* Deferred.await(clean).pipe(Effect.timeoutOption("3 seconds"));
+        assert.isTrue(Option.isSome(result), "the row kept the committed change counts");
       }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
