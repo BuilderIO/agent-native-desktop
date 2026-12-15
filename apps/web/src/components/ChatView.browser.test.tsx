@@ -934,6 +934,45 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   ).toHaveLength(1);
 });
 
+it.each(["interrupted", "completed"] as const)(
+  "resumes a held follow-up with one command (previous run %s)",
+  async (status) => {
+    const history = threadWithHistory("resume-held", 2);
+    const source = { ...history.runs[0]!, status };
+    const held = {
+      ...history.runs[1]!,
+      status: "queued" as const,
+      queueHeld: true,
+      startedAt: null,
+      completedAt: null,
+    };
+    const thread = { ...history, runs: [source, held], items: history.items.slice(0, 3) };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const resume = page.getByRole("button", { name: "Resume thread" });
+    await resume.click();
+    const commands = () =>
+      dispatchedCommands().filter(
+        (c) => c.type === "message.dispatch" || c.type === "queue.resume",
+      );
+    await vi.waitFor(() => expect(commands().length).toBeGreaterThan(0));
+    await expect.element(resume).toBeEnabled();
+    expect(commands()).toMatchObject([
+      status === "interrupted"
+        ? { type: "message.dispatch", threadId: thread.id, manualContinuationOfRunId: source.id }
+        : { type: "queue.resume", threadId: thread.id },
+    ]);
+  },
+);
+
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };

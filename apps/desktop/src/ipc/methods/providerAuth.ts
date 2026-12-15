@@ -17,19 +17,36 @@ export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RECEIVE_PROVIDER_AUTH_CALLBACK_CHANNEL,
   payload: Request,
   result: Schema.String,
-  handler: Effect.fn("desktop.ipc.providerAuth.receive")(function* (authorizationUrl) {
+  handler: Effect.fn("desktop.ipc.providerAuth.receive")(function* (authorizationUrl, event) {
     const shell = yield* ElectronShell.ElectronShell;
     const windows = yield* ElectronWindow.ElectronWindow;
     const context = yield* Effect.context<ElectronShell.ElectronShell>();
     const runPromise = Effect.runPromiseWith(context);
     const callbackUrl = yield* Effect.tryPromise({
-      try: (signal) =>
-        receiveCodexAuthCallback(
-          authorizationUrl,
-          (url) => runPromise(shell.openExternal(url)),
-          undefined,
-          signal,
-        ),
+      try: async (signal) => {
+        // Only this document can finish the IPC request. A reload can skip React cleanup.
+        const sender = event?.sender as Electron.WebContents | undefined;
+        const lifetime = new AbortController();
+        const dispose = () => lifetime.abort();
+        if (sender?.isDestroyed()) dispose();
+        sender?.once("did-navigate", dispose);
+        sender?.once("render-process-gone", dispose);
+        sender?.once("destroyed", dispose);
+        try {
+          const result = await receiveCodexAuthCallback(
+            authorizationUrl,
+            (url) => runPromise(shell.openExternal(url)),
+            undefined,
+            AbortSignal.any([signal, lifetime.signal]),
+          );
+          lifetime.signal.throwIfAborted();
+          return result;
+        } finally {
+          sender?.off("did-navigate", dispose);
+          sender?.off("render-process-gone", dispose);
+          sender?.off("destroyed", dispose);
+        }
+      },
       catch: () =>
         new CodexAuthCallbackError({
           detail:
