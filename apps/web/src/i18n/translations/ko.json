@@ -6844,7 +6844,7 @@
   "08e69ba7c6fc25ec": "Sends to {name}",
   "5cf9100563f4bd3e": "Dismiss finding",
   "dff005b5931d60c9": "Agent Native Git",
-  "9df899bf74fc84f3": "An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. It works with local repositories and does not sign in to GitHub; pushes use your own Git credentials. Ask an agent about any hunk or line, and review only what changed since its last look. Nothing is posted to GitHub.",
+  "9df899bf74fc84f3": "지정된 버전의 오픈 소스 코드로 이 Mac에서 빌드하는 GitHub Desktop의 비공식 포크입니다. GitHub에 로그인하지 않고 로컬 저장소를 사용하며 푸시할 때는 본인의 Git 인증 정보를 사용합니다. 변경 블록이나 줄에 대해 에이전트에게 질문하고 지난 검토 이후의 변경 사항만 확인할 수 있습니다. GitHub에는 아무것도 게시하지 않습니다.",
   "56a6ccffb9218a41": "Set up Agent Native Git",
   "165b1e80e7911320": "Opening…",
   "115c69de3202f664": "열기",

@@ -6862,7 +6862,7 @@
   "08e69ba7c6fc25ec": "Sends to {name}",
   "5cf9100563f4bd3e": "Dismiss finding",
   "dff005b5931d60c9": "Agent Native Git",
-  "9df899bf74fc84f3": "An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. It works with local repositories and does not sign in to GitHub; pushes use your own Git credentials. Ask an agent about any hunk or line, and review only what changed since its last look. Nothing is posted to GitHub.",
+  "9df899bf74fc84f3": "Inoffizieller Fork von GitHub Desktop, auf diesem Mac aus einer festgelegten Quellversion gebaut. Er arbeitet mit lokalen Repositorys ohne GitHub-Anmeldung. Zum Pushen werden deine eigenen Git-Zugangsdaten verwendet. Frage einen Agenten zu einem Änderungsblock oder einer Zeile und prüfe nur die Änderungen seit der letzten Überprüfung. Auf GitHub wird nichts gepostet.",
   "56a6ccffb9218a41": "Set up Agent Native Git",
   "165b1e80e7911320": "Opening…",
   "115c69de3202f664": "Öffnen",

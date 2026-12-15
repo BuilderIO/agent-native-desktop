@@ -6868,7 +6868,7 @@
   "08e69ba7c6fc25ec": "Sends to {name}",
   "5cf9100563f4bd3e": "Dismiss finding",
   "dff005b5931d60c9": "Agent Native Git",
-  "9df899bf74fc84f3": "An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. It works with local repositories and does not sign in to GitHub; pushes use your own Git credentials. Ask an agent about any hunk or line, and review only what changed since its last look. Nothing is posted to GitHub.",
+  "9df899bf74fc84f3": "GitHub Desktop 的非官方分支，在这台 Mac 上使用指定版本的开源代码构建。无需登录 GitHub 即可使用本地仓库，推送时使用你自己的 Git 凭据。你可以针对任意差异块或代码行向智能体提问，也可以只查看上次审查后的更改。不会在 GitHub 上发布任何内容。",
   "56a6ccffb9218a41": "Set up Agent Native Git",
   "165b1e80e7911320": "Opening…",
   "115c69de3202f664": "打开",
