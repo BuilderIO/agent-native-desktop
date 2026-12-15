@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { listenDesktop } from "./desktopSocket.ts";
 import {
@@ -11,6 +12,7 @@ import {
   MCP_APP_MIME_TYPE,
 } from "./mcpAppsServer.ts";
 import { createFigcraftMcpApp } from "./figcraftMcpApp.ts";
+import { renderFigcraftView } from "./figcraftView.ts";
 
 const id = "edition-ABC123";
 const js = "figcraft-web-0123456789abcdef.js";
@@ -223,4 +225,60 @@ it("registers the saved view only on negotiated Desktop stdio and rechecks the a
   } finally {
     await close();
   }
+});
+
+it("acknowledges parent teardown after a failed FigCraft load without restarting the view", async () => {
+  const html = renderFigcraftView({
+    editionId: id,
+    prefix: "fixture:",
+    size: 1,
+    chunkSize: 1,
+    module: "",
+  });
+  const script = html.split('<script type="module">')[1]!.split("</script>")[0]!;
+  const sent: unknown[] = [];
+  const parent = { postMessage: (message: unknown) => sent.push(message) };
+  const loading = { textContent: "" };
+  let cleared = false;
+  let receive!: (event: { source: unknown; data: unknown }) => void;
+  const frame = {
+    origin: "null",
+    addEventListener: (_: string, handler: typeof receive) => {
+      receive = handler;
+    },
+  };
+  NodeVM.runInNewContext(script, {
+    parent,
+    self: frame,
+    window: frame,
+    setTimeout,
+    clearTimeout,
+    document: {
+      getElementById: () => loading,
+      body: {
+        replaceChildren: () => {
+          cleared = true;
+        },
+      },
+    },
+  });
+  expect(sent).toMatchObject([{ method: "ui/initialize" }]);
+  receive({
+    source: parent,
+    data: {
+      jsonrpc: "2.0",
+      id: 0,
+      result: { protocolVersion: "2026-01-26", hostCapabilities: {} },
+    },
+  });
+  await Promise.resolve();
+  expect(loading.textContent).toContain("could not open");
+  const data = { jsonrpc: "2.0", method: "ui/resource-teardown", id: 9 };
+  receive({ source: frame, data });
+  receive({ source: parent, data: { ...data, jsonrpc: "1.0" } });
+  expect(cleared).toBe(false);
+  expect(sent).toHaveLength(1);
+  receive({ source: parent, data });
+  expect(cleared).toBe(true);
+  expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", id: 9, result: {} });
 });
