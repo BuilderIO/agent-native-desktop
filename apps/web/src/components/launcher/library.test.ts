@@ -41,6 +41,19 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
+it("lists Agent Native Git as a native Store app with no preview flag", async () => {
+  setup();
+  vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
+  const { editors, isNativeApp, canGet } = await import("./library");
+  const git = editors.find((app) => app.id === "agent-native-git");
+  expect(git).toBeDefined();
+  expect(isNativeApp(git!)).toBe(true);
+  expect(canGet(git!)).toBe(true);
+  expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(
+    editors.findIndex((app) => app.id === "appflowy"),
+  );
+});
+
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
   const { saved } = setup();
   vi.stubGlobal("window", { location: { protocol: "t3code:" } });

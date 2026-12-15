@@ -838,10 +838,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const selected = groups.find(({ id }) => id === collection);
   const featuredIds =
     !inStore || (!workspace.length && tab === "discover")
-      ? ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"]
+      ? ["excalidraw", "t3", "agent-native-git", "photocraft", "hyperframes", "figcraft"]
       : tab === "apps"
-        ? ["calendar-2", "excalidraw", "content-2", "t3"]
-        : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
+        ? ["calendar-2", "excalidraw", "agent-native-git", "content-2", "t3"]
+        : [
+            "mail-2",
+            "t3",
+            "agent-native-git",
+            "excalidraw",
+            "content-2",
+            "photocraft",
+            "hyperframes",
+            "figcraft",
+          ];
   const picks = featuredIds.flatMap((id) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??
@@ -864,6 +873,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     "content-2": gt("Write notes and build a team wiki."),
     excalidraw: gt("Sketch a diagram and share it with your team."),
     t3: gt("Run coding agents side by side in one workspace."),
+    "agent-native-git": gt("Ask an agent about any diff line, then review only what changed."),
     photocraft: gt("Retouch photos and edit layered PSD files."),
     hyperframes: gt("Preview motion graphics built with HTML."),
     figcraft: gt("Design screens with reusable components."),

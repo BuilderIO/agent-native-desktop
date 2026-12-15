@@ -794,6 +794,31 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Commit changes, push a branch and open a pull request from the workspace."),
     ],
   ],
+  "agent-native-git": [
+    [
+      msg("Ask about any change"),
+      msg("Right-click a line number or hunk in a diff and choose Ask Agent."),
+      msg(
+        "The assistant gets the repository, branch, commit, file, line range and hunk text, and answers in the Agents tab.",
+      ),
+    ],
+    [
+      msg("Review since last pass"),
+      msg("Send only what changed since the assistant last received a review."),
+      msg(
+        "Findings appear as badges on the exact diff lines and stay on this computer. Nothing is posted to GitHub.",
+      ),
+    ],
+    [
+      msg("Built and kept on this Mac"),
+      msg(
+        "Built on this Mac from pinned open source after it asks to start. It needs about 6 GB of free space and Apple silicon.",
+      ),
+      msg(
+        "It has no GitHub sign-in, update check or usage reporting. Pushes and pulls use your own Git credentials.",
+      ),
+    ],
+  ],
   appflowy: [
     [
       msg("Notes, docs and databases"),
