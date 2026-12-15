@@ -145,6 +145,7 @@ export function ReviewedCard({
   const working = action.pending;
   const pin = editorSourceById(appId)?.reviewedPatchSha256;
   const retry = phase === "cancelled" || phase === "failed";
+  const canQueueRetry = onboarding && phase === "failed" && item.operation === "install";
   const kind = appId === "t3" ? guestArt(id) : null;
   const capture =
     kind === "simple-sidebar" ||
@@ -201,7 +202,9 @@ export function ReviewedCard({
             <Button
               size="sm-pill"
               variant={retry ? "outline" : "default"}
-              disabled={!!disabledReason || (retry && (!mods.canRetry || mods.busy))}
+              disabled={
+                !!disabledReason || (retry && (!mods.canRetry || (mods.busy && !canQueueRetry)))
+              }
               aria-label={
                 retry
                   ? gt("Retry {name}", { name })
@@ -249,9 +252,13 @@ export function ReviewedCard({
         </p>
       )}
       <AdaptationAction item={item} controller={mods} />
-      {item.error ? (
+      {item.error && !item.submitting ? (
         <p role="alert" className="text-sm wrap-anywhere text-destructive">
-          {item.error}
+          {!onboarding
+            ? item.error
+            : /download|fetch failed|network/i.test(item.error)
+              ? gt("Check your connection and try again.")
+              : gt("The install did not finish.")}
         </p>
       ) : (
         disabledReason && (

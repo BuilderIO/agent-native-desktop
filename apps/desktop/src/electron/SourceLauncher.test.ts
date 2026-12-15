@@ -862,6 +862,77 @@ it.each([
   },
 );
 
+it("allows a reviewed Get during first open and retries a failed download without setup", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const opening = Promise.withResolvers<string>();
+  desktop.open.mockReturnValueOnce(opening.promise);
+  desktop.prepare.mockRejectedValueOnce(new Error("Source download failed (503)."));
+  const launch = app.handle({ action: "open" });
+  try {
+    await vi.waitFor(() => expect(desktop.open).toHaveBeenCalledOnce());
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          canRetry: true,
+          items: expect.arrayContaining([
+            expect.objectContaining({ id, phase: "failed", operation: "install" }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    await app.handle({ action: "reviewedRetry", ids: [id] }, owner);
+    await vi.waitFor(() => expect(desktop.applyReviewed).toHaveBeenCalledOnce());
+    expect(desktop.prepare).toHaveBeenCalledTimes(2);
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  } finally {
+    opening.resolve("stock");
+    await launch;
+  }
+  expect(desktop.open).toHaveBeenCalledOnce();
+});
+
+it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const hold = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(hold.promise);
+  const edit = app.handle({ action: "prepare" });
+  try {
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              id,
+              phase: "failed",
+              error: "Finish the current T3 change first.",
+            }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+  } finally {
+    hold.resolve("managed");
+    await edit;
+  }
+});
+
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;

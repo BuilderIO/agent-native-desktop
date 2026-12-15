@@ -814,9 +814,7 @@ export async function acquire(
     const nativeAppFlowy =
       app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
-      app.id === mailspringApp.id
-        ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
-        : null;
+      app.id === mailspringApp.id ? await source({ action: "mailspringStatus" }) : null;
     const nativeDBeaver =
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
@@ -894,9 +892,14 @@ export async function acquire(
     }
   } catch (error) {
     if (requestedFrom !== selection) return patch({ busy: null });
+    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
       busy: null,
-      error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
+      error:
+        app.id === t3App.id &&
+        /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
+          ? m(msg("Could not download {name}"), { name: app.name })
+          : reason,
       retry: () => void acquire(app, action, modId, true),
     });
   }

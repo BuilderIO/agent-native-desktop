@@ -949,6 +949,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
     await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {

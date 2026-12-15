@@ -632,7 +632,7 @@ export function createSourceLauncher(
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
   let loaded: { clientDir: string | undefined } | undefined;
-  let busy = false;
+  let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
@@ -822,7 +822,9 @@ export function createSourceLauncher(
       // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
       const localOnly = async () => !disposed && !signal.aborted;
       if (appId === "t3") {
-        if (busy || updating || previewing) throw new Error("Finish the current T3 change first.");
+        // Opening reads the published edition. A first Get may prepare the next one in parallel.
+        if ((busy && busy !== "open") || updating || previewing)
+          throw new Error("Finish the current T3 change first.");
         await editions.ensureTools(localOnly);
         signal.throwIfAborted();
         await editions.prepare();
@@ -1829,7 +1831,7 @@ export function createSourceLauncher(
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
-    busy = true;
+    busy = action;
     async function setup(): Promise<"cancelled" | "failed" | undefined> {
       let cancelled = false;
       try {
@@ -2030,7 +2032,7 @@ export function createSourceLauncher(
         pendingWindow = undefined;
         const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
-        busy = false;
+        busy = undefined;
         if (!cancelled && request?.()) {
           if (view && loaded) view.popOut();
           else if (action !== "open") openWindow(request);

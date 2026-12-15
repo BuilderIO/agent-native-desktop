@@ -29,7 +29,8 @@ export type ReviewedMods = {
 };
 
 import { useSyncExternalStore } from "react";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
+import { m as message } from "~/i18n/messages";
 import { noteModChanges } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
@@ -48,6 +49,39 @@ type Command =
   | "reviewedUndo"
   | "reviewedRetry"
   | "reviewedCancel";
+// A desktop restart drops installer tasks. Only offer a new install for the same
+// reviewed ID, and only until a live task or a committed result supersedes it.
+const interrupted = new Set<string>();
+for (const job of modJobStore.list().toReversed()) {
+  for (const item of job.items) {
+    if (
+      (job.status === "running" || job.status === "failed") &&
+      item.phase !== "installed" &&
+      item.phase !== "cancelled"
+    )
+      interrupted.add(item.id);
+    else interrupted.delete(item.id);
+  }
+}
+function recover(status: ReviewedStatus): ReviewedStatus {
+  if (!interrupted.size) return status;
+  let canRetry = status.canRetry;
+  const items = status.items.map((item): ReviewedMod => {
+    if (!interrupted.has(item.id)) return item;
+    if (item.installed || item.phase !== "idle" || item.disabledReason || item.canAdapt) {
+      interrupted.delete(item.id);
+      return item;
+    }
+    canRetry = true;
+    return {
+      ...item,
+      phase: "failed",
+      operation: "install",
+      error: message(msg("The install did not finish.")),
+    };
+  });
+  return { ...status, items, canRetry };
+}
 const subscribers = new Set<() => void>();
 let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
@@ -76,7 +110,7 @@ function subscribe(notify: () => void) {
 async function request(action: Command, ids: readonly string[] = []) {
   if (!hasSource) return;
   if (
-    action === "reviewedInstall" &&
+    (action === "reviewedInstall" || action === "reviewedRetry") &&
     ids.length &&
     ids.every((id) => state.items.some((item) => item.id === id && item.submitting))
   )
@@ -95,10 +129,11 @@ async function request(action: Command, ids: readonly string[] = []) {
         ? modJobStore.resume(ids)
         : undefined;
   if (job) void attachModJobChat(modJobStore, job.id, modJobGateway);
+  const restart = action === "reviewedRetry" && ids.length === 1 && interrupted.has(ids[0]!);
   if (action !== "reviewedList") {
     pollFailures = 0;
     const items =
-      action === "reviewedInstall"
+      action === "reviewedInstall" || action === "reviewedRetry"
         ? previousItems.map((item) =>
             ids.includes(item.id) ? { ...item, submitting: true } : item,
           )
@@ -106,7 +141,7 @@ async function request(action: Command, ids: readonly string[] = []) {
     update({ ...state, items, busy: true });
   }
   try {
-    const { reviewedStatus } = await source({ action, ids });
+    const { reviewedStatus } = await source({ action: restart ? "reviewedInstall" : action, ids });
     if (token !== sequence) return;
     pollFailures = 0;
     if (!reviewedStatus) {
@@ -121,8 +156,9 @@ async function request(action: Command, ids: readonly string[] = []) {
         ),
       );
     }
-    update(reviewedStatus);
-    modJobStore.observe(reviewedStatus);
+    const next = recover(reviewedStatus);
+    update(next);
+    modJobStore.observe(next);
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
       window.dispatchEvent(new Event("launcher-mods-changed"));
