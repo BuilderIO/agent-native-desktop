@@ -1,7 +1,7 @@
 import * as Shell from "@agent-native/shell";
 import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -15,7 +15,6 @@ import {
 export const GIT_SELECTION_KEY = "editor:agent-native-git";
 const GIT_APP_ID = "agent-native-git";
 const GIT_APP_LABEL = msg("Agent Native Git");
-const GIT_DELIVERY_FAILED = msg("Could not hand this diff to the agent. Try again.");
 const maxPromptChars = 64_000;
 
 export interface GitAssistant {
@@ -50,6 +49,7 @@ export interface GitShellApis {
     environmentId: EnvironmentId | null,
     editor?: boolean,
   ) => GitMentionTarget | null;
+  readonly subscribeWorkspaceAppAssistantMentions?: (listener: () => void) => () => void;
 }
 
 function defaultShellApis(): GitShellApis {
@@ -95,7 +95,9 @@ export function buildGitPrompt(request: GitDesktopRequest): string | null {
       `Repository: ${selection.repoName}`,
       `Branch: ${selection.revision.branch ?? "(detached)"}`,
       `HEAD: ${selection.revision.headSha}`,
-      selection.revision.commitSha ? `Commit: ${selection.revision.commitSha}` : "Working tree changes",
+      selection.revision.commitSha
+        ? `Commit: ${selection.revision.commitSha}`
+        : "Working tree changes",
       `File: ${selection.filePath}`,
       `Hunk: ${selection.hunkHeader}`,
       ...(selection.truncated ? ["(hunk text was shortened)"] : []),
@@ -249,7 +251,17 @@ export function useGitDesktopBridge(
   onStatus: (next: GitDesktopStatus) => void,
   onDelivery?: (delivered: boolean) => void,
 ) {
-  const [assistantName, setAssistantName] = useState<string | null>(null);
+  // The assistant roster lives in the shell, so read it as an external store.
+  const assistantName = useSyncExternalStore(
+    (listener) =>
+      defaultShellApis().subscribeWorkspaceAppAssistantMentions?.(listener) ?? (() => {}),
+    () => {
+      const target =
+        defaultShellApis().workspaceAppAssistantMentions?.(readPrimaryEnvironmentId(), true) ??
+        null;
+      return target ? (pickGitAssistant(target.assistants)?.name ?? null) : null;
+    },
+  );
   const active = Boolean(status?.running && status.bridge);
   const handleStatus = useEffectEvent(onStatus);
   const handleDelivery = useEffectEvent((delivered: boolean) => onDelivery?.(delivered));
@@ -273,13 +285,6 @@ export function useGitDesktopBridge(
       lastChip.current = "";
     };
   }, [active, shareSelection, selection]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the external assistant roster while mounted.
-  useEffect(() => {
-    const target =
-      defaultShellApis().workspaceAppAssistantMentions?.(readPrimaryEnvironmentId(), true) ?? null;
-    setAssistantName(target ? (pickGitAssistant(target.assistants)?.name ?? null) : null);
-  }, [status]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live loopback bridge while mounted for queued ask-agent requests.
   useEffect(() => {

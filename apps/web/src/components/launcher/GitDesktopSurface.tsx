@@ -2,7 +2,7 @@ import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
   ExternalLinkIcon,
-  GitPullRequestIcon,
+  GitBranchIcon,
   RefreshCwIcon,
   ScanSearchIcon,
   XIcon,
@@ -45,7 +45,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [shareSelection, setShareSelection] = useState(true);
+  const [shareSelection, setShareSelection] = useState(false);
   const [findings, setFindings] = useState<readonly GitDesktopFinding[]>([]);
   const { assistantName } = useGitDesktopBridge(state, shareSelection, setState, (delivered) =>
     setNotice(
@@ -55,8 +55,10 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     ),
   );
   const bridge = state?.running ? state.bridge : null;
+  const running = bridge !== null;
   const findingCount = bridge?.findingCount ?? 0;
   const repoPath = bridge?.repository?.path;
+  const shownFindings = running ? findings : [];
 
   async function refresh() {
     try {
@@ -76,7 +78,9 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
       },
       (cause: unknown) => {
         if (live)
-          setError(cause instanceof Error ? cause.message : gt("Could not check Agent Native Git."));
+          setError(
+            cause instanceof Error ? cause.message : gt("Could not check Agent Native Git."),
+          );
       },
     );
     return () => {
@@ -84,12 +88,9 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     };
   }, [gt]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reloads local findings whenever the app reports a different count.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the app's local findings over the loopback bridge whenever its count changes.
   useEffect(() => {
-    if (!bridge) {
-      setFindings([]);
-      return;
-    }
+    if (!running) return;
     let live = true;
     void gitAction("list_findings", repoPath ? { repoPath } : undefined).then(
       (result) => {
@@ -102,7 +103,8 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     return () => {
       live = false;
     };
-  }, [bridge, findingCount, repoPath]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A changed findingCount means the app stored or dismissed a finding, so the list reloads.
+  }, [running, findingCount, repoPath]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -151,9 +153,9 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
             </div>
             <p className="text-sm text-muted-foreground">
               <T>
-                An unofficial fork of GitHub Desktop, built from pinned open source on this Mac.
-                Ask an agent about any hunk or line, and review only what changed since its last
-                look. Nothing is posted to GitHub.
+                An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. Ask
+                an agent about any hunk or line, and review only what changed since its last look.
+                Nothing is posted to GitHub.
               </T>
             </p>
           </div>
@@ -240,7 +242,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           <div className="space-y-4">
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <GitPullRequestIcon className="size-4 text-muted-foreground" />
+                <GitBranchIcon className="size-4 text-muted-foreground" />
                 <span className="font-medium">
                   {bridge.repository ? bridge.repository.name : <T>No repository open</T>}
                 </span>
@@ -278,7 +280,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
               <h2 className="font-semibold">
                 <T>Findings</T>
               </h2>
-              {findings.length === 0 ? (
+              {shownFindings.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   <T>
                     Right-click a line number or hunk in the diff and choose Ask Agent. Line
@@ -287,7 +289,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                 </p>
               ) : (
                 <ul className="divide-y">
-                  {findings.map((finding) => (
+                  {shownFindings.map((finding) => (
                     <li key={finding.id} className="flex items-start justify-between gap-3 py-2">
                       <div className="min-w-0 space-y-0.5">
                         <p className="truncate text-sm font-medium">{finding.title}</p>

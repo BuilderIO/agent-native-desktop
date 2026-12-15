@@ -422,10 +422,14 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
-  const gitDesktop = createGitDesktopApp(NodePath.join(root, "agent-native-git"), {
-    ...defaultGitDesktopRunner,
-    patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
-  });
+  const gitDesktop = createGitDesktopApp(
+    NodePath.join(root, "agent-native-git"),
+    {
+      ...defaultGitDesktopRunner,
+      patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
+    },
+    t3Supported,
+  );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -1094,7 +1098,8 @@ export function createSourceLauncher(
       }
       return { git: await gitDesktop.install() };
     }
-    if (action === "gitLaunch") return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
+    if (action === "gitLaunch")
+      return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
     if (action === "gitRemove") return { git: await gitDesktop.remove() };
     if (action === "gitAction") {
       if (!gitAction) throw new Error("Choose an Agent Native Git action.");

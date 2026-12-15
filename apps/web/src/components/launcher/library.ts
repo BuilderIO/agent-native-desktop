@@ -99,7 +99,7 @@ const blenderApp: ArtcraftApp = {
   source: "https://github.com/blender/blender",
 };
 // Unofficial GitHub Desktop fork, built from pinned open source. Listed only in preview builds.
-export const gitDesktopApp: ArtcraftApp = {
+const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
   name: "Agent Native Git",
   get summary() {
@@ -719,15 +719,15 @@ export async function acquire(
         : nativeGit
           ? { url: "", version: nativeGit.git?.version ?? "", checkedAt: Date.now() }
           : app.web && runtime
-          ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-          : managedSourceEdition?.editionUrl
-            ? {
-                url: managedSourceEdition.editionUrl,
-                version:
-                  managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
-                checkedAt: Date.now(),
-              }
-            : { url: app.url, version: "web", checkedAt: Date.now() };
+            ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
+            : managedSourceEdition?.editionUrl
+              ? {
+                  url: managedSourceEdition.editionUrl,
+                  version:
+                    managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                  checkedAt: Date.now(),
+                }
+              : { url: app.url, version: "web", checkedAt: Date.now() };
     rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {

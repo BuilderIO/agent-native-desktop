@@ -58,7 +58,11 @@ export interface GitDesktopContext {
   readonly selection: GitDesktopSelection | null;
   readonly pendingRequests: number;
   readonly findingCount: number;
-  readonly lastPass: { readonly headSha: string; readonly treeSha: string; readonly at: number } | null;
+  readonly lastPass: {
+    readonly headSha: string;
+    readonly treeSha: string;
+    readonly at: number;
+  } | null;
 }
 
 export interface GitDesktopStatus {

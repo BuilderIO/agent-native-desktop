@@ -31,7 +31,11 @@ export interface GitDesktopSelection {
 export interface GitDesktopReviewDelta {
   readonly mode: "since-last-pass" | "full";
   readonly note: string | null;
-  readonly previous: { readonly headSha: string; readonly treeSha: string; readonly at: number } | null;
+  readonly previous: {
+    readonly headSha: string;
+    readonly treeSha: string;
+    readonly at: number;
+  } | null;
   readonly files: readonly { readonly status: string; readonly path: string }[];
   readonly patch: string;
   readonly truncated: boolean;
@@ -53,7 +57,11 @@ export interface GitDesktopContext {
   readonly selection: GitDesktopSelection | null;
   readonly pendingRequests: number;
   readonly findingCount: number;
-  readonly lastPass: { readonly headSha: string; readonly treeSha: string; readonly at: number } | null;
+  readonly lastPass: {
+    readonly headSha: string;
+    readonly treeSha: string;
+    readonly at: number;
+  } | null;
 }
 
 export interface GitDesktopStatus {
@@ -86,8 +94,6 @@ export interface GitDesktopRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly patchesDir: () => string | undefined;
-  readonly platform: NodeJS.Platform;
-  readonly arch: string;
   /** Marks the preview path as available. Off by default until signed QA approves Store install. */
   readonly enabled: boolean;
 }
@@ -129,8 +135,6 @@ export const defaultGitDesktopRunner: GitDesktopRunner = {
   },
   fetchImpl: fetch,
   patchesDir: () => undefined,
-  platform: process.platform,
-  arch: process.arch,
   enabled: process.env.AGENT_NATIVE_GIT_PREVIEW === "1",
 };
 
@@ -144,7 +148,6 @@ interface StoredState {
   readonly revision: string;
   readonly patchDigest: string;
   readonly version: string;
-  readonly builtAt: number;
 }
 
 function isProcessAlive(pid: number) {
@@ -157,7 +160,8 @@ function isProcessAlive(pid: number) {
   }
 }
 
-const sha256 = (data: Buffer | string) => NodeCrypto.createHash("sha256").update(data).digest("hex");
+const sha256 = (data: Buffer | string) =>
+  NodeCrypto.createHash("sha256").update(data).digest("hex");
 
 /** The patches shipped in the launcher must be exactly the ones the pin names. */
 export async function readVerifiedPatches(dir: string) {
@@ -196,7 +200,12 @@ function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
 }
 
-export function createGitDesktopApp(root: string, runner: GitDesktopRunner = defaultGitDesktopRunner) {
+/** `platformSupported` is true on Apple silicon, decided once by the launcher. */
+export function createGitDesktopApp(
+  root: string,
+  runner: GitDesktopRunner = defaultGitDesktopRunner,
+  platformSupported = true,
+) {
   const base = NodePath.resolve(root);
   const appDir = NodePath.join(base, "app");
   const bridgeDir = NodePath.join(base, "bridge");
@@ -210,12 +219,11 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
     "MacOS",
     githubDesktopSource.productName,
   );
-  const unsupported =
-    runner.platform !== "darwin" || runner.arch !== "arm64"
-      ? "Agent Native Git is available on Apple silicon Macs for now."
-      : !runner.enabled
-        ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
-        : null;
+  const unsupported = !platformSupported
+    ? "Agent Native Git is available on Apple silicon Macs for now."
+    : !runner.enabled
+      ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
+      : null;
   let busy: Promise<unknown> | null = null;
   let progress: string | null = null;
 
@@ -249,7 +257,9 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
 
   async function readDescriptor(): Promise<BridgeDescriptor | null> {
     try {
-      const parsed = JSON.parse(await NodeFSP.readFile(descriptorPath, "utf8")) as Partial<BridgeDescriptor>;
+      const parsed = JSON.parse(
+        await NodeFSP.readFile(descriptorPath, "utf8"),
+      ) as Partial<BridgeDescriptor>;
       if (
         typeof parsed.pid === "number" &&
         typeof parsed.port === "number" &&
@@ -284,7 +294,8 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!response.ok) throw new Error(`Agent Native Git declined the request (${response.status}).`);
+    if (!response.ok)
+      throw new Error(`Agent Native Git declined the request (${response.status}).`);
     return (await response.json()) as T;
   }
 
@@ -360,14 +371,25 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
         step("Fetching the pinned source");
         await run("/usr/bin/git", ["init", "--quiet"]);
         await run("/usr/bin/git", ["remote", "add", "origin", githubDesktopSource.upstream]);
-        await run("/usr/bin/git", ["fetch", "--quiet", "--depth", "1", "origin", githubDesktopSource.revision]);
+        await run("/usr/bin/git", [
+          "fetch",
+          "--quiet",
+          "--depth",
+          "1",
+          "origin",
+          githubDesktopSource.revision,
+        ]);
         await run("/usr/bin/git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
         const head = (await run("/usr/bin/git", ["rev-parse", "HEAD"])).stdout.trim();
         if (head !== githubDesktopSource.revision) {
           throw new Error("The downloaded source is not the pinned revision.");
         }
         // The build bundles emoji, gitignore and license data from the pinned submodules.
-        await run("/usr/bin/git", ["submodule", "update", "--init", "--quiet", "--depth", "1"], 10 * 60_000);
+        await run(
+          "/usr/bin/git",
+          ["submodule", "update", "--init", "--quiet", "--depth", "1"],
+          10 * 60_000,
+        );
         step("Applying the reviewed patches");
         for (const patch of patches) {
           const file = NodePath.join(stage, `.${patch.name}`);
@@ -386,18 +408,24 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
           `${githubDesktopSource.productName}-darwin-arm64`,
           `${githubDesktopSource.productName}.app`,
         );
-        if (!NodeFS.existsSync(NodePath.join(built, "Contents", "MacOS", githubDesktopSource.productName))) {
+        if (
+          !NodeFS.existsSync(
+            NodePath.join(built, "Contents", "MacOS", githubDesktopSource.productName),
+          )
+        ) {
           throw new Error("The build did not produce the app.");
         }
         step("Installing the app");
         await NodeFSP.rm(appDir, { recursive: true, force: true });
         await NodeFSP.mkdir(appDir, { recursive: true, mode: 0o700 });
-        await NodeFSP.rename(built, NodePath.join(appDir, `${githubDesktopSource.productName}.app`));
+        await NodeFSP.rename(
+          built,
+          NodePath.join(appDir, `${githubDesktopSource.productName}.app`),
+        );
         const next: StoredState = {
           revision: githubDesktopSource.revision,
           patchDigest: digest,
           version: githubDesktopSource.version,
-          builtAt: Date.now(),
         };
         await NodeFSP.writeFile(statePath, JSON.stringify(next), { mode: 0o600 });
       } finally {
@@ -412,7 +440,10 @@ export function createGitDesktopApp(root: string, runner: GitDesktopRunner = def
     const current = await status();
     if (!current.installed) throw new Error("Set up Agent Native Git first.");
     const repo = options.repo;
-    if (repo !== undefined && (!NodePath.isAbsolute(repo) || !(await NodeFSP.stat(repo).catch(() => null))?.isDirectory())) {
+    if (
+      repo !== undefined &&
+      (!NodePath.isAbsolute(repo) || !(await NodeFSP.stat(repo).catch(() => null))?.isDirectory())
+    ) {
       throw new Error("Choose a folder that exists.");
     }
     await NodeFSP.mkdir(bridgeDir, { recursive: true, mode: 0o700 });

@@ -511,9 +511,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       const action = typeof args.action === "string" ? args.action : "";
       if (!app.capabilities.liveControl) return unsupportedLiveControl(app, name);
       const scope: ConsentScope =
-        action === "get_context" ||
-        action === "render_preview" ||
-        action === "list_findings"
+        action === "get_context" || action === "render_preview" || action === "list_findings"
           ? "read"
           : "modify";
       const denied = await requireConsent(appId, scope);

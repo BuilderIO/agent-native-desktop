@@ -28,6 +28,13 @@
       "noticeFile": "LICENSE"
     },
     {
+      "name": "GitHub Desktop (patched into Agent Native Git, an unofficial fork)",
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/desktop/desktop/blob/0f104a1856ec3006c763802ce5cc4fb24d7628a0/LICENSE",
+      "noticeFile": "agent-native/mods/github-desktop/LICENSE.upstream"
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",
