@@ -14,10 +14,9 @@ const posthogRegions = {
   eu: "https://eu.posthog.com",
 } as const satisfies Record<PosthogRegion, string>;
 
-// Read-only. `dashboard:read` and `insight:read` draw the dashboard, `query:read` runs its charts,
-// and the rest load the project, its members' names and the event and property names a chart shows.
-// `user:read` is flagged risky upstream because it lists the account's organizations and projects,
-// but `/api/users/@me/` cannot answer without it. No `:write` scope and never the `*` wildcard.
+// Read-only, and never the `*` wildcard. Billing, conversations and every write scope stay out.
+// `user:read` is flagged risky upstream but `/api/users/@me/` cannot answer without it.
+// The list is what the app shell and a dashboard request. See docs/internals/posthog-sign-in.md.
 export const posthogScopes = [
   "user:read",
   "organization:read",
@@ -31,6 +30,10 @@ export const posthogScopes = [
   "action:read",
   "cohort:read",
   "annotation:read",
+  "group:read",
+  "file_system:read",
+  "file_system_shortcut:read",
+  "health_issue:read",
 ] as const;
 
 const posthogClientName = "Agent-Native Desktop";

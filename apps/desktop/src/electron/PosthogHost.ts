@@ -42,8 +42,9 @@ function json(status: number, body: unknown, headers: Record<string, string>) {
   });
 }
 
-// Another launcher app has its own custom-scheme origin and could aim a request at this one. A page
-// of this app sends the marker header, which no other origin can add without a preflight we refuse.
+// Defense in depth only. Electron hands a protocol handler neither Origin nor Sec-Fetch-Site, and it
+// reads a cross-origin response without CORS headers, so this cannot tell the apps apart there. What
+// keeps another launcher app out is the `connect-src 'self'` its own page is served with.
 function sameOrigin(request: Request, origin: string): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return false;

@@ -13,6 +13,8 @@ the page.
   self-registered client, and privileged scopes are stripped.
 - `http://127.0.0.1/<path>` is a valid redirect, and any port matches it (RFC 8252).
 - The bearer is checked by scope on `/api/*`. No MCP-only audience check was found.
+- A self-registered client's access token lives 7 days and its refresh token is not rotated, and
+  the refresh response may omit it. Revoking the refresh token ends the whole connection.
 - Self-registered apps show an "unverified application" notice on the consent screen. Verification
   is optional and PostHog's own recommendation for a branded app is a client id metadata document
   (CIMD), which needs a page we host.
@@ -35,22 +37,34 @@ the page.
    on a network failure. A rejected refresh ends the session.
 4. **Page.** The page is told only which region is signed in. Its `/api/*` calls go to the shell,
    which proxies them to that region with the bearer. The page's own `Authorization` and cookies are
-   dropped, redirects are followed only inside the region's `/api/`, only GET, HEAD and POST pass,
-   and a request from another origin or without the marker header is refused.
+   dropped, redirects are followed only inside the region's `/api/`, and only GET, HEAD and POST pass.
+   Sign-in, cancel and sign-out also need a marker header.
 5. **Sign-out.** The local session is removed first, then both tokens are revoked. Removing the app
    signs out too. The public client registration is kept so the next sign-in does not register again.
 
 The renderer talks only to the shell, so the Content Security Policy no longer lists the PostHog
 hosts, and the region is limited to the two fixed hosts in `PosthogAuth.ts`.
 
+**What keeps other apps out.** Measured in Electron 44: a protocol handler receives no `Origin` or
+`Sec-Fetch-Site`, and a cross-origin `fetch` of a custom-scheme URL is readable without CORS
+headers. So the shell cannot tell callers apart, and the Origin check in `PosthogHost.ts` is
+defense in depth only. The boundary is that every launcher frame is served with
+`connect-src 'self' blob:` and `form-action 'none'` (packaged apps and local apps both), so no
+other app can reach the proxy. Anything that can run script inside the PostHog page itself, including
+a mod, can read what the signed-in project returns. It still cannot read a token.
+
 ## Scopes
 
 Read only: `user`, `organization`, `project`, `dashboard`, `insight`, `insight_variable`, `query`,
-`event_definition`, `property_definition`, `action`, `cohort` and `annotation`. `user:read` is flagged
-risky upstream (it lists the account's organizations and projects) but `/api/users/@me/` needs it.
-Because no write scope is granted, PostHog refuses any change even though the page shows its normal
-controls. Add a scope only after a request for it returns 403 on a real dashboard, and re-authorize,
-because scopes do not change on refresh.
+`event_definition`, `property_definition`, `action`, `cohort`, `annotation`, `group`, `file_system`,
+`file_system_shortcut` and `health_issue`. The last four load the app shell (the Files sidebar,
+group names and the status banner). Without `file_system:read` the sidebar raises unhandled errors.
+Billing, conversations and every write scope stay out. `user:read` is flagged risky upstream (it
+lists the account's organizations and projects) but `/api/users/@me/` needs it. Because no write
+scope is granted, PostHog refuses any change even though the page shows its normal controls. Add a
+scope only after a request for it returns 403 on a real dashboard, and re-authorize, because scopes
+do not change on refresh. The list was checked against a fake that enforces scopes per viewset, not
+against PostHog.
 
 ## If registration is refused
 
@@ -70,8 +84,16 @@ build, so nobody downloads a large tree for a sign-in that cannot work.
 
 `PosthogSignIn.test.ts` runs the whole flow against a fake region and a real loopback listener,
 including a restart, forced refresh, revocation and the request guards. The real pinned frontend
-(`91bf421c`, both base patches) was also built and driven in Chromium against the same fake region:
-the sign-in screen, the system-browser hand-off, the loopback callback, a signed-in app shell and an
-empty dashboard drawn from proxied API calls, a reload without a second browser, and sign-out.
-Not verified: a real PostHog account, the packaged Electron protocol handler with POST bodies, and the
-real system browser hand-off.
+(`91bf421c`, both base patches) was also built and driven in Chromium against the same fake region,
+which enforces scopes: the sign-in screen, the system-browser hand-off, the loopback callback, a
+signed-in app shell and a dashboard with a chart tile drawn from proxied API calls (6 query POSTs),
+a reload without a second browser, and sign-out. No token was in the page's storage, cookies or DOM.
+A throwaway Electron 44 spike on a standard, secure, fetch-capable scheme with the launcher's
+sandboxed iframe confirmed that POST bodies reach the handler.
+
+Not verified: a real PostHog account in either region, PostHog's real scope checks and consent
+screen, the packaged app's protocol handler and system browser hand-off end to end, and the real
+data a dashboard returns.
+
+An edition built before this change keeps its old frontend, which cannot sign in. Remove PostHog from
+the Store and get it again.

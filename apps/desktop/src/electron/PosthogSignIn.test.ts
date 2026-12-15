@@ -122,10 +122,11 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
       if (state.refreshFails || !old || old.client !== form.get("client_id")) {
         return reply(400, { error: "invalid_grant" });
       }
+      // PostHog does not rotate refresh tokens for self-registered clients, and may leave the field out.
       if (state.rotate) refresh.delete(form.get("refresh_token")!);
-      const next = issue(old.client, old.scope);
-      if (!state.rotate) refresh.set(form.get("refresh_token")!, old);
-      return reply(200, next);
+      const { refresh_token, ...next } = issue(old.client, old.scope);
+      if (!state.rotate) refresh.delete(refresh_token);
+      return reply(200, state.rotate ? { ...next, refresh_token } : next);
     }
     if (path === "/oauth/revoke/") {
       const form = new URLSearchParams(await request.text());
@@ -303,6 +304,9 @@ describe("PostHog independent sign-in", () => {
     const scopes = String(registration.scope).split(" ");
     expect(scopes).toEqual([...posthogScopes]);
     expect(scopes.every((scope) => scope.endsWith(":read"))).toBe(true);
+    expect(scopes).toEqual(
+      expect.arrayContaining(["dashboard:read", "insight:read", "query:read", "user:read"]),
+    );
     expect(scopes).not.toContain("*");
     expect(opened[0]).toContain("code_challenge_method=S256");
 
@@ -361,6 +365,21 @@ describe("PostHog independent sign-in", () => {
     });
     await expect(offline.bearer()).rejects.toThrow("could not be reached");
     expect(await offline.status()).toMatchObject({ signedIn: "us" });
+  });
+
+  it("keeps the stored refresh token when PostHog does not rotate it", async () => {
+    const us = fakeRegion(US);
+    const { auth, store, settle } = setup({ us });
+    closers.push(() => auth.close());
+    await signIn(auth, settle);
+    const before = store.value;
+    us.state.rotate = false;
+    for (let round = 0; round < 2; round++) {
+      us.state.clock += 3600 * 1000;
+      expect((await auth.bearer())?.token).toBeTruthy();
+    }
+    expect(store.value).toBe(before);
+    expect(await auth.status()).toMatchObject({ signedIn: "us" });
   });
 
   it("signs out when PostHog rejects the refresh token, and forgets the session", async () => {
