@@ -12,8 +12,8 @@ import {
   posthogContentSecurityPolicy,
   posthogPreflight,
   posthogTarget,
-  type PosthogClientIds,
 } from "./PosthogShell.ts";
+import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
@@ -91,7 +91,7 @@ export interface LauncherPackageHooks {
     id: string,
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
-  readonly posthogClientIds?: () => PosthogClientIds;
+  readonly posthogHost?: PosthogHost;
 }
 
 type Release = LauncherPackageRelease;
@@ -722,7 +722,13 @@ export function createLauncherPackages(
           if (current && !mounted.has(id)) current.zip.close();
           throw new Error("The package changed or is in use.");
         }
-        if (current) mounted.set(id, current);
+        // A connector update only needs the previous metadata. Mounting the old archive
+        // here would mark a closed app as in use after cancellation or a failed approval.
+        const closedUpdate = request !== undefined && frequency === "now";
+        if (current) {
+          if (closedUpdate) current.zip.close();
+          else mounted.set(id, current);
+        }
         request?.signal.throwIfAborted();
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
@@ -742,7 +748,7 @@ export function createLauncherPackages(
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
         const { version, sha256 } = release;
         const staged =
-          current?.sha256 === sha256
+          !closedUpdate && current?.sha256 === sha256
             ? current
             : current &&
               (await fromDisk(directory, sha256, {
@@ -840,7 +846,7 @@ export function createLauncherPackages(
           ...(previous ? { previous } : {}),
         });
         if (current && current !== next) {
-          current.zip.close();
+          if (!closedUpdate) current.zip.close();
           // Retain the immediate previous verified archive for rollback; prune any older copies.
           const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);
           await pruneOldZips(directory, keep);
@@ -973,6 +979,8 @@ export function createLauncherPackages(
         mounted.get(id)?.zip.close();
         mounted.delete(id);
         served.delete(id);
+        // Removing the app ends its PostHog session instead of leaving a token behind.
+        if (id === "posthog") await hooks?.posthogHost?.signOut();
         await NodeFSP.rm(directory, { recursive: true, force: true });
       });
     },
@@ -981,7 +989,8 @@ export function createLauncherPackages(
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
       if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
-      if (request.method !== "GET" && request.method !== "HEAD")
+      // PostHog's page also posts to its API, which the host proxies. Everything else is read-only.
+      if (request.method !== "GET" && request.method !== "HEAD" && id !== "posthog")
         return new Response(null, { status: 405 });
       const app = mounted.get(id);
       const edition = await hooks?.resolveEdition?.(id, app?.version ?? "");
@@ -1025,11 +1034,24 @@ export function createLauncherPackages(
           ...headers,
           "Content-Security-Policy": posthogContentSecurityPolicy(policyFor(id)),
         };
+        const hostTarget = hooks?.posthogHost ? posthogHostTarget(url.pathname) : undefined;
+        if (hostTarget && hooks?.posthogHost) {
+          const { "Content-Type": _type, ...hostHeaders } = posthogHeaders;
+          return hooks.posthogHost.handle(request, hostTarget, hostHeaders);
+        }
+        if (request.method !== "GET" && request.method !== "HEAD")
+          return new Response(null, { status: 405 });
         if (target.kind === "missing") return new Response(null, { status: 404 });
         if (target.kind === "config" || target.kind === "preflight") {
+          // Which account is signed in is not for other guests to read.
+          const config =
+            target.kind === "config" && hooks?.posthogHost
+              ? await hooks.posthogHost.config(request)
+              : { signedIn: null };
+          if (!config) return new Response(null, { status: 403, headers: posthogHeaders });
           const body =
             target.kind === "config"
-              ? posthogConfigScript(hooks?.posthogClientIds?.() ?? {})
+              ? posthogConfigScript(config.signedIn)
               : JSON.stringify(posthogPreflight);
           return new Response(request.method === "HEAD" ? null : body, {
             headers: {

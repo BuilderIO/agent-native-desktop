@@ -250,6 +250,18 @@ it("keeps local Desktop requests off HTTP, isolated by profile and cancelled on 
   }
 });
 
+it("refuses ambiguous or missing host and profile arguments", () => {
+  for (const args of [
+    ["--launcher-root", "/a", "--launcher-root", "/b"],
+    ["--host", "claude-desktop", "--host", "claude-code"],
+    ["--transport", "stdio", "--transport", "http"],
+    ["--launcher-root", "--print-manifests"],
+    ["--host"],
+  ]) {
+    expect(() => parseHostConnectorArgs(args)).toThrow("exactly one value");
+  }
+});
+
 it("prints a stdio config that GUI hosts can spawn without the login shell PATH", async () => {
   const bin = await makeTempDir();
   await NodeFSP.symlink(process.execPath, NodePath.join(bin, NodePath.basename(process.execPath)));
@@ -275,6 +287,13 @@ it("grants, lists and revokes exact Desktop app access from the terminal only", 
   const root = await makeTempDir();
   const grants = (...argv: string[]) => manageDesktopGrants(argv, root);
   await expect(grants("--list-grants")).resolves.toEqual([]);
+  await expect(grants("--print-manifests", "--revoke-all")).rejects.toThrow(
+    "without --print-manifests",
+  );
+  await expect(grants("--grant", "figcraft", "--grant", "vectorcraft")).rejects.toThrow(
+    "exactly one",
+  );
+  expect(await NodeFSP.readdir(root)).toEqual([]);
   await expect(grants("--grant", "figcraft", "--scopes", "launch,modify")).resolves.toEqual([
     { appId: "figcraft", scopes: ["read", "launch", "modify"], expiresAt: null },
   ]);

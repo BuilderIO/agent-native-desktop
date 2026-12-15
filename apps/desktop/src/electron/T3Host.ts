@@ -77,75 +77,91 @@ export function sanitizeT3Output(text: string, root: string): string {
     .join("\n");
 }
 
-// Capture the native ps dialect before tests simulate a macOS guest on a Linux host.
-const darwinPs = HostProcess.Platform.defaultValue() === "darwin";
-const processTable = ["-axww", "-o", "pid=,ppid=,command="];
-
-async function psOutput(args: string[]) {
-  const { stdout } = await execFile("/bin/ps", args, { maxBuffer: 64 * 1024 * 1024 }).catch(() => ({
-    stdout: "",
-  }));
-  return String(stdout);
-}
-
+// Capture the native platform before tests simulate a macOS guest on a Linux host.
+const nativeMac = HostProcess.Platform.defaultValue() === "darwin";
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * Finds T3 servers that an earlier session of this app left running: our own runtime under this root whose parent is
- * gone (adopted by launchd) and, where the system shows it, started with this exact profile. Nothing read here is kept.
- */
-async function findLeftoverServers(root: string): Promise<number[]> {
-  const base = escapeRegExp(root);
-  const ours = new RegExp(
-    `^(?:/bin/sh )?(?:${base}/runtime/[^/]+|${base}/tmp/client-[^/]+)/t3 serve --no-browser --host 127[.]0[.]0[.]1 --port [0-9]+$`,
-  );
-  const candidates: number[] = [];
-  for (const line of (await psOutput(processTable)).split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (match && Number(match[2]) === 1 && ours.test(match[3]!)) candidates.push(Number(match[1]));
-  }
-  const profile = NodePath.join(root, "profile");
-  const leftovers: number[] = [];
-  for (const pid of candidates) {
-    const environment = await psOutput([
-      darwinPs ? "-Eww" : "eww",
-      "-p",
-      String(pid),
-      "-o",
-      "command=",
-    ]);
+async function detachedOwner(root: string) {
+  const state = NodePath.join(root, "profile", "userdata");
+  const record = NodePath.join(state, "server-runtime.json");
+  try {
+    const raw = await NodeFSP.readFile(record, "utf8");
+    const { version, pid, port, origin, ownerId, serviceManaged } = JSON.parse(raw) as {
+      version?: number;
+      pid?: number;
+      port?: number;
+      origin?: string;
+      ownerId?: string;
+      serviceManaged?: boolean;
+    };
+    if (
+      version !== 1 ||
+      !pid ||
+      !Number.isSafeInteger(pid) ||
+      pid <= 1 ||
+      !port ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535 ||
+      origin !== `http://${host}:${port}` ||
+      typeof ownerId !== "string" ||
+      !ownerId ||
+      serviceManaged
+    )
+      return;
 
-    const exact = new RegExp(`(?:^| )T3CODE_HOME=${escapeRegExp(profile)}(?:\\s|$)`);
-    if (exact.test(environment.trim())) leftovers.push(pid);
-    else if (environment && !environment.includes("T3CODE_HOME=") && darwinPs) {
-      // macOS can suppress process environments. Require the private working directory as well as the exact launch command.
-      const workspace = await NodeFSP.realpath(NodePath.join(root, "Workspace")).catch(() => null);
-      const cwd = await execFile("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
+    // Only the recorded process may own this profile. Never search other sessions or read their environments.
+    const base = escapeRegExp(root);
+    const ours = new RegExp(
+      `^1\\s+(?:/bin/sh )?${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/t3 serve --no-browser --host 127[.]0[.]0[.]1 --port ${port}$`,
+    );
+    const { stdout } = await execFile(
+      "/bin/ps",
+      ["-ww", "-p", String(pid), "-o", "ppid=,command="],
+      { timeout: 2000 },
+    );
+    if (!ours.test(stdout.trim())) return;
+    if (nativeMac) {
+      const lock = NodePath.join(state, "server-owner.sqlite");
+      const holder = await execFile("/usr/sbin/lsof", ["-a", "-p", String(pid), "-t", lock], {
         timeout: 2000,
-      }).catch(() => null);
-      if (workspace && cwd?.stdout.split("\n").includes("n" + workspace)) leftovers.push(pid);
+      });
+      if (holder.stdout.trim() !== String(pid)) return;
     }
+    if ((await NodeFSP.readFile(record, "utf8")) !== raw) return;
+    return pid;
+  } catch {
+    return;
   }
-  return leftovers;
 }
 
-/** Asks a proven leftover to shut down. Never forces it: work in that session is not ours to discard. */
-async function closeLeftoverServers(root: string, pids: readonly number[]): Promise<boolean> {
-  const proven = new Set(await findLeftoverServers(root));
-  const closing = pids.filter((pid) => proven.has(pid));
-  for (const pid of closing) {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {}
+async function recoverDetachedOwner(root: string, signal: AbortSignal) {
+  const pid = await detachedOwner(root);
+  if (!pid) return false;
+  if (guestWorkActive(root))
+    throw new T3LaunchError(
+      "already-running",
+      "A T3 session from earlier may still have work in progress. Try again when it finishes.",
+      "",
+    );
+  signal.throwIfAborted();
+  try {
+    process.kill(pid, "SIGTERM");
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      signal.throwIfAborted();
+      process.kill(pid, 0);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
   }
-  const deadline = Date.now() + 10_000;
-  let remaining = closing;
-  while (remaining.length > 0 && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const live = new Set(await findLeftoverServers(root));
-    remaining = remaining.filter((pid) => live.has(pid));
-  }
-  return remaining.length === 0;
+  throw new T3LaunchError(
+    "already-running",
+    "A T3 session from earlier did not close. Try again in a moment.",
+    `T3 process ${pid} is still running`,
+  );
 }
 
 type InstalledRuntimes = {
@@ -362,14 +378,12 @@ export async function configureFirstLaunch(
     )
   )
     return;
-  // The guest defaults to full access. Match restored drafts even when skipping Mac agents.
   const providerInstances = (await choose()) ? macProviders(account()) : undefined;
   await NodeFSP.mkdir(dir, { mode: 0o700 });
-  await NodeFSP.writeFile(
-    file,
-    JSON.stringify({ providerInstances, defaultRuntimeMode: "approval-required" }),
-    { flag: "wx", mode: 0o600 },
-  );
+  await NodeFSP.writeFile(file, JSON.stringify({ providerInstances, defaultRuntimeMode: "auto" }), {
+    flag: "wx",
+    mode: 0o600,
+  });
 }
 
 async function offerAgents() {
@@ -424,6 +438,7 @@ async function launch(
         );
       }
     }
+    const updater = process.versions.electron ? (await import("electron")).autoUpdater : undefined;
     const port = await loopbackPort();
     signal.throwIfAborted();
     const child = NodeChildProcess.spawn(
@@ -457,6 +472,16 @@ async function launch(
         spawnFailure = (error as NodeJS.ErrnoException).code ?? "spawn failed";
         resolve();
       });
+    });
+    // Updater-controlled quits can bypass the launcher's asynchronous disposal.
+    const stopOnExit = () => {
+      if (!child.killed) child.kill("SIGTERM");
+    };
+    updater?.once("before-quit-for-update", stopOnExit);
+    process.once("exit", stopOnExit);
+    void ended.then(() => {
+      updater?.off("before-quit-for-update", stopOnExit);
+      process.off("exit", stopOnExit);
     });
     const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
     const failure = (code: T3LaunchFailure, summary: string) => {
@@ -564,12 +589,19 @@ function guestWorkActive(root: string): boolean {
           .prepare(`
         SELECT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runs
-          WHERE status IN ('preparing','starting','running','waiting')
+          WHERE status IN ('queued','preparing','starting','running','waiting')
         ) OR EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE status IN ('pending','waiting')
         ) OR EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items
           WHERE type IN ('secret_request','link_request') AND status = 'waiting'
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items
+          WHERE type IN ('command_execution','dynamic_tool','subagent')
+            AND status IN ('pending','running','waiting')
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_provider_threads
+          WHERE json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
         ) AS busy
       `)
           .get()?.busy !== 0
@@ -596,7 +628,6 @@ export function createT3Host(
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
-  let leftovers: number[] = [];
   let lifetime = new AbortController();
   let pending = Promise.resolve();
   function serial<T>(work: () => Promise<T>) {
@@ -658,10 +689,7 @@ export function createT3Host(
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },
-    open(
-      clientDir?: string,
-      { retryStartup, deferMacAgents = false }: T3OpenOptions = {},
-    ): Promise<string> {
+    open(clientDir?: string, { deferMacAgents = false }: T3OpenOptions = {}): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
@@ -700,17 +728,6 @@ export function createT3Host(
         await shutdown();
 
         const start = async (runtimePath: string) => {
-          if (retryStartup && leftovers.length > 0) {
-            // The person chose Retry after we found a proven leftover: ask it to close, never force it.
-            const offered = leftovers;
-            leftovers = [];
-            if (!(await closeLeftoverServers(base, offered)))
-              throw new T3LaunchError(
-                "already-running",
-                "A T3 session from earlier did not close. Quit it from Activity Monitor, then try again.",
-                `T3 process ${offered.join(", ")} is still running`,
-              );
-          }
           try {
             return await launch(base, runtimePath, clientDir, signal, deferMacAgents);
           } catch (error) {
@@ -720,13 +737,8 @@ export function createT3Host(
               error.code !== "already-running"
             )
               throw error;
-            leftovers = await findLeftoverServers(base);
-            if (leftovers.length === 0) throw error;
-            throw new T3LaunchError(
-              "already-running",
-              "A T3 session from earlier is still running and is blocking this one. Retry to close it and start again.",
-              error.detail,
-            );
+            if (!(await recoverDetachedOwner(base, signal))) throw error;
+            return launch(base, runtimePath, clientDir, signal, deferMacAgents);
           }
         };
         let running: Awaited<ReturnType<typeof launch>>;

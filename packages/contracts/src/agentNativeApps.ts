@@ -367,6 +367,28 @@ export const AppIntentRouteResult = Schema.Union([
 ]);
 export type AppIntentRouteResult = typeof AppIntentRouteResult.Type;
 
+/**
+ * Reads back the PostHog chart that is selected right now. The desktop answers only for a
+ * discussion it delivered a mention for, and only while that same chart is still selected.
+ */
+export const EditorChartReadRequest = Schema.Struct({
+  operation: Schema.Literal("readSelection"),
+  app: Schema.Literal("posthog"),
+});
+export const EditorChartReadResult = Schema.Union([
+  Schema.Struct({ selected: Schema.Literal(false) }),
+  Schema.Struct({
+    selected: Schema.Literal(true),
+    title: Schema.String.check(Schema.isMaxLength(200)),
+    kind: Schema.Literal("insight"),
+    metadata: Schema.Record(
+      Schema.String.check(Schema.isMaxLength(64)),
+      Schema.Union([Schema.String.check(Schema.isMaxLength(512)), Schema.Number, Schema.Boolean]),
+    ).check(Schema.isMaxProperties(24)),
+  }),
+]);
+export type EditorChartReadResult = typeof EditorChartReadResult.Type;
+
 // Only bounded properties on the selection attached to the message. No command or file access.
 export const EditorSelectionEdit = Schema.Struct({
   target: Schema.String.check(Schema.isPattern(/^[0-9a-f-]{36}$/)),

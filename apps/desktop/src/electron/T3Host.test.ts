@@ -17,6 +17,11 @@ import {
   type T3RuntimeSpec,
 } from "./T3Host.ts";
 
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
+  return { autoUpdater: new EventEmitter() };
+});
+
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 async function makeRuntimeTarball(
@@ -41,6 +46,9 @@ async function makeRuntimeTarball(
               "  exit 78",
               "fi",
               `trap 'rmdir "$LOCK"; exit 0' TERM INT`,
+              'mkdir -p "$T3CODE_HOME/userdata"',
+              'exec 3>>"$T3CODE_HOME/userdata/server-owner.sqlite"',
+              `printf '{"version":1,"pid":%s,"port":%s,"origin":"http://127.0.0.1:%s","ownerId":"test-%s"}' "$$" "$6" "$6" "$$" > "$T3CODE_HOME/userdata/server-runtime.json"`,
               // The detached fixture closes the parent's pipe only after taking the lock.
               'if [ "$T3_TEST_DETACHED" = 1 ]; then exec >/dev/null; fi',
             ]
@@ -53,7 +61,7 @@ async function makeRuntimeTarball(
         'if grep -q "kept-mod" "$(dirname "$0")/client/index.html" 2>/dev/null; then CLIENT_TAG="kept"; else CLIENT_TAG="stock"; fi',
         `printf 'Pairing URL: http://127.0.0.1:%s/pair#token=${version}-%s\\n' "$PORT" "$CLIENT_TAG"`,
         ...(options?.profileLock ? [] : ["trap 'exit 0' TERM INT"]),
-        "while true; do sleep 1; done",
+        "while true; do sleep 0.1; done",
         "",
       ].join("\n");
   const execPath = NodePath.join(pkgDir, "t3");
@@ -184,7 +192,7 @@ it("aborts installation and all queued opens on stop, then allows a fresh open",
   expect(test.download).toHaveBeenCalledTimes(2);
 });
 
-it("starts Explore supervised without a Mac offer or provider settings", async () => {
+it("starts Explore in Auto without a Mac offer or provider settings", async () => {
   await using test = await fixture();
   const runtime = await makeRuntimeTarball(test.root, "0.1.16");
   const host = createT3Host(test.root, runtime.spec);
@@ -194,7 +202,7 @@ it("starts Explore supervised without a Mac offer or provider settings", async (
     await host.open(undefined, { deferMacAgents: true });
     const settings = NodePath.join(test.root, "profile", "userdata", "settings.json");
     expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
-      defaultRuntimeMode: "approval-required",
+      defaultRuntimeMode: "auto",
     });
   } finally {
     await host.stop();
@@ -202,22 +210,29 @@ it("starts Explore supervised without a Mac offer or provider settings", async (
   }
 });
 
-it("starts supervised after Set up later and preserves later user choices", async () => {
+it("starts in Auto after Set up later and preserves later user choices", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-later-"));
   const account = vi.fn(() => ({ homedir: "/Users/example", username: "example", shell: null }));
   const settings = NodePath.join(root.path, "userdata", "settings.json");
   await configureFirstLaunch(root.path, async () => false, account);
   expect(account).not.toHaveBeenCalled();
   expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
-    defaultRuntimeMode: "approval-required",
+    defaultRuntimeMode: "auto",
   });
-  const custom = JSON.stringify({ defaultRuntimeMode: "full-access", theme: "dark" });
-  await NodeFSP.writeFile(settings, custom);
   const choose = vi.fn(async () => true);
-  await configureFirstLaunch(root.path, choose, account);
+  for (const defaultRuntimeMode of [
+    "approval-required",
+    "auto-accept-edits",
+    "full-access",
+    undefined,
+  ]) {
+    const custom = JSON.stringify({ defaultRuntimeMode, theme: "dark" });
+    await NodeFSP.writeFile(settings, custom);
+    await configureFirstLaunch(root.path, choose, account);
+    expect(await NodeFSP.readFile(settings, "utf8")).toBe(custom);
+  }
   expect(choose).not.toHaveBeenCalled();
   expect(account).not.toHaveBeenCalled();
-  expect(await NodeFSP.readFile(settings, "utf8")).toBe(custom);
 });
 
 it("offers Mac agents only on first use, without rewriting existing T3 settings", async () => {
@@ -229,7 +244,7 @@ it("offers Mac agents only on first use, without rewriting existing T3 settings"
   await configureFirstLaunch(root.path, async () => true, account);
   const bytes = await NodeFSP.readFile(settings, "utf8");
   const data = JSON.parse(bytes);
-  expect(data.defaultRuntimeMode).toBe("approval-required");
+  expect(data.defaultRuntimeMode).toBe("auto");
   expect(data.providerInstances.codex.config.homePath).toBe("/Users/example/.codex");
   expect(data.providerInstances.claudeAgent.environment).toContainEqual({
     name: "HOME",
@@ -408,13 +423,26 @@ it("scrubs tokens, user names and install paths and keeps only the last lines", 
   expect(lines.every((line) => line.length <= 300)).toBe(true);
 });
 
-it("offers Retry for its own orphaned server, closes it gracefully then, and never touches one it does not own", async () => {
+async function guestDatabase(root: string) {
+  const dir = NodePath.join(root, "profile", "userdata");
+  await NodeFSP.mkdir(dir, { recursive: true });
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(dir, "statev2.sqlite"));
+  db.exec(`
+    CREATE TABLE orchestration_v2_projection_runs(status TEXT);
+    CREATE TABLE orchestration_v2_projection_runtime_requests(status TEXT);
+    CREATE TABLE orchestration_v2_projection_turn_items(type TEXT,status TEXT);
+    CREATE TABLE orchestration_v2_projection_provider_threads(payload_json TEXT);
+  `);
+  return db;
+}
+
+it("recovers an idle detached guest in one open and protects active and foreign owners on Retry", async () => {
   await using work = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-orphan-"));
   const platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   const architecture = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
   const download = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", download);
-  const root = NodePath.join(work.path, "host");
+  const root = NodePath.join(work.path, "host with spaces");
   const locked = await makeRuntimeTarball(work.path, "0.1.21", { profileLock: true });
   const host = createT3Host(root, locked.spec, []);
   const foreign = createT3Host(NodePath.join(work.path, "foreign"), locked.spec, []);
@@ -448,22 +476,57 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
   try {
     download.mockResolvedValueOnce(new Response(new Uint8Array(locked.tarball)));
     await host.open();
+    using db = await guestDatabase(root);
+    const neighbor = createT3Host(root, locked.spec, []);
+    try {
+      await expect(neighbor.open(undefined, { retryStartup: true })).rejects.toMatchObject({
+        code: "already-running",
+      });
+      expect(host.activeVersion()).toBe(locked.spec.version);
+    } finally {
+      await neighbor.stop();
+    }
+    await host.stop();
+    const custom = NodePath.join(root, "tmp", "client-A2pLgF");
+    await NodeFSP.mkdir(custom);
+    await NodeFSP.link(NodePath.join(root, "runtime", "0.1.21", "t3"), NodePath.join(custom, "t3"));
+    orphan = await detach(NodePath.join(custom, "t3"));
+    expect(alive(orphan)).toBe(true);
+
+    const draft = NodePath.join(root, "Workspace", "draft.txt");
+    await NodeFSP.writeFile(draft, "unsaved");
+    await expect(host.open()).resolves.toContain("#token=0.1.21");
+    expect(alive(orphan)).toBe(false);
     await host.stop();
     orphan = await detach(NodePath.join(root, "runtime", "0.1.21", "t3"));
-    await vi.waitFor(() => expect(alive(orphan)).toBe(true));
-
-    // The first launch fails with a specific, actionable message and leaves the other session alone.
-    await expect(host.open()).rejects.toMatchObject({
-      code: "already-running",
-      message: expect.stringContaining("Retry"),
-    });
-    expect(alive(orphan)).toBe(true);
-
-    // Retry asks that proven leftover to close (SIGTERM), then starts.
+    const record = NodePath.join(root, "profile", "userdata", "server-runtime.json");
+    const owner = await NodeFSP.readFile(record, "utf8");
+    await NodeFSP.writeFile(record, JSON.stringify({ ...JSON.parse(owner), serviceManaged: true }));
     await expect(host.open()).rejects.toMatchObject({ code: "already-running" });
     expect(alive(orphan)).toBe(true);
+    await NodeFSP.writeFile(record, "{");
+    await expect(host.open(undefined, { retryStartup: true })).rejects.toMatchObject({
+      code: "already-running",
+    });
+    expect(alive(orphan)).toBe(true);
+    await NodeFSP.writeFile(record, owner);
+    db.exec("BEGIN EXCLUSIVE");
+    try {
+      await expect(host.open()).rejects.toMatchObject({ code: "already-running" });
+      expect(alive(orphan)).toBe(true);
+    } finally {
+      db.exec("ROLLBACK");
+    }
+    db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('queued')");
+    await expect(host.open()).rejects.toMatchObject({ code: "already-running" });
+    await expect(host.open(undefined, { retryStartup: true })).rejects.toMatchObject({
+      code: "already-running",
+    });
+    expect(alive(orphan)).toBe(true);
+    db.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");
     await expect(host.open(undefined, { retryStartup: true })).resolves.toContain("#token=0.1.21");
-    await vi.waitFor(() => expect(alive(orphan)).toBe(false));
+    expect(await NodeFSP.readFile(draft, "utf8")).toBe("unsaved");
+    expect(alive(orphan)).toBe(false);
     orphan = 0;
     await host.stop();
 
@@ -472,9 +535,9 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
     await foreign.open();
     await foreign.stop();
     stranger = await detach(NodePath.join(work.path, "foreign", "runtime", "0.1.21", "t3"));
-    await vi.waitFor(() => expect(alive(stranger)).toBe(true));
-    for (let attempt = 0; attempt < 2; attempt += 1)
-      await expect(host.open()).rejects.toMatchObject({
+    expect(alive(stranger)).toBe(true);
+    for (const retryStartup of [false, true])
+      await expect(host.open(undefined, { retryStartup })).rejects.toMatchObject({
         code: "already-running",
         message: expect.not.stringContaining("Retry to close"),
       });
@@ -493,6 +556,32 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
   }
 });
 
+it("releases the custom client profile on updater quit without waiting for host disposal", async () => {
+  await using test = await fixture();
+  const { autoUpdater } = await import("electron");
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.16", { profileLock: true });
+  const host = createT3Host(test.root, spec);
+  const client = NodePath.join(test.root, "custom");
+  await NodeFSP.mkdir(client);
+  await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  vi.stubGlobal(
+    "process",
+    Object.create(process, {
+      versions: { value: { ...process.versions, electron: "fixture" } },
+    }),
+  );
+  try {
+    await expect(host.open(client)).resolves.toContain("0.1.16-kept");
+    autoUpdater.emit("before-quit-for-update");
+    await vi.waitFor(() => expect(host.activeVersion()).toBeUndefined());
+    await expect(host.open(client)).resolves.toContain("0.1.16-kept");
+  } finally {
+    await host.stop();
+  }
+  expect(autoUpdater.listenerCount("before-quit-for-update")).toBe(0);
+});
+
 it("checks turns in a standalone guest, including startup, idle and stop", async () => {
   await using test = await fixture();
   const runtime = await makeRuntimeTarball(test.root, "0.1.16");
@@ -501,14 +590,19 @@ it("checks turns in a standalone guest, including startup, idle and stop", async
   try {
     await host.open();
     expect(localModWorkActive()).toBe(true);
-    const dir = NodePath.join(test.root, "profile", "userdata");
-    await NodeFSP.mkdir(dir, { recursive: true });
-    const db = new NodeSqlite.DatabaseSync(NodePath.join(dir, "statev2.sqlite"));
+    const db = await guestDatabase(test.root);
     try {
-      db.exec(
-        "CREATE TABLE orchestration_v2_projection_runs(status TEXT); CREATE TABLE orchestration_v2_projection_runtime_requests(status TEXT); CREATE TABLE orchestration_v2_projection_turn_items(type TEXT,status TEXT)",
-      );
       expect(localModWorkActive()).toBe(false);
+      db.exec(
+        `INSERT INTO orchestration_v2_projection_provider_threads VALUES ('{"pendingBackgroundTasks":[{}]}')`,
+      );
+      expect(localModWorkActive()).toBe(true);
+      db.exec("DELETE FROM orchestration_v2_projection_provider_threads");
+      db.exec(
+        "INSERT INTO orchestration_v2_projection_turn_items VALUES ('command_execution','running')",
+      );
+      expect(localModWorkActive()).toBe(true);
+      db.exec("DELETE FROM orchestration_v2_projection_turn_items");
       db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('running')");
       expect(localModWorkActive()).toBe(true);
       db.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");

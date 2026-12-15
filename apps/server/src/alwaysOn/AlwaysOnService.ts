@@ -40,6 +40,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  assistantDiscussionThreadPrefix,
   editorRecipients,
   alwaysOnFriendlyName,
   decideAlwaysOnDelivery,
@@ -544,7 +545,7 @@ const make = Effect.gen(function* () {
       }
       const discussionThreadId = input.source
         ? ThreadId.make(
-            `assistant-discussion-${NodeCrypto.createHash("sha256")
+            `${assistantDiscussionThreadPrefix(input.app)}${NodeCrypto.createHash("sha256")
               .update(bot.id)
               .update("\0")
               .update(input.app)
