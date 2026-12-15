@@ -1,9 +1,9 @@
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
-index 0000000..f8451d0
+index 0000000..23a7e97
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,293 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -36,6 +36,44 @@ index 0000000..f8451d0
 +    window.addEventListener("message", receive);
 +  }
 +  let connection;
++  let canvas = "", target = null, creation;
++  let inView = typeof IntersectionObserver === "undefined";
++  if (!inView) {
++    new IntersectionObserver(([entry]) => {
++      if (inView === entry.isIntersecting) return;
++      inView = entry.isIntersecting;
++      publishCanvas(canvas);
++    }).observe(document.documentElement);
++  }
++  window.addEventListener("visibilitychange", () => publishCanvas(canvas));
++  function publishCanvas(key) {
++    canvas = key;
++    target = key && inView && document.visibilityState === "visible" ? crypto.randomUUID() : null;
++    connection?.postMessage({ type: "canvas", target });
++  }
++  function current(request) {
++    return target && request.target === target && Number.isSafeInteger(request.expires) &&
++      Date.now() < request.expires && document.visibilityState === "visible";
++  }
++  function validElement(item) {
++    if (!item || typeof item !== "object") return false;
++    const { type, x, y, width, height, color, text } = item;
++    if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 ||
++        width < 1 || height < 1 || x + width > 4096 || y + height > 4096 ||
++        typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color)) return false;
++    return type === "text"
++      ? Object.keys(item).length === 7 && typeof text === "string" && text.length <= 512 &&
++        !!text.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text.replaceAll("\n", ""))
++      : Object.keys(item).length === 6 && (type === "rectangle" || type === "ellipse");
++  }
++  function prepare(item) {
++    if (item.type !== "text") return item;
++    const lines = item.text.split("\n");
++    const columns = Math.max(...lines.map(line => Array.from(line).length));
++    const fontSize = Math.max(1, Math.min(512, item.height * 0.75 / lines.length, item.width / columns / 0.65));
++    return { ...item, fontSize };
++  }
++
 +  let selected = null;
 +  let activeDocument;
 +  let sequence = 0;
@@ -57,6 +95,20 @@ index 0000000..f8451d0
 +    }
 +  });
 +  const api = {
++    // Called after the editor handles this frame's input, immediately before the native transaction.
++    takeContent(key) {
++      if (key !== canvas) publishCanvas(key);
++      if (!creation || creation.started) return;
++      if (!current(creation)) return api.finishContent(false, key);
++      creation.started = true;
++      return JSON.stringify(creation.elements.map(prepare));
++    },
++    finishContent(ok, key) {
++      creation?.reply(ok);
++      creation = undefined;
++      if (ok || key !== canvas) publishCanvas(key);
++    },
++
 +    saveDocument(name, bytes) {
 +      if (saving) return false;
 +      const link = document.createElement("a");
@@ -197,9 +249,22 @@ index 0000000..f8451d0
 +      !event.ports[0]
 +    )
 +      return;
++    if (creation) api.finishContent(false, canvas);
 +    connection?.close();
 +    connection = event.ports[0];
-+    connection.onmessage = ({ data }) => {
++    const port = connection;
++    publishCanvas(canvas);
++    port.onmessage = ({ data }) => {
++      if (port !== connection || !data) return;
++      if (data?.type === "createContent") {
++        const reply = (ok) => port.postMessage({ type: "editResult", id: data.id, ok });
++        const { elements } = data;
++        if (creation || pendingEdit || !current(data) || !Array.isArray(elements) || !elements.length ||
++            elements.length > 64 || !Array.from(elements).every(validElement)) return reply(false);
++        creation = { target: data.target, expires: data.expires, elements, reply };
++        wake?.();
++        return;
++      }
 +      if (data.type === "editSelection") {
 +        const reply = (ok) => connection.postMessage({ type: "editResult", id: data.id, ok });
 +        if (!selected || !data.target || selected.metadata.editTarget !== data.target ||
@@ -210,7 +275,7 @@ index 0000000..f8451d0
 +        if (Number.isFinite(data.opacity) && data.opacity >= 0 && data.opacity <= 1)
 +          props.opacity = data.opacity;
 +        if (!Object.keys(props).length) return reply(false);
-+        if (pendingEdit) return reply(false);
++        if (pendingEdit || creation) return reply(false);
 +        pendingEdit = { target: data.target, expires: data.expires, reply,
 +          payload: { doc: selected.documentId, layer: selected.id, ...props } };
 +        wake?.();
@@ -246,7 +311,7 @@ index a608d4b..ae27379 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
    <title>PhotoCraft</title>
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index fe25657..458d932 100644
+index fe25657..96a0bf4 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -95,6 +95,9 @@ pub fn start() {
@@ -278,10 +343,11 @@ index fe25657..458d932 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,89 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,148 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
++        create_content(&mut self.app, ui.ctx());
 +        let home = self.app.home_screen_up();
 +        if let Some(edit) = take_edit() {
 +            finish_edit(!home && apply_selection_edit(&mut self.app, &edit));
@@ -294,6 +360,10 @@ index fe25657..458d932 100644
 
 +#[wasm_bindgen::prelude::wasm_bindgen]
 +extern "C" {
++    #[wasm_bindgen(js_namespace = agentNative, js_name = takeContent)]
++    fn take_content(key: &str) -> Option<String>;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = finishContent)]
++    fn finish_content(ok: bool, key: &str);
 +    #[wasm_bindgen(catch, js_namespace = agentNative, js_name = saveDocument)]
 +    fn save_document(name: &str, bytes: &[u8]) -> Result<bool, wasm_bindgen::JsValue>;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = saveResult)]
@@ -316,6 +386,60 @@ index fe25657..458d932 100644
 +    fn take_photo() -> Option<Vec<u8>>;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
 +    fn response(doc: &str, thread: &str) -> String;
++}
++
++fn canvas_key(app: &mut PhotocraftApp) -> String {
++    if app.dialog_open() || app.file_dialog_open() || app.live_stroke_busy()
++        || app.ui.text_edit.is_some() || app.ui.transform.is_some() || app.ui.type_transform.is_some() {
++        return String::new();
++    }
++    let home = app.home_screen_up();
++    let s = &app.session;
++    format!("{home}:{}:{}", s.active_generation(), s.active().map_or(0, |d| d.revision))
++}
++
++fn create_content(app: &mut PhotocraftApp, ctx: &egui::Context) {
++    let Some(raw) = take_content(&canvas_key(app)) else { return };
++    let ok = create_design(&mut app.session, &raw).is_some();
++    if ok { app.ui.chrome.home = None; }
++    finish_content(ok, &canvas_key(app));
++    ctx.request_repaint();
++}
++
++fn create_design(s: &mut photocraft_engine::Session, raw: &str) -> Option<()> {
++    use serde_json::{Value, json};
++    let items = serde_json::from_str::<Vec<Value>>(raw).ok()?;
++    if !(1..=64).contains(&items.len()) { return None; }
++    let mut width = 0;
++    let mut height = 0;
++    for item in &items {
++        width = width.max(item["x"].as_u64()?.checked_add(item["width"].as_u64()?)?);
++        height = height.max(item["y"].as_u64()?.checked_add(item["height"].as_u64()?)?);
++    }
++    if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) { return None; }
++    let previous = s.active_index();
++    let next = s.documents().len();
++    let name = (1..).map(|n| format!("Design {n}")).find(|name| !s.documents().iter().any(|d| d.doc.name == *name))?;
++    s.execute("file.new", json!({"name":name,"width":width,"height":height,"background":"transparent"})).ok()?;
++    if s.active_index() != Some(next) { return None; }
++    let result = photocraft_engine::analysis_cmds::compound(s, "Create design", |s| {
++        for item in &items {
++            let rect = json!([item["x"], item["y"], item["width"], item["height"]]);
++            if item["type"] == "text" {
++                s.execute("type.create", json!({"box":rect, "text":item["text"], "color":item["color"], "size":item["fontSize"]}))?;
++            } else {
++                let kind = if item["type"] == "ellipse" { "ellipse" } else { "rect" };
++                s.execute("shape.create", json!({"kind":kind, "rect":rect, "fill":item["color"]}))?;
++            }
++        }
++        Ok(())
++    });
++    if result.is_err() {
++        s.close(next);
++        if let Some(i) = previous { s.set_active(i); }
++        return None;
++    }
++    Some(())
 +}
 +
 +// Re-resolve inside the same UI frame as the history step. Never edit a fallback layer.
@@ -368,7 +492,7 @@ index fe25657..458d932 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +687,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +746,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),
