@@ -274,7 +274,9 @@ export const make = ElectronUpdater.of({
   }),
   // Squirrel can finish staging after the download event. An automatic install must not
   // queue a future quit that will run without checking for new work.
-  readyForAutomaticInstall: (platform) => Effect.sync(() => !pendingMacInstall(platform)),
+  readyForAutomaticInstall: Effect.fn("ElectronUpdater.readyForAutomaticInstall")(
+    (platform: NodeJS.Platform) => Effect.sync(() => !pendingMacInstall(platform)),
+  ),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
