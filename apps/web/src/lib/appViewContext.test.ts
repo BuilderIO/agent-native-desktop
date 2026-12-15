@@ -1,7 +1,13 @@
 import { workspaceAppEntries } from "@agent-native/shell";
+import {
+  formatComposerContextReference,
+  projectUserMessageForProvider,
+} from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  modContext,
+  withoutLivePaneAppViews,
   appViewContextForSend,
   appViewContextFromDrop,
   resolveAppViewChipTarget,
@@ -280,4 +286,22 @@ it("keeps an editor side chat free of implicit screenshot attachments", () => {
     note: expect.stringContaining("No editable selection"),
   });
   expect(payload).not.toHaveProperty("screenshotAttached");
+});
+
+it("keeps a removable mod chip in chat and projects the full brief only for the agent", () => {
+  const record = modContext("Inbox", "diff --git " + "+line\n".repeat(4000) + "+last hunk");
+  const text = formatComposerContextReference(record);
+  const visible = withoutLivePaneAppViews(text, new Map([[record.contextId, record]]));
+  expect(visible).toBe(text);
+  expect(visible).toContain("Inbox");
+  expect(visible).not.toContain("diff --git");
+  expect(
+    projectUserMessageForProvider({ text, context: { version: 1, records: [record] } }),
+  ).toContain("last hunk");
+  expect(
+    projectUserMessageForProvider({
+      text: "No attachment",
+      context: { version: 1, records: [record] },
+    }),
+  ).not.toContain("last hunk");
 });

@@ -607,10 +607,15 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await history.stage().catch(() => undefined);
     return expected;
   }
-  async function preview(reviewedPatch?: string) {
+  async function preview(reviewedPatch?: string, applyWorkspace?: string) {
     await prepare();
     const state = await recover(await read());
     const active = checkout(state.active);
+    if (
+      applyWorkspace !== undefined &&
+      (state.preview || state.pendingTree || active.workspace !== applyWorkspace || !reviewedPatch)
+    )
+      throw new Error("The workspace or preview changed. Review your changes again.");
     await verify(state.saved);
     const before = await active.snapshot();
     const latest = await active.patch(await active.savedTree(state.saved), before);
@@ -618,7 +623,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       throw new Error("The draft changed. Review it again before building.");
     const candidate = await active.build(before, latest);
     try {
-      await publish(state, { ...state, preview: candidate });
+      if (applyWorkspace !== undefined) {
+        await verify(candidate);
+        if (before !== (await active.snapshot()))
+          throw new Error("The draft changed during the build.");
+        await keep(state, candidate);
+      } else {
+        await publish(state, { ...state, preview: candidate });
+      }
       return dist(candidate);
     } catch (error) {
       await NodeFSP.rm(dir(candidate), { recursive: true, force: true });
@@ -627,7 +639,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   async function save() {
     const state = await read();
-    const { preview: shown, saved } = state;
+    const { preview: shown } = state;
     if (!shown) throw new Error("Preview the draft before saving.");
     const active = checkout(state.active);
     if (
@@ -636,15 +648,19 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         (await NodeFSP.readFile(changes(shown), "utf8"))
     )
       throw new Error("Draft or preview changed. Preview again before saving.");
+    await keep(state, shown);
+    return dist(shown);
+  }
+  async function keep(state: State, shown: Edition) {
+    const active = checkout(state.active);
     await publish(state, {
       active: state.active,
       saved: shown,
-      previous: saved,
+      previous: state.saved,
       skipAutomatic: state.skipAutomatic,
     });
     await remember(shown, state.active.revision);
     await refresh(active.workspace);
-    return dist(shown);
   }
   async function rollback(failedUpgrade?: string) {
     const state = await recover(await read());
@@ -791,7 +807,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     installedPatches: serial(installedPatches),
     shareDiff: serial(shareDiff),
     apply: mutation(apply),
-    preview: mutation(preview),
+    preview: mutation((patch?: string) => preview(patch)),
+    applyDraft: mutation((workspace: string, patch: string) => preview(patch, workspace)),
     save: mutation(save),
     rollback: mutation(rollback),
     discard: mutation(discard),

@@ -34,6 +34,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  applyDraft: vi.fn(async () => {}),
   applyReviewed: vi.fn(async () => {}),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
@@ -684,6 +685,26 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   expect(status).toMatchObject({
     hostCapabilities: expect.arrayContaining(["guest-preview-picker-v1"]),
   });
+});
+
+it("applies the authorized patch without reloading an open guest or swallowing a denied setup", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.load.mockClear();
+  const request = {
+    action: "applyDraft",
+    id: "t3",
+    workspace: "managed",
+    reviewedPatch: "exact diff",
+  } as const;
+  await expect(app.handle({ ...request, reviewedPatch: "" })).rejects.toThrow("Review");
+  desktop.ensureTools.mockRejectedValueOnce(new Error("denied"));
+  expect(await app.handle(request)).toEqual({ setupIssue: "failed" });
+  expect(desktop.applyDraft).not.toHaveBeenCalled();
+  expect(await app.handle(request)).toEqual({ applied: true });
+  expect(desktop.applyDraft).toHaveBeenCalledExactlyOnceWith("managed", "exact diff");
+  expect(desktop.load).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
 });
 
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {

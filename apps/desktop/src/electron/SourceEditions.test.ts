@@ -506,6 +506,27 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
       acceptanceChecks: ["Verify label"],
     },
   ];
+  const largeMods = [
+    { ...mods[0]!, patch: addition().replace("First", "x".repeat(70_000) + "last hunk") },
+  ];
+  const large = await engine.adapt({ action: "reviewedAdapt", mods: largeMods });
+  const copy = large.candidate!.workspace;
+  try {
+    const ref = ".agent-native-mod-reference.md";
+    expect(large.prompt).toContain(ref);
+    const file = NodePath.join(copy, ref);
+    expect((await NodeFSP.readFile(file, "utf8")).includes("last hunk")).toBe(true);
+    await NodeFSP.appendFile(file, "changed");
+    await expect(
+      engine.adapt({
+        action: "reviewedInspect",
+        candidate: large.candidate,
+        mods: largeMods,
+      }),
+    ).rejects.toThrow("disallowed");
+  } finally {
+    await NodeFSP.rm(copy, { recursive: true, force: true });
+  }
   const request = await engine.adapt({ action: "reviewedAdapt", mods });
   expect(request.prompt).toContain("Verify label");
   const candidate = request.candidate!;
@@ -534,9 +555,18 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
     await NodeFSP.writeFile(css, "body {}\n");
     expect((await stage()).staged).toBe(true);
     expect(await engine.diff()).toBe(expected);
-    const dist = await engine.preview(expected);
+    const workspace = NodePath.join(root.path, "workspace");
+    const apply = () => engine.applyDraft(workspace, expected);
+    await expect(engine.applyDraft(workspace + "-old", expected)).rejects.toThrow("workspace");
+    await expect(engine.applyDraft(workspace, "stale")).rejects.toThrow("changed");
+    fixture.beforeBuild.mockRejectedValueOnce(new Error("interrupted"));
+    await expect(apply()).rejects.toThrow("interrupted");
+    expect(await engine.current()).toBeUndefined();
+    expect(await engine.diff()).toBe(expected);
+    await apply();
+    const dist = (await engine.current())!;
     expect(await NodeFSP.readFile(NodePath.join(dist, "index.html"), "utf8")).toContain("green");
-    await engine.save();
+    expect(await engine.diff()).toBe("");
     await engine.rollback();
     expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
   } finally {

@@ -1,3 +1,4 @@
+import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -75,7 +76,7 @@ describe("mod jobs", () => {
     const failed = store.get(job.id)!;
     expect(failed.status).toBe("failed");
     expect(failed.failure).toBe("conflict");
-    const visible = JSON.stringify(failed) + jobSummary(failed) + jobPrompt(failed, "why?");
+    const visible = JSON.stringify(failed) + jobSummary(failed) + jobPrompt(failed);
     expect(visible).not.toContain("secret");
     expect(visible).not.toContain("token");
     expect(visible).not.toContain("/Users");
@@ -88,6 +89,26 @@ describe("mod jobs", () => {
     expect(still.status).toBe("running");
     expect(observe(job, { busy: false, items: [item({ id: "a:1" })] }).status).toBe("cancelled");
     expect(observe(job, { busy: true, items: [] })).toBe(job);
+  });
+
+  it("settles chained Gets independently when the second build is interrupted", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const first = item({ id: "t3:a" });
+    const second = item({ id: "t3:b" });
+    const a = store.begin([first.id], [first, second])!;
+    const b = store.begin([second.id], [first, second])!;
+    store.observe({
+      busy: true,
+      items: [
+        { ...first, installed: true },
+        { ...second, phase: "building" },
+      ],
+    });
+    const resumed = createModJobStore(storage);
+    resumed.observe({ busy: false, items: [{ ...first, installed: true }, second] });
+    expect(resumed.get(a.id)?.status).toBe("succeeded");
+    expect(resumed.get(b.id)?.status).toBe("cancelled");
   });
 
   it("retry continues the failed job instead of minting another", () => {
@@ -207,7 +228,13 @@ describe("mod job conversation", () => {
     await expect(askModJobAgent(store, job.id, "  ", api)).rejects.toThrow();
     await askModJobAgent(store, job.id, "What went wrong?", api);
     const sent = vi.mocked(api.sendTurn).mock.calls[0]?.[1] ?? "";
-    expect(sent).toContain(`(job ${job.id})`);
+    expect(sent).not.toContain(job.id);
+    expect(sent).toContain("Dark mail");
+    const context = vi.mocked(api.sendTurn).mock.calls[0]?.[2];
+    const projected = projectUserMessageForProvider({ text: sent, context });
+    expect(projected).toContain(job.id);
+    expect(projected).toContain("a:1");
+    expect(projected).not.toContain("/etc");
     expect(sent).toContain("What went wrong?");
     expect(sent).not.toContain("/etc");
     expect(store.get(job.id)?.asked).toBe(true);

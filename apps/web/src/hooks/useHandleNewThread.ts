@@ -7,6 +7,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
   type T3ProjectFile,
+  type UnknownContextRecord,
   type ThreadId,
 } from "@t3tools/contracts";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import { flushSync } from "react-dom";
 import {
   composerDraftHasUserContent,
   markPromotedDraftThreadByRef,
+  type ComposerFileAttachment,
   type DraftId,
   type DraftSessionState,
   type DraftThreadEnvMode,
@@ -174,6 +176,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       /** Keep a fresh draft on the local project and require approval before any edits. */
       localSource?: boolean;
       sourceMod?: boolean;
+      modContext?: UnknownContextRecord;
+      modFile?: ComposerFileAttachment;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
@@ -205,6 +209,14 @@ function createRawNewThreadHandler(router: AnyRouter) {
       if (options?.prompt === undefined) return;
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
       setPrompt(draftId, options.prompt);
+      if (options.modContext)
+        useComposerDraftStore
+          .getState()
+          .addAppViewContexts(draftId, [options.modContext], { insertAtCaret: false });
+      if (options.modFile)
+        useComposerDraftStore
+          .getState()
+          .addFiles(draftId, [options.modFile], { appendReference: true });
     };
     const currentRouteTarget = getCurrentRouteTarget();
     const carrySourceShell =

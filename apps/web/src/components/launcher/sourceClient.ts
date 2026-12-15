@@ -163,6 +163,8 @@ type Request = {
     | "editorReview"
     | "sourceDraft"
     | "editorStageReviewed"
+    | "editorApplyDraft"
+    | "applyDraft"
     | "editorPreview"
     | "editorSave"
     | "editorDiscard"
@@ -337,6 +339,7 @@ type Reply = Partial<SourceStatus> & {
   submission?: { repo: string; status: "pending" };
   prompt?: string;
   staged?: boolean;
+  applied?: boolean;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;
