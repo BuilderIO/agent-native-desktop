@@ -172,7 +172,8 @@ function AppAction({
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  const action = open ? gt("Open") : gt("Get");
+  // AppFlowy has nothing to download: the first step opens its page, where it is built on this Mac.
+  const action = open ? gt("Open") : app.id === "appflowy" ? gt("Set up") : gt("Get");
   return (
     <Button
       size="sm-pill"
@@ -443,9 +444,13 @@ function Detail({
             ? gt("Remove Plannotator? Your local plan will be kept.")
             : app.id === "opencode"
               ? gt("Remove OpenCode? Your sessions and provider keys stay in this app's folder.")
-              : hosted
-                ? gt("Remove {name} from My Apps?", { name: app.name })
-                : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+              : app.id === "appflowy"
+                ? gt(
+                    "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
+                  )
+                : hosted
+                  ? gt("Remove {name} from My Apps?", { name: app.name })
+                  : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
@@ -515,29 +520,33 @@ function Detail({
                     ? canLaunch(app)
                       ? gt("One local project · No thumbnails")
                       : gt("Requires Agent Native on an Apple silicon Mac")
-                    : nativeApp
+                    : app.id === "appflowy"
                       ? canLaunch(app)
-                        ? gt("Native desktop app · {version}", {
-                            version:
-                              installed?.version ??
-                              (isGitDesktopApp(app)
-                                ? "4.0.0"
-                                : app.id === "mailspring"
-                                  ? "1.26.2"
-                                  : "5.3.1"),
-                          })
+                        ? gt("Built on this device · {version}", { version: "0.15.3" })
                         : gt("Requires Agent Native on an Apple silicon Mac")
-                      : localPackage(app)
-                        ? gt("Desktop download · {version}", {
-                            version: installed?.version ?? app.web!.version,
-                          })
-                        : app.id === posthogApp.id
-                          ? gt("Built on this device")
-                          : app.url
-                            ? editionLabel
-                            : app.web
-                              ? gt("Requires Agent Native desktop")
-                              : gt("Source only")}
+                      : nativeApp
+                        ? canLaunch(app)
+                          ? gt("Native desktop app · {version}", {
+                              version:
+                                installed?.version ??
+                                (isGitDesktopApp(app)
+                                  ? "4.0.0"
+                                  : app.id === "mailspring"
+                                    ? "1.26.2"
+                                    : "5.3.1"),
+                            })
+                          : gt("Requires Agent Native on an Apple silicon Mac")
+                        : localPackage(app)
+                          ? gt("Desktop download · {version}", {
+                              version: installed?.version ?? app.web!.version,
+                            })
+                          : app.id === posthogApp.id
+                            ? gt("Built on this device")
+                            : app.url
+                              ? editionLabel
+                              : app.web
+                                ? gt("Requires Agent Native desktop")
+                                : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (

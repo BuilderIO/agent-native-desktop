@@ -139,7 +139,7 @@ export function StoreCapability({
         return gt("Opens in its own window. Diffs go to your agent; nothing is posted to GitHub.");
       case "documents":
         return gt(
-          "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+          "AppFlowy is built on this Mac, then opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
         );
       case "mailspring":
         return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");

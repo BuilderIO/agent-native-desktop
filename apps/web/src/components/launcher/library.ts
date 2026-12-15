@@ -802,9 +802,7 @@ export async function acquire(
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
     const nativeAppFlowy =
-      app.id === appflowyApp.id
-        ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
-        : null;
+      app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
       app.id === mailspringApp.id
         ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })

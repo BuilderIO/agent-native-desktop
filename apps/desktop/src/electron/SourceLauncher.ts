@@ -336,7 +336,6 @@ export const sourceRequest = Schema.Struct({
     "gitAction",
     "gitRemove",
     "appflowyStatus",
-    "appflowyInstall",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -1227,7 +1226,6 @@ export function createSourceLauncher(
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "appflowyInstall") return { appflowy: await appflowy.install() };
     if (action === "appflowyLaunch")
       return {
         appflowy: await appflowy.launch(
@@ -1260,7 +1258,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
     if (action === "appflowySourcePreview") {
-      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      // An empty reviewed patch is a build of the pinned source with no edits.
+      if (reviewedPatch === undefined) throw new Error("Review the changes before building.");
       await appflowySource.preview(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }
