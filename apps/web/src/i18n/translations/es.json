@@ -6788,6 +6788,7 @@
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
   "2138d42c70231b1f": "Skyline aún no se puede editar. Primero necesita su propia identidad de la API de Telegram.",
+  "5373c4871eae0e86": "La vista previa no puede incluir {file}. Pide al agente que deshaga solo sus cambios en este archivo y vuelve a revisar los cambios.",
   "2e88bf242e9ff4cc": "No se pudo completar este paso. Inténtalo de nuevo o revisa tus cambios.",
   "6162bc3ca3232f4d": "Actualización de {name} detenida",
   "8672a87f4c7521bf": "{name} preview build failed",

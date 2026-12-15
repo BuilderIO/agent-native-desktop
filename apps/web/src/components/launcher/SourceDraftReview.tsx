@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { applySourceDraft } from "./applySourceDraft";
+import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { ModPatchReview } from "./ModPatchReview";
 import { source } from "./sourceClient";
 
@@ -50,8 +51,11 @@ export function SourceDraftReview({
       } else {
         setPatch(reply.patch);
       }
-    } catch {
-      setError(gt("Could not check source changes."));
+    } catch (error) {
+      setError(
+        unsupportedSourceChange(formatLauncherError(error, ""), gt) ??
+          gt("Could not check source changes."),
+      );
     }
     setBusy(false);
   }

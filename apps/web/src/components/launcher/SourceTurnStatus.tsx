@@ -5,6 +5,7 @@ import { useGT } from "gt-react";
 import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
+import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { sourceBaseline } from "./sourceTurn";
 
 type Props = {
@@ -40,14 +41,14 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
-  const [after, setAfter] = useState<string | null>();
+  const [check, setCheck] = useState<{ digest: string | null; detail?: string }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
     void source({ action: "sourceDraft", id, workspace }).then(
       (result) => {
         if (current) {
-          setAfter(result.draftDigest ?? null);
+          setCheck({ digest: result.draftDigest ?? null });
           if (result.hasProposal) {
             const changed =
               baseline && result.proposalStamp && baseline.stamp !== result.proposalStamp;
@@ -56,8 +57,8 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
           }
         }
       },
-      () => {
-        if (current) setAfter(null);
+      (error) => {
+        if (current) setCheck({ digest: null, detail: formatLauncherError(error, "") });
       },
     );
     return () => {
@@ -66,6 +67,7 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
   }, [id, workspace, messageId, baseline]);
 
   const before = baseline?.digest ?? null;
+  const after = check?.digest;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
   const canReview = completed && !failed && before === "" && after && proposal !== "changed";
   const Icon = after ? FileDiffIcon : InfoIcon;
@@ -73,7 +75,8 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
     after === undefined
       ? gt("Checking source changes…")
       : after === null
-        ? gt("Could not check source changes.")
+        ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
+          gt("Could not check source changes."))
         : !after
           ? before
             ? gt("Earlier edits were cleared. No source changes remain.")
@@ -86,7 +89,7 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
   return (
     <div role="status" className="mb-2 flex items-start gap-2 text-xs leading-5">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="flex flex-col items-start gap-1">
+      <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
         {!listingOnly && !canReview && (
           <span>
             {failed && <strong>{gt("Turn failed.")} </strong>}
