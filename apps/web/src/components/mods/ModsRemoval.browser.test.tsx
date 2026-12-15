@@ -1,0 +1,71 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import { ModsStore } from "./ModsPage";
+
+const { source } = vi.hoisted(() => ({ source: vi.fn() }));
+vi.mock("../launcher/sourceClient", () => ({
+  hasSource: true,
+  hasT3: true,
+  source,
+  subscribeToT3Update: vi.fn(),
+}));
+
+it("keeps Undo for a removed mod without listing unrelated uninstalled mods", async () => {
+  const calls: string[] = [];
+  let installed = true;
+  source.mockImplementation(async ({ action, ids }) => {
+    if (action !== "reviewedList") calls.push([action, ...ids].join("/"));
+    if (action === "reviewedRemove") installed = false;
+    if (action === "reviewedUndo") installed = true;
+    const code = {
+      id: "excalidraw:code",
+      name: "Code window",
+      appId: "excalidraw",
+      installed,
+      canUndo: !installed,
+      phase: installed ? "installed" : "idle",
+    };
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [
+          code,
+          {
+            ...code,
+            installed: false,
+            canUndo: false,
+            id: "squoosh:test",
+            appId: "squoosh",
+            name: "Unrelated",
+            phase: "idle",
+          },
+        ],
+      },
+    };
+  });
+  await page.viewport(900, 600);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModsStore state={{ enabledStarterMods: [], pausedStarterMods: [] }} change={vi.fn()} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Installed", exact: true }).click();
+  const remove = screen.getByRole("button", { name: "Remove Code window" });
+  await expect.element(remove).toBeEnabled();
+  await remove.click();
+  await expect.element(remove).not.toBeInTheDocument();
+  const undo = screen.getByRole("button", { name: "Undo", exact: true });
+  await expect.element(undo).toBeEnabled();
+  await expect.element(screen.getByText("Not installed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Unrelated")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Add Code window" }))
+    .not.toBeInTheDocument();
+  await undo.click();
+  await expect.element(remove).toBeEnabled();
+  expect(calls).toEqual(["reviewedRemove/excalidraw:code", "reviewedUndo/excalidraw"]);
+});

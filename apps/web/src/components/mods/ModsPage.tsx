@@ -107,14 +107,16 @@ export function ModsStore({
   >("idle");
   const showLocal = tab === "installed" && hasSource;
   const reviewed = useReviewedMods(showLocal);
-  const local = reviewed.error ? [] : reviewed.items.filter((item) => item.installed);
+  const local = reviewed.error
+    ? []
+    : reviewed.items.filter((item) => item.installed || item.canUndo);
   const apps = new Map(catalog.map((mod) => [mod.appCatalogId, m(mod.appName)]));
   for (const { appId } of local) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
   }
   const filter = apps.has(app) ? app : "all";
   const matching = discoverMods(filter, catalog);
-  const installedLocal = local.filter((item) => filter === "all" || item.appId === filter);
+  const localRows = local.filter((item) => filter === "all" || item.appId === filter);
   const featured = matching.filter((mod) => mod.featured);
   const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
@@ -333,18 +335,27 @@ export function ModsStore({
                 </p>
               )}
             </>
-          ) : installed.length > 0 || installedLocal.length > 0 ? (
+          ) : installed.length > 0 || localRows.length > 0 ? (
             <ul className="divide-y rounded-xl border bg-card">
-              {installedLocal.map((item, index) => (
+              {localRows.map((item, index) => (
                 <li key={item.id} className="space-y-2 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="min-w-40 flex-1">
                       <p className="text-sm font-medium">{item.name}</p>
                       <p className="text-xs text-muted-foreground">{apps.get(item.appId)}</p>
                     </div>
-                    <ReviewedAction item={item} controller={reviewed} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!item.installed && item.phase === "idle" && (
+                        <Badge variant="outline">{gt("Not installed")}</Badge>
+                      )}
+                      <ReviewedAction
+                        item={item}
+                        controller={reviewed}
+                        footer={!item.installed && item.phase === "idle"}
+                      />
+                    </div>
                   </div>
-                  {installedLocal.findIndex((other) => other.appId === item.appId) === index && (
+                  {localRows.findIndex((other) => other.appId === item.appId) === index && (
                     <>
                       <ReviewedGroupUndo appId={item.appId} controller={reviewed} />
                       <ModReopenNotice appId={item.appId} />
