@@ -246,7 +246,7 @@ export function T3ModCard({
           <span className="line-clamp-1 max-w-sm text-sm leading-snug">{summary}</span>
           <button
             type="button"
-            disabled={!!item?.disabledReason}
+            disabled={!!item?.disabledReason || item?.submitting}
             aria-label={
               action
                 ? action.label + " " + mod.name

@@ -6,6 +6,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { modJobStore } from "./modJobs";
 import { StoreMods } from "./StoreMods";
 import {
   acquire,
@@ -190,6 +191,24 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await screen.getByRole("button", { name: "Remove Compact rows" }).click();
   await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
+
+  const late = Promise.withResolvers<never>();
+  source.mockReturnValueOnce(late.promise);
+  await screen.getByRole("button", { name: "Add Compact rows" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Add Compact rows" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("Preparing…")).toBeVisible();
+  const job = modJobStore
+    .list()
+    .find((job) => job.status === "running" && job.items.some((item) => item.id === items[0]!.id))!;
+  started.add(items[0]!.id);
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-source-updated"));
+  });
+  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeEnabled();
+  await act(async () => late.reject(new Error("Delayed response")));
+  expect(modJobStore.get(job.id)?.status).toBe("succeeded");
 });
 
 function mockLocalCatalog() {
@@ -520,6 +539,15 @@ it("manages installed local mods alongside workspace selections without installi
   await filter.click();
   await page.getByRole("option", { name: "Excalidraw", exact: true }).click();
   await expect.element(screen.getByText("Priority Inbox")).not.toBeInTheDocument();
+  source.mockRejectedValueOnce(new Error("Unavailable"));
+  window.dispatchEvent(new Event("launcher-source-updated"));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(filter).toHaveTextContent("Excalidraw");
+  await expect.element(screen.getByText("Code window")).toBeVisible();
+  await expect.element(remove).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await expect.element(filter).toHaveTextContent("Excalidraw");
   await remove.click();
   await expect.element(remove).not.toBeInTheDocument();
   expect(source).toHaveBeenCalledWith({ action: "reviewedRemove", ids: ["excalidraw:code"] });
