@@ -21,7 +21,7 @@ function useOpenJob() {
   const router = useRouter();
   const gt = useGT();
   return useStableCallback(async (job: ModJob) => {
-    const thread = await attachModJobChat(modJobStore, job.id, modJobGateway);
+    const thread = await attachModJobChat(modJobStore, job.id, modJobGateway, "user");
     if (!thread) {
       toastManager.add({
         type: "error",
