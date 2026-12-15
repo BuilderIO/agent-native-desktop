@@ -59,8 +59,14 @@ it("retries the same editor after a failed first download without installing ext
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+    const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
+    await get.click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    await expect.element(get).toBeDisabled();
+    // A second entry point must share the pending Get, even before the first download fails.
+    await acquire(app, "get");
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(app.id, "weekly");
+    expect(activeEditor()).toBeNull();
     const list = screen.getByRole("main").element();
     list.scrollTop = list.scrollHeight;
     expect(list.scrollTop).toBeGreaterThan(200);
@@ -998,6 +1004,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
     await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {
