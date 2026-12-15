@@ -28,7 +28,7 @@ export const DBEAVER_RELEASE = {
 export const DBEAVER_ASSISTANT = {
   id: "com.agentnative.dbeaver.assistant",
   version: "1.1.0",
-  jarSha256: "76863771ecb70935fa2050383df86749b10585624d8fdd72853746893219477f",
+  jarSha256: "80cae38db7ae78cce359cb9b5263c6714127e3adeadb10bb005be28bae71085f",
 } as const;
 
 /** The only actions the desktop forwards to the plugin. */
@@ -340,11 +340,12 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   }
 
   async function statusImpl(): Promise<DBeaverStatus> {
-    const state = await readState();
     const [detected, found] = await Promise.all([
       supported ? detectInstall() : Promise.resolve(null),
       supported ? queryBridge("GET", "/health", undefined, 2_000) : Promise.resolve(null),
     ]);
+    // Read after the probe so the correction below never carries a choice that was just changed.
+    const state = await readState();
     // The saved choice wins: a plugin that disagrees with it is brought back in line.
     const health =
       found?.ok && (found.enabled !== false) !== state.assistantEnabled

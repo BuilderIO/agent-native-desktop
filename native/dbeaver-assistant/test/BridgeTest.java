@@ -151,7 +151,9 @@ public final class BridgeTest {
             check(call(client, port, "GET", "/health", TOKEN, null, null, null).body().contains("\"enabled\":true"), "health says the assistant is on");
 
             String taken = bridge.submit(claude, Payload.of("select 1", "", ""));
-            check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").size() == 1, "a question is taken before opt-out");
+            String partial = bridge.submit(claude, Payload.of("select 6", "", ""));
+            check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").size() == 2, "questions are taken before opt-out");
+            action(client, port, "{\"action\":\"post_thread_reply\",\"deliveryId\":\"" + partial + "\",\"text\":\"half an answer\"}");
             String waiting = bridge.submit(claude, Payload.of("select 2", "", ""));
             check(bridge.claimed(taken) && !bridge.claimed(waiting), "claimed tells a taken question from a queued one");
 
@@ -164,6 +166,7 @@ public final class BridgeTest {
             String off = call(client, port, "GET", "/health", TOKEN, null, null, null).body();
             check(off.contains("\"enabled\":false") && off.contains("\"pendingMentionCount\":0") && off.contains("\"assistants\":[]"), "health shows off, nothing waiting, no roster");
             check(bridge.reply(taken).error() && bridge.reply(taken).text().equals(AssistantBridge.OFF_MESSAGE), "a question already taken ends with the off message");
+            check(bridge.reply(partial).error() && bridge.reply(partial).text().equals("half an answer\n\n" + AssistantBridge.OFF_MESSAGE), "a partial answer is kept and marked unfinished");
             check(bridge.reply(waiting).error() && bridge.reply(waiting).text().equals(AssistantBridge.OFF_MESSAGE), "a queued question ends with the off message");
             check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").isEmpty(), "nothing is handed out after opt-out");
             check(rejects(() -> bridge.submit(claude, Payload.of("select 3", "", ""))), "new questions are refused after opt-out");

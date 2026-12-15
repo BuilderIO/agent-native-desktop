@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -428,6 +429,39 @@ describe("DBeaverApp", () => {
       refuse = false;
       expect((await app.status()).running).toBe(false);
       expect(pluginOn).toBe(false);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("never turns the plugin back on because a status check read the choice before it changed", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const data = NodePath.join(root, "data");
+    const turnedOn: unknown[] = [];
+    const bridge = await startBridge((path, body) => {
+      if (body.action === "set_enabled") {
+        turnedOn.push(body.enabled);
+        return { ok: true };
+      }
+      // The user opts out while this probe is in flight.
+      NodeFS.writeFileSync(
+        NodePath.join(data, "state.json"),
+        JSON.stringify({ assistantEnabled: false }),
+      );
+      return { ok: true, modVersion: DBEAVER_ASSISTANT.version, enabled: false };
+    });
+    try {
+      await writeDescriptor(data, bridge.port);
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({ systemSearchPaths: [systemApp], fetchImpl: fetch }),
+      );
+      await app.setAssistant(true);
+      await app.status();
+      expect(turnedOn).not.toContain(true);
     } finally {
       await bridge.close();
     }

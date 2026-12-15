@@ -128,7 +128,11 @@ public final class AssistantBridge implements AutoCloseable {
             if (!on) {
                 assistants = List.of();
                 pending.clear();
-                for (String id : inFlight.keySet()) replies.putIfAbsent(id, new Reply(OFF_MESSAGE, true));
+                for (String id : inFlight.keySet()) {
+                    Reply previous = replies.get(id);
+                    if (previous == null) replies.put(id, new Reply(OFF_MESSAGE, true));
+                    else if (!previous.error()) replies.put(id, new Reply(previous.text() + "\n\n" + OFF_MESSAGE, true));
+                }
             }
         }
         if (changed) for (Runnable listener : enabledListeners) listener.run();

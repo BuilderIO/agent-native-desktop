@@ -27,8 +27,11 @@ final class AskDialog extends BaseDialog {
     private static final int COPY_ID = IDialogConstants.CLIENT_ID + 2;
     private static final int INSERT_ID = IDialogConstants.CLIENT_ID + 3;
     private static final long UNCLAIMED_NANOS = 20_000_000_000L;
+    private static final long NO_REPLY_NANOS = 600_000_000_000L;
     private static final String UNCLAIMED_MESSAGE =
-        "Agent Native did not pick this question up. Open DBeaver from Agent Native and send it again.";
+        "Agent Native did not pick this question up. Open the DBeaver page in Agent Native and send it again.";
+    private static final String NO_REPLY_MESSAGE =
+        "No reply came back. Check Agent Native, then send the question again.";
 
     private final AssistantBridge bridge;
     private final ITextEditor editor;
@@ -170,14 +173,20 @@ final class AskDialog extends BaseDialog {
                 getButton(COPY_ID).setEnabled(ok);
                 getButton(INSERT_ID).setEnabled(ok);
                 if (next.error()) return;
-            } else if (!bridge.claimed(deliveryId) && System.nanoTime() - sentAt > UNCLAIMED_NANOS) {
-                bridge.forget(deliveryId);
-                deliveryId = null;
-                setInputsEnabled(true);
-                replyText.setText(UNCLAIMED_MESSAGE);
+            } else {
+                long waited = System.nanoTime() - sentAt;
+                if (!bridge.claimed(deliveryId) && waited > UNCLAIMED_NANOS) giveUp(UNCLAIMED_MESSAGE);
+                else if (waited > NO_REPLY_NANOS) giveUp(NO_REPLY_MESSAGE);
             }
         }
         shell.getDisplay().timerExec(500, this::poll);
+    }
+
+    private void giveUp(String message) {
+        bridge.forget(deliveryId);
+        deliveryId = null;
+        setInputsEnabled(true);
+        replyText.setText(message);
     }
 
     private void copy() {
