@@ -96,6 +96,19 @@ async function fixture() {
         );
         return { stdout: "", stderr: "" };
       }
+      // macOS-only tools are simulated so the suite also runs on Linux CI.
+      if (file === "/usr/bin/ditto") {
+        await NodeFSP.cp(args[0]!, args[1]!, { recursive: true });
+        return { stdout: "", stderr: "" };
+      }
+      if (file === "/usr/libexec/PlistBuddy") {
+        const [, key, ...value] = /^Set :(\S+) (.*)$/.exec(args[1]!) ?? [];
+        const plist = args[2]!;
+        const text = await NodeFSP.readFile(plist, "utf8");
+        const pattern = new RegExp(`(<key>${key}</key><string>)[^<]*(</string>)`);
+        await NodeFSP.writeFile(plist, text.replace(pattern, `$1${value.join(" ")}$2`));
+        return { stdout: "", stderr: "" };
+      }
       if (file === "/usr/bin/codesign") {
         signed.push(args.at(-1)!);
         return { stdout: "", stderr: "" };
