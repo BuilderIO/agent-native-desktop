@@ -278,7 +278,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/anomalyco/opencode",
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
-    reviewedPatchSha256: "12ac70ef1f6ebad4fbf371d049ad869442c626dff55ead82bc9e271cf6a6946d",
+    reviewedPatchSha256: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
