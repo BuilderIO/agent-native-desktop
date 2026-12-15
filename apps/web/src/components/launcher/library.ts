@@ -323,7 +323,7 @@ export function activeEditor() {
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
-function patch(next: Partial<Session>) {
+function patch(next: Partial<Session>, options?: { requireSave: true }) {
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
@@ -331,17 +331,18 @@ function patch(next: Partial<Session>) {
     next.sourceChat ??= false;
     next.proposalMessage = undefined;
   }
-  session = { ...session, ...next };
   if (next.library) {
     try {
-      localStorage.setItem(key, JSON.stringify(next.library));
+      const value = JSON.stringify(next.library);
+      localStorage.setItem(key, value);
+      if (options?.requireSave && localStorage.getItem(key) !== value)
+        throw new Error("Launcher preferences were not saved");
     } catch {
-      session = {
-        ...session,
-        error: m(msg("Could not save your app preferences on this device.")),
-      };
+      if (options?.requireSave) delete next.library;
+      next.error = m(msg("Could not save your app preferences on this device."));
     }
   }
+  session = { ...session, ...next };
   for (const fn of subscribers) fn();
 }
 export function showModListing(workspace: string, messageId?: string) {
@@ -470,9 +471,12 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
   const library = session.library,
     prev = library.installed[id];
   if (prev)
-    patch({
-      library: { ...library, installed: { ...library.installed, [id]: { ...prev, ...change } } },
-    });
+    patch(
+      {
+        library: { ...library, installed: { ...library.installed, [id]: { ...prev, ...change } } },
+      },
+      { requireSave: true },
+    );
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
@@ -565,15 +569,16 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
       if (!previous || command.target !== previous.target) return { status: "stale_target" };
       const next = action === "undo" ? previous.undo : command.enabled;
       if (typeof next !== "boolean" || next === matches) return { status: "stale_target" };
-      previous = undefined;
       toggleMod(appId, "independent-theme", !next);
-      const saved = loadLibrary().installed[appId];
-      if (!saved || saved.mods.includes("independent-theme") === next)
+      const saved = session.library.installed[appId];
+      if (!saved || saved.mods.includes("independent-theme") === next) {
+        previous = { ...previous, target: randomUUID() };
         return { status: "save_failed" };
+      }
       previous = {
         target: randomUUID(),
         tab,
-        install: session.library.installed[appId]!,
+        install: saved,
         selection,
         editionId,
         generation,

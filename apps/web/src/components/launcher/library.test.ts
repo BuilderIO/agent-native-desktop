@@ -527,12 +527,34 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(edit).status).toBe("stale_target");
   visible = true;
   expect(receive({ ...edit, expires: 0 }).status).toBe("stale_target");
+  using store = vi.spyOn(localStorage, "setItem");
+  const failSave = () =>
+    store.mockImplementationOnce(() => {
+      throw new Error("Storage full");
+    });
+  failSave();
+  expect(receive(edit)).toEqual({ status: "save_failed" });
+  expect(receive(edit).status).toBe("stale_target");
+  expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
+  library.togglePin(app.id);
+  expect(saved().installed.figcraft.mods).toEqual([]);
+  edit.target = inspect().target;
+  store.mockImplementationOnce(() => {});
+  expect(receive(edit)).toEqual({ status: "save_failed" });
+  expect(inspect().matchTheme).toBe(true);
+  edit.target = inspect().target;
   expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
   expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
   expect(receive(edit).status).toBe("stale_target");
   const after = inspect();
   expect(after.matchTheme).toBe(false);
   const undo = { ...base, action: "undo" as const, target: after.target };
+  failSave();
+  expect(receive(undo)).toEqual({ status: "save_failed" });
+  expect(receive(undo).status).toBe("stale_target");
+  expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
+  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  undo.target = inspect().target;
   expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
   expect(saved().installed.figcraft.mods).toEqual([]);
   expect(receive(undo).status).toBe("stale_target");
