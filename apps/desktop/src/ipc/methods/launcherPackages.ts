@@ -1,6 +1,7 @@
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
 import { createPosthogAuth } from "../../electron/PosthogAuth.ts";
 import { createPosthogHost } from "../../electron/PosthogHost.ts";
+import { posthogRequestGate } from "../../electron/PosthogRequestGate.ts";
 import { createPosthogSecretStore } from "../../electron/PosthogSecretStore.ts";
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
@@ -147,9 +148,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => posthogAuth.close()));
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
-    posthogHost: createPosthogHost(posthogAuth, {
-      origin: `${new URL(origin).protocol}//posthog.artcraft.invalid`,
-    }),
+    posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),

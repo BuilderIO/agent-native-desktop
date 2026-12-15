@@ -1037,9 +1037,15 @@ export function createLauncherPackages(
           return new Response(null, { status: 405 });
         if (target.kind === "missing") return new Response(null, { status: 404 });
         if (target.kind === "config" || target.kind === "preflight") {
+          // Which account is signed in is not for other guests to read.
+          const config =
+            target.kind === "config" && hooks?.posthogHost
+              ? await hooks.posthogHost.config(request)
+              : { signedIn: null };
+          if (!config) return new Response(null, { status: 403, headers: posthogHeaders });
           const body =
             target.kind === "config"
-              ? posthogConfigScript((await hooks?.posthogHost?.config())?.signedIn ?? null)
+              ? posthogConfigScript(config.signedIn)
               : JSON.stringify(posthogPreflight);
           return new Response(request.method === "HEAD" ? null : body, {
             headers: {

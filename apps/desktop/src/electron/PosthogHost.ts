@@ -1,5 +1,7 @@
 // What the PostHog page may ask of the shell once it is signed in: start, cancel and end a sign-in,
 // and read the project through a proxy that adds the access token. The page never sees the token.
+// Every route here refuses a request the main process did not stamp as coming from the PostHog frame.
+import { type PosthogRequestGate } from "./PosthogRequestGate.ts";
 import {
   parsePosthogRegion,
   PosthogUnavailableError,
@@ -42,16 +44,6 @@ function json(status: number, body: unknown, headers: Record<string, string>) {
   });
 }
 
-// Defense in depth only. Electron hands a protocol handler neither Origin nor Sec-Fetch-Site, and it
-// reads a cross-origin response without CORS headers, so this cannot tell the apps apart there. What
-// keeps another launcher app out is the `connect-src 'self'` its own page is served with.
-function sameOrigin(request: Request, origin: string): boolean {
-  const site = request.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") return false;
-  const from = request.headers.get("origin");
-  return !from || from === origin;
-}
-
 function safeApiPath(url: URL): boolean {
   let decoded: string;
   try {
@@ -72,13 +64,14 @@ export interface PosthogHost {
     target: PosthogHostTarget,
     headers: Record<string, string>,
   ): Promise<Response>;
-  config(): Promise<{ signedIn: PosthogAuthStatus["signedIn"] }>;
+  /** What the page learns about its session, or nothing for a request that is not the PostHog frame's. */
+  config(request: Request): Promise<{ signedIn: PosthogAuthStatus["signedIn"] } | null>;
   signOut(): Promise<void>;
 }
 
 export function createPosthogHost(
   auth: PosthogAuth,
-  options: { readonly origin: string; readonly fetch?: typeof fetch },
+  options: { readonly gate: PosthogRequestGate; readonly fetch?: typeof fetch },
 ): PosthogHost {
   const doFetch = options.fetch ?? fetch;
 
@@ -90,10 +83,7 @@ export function createPosthogHost(
     if ((action === "status") !== (request.method === "GET")) {
       return json(405, { error: "Method not allowed." }, headers);
     }
-    if (
-      !sameOrigin(request, options.origin) ||
-      (action !== "status" && request.headers.get(posthogHostHeader) !== "1")
-    ) {
+    if (action !== "status" && request.headers.get(posthogHostHeader) !== "1") {
       return json(403, { error: "Not allowed." }, headers);
     }
     try {
@@ -158,9 +148,7 @@ export function createPosthogHost(
     const url = new URL(request.url);
     if (!API_METHODS.has(request.method))
       return json(405, { error: "Method not allowed." }, headers);
-    if (!sameOrigin(request, options.origin) || !safeApiPath(url)) {
-      return json(403, { error: "Not allowed." }, headers);
-    }
+    if (!safeApiPath(url)) return json(403, { error: "Not allowed." }, headers);
     if (url.pathname.startsWith("/uploaded_media/") && request.method === "POST") {
       return json(405, { error: "Method not allowed." }, headers);
     }
@@ -213,12 +201,15 @@ export function createPosthogHost(
 
   return {
     handle(request, target, headers) {
+      if (!options.gate.authorize(request)) {
+        return Promise.resolve(json(403, { error: "Not allowed." }, headers));
+      }
       return target.kind === "auth"
         ? authRoute(target.action, request, headers)
         : apiRoute(request, headers);
     },
-    async config() {
-      return { signedIn: (await auth.status()).signedIn };
+    async config(request) {
+      return options.gate.authorize(request) ? { signedIn: (await auth.status()).signedIn } : null;
     },
     signOut: () => auth.logout(),
   };

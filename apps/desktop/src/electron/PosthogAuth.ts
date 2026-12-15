@@ -298,6 +298,21 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
     stored = { ...stored, clients: rest };
   }
 
+  // Best effort: a failure to revoke never holds up a sign-out.
+  async function revoke(
+    meta: Metadata,
+    clientId: string,
+    tokens: readonly (readonly [string, "refresh_token" | "access_token"])[],
+  ) {
+    const endpoint = meta.revocation;
+    if (!endpoint) return;
+    await Promise.allSettled(
+      tokens.map(([token, hint]) =>
+        form(endpoint, { token, token_type_hint: hint, client_id: clientId }),
+      ),
+    );
+  }
+
   async function dropSession() {
     access = undefined;
     const { session: _dropped, ...rest } = stored;
@@ -349,6 +364,17 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       refresh_token: session.refreshToken,
       client_id: clientId,
     });
+    if (stored.session !== session) {
+      // Signed out, or signed in again, while PostHog was answering. That session is gone for good: do
+      // not write it back or end the new one, and hand back whatever PostHog just issued for it.
+      const issued = response.ok ? readTokens(data) : null;
+      if (issued)
+        await revoke(meta, clientId, [
+          ...(issued.refresh ? [[issued.refresh, "refresh_token"] as const] : []),
+          [issued.access, "access_token"] as const,
+        ]);
+      return null;
+    }
     if (response.status === 400 || response.status === 401) {
       // PostHog ended the session or forgot this client. Either way, sign in again.
       if (errorCode(data?.error) === "invalid_client") forgetClient(session.region);
@@ -547,6 +573,7 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       await ready;
       pending?.abort.abort();
       pending = undefined;
+      refreshing = undefined;
       lastError = null;
       const session = stored.session;
       const token = access?.token;
@@ -555,22 +582,10 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       // Local sign-out is already done. Revoking is best effort and must not hold it up.
       const meta = await discover(session.region).catch(() => null);
       const clientId = deps.configuredClients?.()[session.region] ?? stored.clients[session.region];
-      if (!meta?.revocation || !clientId) return;
-      await Promise.allSettled([
-        form(meta.revocation, {
-          token: session.refreshToken,
-          token_type_hint: "refresh_token",
-          client_id: clientId,
-        }),
-        ...(token
-          ? [
-              form(meta.revocation, {
-                token,
-                token_type_hint: "access_token",
-                client_id: clientId,
-              }),
-            ]
-          : []),
+      if (!meta || !clientId) return;
+      await revoke(meta, clientId, [
+        [session.refreshToken, "refresh_token"],
+        ...(token ? [[token, "access_token"] as const] : []),
       ]);
     },
 
@@ -581,9 +596,12 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       if (!options?.force && access && access.expiresAt - now() > SKEW_MS) {
         return { region: session.region, host: regions[session.region], token: access.token };
       }
-      refreshing ??= refresh().finally(() => {
-        refreshing = undefined;
-      });
+      if (!refreshing) {
+        const flight: Promise<PosthogBearer | null> = refresh().finally(() => {
+          if (refreshing === flight) refreshing = undefined;
+        });
+        refreshing = flight;
+      }
       return refreshing;
     },
 

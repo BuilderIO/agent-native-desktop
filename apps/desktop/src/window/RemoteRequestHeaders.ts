@@ -1,6 +1,7 @@
 import * as NetAddress from "effect/net/NetAddress";
 import * as Result from "effect/Result";
 import type * as Electron from "electron";
+import { POSTHOG_GUEST_HOST, type PosthogRequestGate } from "../electron/PosthogRequestGate.ts";
 
 // `*://` matches only http and https, so WebSocket schemes are listed separately.
 const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"];
@@ -11,12 +12,14 @@ export interface MainWindowRequestHeaderPolicy {
   readonly clerkFrontendApiHostname?: string | undefined;
   readonly devServerOrigin?: string | undefined;
   readonly isDevelopment: boolean;
+  /** Stamps requests the PostHog app's own frame makes to its host. Without it that host refuses all. */
+  readonly posthogGate?: PosthogRequestGate | undefined;
 }
 
 export interface MainWindowRequestHeaderDetails {
   readonly url: string;
   readonly webContentsId?: number | undefined;
-  readonly frame?: { readonly parent: unknown } | null | undefined;
+  readonly frame?: { readonly parent: unknown; readonly url?: string } | null | undefined;
   readonly requestHeaders: Record<string, string>;
 }
 
@@ -112,14 +115,41 @@ export function stripDesktopOriginHeaders(
   return nextHeaders;
 }
 
+/** The scheme of the desktop origin, which is also the scheme the launcher serves its guests on. */
+function posthogGuestPattern(policy: MainWindowRequestHeaderPolicy): string | undefined {
+  const scheme = URL.parse(policy.desktopOrigin)?.protocol;
+  return scheme ? `${scheme}//${POSTHOG_GUEST_HOST}/*` : undefined;
+}
+
+/**
+ * Electron keeps one `onBeforeSendHeaders` listener per session, so the PostHog stamp shares this one.
+ * Only the main window's frames are stamped: a request from any other contents, or from a frame of
+ * another app, goes to the PostHog host unmarked and is refused there.
+ */
+export function mainWindowRequestHeaders(
+  policy: MainWindowRequestHeaderPolicy,
+  details: MainWindowRequestHeaderDetails,
+): Record<string, string> | undefined {
+  const guest = URL.parse(details.url)?.hostname === POSTHOG_GUEST_HOST;
+  if (guest && policy.posthogGate) {
+    return policy.posthogGate.stamp({
+      url: details.url,
+      requestHeaders: details.requestHeaders,
+      frame: details.webContentsId === policy.mainWebContentsId ? details.frame : null,
+    });
+  }
+  return stripDesktopOriginHeaders(policy, details);
+}
+
 export function installMainWindowRemoteRequestHeaderPolicy(
   session: Pick<Electron.Session, "webRequest">,
   policy: MainWindowRequestHeaderPolicy,
 ): () => void {
+  const guestPattern = policy.posthogGate ? posthogGuestPattern(policy) : undefined;
   session.webRequest.onBeforeSendHeaders(
-    { urls: REMOTE_REQUEST_URL_PATTERNS },
+    { urls: [...REMOTE_REQUEST_URL_PATTERNS, ...(guestPattern ? [guestPattern] : [])] },
     (details, callback) => {
-      const requestHeaders = stripDesktopOriginHeaders(policy, details);
+      const requestHeaders = mainWindowRequestHeaders(policy, details);
       callback(requestHeaders === undefined ? {} : { requestHeaders });
     },
   );

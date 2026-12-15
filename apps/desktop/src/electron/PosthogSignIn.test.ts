@@ -15,6 +15,7 @@ import {
   type PosthogSecretStore,
 } from "./PosthogAuth.ts";
 import { createPosthogHost } from "./PosthogHost.ts";
+import { createPosthogRequestGate, POSTHOG_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { createPosthogSecretStore } from "./PosthogSecretStore.ts";
 
 const US = "https://us.posthog.com";
@@ -43,9 +44,18 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
     apiAuthorizations: [] as (string | null)[],
     apiCookies: [] as (string | null)[],
     apiBodies: [] as string[],
+    apiHeaderNames: [] as string[],
     forbidden: [] as string[],
   };
-  const state = { clock: 1_000_000, expiresIn: 3600, refreshFails: false, rotate: true, serial: 0 };
+  const state = {
+    clock: 1_000_000,
+    expiresIn: 3600,
+    refreshFails: false,
+    rotate: true,
+    serial: 0,
+    // Holds the token endpoint's answer to a refresh until released, to sign out while it is in flight.
+    hold: undefined as Promise<void> | undefined,
+  };
   const token = (kind: string) =>
     `${kind}-${++state.serial}-${NodeCrypto.randomBytes(12).toString("hex")}`;
 
@@ -119,6 +129,7 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
         return reply(200, issue(grant.clientId, grant.scope));
       }
       const old = refresh.get(form.get("refresh_token") ?? "");
+      await state.hold;
       if (state.refreshFails || !old || old.client !== form.get("client_id")) {
         return reply(400, { error: "invalid_grant" });
       }
@@ -140,6 +151,7 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
     const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
     log.apiAuthorizations.push(request.headers.get("authorization"));
     log.apiCookies.push(request.headers.get("cookie"));
+    log.apiHeaderNames.push(...request.headers.keys());
     const grant = bearer ? access.get(bearer) : undefined;
     if (!grant || grant.expires <= state.clock)
       return reply(401, { detail: "Invalid access token." });
@@ -153,6 +165,9 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
     if (!grant.scope.includes(needs)) {
       log.forbidden.push(needs);
       return reply(403, { detail: `missing ${needs}` });
+    }
+    if (path === "/api/redirect-region/") {
+      return new Response(null, { status: 302, headers: { Location: `${EU}/api/users/@me/` } });
     }
     if (path === "/api/redirect-away/") {
       return new Response(null, {
@@ -409,6 +424,33 @@ describe("PostHog independent sign-in", () => {
     expect(store.value).not.toContain(refreshToken);
   });
 
+  it("does not bring a session back when a refresh finishes after sign-out, and revokes what it issued", async () => {
+    const us = fakeRegion(US);
+    const { auth, store, settle } = setup({ us });
+    closers.push(() => auth.close());
+    await signIn(auth, settle);
+    us.state.clock += 3600 * 1000;
+    let release!: () => void;
+    us.state.hold = new Promise<void>((resolve) => (release = resolve));
+    const refreshing = auth.bearer();
+    await vi.waitFor(() =>
+      expect(
+        us.log.tokenForms.filter((form) => form.get("grant_type") === "refresh_token"),
+      ).toHaveLength(1),
+    );
+
+    await auth.logout();
+    release();
+    expect(await refreshing).toBeNull();
+
+    expect(await auth.status()).toMatchObject({ signedIn: null });
+    expect(await auth.bearer()).toBeNull();
+    expect(store.value).not.toContain("session");
+    // Everything PostHog issued for the session, including what answered after sign-out, is revoked.
+    expect(us.refresh.size).toBe(0);
+    expect(us.access.size).toBe(0);
+  });
+
   it("never writes a token when the OS cannot encrypt, and signs in for this run only", async () => {
     const us = fakeRegion(US);
     const store = memoryStore({ persistent: false });
@@ -479,8 +521,9 @@ describe("PostHog behind the launcher", () => {
     await NodeFSP.mkdir(edition, { recursive: true });
     await NodeFSP.writeFile(NodePath.join(edition, "index.html"), "<html>posthog</html>");
     const upstream: string[] = [];
+    const gate = createPosthogRequestGate();
     const host = createPosthogHost(built.auth, {
-      origin: guest,
+      gate,
       fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
         upstream.push(url.origin);
@@ -496,8 +539,21 @@ describe("PostHog behind the launcher", () => {
       built.auth.close();
       packages.close();
     });
-    const send = (path: string, init: RequestInit = {}) =>
-      packages.serve(new Request(guest + path, { ...init, headers: { ...init.headers } }));
+    // What the main window's listener does: names the frame a request came from, and the gate stamps the
+    // ones that came from the PostHog frame. `from: undefined` is a request the listener never saw.
+    const sendFrom = (from: string | undefined, path: string, init: RequestInit = {}) => {
+      const headers = { ...(init.headers as Record<string, string> | undefined) };
+      return packages.serve(
+        new Request(guest + path, {
+          ...init,
+          headers:
+            from === undefined
+              ? headers
+              : gate.stamp({ url: guest + path, requestHeaders: headers, frame: { url: from } }),
+        }),
+      );
+    };
+    const send = (path: string, init: RequestInit = {}) => sendFrom(guest + "/", path, init);
     const post = (
       action: string,
       body?: unknown,
@@ -508,7 +564,7 @@ describe("PostHog behind the launcher", () => {
         headers: { "Content-Type": "application/json", ...headers },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
-    return { ...built, packages, send, post, upstream, region };
+    return { ...built, packages, send, sendFrom, post, upstream, region, gate };
   }
 
   it("signs in, proxies the dashboard with the token the page never sees, refreshes, restarts and signs out", async () => {
@@ -640,34 +696,89 @@ describe("PostHog behind the launcher", () => {
     }
     expect(region.log.apiAuthorizations.filter((value) => value).length).toBe(0);
 
-    // A page from another custom-scheme origin, or a request without the marker, cannot change the session.
-    expect(
-      (
-        await app.send("/api/users/@me/", {
-          headers: { Origin: "t3code-dev://other.artcraft.invalid" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await app.send("/api/users/@me/", { headers: { "Sec-Fetch-Site": "cross-site" } })).status,
-    ).toBe(403);
+    // A request without the marker cannot change the session, even from the PostHog frame.
     expect((await app.post("logout", undefined, {})).status).toBe(403);
-    expect(
-      (
-        await app.post(
-          "start",
-          { region: "us" },
-          { "x-agent-native-posthog": "1", Origin: "https://evil.example" },
-        )
-      ).status,
-    ).toBe(403);
+    expect((await app.post("start", { region: "elsewhere" })).status).toBe(400);
     expect((await app.auth.status()).signedIn).toBe("us");
     expect((await app.send("/api/users/@me/", { method: "DELETE" })).status).toBe(405);
-    expect((await app.post("start", { region: "elsewhere" })).status).toBe(400);
 
-    // A redirect off the region is not followed with the token.
-    const away = await app.send("/api/redirect-away/");
-    expect(away.status).toBe(503);
+    // A redirect off the region, or to the other region, is not followed with the token.
+    for (const path of ["/api/redirect-away/", "/api/redirect-region/"]) {
+      expect((await app.send(path)).status, path).toBe(503);
+    }
     expect(app.upstream.every((host) => host === US)).toBe(true);
+    expect(region.log.apiHeaderNames).not.toContain(POSTHOG_FRAME_HEADER);
+  });
+
+  it("refuses every route to anything but the PostHog frame", async () => {
+    await using dir = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "posthog-gate-"),
+    );
+    const region = fakeRegion(US);
+    const app = await launch(region, dir.path);
+    await app.post("start", { region: "us" });
+    await app.settle();
+    await vi.waitFor(async () => expect((await app.auth.status()).signedIn).toBe("us"));
+    const upstreamBefore = app.upstream.length;
+    const authorizationsBefore = region.log.apiAuthorizations.length;
+
+    const routes: [string, RequestInit][] = [
+      ["/agent-native/posthog/auth/status", {}],
+      ["/agent-native/posthog/auth/start", { method: "POST", body: '{"region":"us"}' }],
+      ["/agent-native/posthog/auth/cancel", { method: "POST" }],
+      ["/agent-native/posthog/auth/logout", { method: "POST" }],
+      ["/agent-native-config.js", {}],
+      ["/api/users/@me/", {}],
+      ["/api/projects/1/query/", { method: "POST", body: "{}" }],
+      ["/uploaded_media/a.png", {}],
+    ];
+    const marker = { "x-agent-native-posthog": "1" };
+    const otherGuest = new URL(guest).protocol + "//other.artcraft.invalid/";
+    const callers: [string, string | undefined, Record<string, string>][] = [
+      // Never seen by the main window's listener: a worker, another session, a preview page.
+      ["unseen", undefined, {}],
+      // Another app's frame, the app itself, an external page and a frame with no URL.
+      ["other guest", otherGuest, {}],
+      ["host app", origin + "/", {}],
+      ["external page", "https://evil.example/", {}],
+      ["blank", "about:blank", {}],
+      // The page cannot name itself: a guessed value and the real name with a made-up secret.
+      ["forged", undefined, { [POSTHOG_FRAME_HEADER]: "guess" }],
+      ["forged from other guest", otherGuest, { [POSTHOG_FRAME_HEADER.toUpperCase()]: "guess" }],
+      // Browser-supplied origins prove nothing either.
+      ["claimed origin", undefined, { Origin: guest, "Sec-Fetch-Site": "same-origin" }],
+    ];
+    for (const [path, init] of routes) {
+      for (const [who, from, extra] of callers) {
+        const response = await app.sendFrom(from, path, {
+          ...init,
+          headers: { ...marker, ...extra },
+        });
+        expect(response.status, `${who} ${path}`).toBe(403);
+        expect(await response.text(), `${who} ${path}`).not.toContain('signedIn":"us');
+      }
+    }
+    // Nothing was proxied, and the session is untouched.
+    expect(app.upstream.length).toBe(upstreamBefore);
+    expect(region.log.apiAuthorizations.length).toBe(authorizationsBefore);
+    expect((await app.auth.status()).signedIn).toBe("us");
+
+    // The PostHog frame itself still gets all of them, and the secret never leaves for the region.
+    expect((await app.send("/agent-native/posthog/auth/status")).status).toBe(200);
+    expect(await (await app.send("/agent-native-config.js")).text()).toContain('"signedIn":"us"');
+    expect((await app.send("/api/users/@me/")).status).toBe(200);
+    expect(region.log.apiHeaderNames).not.toContain(POSTHOG_FRAME_HEADER);
+    const stamped = app.gate.stamp({
+      url: guest + "/api/users/@me/",
+      requestHeaders: { "X-Agent-Native-PostHog-Frame": "guess" },
+      frame: { url: guest + "/" },
+    });
+    expect(
+      Object.keys(stamped).filter((name) => name.toLowerCase() === POSTHOG_FRAME_HEADER),
+    ).toHaveLength(1);
+
+    // Other guests keep reading their own files; only the PostHog data and account routes are closed.
+    expect((await app.sendFrom(otherGuest, "/")).status).toBe(200);
+    expect((await app.sendFrom(undefined, "/static/index.js")).status).toBe(404);
   });
 });

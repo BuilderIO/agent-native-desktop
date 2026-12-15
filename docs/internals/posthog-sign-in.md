@@ -43,15 +43,28 @@ the page.
    signs out too. The public client registration is kept so the next sign-in does not register again.
 
 The renderer talks only to the shell, so the Content Security Policy no longer lists the PostHog
-hosts, and the region is limited to the two fixed hosts in `PosthogAuth.ts`.
+hosts, and the region is limited to the two fixed hosts in `PosthogAuth.ts`. A sign-out during a
+refresh wins: the refresh's answer is not written back and what it issued is revoked.
 
-**What keeps other apps out.** Measured in Electron 44: a protocol handler receives no `Origin` or
-`Sec-Fetch-Site`, and a cross-origin `fetch` of a custom-scheme URL is readable without CORS
-headers. So the shell cannot tell callers apart, and the Origin check in `PosthogHost.ts` is
-defense in depth only. The boundary is that every launcher frame is served with
-`connect-src 'self' blob:` and `form-action 'none'` (packaged apps and local apps both), so no
-other app can reach the proxy. Anything that can run script inside the PostHog page itself, including
-a mod, can read what the signed-in project returns. It still cannot read a token.
+**What keeps other apps out.** Measured in Electron 44 with the launcher's scheme privileges: a
+protocol handler receives no `Origin`, `Referer` or `Sec-Fetch-*`, and a cross-origin `fetch` of a
+custom-scheme URL is readable without CORS headers, from another guest, from a page loaded over http
+and from a worker. A header check or a CSP on the PostHog frame therefore cannot protect the
+shell: any other context can call it. What the browser process does know is which frame made a
+request. `webRequest` reports it, and a page cannot change it.
+
+So the shell refuses by default. The main window's single `onBeforeSendHeaders` listener
+(`RemoteRequestHeaders.ts`, which Electron allows only once per session) adds a per-run secret from
+`PosthogRequestGate.ts` to a request to the PostHog host only when it comes from a frame of that
+host in the main window, and removes any copy of the header the page supplied. `PosthogHost.ts`
+serves the data routes, the sign-in routes and the config script only to a request that carries the
+secret. The secret lives in the main process, never in a page, a response or the request to PostHog.
+Everything else gets 403, including a frame that forges the header name and, as a consequence, a
+worker, which `webRequest` does not see. The page's own `/api` calls come from its main thread. If
+the listener is missing, the PostHog page cannot sign in at all.
+
+Anything that can run script inside the PostHog page itself, including a mod, can still read what
+the signed-in project returns. It cannot read a token.
 
 ## Scopes
 
@@ -88,8 +101,11 @@ including a restart, forced refresh, revocation and the request guards. The real
 which enforces scopes: the sign-in screen, the system-browser hand-off, the loopback callback, a
 signed-in app shell and a dashboard with a chart tile drawn from proxied API calls (6 query POSTs),
 a reload without a second browser, and sign-out. No token was in the page's storage, cookies or DOM.
-A throwaway Electron 44 spike on a standard, secure, fetch-capable scheme with the launcher's
-sandboxed iframe confirmed that POST bodies reach the handler.
+An isolated Electron 44 run (empty profile, loopback server, synthetic upstream) loaded the real
+gate, host and header listener with the launcher's scheme privileges. The PostHog frame, with and
+without an opaque origin, reached every route including POST. Other guests, a guest with no CSP, an
+http page and a worker got 403, and the main window's Origin stripping on remote requests still
+applied.
 
 Not verified: a real PostHog account in either region, PostHog's real scope checks and consent
 screen, the packaged app's protocol handler and system browser hand-off end to end, and the real
