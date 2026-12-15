@@ -216,7 +216,6 @@ type Request = {
     | "gitAction"
     | "gitRemove"
     | "appflowyStatus"
-    | "appflowyInstall"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
