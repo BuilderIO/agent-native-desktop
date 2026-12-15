@@ -1,6 +1,7 @@
 import * as NodeModule from "node:module";
 
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
 import { AppImageUpdater } from "electron-updater";
 import type { AppAdapter } from "electron-updater/out/AppAdapter.js";
@@ -19,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -310,6 +312,88 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.quitAndInstalls(), 1);
       }),
     ).pipe(Effect.provide(harness.layer));
+  });
+
+  describe("local mod work", () => {
+    const reviewedItem = {
+      id: "t3:a",
+      name: "a",
+      appId: "t3",
+      description: "a",
+      patch: "a",
+      installed: false,
+      canUndo: false,
+    };
+    const startReviewedInstall = () => {
+      const building = Promise.withResolvers<void>();
+      const installer = createReviewedInstaller({
+        catalog: async () => [structuredClone(reviewedItem)],
+        prepare: () => building.promise,
+        apply: async () => {},
+        freeBytes: async () => 20e9,
+      });
+      return { installer, building };
+    };
+
+    it.effect("defers auto-apply during a reviewed install, then applies once it ends", () => {
+      const { installer, building } = startReviewedInstall();
+      let pauseChecks = 0;
+      const harness = makeHarness({
+        idleSeconds: 600,
+        checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+        pauseBackends: Effect.sync(() => {
+          pauseChecks += 1;
+          return true;
+        }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* Effect.promise(() => installer.handle("reviewedList"));
+          yield* Effect.promise(() => installer.handle("reviewedInstall", ["t3:a"]));
+          assert.isTrue(installer.busy());
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* TestClock.adjust("5 minutes");
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.equal(pauseChecks, 0);
+          building.resolve();
+          yield* Effect.promise(() => vi.waitFor(() => assert.isFalse(installer.busy())));
+          yield* TestClock.adjust("1 minute");
+          assert.equal(harness.quitAndInstalls(), 1);
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => installer.close())), Effect.provide(harness.layer));
+    });
+
+    it.effect("still installs on request while local mod work is running", () => {
+      const { installer, building } = startReviewedInstall();
+      const harness = makeHarness({
+        idleSeconds: 600,
+        checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* Effect.promise(() => installer.handle("reviewedList"));
+          yield* Effect.promise(() => installer.handle("reviewedInstall", ["t3:a"]));
+          assert.isTrue(installer.busy());
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* updates.install;
+          assert.equal(harness.quitAndInstalls(), 1);
+        }),
+      ).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            building.resolve();
+            installer.close();
+          }),
+        ),
+        Effect.provide(harness.layer),
+      );
+    });
   });
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
