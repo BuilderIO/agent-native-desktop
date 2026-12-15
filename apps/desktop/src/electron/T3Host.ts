@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
+import * as NodeSqlite from "node:sqlite";
+import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -376,6 +378,39 @@ async function launch(
   }
 }
 
+// The standalone guest runs in serve mode, outside DesktopBackendPool. Read only
+// activity flags in its own profile when an automatic restart is being considered.
+function guestWorkActive(root: string): boolean {
+  try {
+    const db = new NodeSqlite.DatabaseSync(
+      NodePath.join(root, "profile", "userdata", "statev2.sqlite"),
+      { readOnly: true },
+    );
+    try {
+      return (
+        db
+          .prepare(`
+        SELECT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs
+          WHERE status IN ('preparing','starting','running','waiting')
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE status IN ('pending','waiting')
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items
+          WHERE type IN ('secret_request','link_request') AND status = 'waiting'
+        ) AS busy
+      `)
+          .get()?.busy !== 0
+      );
+    } finally {
+      db.close();
+    }
+  } catch {
+    // A starting, locked or incompatible guest cannot confirm it is idle.
+    return true;
+  }
+}
+
 export function createT3Host(
   root: string,
   spec: T3RuntimeSpec = t3Guest,
@@ -502,6 +537,8 @@ export function createT3Host(
 
         const active = { ...running, runtimeVersion };
         current = active;
+        const untrack = trackLocalModWork(() => active.alive() && guestWorkActive(base));
+        void active.ended.then(untrack);
         if (!usingFallback) await recordActiveRuntime(signal);
         void active.ended.then(() =>
           serial(async () => {

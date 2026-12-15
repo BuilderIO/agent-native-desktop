@@ -1,4 +1,9 @@
-import type { PreferenceKey, Preferences, NativeOperation } from "../../SettingsBackend.ts";
+import type {
+  PreferenceKey,
+  Preferences,
+  NativeOperation,
+  SignInProvider,
+} from "../../SettingsBackend.ts";
 import type { UpdatesBridge } from "../lib/update-store.ts";
 import type { RecordingSettingsProps } from "./recording-settings.tsx";
 import type { AdvancedSettingsProps } from "./advanced-settings.tsx";
@@ -69,7 +74,7 @@ export type SettingsOperation =
   | { operation: "auth.magic.start"; email: string }
   | { operation: "auth.magic.exchange" }
   | { operation: "auth.magic.cancel" }
-  | { operation: "auth.browser" }
+  | { operation: "auth.browser"; provider?: SignInProvider }
   | { operation: "auth.identity" }
   | { operation: "auth.signout" }
   | { operation: "drafts.open" }

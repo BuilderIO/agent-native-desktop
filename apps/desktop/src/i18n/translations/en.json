@@ -130,6 +130,14 @@
   "202e13f15a3dcd30": "Copy Link",
   "8af79268f2349f4c": "Copy Email Address",
   "a9f9254d458e49fe": "Copy Image",
+  "29f4f1e09b04dced": "Download {name} on this Mac?",
+  "7ab5b3b1a07fc87c": "Update to {name} on this Mac?",
+  "b5157731215b2cb9": "Open {name} in the launcher?",
+  "4c4defcda17eaed6": "Match the launcher theme in {name}?",
+  "28eae7b4ce78f898": "Stop matching the launcher theme in {name}?",
+  "4aa27d48a9c910b5": "Undo the last connector theme change in {name}?",
+  "1d160d4ad1e53219": "Allow once",
+  "83ba8980ee48938f": "A local process requested this change through the Claude Desktop connector.",
   "9c1b20fbc881de5d": "Desktop config",
   "1b14230874f19eb9": "Images"
 }

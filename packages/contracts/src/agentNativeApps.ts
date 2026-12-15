@@ -385,3 +385,34 @@ export const EditorSelectionRequest = Schema.Struct({
   operation: Schema.Literal("editSelection"),
   confirm: Schema.Boolean,
 });
+
+const CanvasPosition = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4095 }));
+const CanvasSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4096 }));
+const CanvasElement = Schema.Struct({
+  type: Schema.Literals(["rectangle", "ellipse", "text"]),
+  x: CanvasPosition,
+  y: CanvasPosition,
+  width: CanvasSize,
+  height: CanvasSize,
+  color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
+  text: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+}).check(
+  Schema.makeFilter(
+    (item) =>
+      item.x + item.width <= 4096 &&
+      item.y + item.height <= 4096 &&
+      (item.type === "text"
+        ? !!item.text?.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.text.replaceAll("\n", ""))
+        : item.text === undefined),
+    { expected: "Fit within 4096 × 4096 and provide plain, nonblank text only for text elements." },
+  ),
+);
+export const EditorContent = Schema.Struct({
+  target: Schema.String.check(Schema.isUUID(4)),
+  elements: Schema.Array(CanvasElement).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+});
+export const EditorContentRequest = Schema.Struct({
+  ...EditorContent.fields,
+  operation: Schema.Literal("createContent"),
+  confirm: Schema.Boolean,
+});

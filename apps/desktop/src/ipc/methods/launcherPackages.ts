@@ -4,7 +4,7 @@ import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { createLauncherPackages } from "../../electron/LauncherPackages.ts";
+import { createLauncherPackages, type LauncherRequest } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -22,9 +22,16 @@ const expectedCanvasIds: Readonly<Record<string, string>> = {
 
 export interface DesktopLauncherHandoffRuntime {
   readonly packages: {
+    readonly servedEditor?: (
+      id: string,
+    ) =>
+      | { readonly editionId: string; readonly generation: number; readonly theme: boolean }
+      | undefined;
+    readonly version?: (id: string) => string | undefined;
     readonly ensure: (
       id: string,
       frequency: "daily" | "weekly" | "manual" | "now",
+      request?: LauncherRequest,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
@@ -39,6 +46,10 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
+    readonly editorEdition?: (
+      id: string,
+      version: string,
+    ) => Promise<{ readonly id: string } | undefined>;
     readonly handle: (request: Record<string, unknown>) => Promise<Record<string, unknown>>;
   };
   readonly t3Supported: boolean;
@@ -281,6 +292,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       handoff: {
         packages,
         source: {
+          editorEdition: launcher.editorEdition,
           handle: (request) =>
             launcher.handle(Schema.decodeUnknownSync(sourceRequest)(request)) as Promise<
               Record<string, unknown>

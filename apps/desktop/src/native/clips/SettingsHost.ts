@@ -421,7 +421,7 @@ export function createSettingsHost(options: SettingsHostOptions) {
       "auth.magic.start": ["email"],
       "auth.magic.exchange": [],
       "auth.magic.cancel": [],
-      "auth.browser": [],
+      "auth.browser": ["provider"],
       "auth.identity": [],
       "auth.signout": [],
       "origin.request": ["url"],
@@ -511,7 +511,13 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "auth.magic.cancel":
         return backend.cancelMagicLink();
       case "auth.browser":
-        return backend.openBrowserSignIn();
+        if (
+          input.provider !== undefined &&
+          input.provider !== "google" &&
+          input.provider !== "chatgpt"
+        )
+          throw new SettingsError("invalid");
+        return backend.openBrowserSignIn(input.provider);
       case "auth.identity":
         return backend.verifyIdentity();
       case "auth.signout":

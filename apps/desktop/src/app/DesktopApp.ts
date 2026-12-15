@@ -300,6 +300,23 @@ const startLocalBackend = Effect.gen(function* () {
     yield* desktopWindow.showConnectingSplash;
   }
   yield* primaryBackend.start;
+  if (
+    environment.platform === "darwin" &&
+    launcherInstall &&
+    (yield* Config.String("AGENT_NATIVE_DESKTOP_MCP").pipe(
+      Config.withDefault(""),
+      Effect.orElseSucceed(() => ""),
+    )) === "claude-desktop"
+  ) {
+    const { installDesktopBridge } = yield* Effect.promise(
+      () => import("../experimental/hostConnector/desktopBridge.ts"),
+    );
+    yield* installDesktopBridge(
+      launcherInstall.handoff,
+      environment.stateDir,
+      ElectronProtocol.getDesktopOrigin(environment.isDevelopment),
+    ).pipe(Effect.catch(() => logBootstrapWarning("local Desktop connector unavailable")));
+  }
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));
   // The renderer asks for this token first; minting it at readiness saves a round trip.

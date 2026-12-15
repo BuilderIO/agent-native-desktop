@@ -337,46 +337,58 @@ export function TeamBrowse({
   );
 }
 
-export function TeamShare({ workspace, digest }: { workspace: string; digest: string }) {
+export function TeamShare({
+  appId = "t3",
+  workspace,
+  digest,
+}: {
+  appId?: string;
+  workspace: string;
+  digest: string;
+}) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const [target, setTarget] = useState<{ env: typeof environmentId; preview: boolean }>();
+  const scope = `${appId}:${environmentId ?? ""}`;
+  const [target, setTarget] = useState<{ scope: string; preview: boolean }>();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const env = environmentId ? { teamEnv: environmentId } : {};
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Show the team action only after the current session can read its directory.
-  useEffect(() => {
-    let active = true;
-    void source({
-      action: "teamList",
-      id: "t3",
-      ...(environmentId ? { teamEnv: environmentId } : {}),
-    }).then(
-      ({ team }) => {
-        if (active && team?.available) setTarget({ env: environmentId, preview: team.preview });
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [environmentId]);
-  if (!target || target.env !== environmentId) return null;
+  const ready = target?.scope === scope ? target : undefined;
   if (sent)
     return (
       <p role="status">
-        {target.preview ? gt("Saved to the team preview.") : gt("Shared with the team")}
+        {target?.preview ? gt("Saved to the team preview.") : gt("Shared with the team")}
       </p>
     );
+  async function open() {
+    if (ready) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const { team } = await source({ action: "teamList", id: appId, ...env });
+      if (team?.available) {
+        setTarget({ scope, preview: team.preview });
+        setConfirm(true);
+      } else {
+        setError(gt("The team service is not reachable right now."));
+      }
+    } catch (failure) {
+      setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
+    }
+    setBusy(false);
+  }
   async function share() {
     setBusy(true);
     setError("");
     try {
       const { team } = await source({
         action: "teamSubmit",
-        id: "t3",
+        id: appId,
         workspace,
         reviewedDigest: digest,
         ...env,
@@ -392,16 +404,19 @@ export function TeamShare({ workspace, digest }: { workspace: string; digest: st
     }
     setBusy(false);
   }
-  if (!confirm)
+  if (!confirm || !ready)
     return (
-      <Button variant="outline" onClick={() => setConfirm(true)}>
-        {gt("Share with team")}
-      </Button>
+      <div className="space-y-2 text-sm">
+        {error && <p role="alert">{error}</p>}
+        <Button variant="outline" disabled={busy} onClick={() => void open()}>
+          {gt("Share with team")}
+        </Button>
+      </div>
     );
   return (
     <div className="space-y-2 text-sm">
       <p>
-        {target.preview
+        {ready.preview
           ? gt("Only the local team preview will receive this mod.")
           : gt(
               "Your Builder teammates will immediately see this patch and listing without public Store review.",

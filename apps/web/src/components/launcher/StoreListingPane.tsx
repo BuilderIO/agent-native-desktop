@@ -224,8 +224,13 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             {gt("Refresh")}
           </Button>
         )}
-        {workspace && id === "t3" && draft?.kind === "mod" && !state && !busy && (
-          <TeamShare key={draft.digest} workspace={workspace} digest={draft.digest} />
+        {workspace && draft?.kind === "mod" && !state && !busy && (
+          <TeamShare
+            key={`${id}:${draft.digest}`}
+            appId={id}
+            workspace={workspace}
+            digest={draft.digest}
+          />
         )}
         {draft && (!state || createRepo || checkLocal) && (
           <Button disabled={busy} onClick={() => void submit()}>

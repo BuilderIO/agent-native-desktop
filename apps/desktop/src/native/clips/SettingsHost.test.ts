@@ -4,11 +4,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, test, vi } from "vite-plus/test";
 vi.mock("electron", () => ({ globalShortcut: {}, app: {} }));
-import { createSettingsHost } from "./SettingsHost.ts";
+import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts";
 import { SettingsError, type Session } from "./SettingsBackend.ts";
 import type { SettingsServices } from "./SettingsServices.ts";
 
-async function hostFixture() {
+async function hostFixture(openSignIn: SettingsHostOptions["openSignIn"] = async () => {}) {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
   const session = {
     cookies: { on() {}, removeListener() {} },
@@ -25,7 +25,7 @@ async function hostFixture() {
     platform: "darwin",
     session: () => session,
     isCurrent: () => true,
-    openSignIn: async () => {},
+    openSignIn,
     services,
     login: { get: () => false, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
@@ -38,6 +38,23 @@ test("disposed host rejects valid dispatch", async () => {
   await expect(host.dispatch({ operation: "snapshot" })).rejects.toEqual(
     expect.objectContaining({ code: "session_changed" }),
   );
+  await cleanup();
+});
+test("browser sign-in forwards the chosen provider and refuses unknown ones", async () => {
+  const openSignIn = vi.fn(async (_session: unknown, _context: { provider?: string }) => {});
+  const { host, cleanup } = await hostFixture(openSignIn);
+  await host.dispatch({ operation: "auth.browser" });
+  await host.dispatch({ operation: "auth.browser", provider: "google" });
+  await host.dispatch({ operation: "auth.browser", provider: "chatgpt" });
+  expect(openSignIn.mock.calls.map(([, context]) => context.provider)).toEqual([
+    undefined,
+    "google",
+    "chatgpt",
+  ]);
+  await expect(host.dispatch({ operation: "auth.browser", provider: "github" })).rejects.toEqual(
+    expect.objectContaining({ code: "invalid" }),
+  );
+  expect(openSignIn).toHaveBeenCalledTimes(3);
   await cleanup();
 });
 test("native payloads are allowlisted and refusal propagates without retry", async () => {

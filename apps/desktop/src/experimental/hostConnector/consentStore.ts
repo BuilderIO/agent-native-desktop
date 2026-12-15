@@ -9,7 +9,7 @@ export type HostId =
   | "chatgpt-desktop"
   | "codex"
   | "agent-native";
-export type ConsentScope = "read" | "launch" | "modify";
+export type ConsentScope = "read" | "launch" | "modify" | "embed";
 
 export interface ConsentGrant {
   readonly hostId: HostId;
@@ -47,7 +47,11 @@ export function createConsentStore(filePath: string, now = Date.now) {
   }
 
   function isActive(grant: ConsentGrant) {
-    return grant.expiresAt === null || grant.expiresAt > now();
+    return (
+      !!grant &&
+      Array.isArray(grant.scopes) &&
+      (grant.expiresAt === null || (typeof grant.expiresAt === "number" && grant.expiresAt > now()))
+    );
   }
 
   return {

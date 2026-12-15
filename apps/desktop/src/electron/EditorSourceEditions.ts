@@ -18,6 +18,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
+import { trackLocalModWork } from "./LocalModActivity.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
 import {
@@ -83,6 +84,13 @@ export interface EditorBuildSummary {
   readonly outcome: "succeeded" | "failed";
   readonly durationMs: number;
   readonly message?: string;
+}
+
+export interface EditorBaseInfo {
+  readonly base: string;
+  readonly specRevision: string;
+  readonly matchesSpec: boolean;
+  readonly hasSavedEdition: boolean;
 }
 
 export interface EditorSourceStatus {
@@ -1174,6 +1182,7 @@ export function createEditorSourceEditions(
       const startedAt = now();
       const cold = action === "prepare" ? true : await isColdBuild();
       activeJobs.set(id, { action, startedAt, cold });
+      const untrack = trackLocalModWork(() => true);
       try {
         const result = await work();
         if (action !== "prepare") {
@@ -1190,6 +1199,7 @@ export function createEditorSourceEditions(
         }
         throw error;
       } finally {
+        untrack();
         activeJobs.delete(id);
       }
     }
@@ -1207,35 +1217,37 @@ export function createEditorSourceEditions(
         throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
       }
       setupAllowed.delete(id);
-      const base = await loadBasePatches(spec, basePatchesDir(id));
-      const ref: Checkout = {
-        id: "workspace",
-        revision: spec.revision,
-        basePatchDigest: base.digest,
-        version: spec.version,
-      };
-      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
-      try {
-        await fetchRepo(stage, spec.source, spec.revision);
-        await writeExcludeAndGuide(stage);
-        const dest = NodePath.join(paths.appDir, ref.id);
-        await NodeFSP.rm(dest, { recursive: true, force: true });
-        await NodeFSP.rename(stage, dest);
-        const repo = checkout(ref);
-        await repo.saveBasePatchesCopy(base.patches);
-        const rootTree = (
-          await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
-        ).trim();
-        const patchedBase = await repo.baseTree();
-        if (patchedBase !== rootTree) {
-          await repo.replace(rootTree, patchedBase);
+      return trackJob("prepare", async () => {
+        const base = await loadBasePatches(spec, basePatchesDir(id));
+        const ref: Checkout = {
+          id: "workspace",
+          revision: spec.revision,
+          basePatchDigest: base.digest,
+          version: spec.version,
+        };
+        const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
+        try {
+          await fetchRepo(stage, spec.source, spec.revision);
+          await writeExcludeAndGuide(stage);
+          const dest = NodePath.join(paths.appDir, ref.id);
+          await NodeFSP.rm(dest, { recursive: true, force: true });
+          await NodeFSP.rename(stage, dest);
+          const repo = checkout(ref);
+          await repo.saveBasePatchesCopy(base.patches);
+          const rootTree = (
+            await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
+          ).trim();
+          const patchedBase = await repo.baseTree();
+          if (patchedBase !== rootTree) {
+            await repo.replace(rootTree, patchedBase);
+          }
+          await publish(state, { active: ref });
+          await refresh(repo.workspace);
+          return repo.workspace;
+        } finally {
+          await NodeFSP.rm(stage, { recursive: true, force: true });
         }
-        await publish(state, { active: ref });
-        await refresh(repo.workspace);
-        return repo.workspace;
-      } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
-      }
+      });
     }
 
     async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
@@ -1294,18 +1306,46 @@ export function createEditorSourceEditions(
       )
         throw new Error("The reviewed patch or editor version changed.");
       const repo = checkout(state.active);
-      await commitReviewed<Edition, State>(state, repo, change, {
-        verify,
-        publish,
-        build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
-        retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
-      });
-      const installed = (await read())?.saved;
-      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
-        await remember(installed, state.active, "reviewed");
-        await refresh(repo.workspace);
+      const untrack = trackLocalModWork(() => true);
+      try {
+        await commitReviewed<Edition, State>(state, repo, change, {
+          verify,
+          publish,
+          build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
+          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+        });
+        const installed = (await read())?.saved;
+        if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+          await remember(installed, state.active, "reviewed");
+          await refresh(repo.workspace);
+        }
+        previewing.delete(id);
+      } finally {
+        untrack();
       }
-      previewing.delete(id);
+    }
+
+    // Only an exact interrupted pendingTree (unmodified since the aborted reviewed op) may be
+    // cleaned automatically. User edits made after a crash are preserved untouched for review.
+    async function recoverPending(state: State): Promise<State> {
+      if (!state.pendingTree) return state;
+      const active = checkout(state.active);
+      if (!(await active.prepared())) return state;
+      await verify(state.saved);
+      const current = await active.snapshot();
+      const saved = await active.savedTree(state.saved);
+      if (current === state.pendingTree) {
+        await active.replace(state.pendingTree, saved, state);
+        const cleaned: State = { ...state, pendingTree: undefined };
+        await publish(state, cleaned);
+        return cleaned;
+      }
+      if (current === saved) {
+        const cleaned: State = { ...state, pendingTree: undefined };
+        await publish(state, cleaned);
+        return cleaned;
+      }
+      return state;
     }
 
     const proposalHost = (): ModProposalHost => ({
@@ -1318,8 +1358,9 @@ export function createEditorSourceEditions(
       git: (cwd, args, options) =>
         run(spec, cwd, "git", args, { input: options?.input, gitIndex: options?.index }),
       read: async () => {
-        const state = await read();
-        if (!state) throw new Error(`Prepare ${spec.name} source first.`);
+        const existing = await read();
+        if (!existing) throw new Error(`Prepare ${spec.name} source first.`);
+        const state = await recoverPending(existing);
         const base = await loadBasePatches(spec, basePatchesDir(id));
         if (state.active.basePatchDigest !== base.digest)
           throw new Error(`Stale proposal: ${spec.name} changed its bundled edits. Update first.`);
@@ -1336,19 +1377,20 @@ export function createEditorSourceEditions(
     });
 
     async function stageReviewed() {
-      const state = await read();
-      const text = await reviewedPatchFor(state);
-      if (!state || !text) {
+      const existing = await read();
+      const text = await reviewedPatchFor(existing);
+      if (!existing || !text) {
         throw new Error("This source patch requires the current stock edition.");
       }
+      const state = await recoverPending(existing);
       return checkout(state.active).stageReviewedPatch(state, text);
     }
 
     async function diff(expectedWorkspace?: string) {
-      const state = await read();
-      const active = state && checkout(state.active);
+      const existing = await read();
+      const active = existing && checkout(existing.active);
       if (
-        !state ||
+        !existing ||
         !active ||
         !(await active.prepared()) ||
         (expectedWorkspace !== undefined && active.workspace !== expectedWorkspace)
@@ -1356,8 +1398,32 @@ export function createEditorSourceEditions(
         if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
         return "";
       }
+      const state = await recoverPending(existing);
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
+    }
+
+    // Authoritative base revision for team/file mod operations: uses the existing
+    // checkout's revision when prepared (including an existing kept edition), or
+    // the shipped spec revision when clean/unprepared.
+    async function baseInfo(): Promise<EditorBaseInfo> {
+      const state = await read();
+      if (!state) {
+        return {
+          base: spec.revision,
+          specRevision: spec.revision,
+          matchesSpec: true,
+          hasSavedEdition: false,
+        };
+      }
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      const activeBase = state.active.revision;
+      return {
+        base: activeBase,
+        specRevision: spec.revision,
+        matchesSpec: activeBase === spec.revision && state.active.basePatchDigest === base.digest,
+        hasSavedEdition: !!state.saved,
+      };
     }
 
     // The saved edition's own patch, never the live draft. It is only shareable while the
@@ -1396,8 +1462,12 @@ export function createEditorSourceEditions(
       if (state.saved || state.preview) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
+      const recovered = await recoverPending(state);
+      const repo = checkout(recovered.active);
+      // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
+      await repo.assertClean();
       try {
-        return await checkout(state.active).stageReviewedPatch(state, text);
+        return await repo.stageReviewedPatch(recovered, text);
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
@@ -1467,17 +1537,19 @@ export function createEditorSourceEditions(
         throw new Error("The draft changed. Review it again before discarding.");
       }
       await active.replace(before, target, state);
-      await publish(state, { ...state, preview: undefined });
+      await publish(state, { ...state, preview: undefined, pendingTree: undefined });
       await history.unstage().catch(() => undefined);
       previewing.delete(id);
       return status();
     }
 
     async function rollback(failedUpgrade?: string) {
-      const state = await read();
-      if (!state?.saved) return status();
+      const existing = await read();
+      if (!existing?.saved) return status();
+      const state = await recoverPending(existing);
       const { saved, previous, prior } = state;
-      if (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)) return status();
+      if (!saved || (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)))
+        return status();
       const active = checkout(state.active);
       const before = await active.assertClean(saved, true);
       if (prior) {
@@ -1508,19 +1580,21 @@ export function createEditorSourceEditions(
     }
 
     async function upgrade(automatic = false) {
-      const state = await read();
-      if (!state) return;
-      const old = checkout(state.active);
+      const existing = await read();
+      if (!existing) return;
+      const old = checkout(existing.active);
       const base = await loadBasePatches(spec, basePatchesDir(id));
       const upToDate =
-        state.active.revision === spec.revision && state.active.basePatchDigest === base.digest;
+        existing.active.revision === spec.revision &&
+        existing.active.basePatchDigest === base.digest;
       if (
         upToDate ||
-        (automatic && state.skipAutomatic === spec.revision) ||
+        (automatic && existing.skipAutomatic === spec.revision) ||
         !(await old.prepared())
       ) {
         return;
       }
+      const state = await recoverPending(existing);
       await initialize(paths.appDir);
       const expected = await old.assertClean(state.saved);
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "workspace-"));
@@ -1531,6 +1605,7 @@ export function createEditorSourceEditions(
         version: spec.version,
       };
       let saved: Edition | undefined;
+      const untrack = trackLocalModWork(() => true);
       try {
         await fetchRepo(stage, spec.source, spec.revision);
         await writeExcludeAndGuide(stage);
@@ -1565,6 +1640,8 @@ export function createEditorSourceEditions(
         if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
         await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
+      } finally {
+        untrack();
       }
     }
 
@@ -1683,14 +1760,15 @@ export function createEditorSourceEditions(
       readonly fromVersion: string;
       readonly toVersion: string;
     }): Promise<EditorPackageRollbackTransaction | undefined> {
-      const state = await read();
-      if (!state || (!state.saved && !state.preview)) return undefined;
-      if (previewing.has(id) || state.preview) {
+      const existing = await read();
+      if (!existing || (!existing.saved && !existing.preview)) return undefined;
+      if (previewing.has(id) || existing.preview) {
         throw new Error(
           "Keep or discard your active source preview before restoring an earlier version.",
         );
       }
-      if (!state.saved) return undefined;
+      if (!existing.saved) return undefined;
+      const state = await recoverPending(existing);
       await checkout(state.active).assertClean(state.saved);
       const activeVer = checkoutVersion(state.active);
       if (activeVer === context.toVersion) return undefined;
@@ -1821,9 +1899,14 @@ export function createEditorSourceEditions(
     return {
       proposalHost,
       adapt: async (request: AdaptationRequest) => {
-        const state = await read();
-        if (!state || state.preview || state.pendingTree)
+        const existing = await read();
+        if (!existing || existing.preview) {
           throw new Error("Finish the current source change first.");
+        }
+        const state = await recoverPending(existing);
+        if (state.pendingTree) {
+          throw new Error("Finish the current source change first.");
+        }
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
         const result = await adaptSource(state, repo, state.active.revision, original, request);
@@ -1841,6 +1924,7 @@ export function createEditorSourceEditions(
       stageReviewed,
       hasReviewedPatch: async () => Boolean(await reviewedPatchFor(await read())),
       diff,
+      baseInfo,
       shareDiff,
       stageImported,
       preview,
@@ -1905,6 +1989,7 @@ export function createEditorSourceEditions(
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
     diff: (id: string, expectedWorkspace?: string) =>
       serial(id, () => appManager(id).diff(expectedWorkspace)),
+    base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
     stageImported: (id: string, text: string, base: string) =>
       serial(id, () => appManager(id).stageImported(text, base)),
