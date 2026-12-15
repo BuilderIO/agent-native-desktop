@@ -51,6 +51,16 @@ export function hasDesktopStore() {
   return typeof desktopStore()?.ensure === "function";
 }
 
+// An explicit Explore choice is equivalent to declining the first-run offer.
+// Never infer consent from connecting an account or from the Store being enabled.
+let exploring = false;
+export function setExploringWithoutAI(value: boolean) {
+  exploring = value;
+}
+export function exploringWithoutAI() {
+  return exploring;
+}
+
 export function finishStoreOnboarding() {
   if (!hasDesktopStore()) return false;
   try {

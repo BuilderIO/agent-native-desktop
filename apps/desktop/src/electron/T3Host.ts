@@ -371,6 +371,7 @@ async function launch(
   runtime: string,
   client: string | undefined,
   signal: AbortSignal,
+  deferMacAgents: boolean,
 ) {
   const profile = NodePath.join(root, "profile");
   const workspace = NodePath.join(root, "Workspace");
@@ -379,6 +380,7 @@ async function launch(
     [profile, workspace, temp].map((dir) => NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 })),
   );
   if (
+    !deferMacAgents &&
     (process.env.AGENT_NATIVE_LAUNCHER === "1" ||
       (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
     !process.argv.includes("--agent-native-desktop-smoke")
@@ -560,6 +562,11 @@ function guestWorkActive(root: string): boolean {
   }
 }
 
+export type T3OpenOptions = {
+  readonly retryStartup?: boolean;
+  readonly deferMacAgents?: boolean;
+};
+
 export function createT3Host(
   root: string,
   spec: T3RuntimeSpec = t3Guest,
@@ -630,7 +637,10 @@ export function createT3Host(
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },
-    open(clientDir?: string, retryStartup = false): Promise<string> {
+    open(
+      clientDir?: string,
+      { retryStartup, deferMacAgents = false }: T3OpenOptions = {},
+    ): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
@@ -681,7 +691,7 @@ export function createT3Host(
               );
           }
           try {
-            return await launch(base, runtimePath, clientDir, signal);
+            return await launch(base, runtimePath, clientDir, signal, deferMacAgents);
           } catch (error) {
             if (
               signal.aborted ||

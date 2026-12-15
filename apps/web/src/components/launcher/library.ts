@@ -1,3 +1,4 @@
+import { exploringWithoutAI } from "../../lib/appLauncher";
 import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
 import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
@@ -522,7 +523,7 @@ function openTab(app: ArtcraftApp, result: Edition) {
     tabs: [...session.tabs, { app, url: result.url, version: result.version }],
     active: app.id,
     requestedMod: null,
-    panel: app.id === t3App.id ? "mods" : null,
+    panel: null,
     sideChat: false,
   });
 }
@@ -638,7 +639,6 @@ export async function acquire(
     if (action !== "open" && app.id !== t3App.id) return;
     recordLaunch(app.id);
     setEditor(app.id);
-    if (app.id === t3App.id) toggleDrawer();
     return;
   }
   if (action === "check" && (isAppTab(app.id) || packageTab(session.tabs, app.id))) return;
@@ -650,7 +650,11 @@ export async function acquire(
     const guest = appTab
       ? await source({ action: "open", id: app.id })
       : app.id === t3App.id
-        ? await source({ action: "open", ...(retryStartup && { retryStartup: true }) })
+        ? await source({
+            action: "open",
+            ...(retryStartup && { retryStartup: true }),
+            ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+          })
         : null;
     const nativeBlender =
       app.id === blenderApp.id

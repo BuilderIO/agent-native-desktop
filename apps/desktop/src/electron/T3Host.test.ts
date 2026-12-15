@@ -373,7 +373,7 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
     // Retry asks that proven leftover to close (SIGTERM), then starts.
     await expect(host.open()).rejects.toMatchObject({ code: "already-running" });
     expect(alive(orphan)).toBe(true);
-    await expect(host.open(undefined, true)).resolves.toContain("#token=0.1.21");
+    await expect(host.open(undefined, { retryStartup: true })).resolves.toContain("#token=0.1.21");
     await vi.waitFor(() => expect(alive(orphan)).toBe(false));
     orphan = 0;
     await host.stop();

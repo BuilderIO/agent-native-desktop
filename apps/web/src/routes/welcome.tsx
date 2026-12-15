@@ -9,7 +9,12 @@ import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutoma
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import { finishStoreOnboarding, hasDesktopStore, readLauncherPreview } from "../lib/appLauncher";
+import {
+  setExploringWithoutAI,
+  finishStoreOnboarding,
+  hasDesktopStore,
+  readLauncherPreview,
+} from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import {
   resolvePreferredModelSelectionForPlan,
@@ -61,8 +66,10 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
   const handleDone = async (connectedPlan?: OnboardingPlanId) => {
-    if (hasDesktopStore() && readLauncherPreview())
+    if (hasDesktopStore() && readLauncherPreview()) {
+      setExploringWithoutAI(connectedPlan === undefined);
       markStoreStep(connectedPlan ? "ai-connected" : "explore");
+    }
     await completeOnboarding().catch(() => undefined);
     if (connectedPlan !== undefined) {
       const preferredModel = resolvePreferredModelSelectionForPlan(

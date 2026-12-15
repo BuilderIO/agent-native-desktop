@@ -36,7 +36,7 @@ import {
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
-import { createT3Host, version } from "./T3Host.ts";
+import { createT3Host, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
@@ -299,6 +299,7 @@ export const sourceRequest = Schema.Struct({
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -451,12 +452,12 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
-  async function load(path?: string, retryStartup = false) {
+  async function load(path?: string, options: T3OpenOptions = {}) {
     if (closeRequested) return;
     view ??= createT3View(appearance);
     loaded = false;
     try {
-      const url = await host.open(path, retryStartup);
+      const url = await host.open(path, options);
       if (closeRequested) return;
       await view.load(url);
       loaded = true;
@@ -465,11 +466,11 @@ export function createSourceLauncher(
       throw error;
     }
   }
-  async function production(retryStartup = false) {
+  async function production(options: T3OpenOptions = {}) {
     const path = await editions.current();
     previewing = false;
     try {
-      await load(path, retryStartup);
+      await load(path, options);
     } catch (error) {
       // A profile lock is independent of the saved client. Never roll it back.
       if (error instanceof Error && "code" in error && error.code === "already-running")
@@ -478,7 +479,7 @@ export function createSourceLauncher(
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
       await refreshStandalone();
-      await load(previous);
+      await load(previous, { deferMacAgents: options.deferMacAgents === true });
       updateError = "Could not open the saved edition.";
     }
   }
@@ -819,6 +820,7 @@ export function createSourceLauncher(
       version: release,
       workspace: expectedWorkspace,
       enabled,
+      deferMacAgents,
       reviewedCss,
       reviewedDigest,
       teamKey,
@@ -1412,7 +1414,10 @@ export function createSourceLauncher(
         }
         case "open":
           if (owner) shellWindow = owner;
-          await production(retryStartup === true);
+          await production({
+            retryStartup: retryStartup === true,
+            deferMacAgents: deferMacAgents === true,
+          });
           void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
           return { version: host.activeVersion?.() ?? version };
         case "close":

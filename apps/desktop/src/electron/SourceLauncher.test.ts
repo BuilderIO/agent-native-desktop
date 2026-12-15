@@ -99,6 +99,20 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     },
   };
 }
+it("defers Mac agent setup only when explicitly exploring without AI", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open", deferMacAgents: true });
+  expect(desktop.open).toHaveBeenLastCalledWith(undefined, {
+    retryStartup: false,
+    deferMacAgents: true,
+  });
+  await app.handle({ action: "close" });
+  await app.handle({ action: "open" });
+  expect(desktop.open).toHaveBeenLastCalledWith(undefined, {
+    retryStartup: false,
+    deferMacAgents: false,
+  });
+});
 it("scopes agent guidance to each new app and preserves the managed checkout", async () => {
   await using app = await fixture();
   const managed = NodePath.join(app.root, "t3-source", "workspace");
@@ -415,7 +429,10 @@ it("leaves a kept edition in place when the profile is locked and forwards expli
   await expect(app.handle({ action: "open" })).rejects.toThrow("profile locked");
   expect(desktop.rollback).not.toHaveBeenCalled();
   await app.handle({ action: "open", retryStartup: true });
-  expect(desktop.open).toHaveBeenLastCalledWith("saved", true);
+  expect(desktop.open).toHaveBeenLastCalledWith("saved", {
+    retryStartup: true,
+    deferMacAgents: false,
+  });
 });
 it("falls back to stock if the saved guest cannot launch and protects the draft", async () => {
   await using app = await fixture();
