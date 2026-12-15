@@ -49,7 +49,10 @@ if [[ "$app" == photocraft ]]; then
   font=fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf
   mkdir -p "$out/${font%/*}"
   cp "$CRAFT_FONTS_DIR/$font" "$out/$font"
-  grep -F " | $font | " "$CRAFT_FONTS_DIR/fonts/manifest.txt" > "$out/fonts/manifest.txt"
+  # Web PhotoCraft defaults to Hans for shared Han characters such as 東京.
+  grep -F " | $font | " "$CRAFT_FONTS_DIR/fonts/manifest.txt" |
+    sed 's/ | Jpan,Latn | / | Jpan,Hans,Latn | /' > "$out/fonts/manifest.txt"
+  grep -Fq ' | Jpan,Hans,Latn | ' "$out/fonts/manifest.txt"
 fi
 cp NOTICE LICENSE-* ATTRIBUTION.md "$out/"
 if test -d licenses; then cp -R licenses "$out/"; fi

@@ -67,6 +67,7 @@ import {
 } from "./TeamModClient.ts";
 import {
   extractPatchFiles,
+  sourceModKey,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -572,14 +573,38 @@ export function createSourceLauncher(
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
+  const warned = new Set<string>();
+  function reportFallback(name: string) {
+    if (warned.has(name)) return;
+    warned.add(name);
+    void Promise.all([import("electron"), import("../i18n/messages.ts")])
+      .then(([{ dialog }, { m }]) =>
+        dialog?.showMessageBox({
+          type: "warning",
+          message: m(msg("Could not load the selected build of {name}."), { name }),
+          detail: m(
+            msg(
+              "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+            ),
+          ),
+        }),
+      )
+      .catch(() => {
+        // The shell can close before the native warning is presented.
+      })
+      .finally(() => warned.delete(name));
+  }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    onFallback: reportFallback,
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
+    onFallback: () => reportFallback("HyperFrames"),
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
+    onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
   const tabs = new Map([
@@ -600,15 +625,32 @@ export function createSourceLauncher(
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   const syncStandalone = async () => {
     if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
-    await writeT3StandaloneConfig(standaloneRoot, { clientDir: await editions.current() });
+    const clientDir = await editions.current();
+    await buildT3Standalone({
+      appPath: standaloneAppPath(),
+      root: standaloneRoot,
+      electronApp: hostElectronApp(),
+      runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
+      editionsRoot: NodePath.join(root, "t3-source"),
+      native: { clientDir },
+    });
+    await writeT3StandaloneConfig(standaloneRoot, { clientDir });
   };
   const refreshStandalone = async () => {
-    if (!standaloneRoot || !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json")))
+    if (
+      !t3Supported ||
+      !standaloneRoot ||
+      !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json"))
+    )
       return;
-    await syncStandalone().catch(() => {
-      updateError = "Could not sync your Mac app. Open it again from Agent Native.";
+    try {
+      if (!(await isT3Standalone(standaloneAppPath()))) return;
+      await syncStandalone();
+    } catch {
+      updateError =
+        "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
       reportReplay("failed");
-    });
+    }
   };
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
     if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
@@ -894,9 +936,10 @@ export function createSourceLauncher(
     // the author's own active entry with this name so an update supersedes it. Otherwise mint a
     // unique id, so a new mod never collides with a teammate's.
 
+    const scope = { app, base: pkg.base };
     const own = pkg.id
       ? undefined
-      : (await service.list({ app, base: pkg.base })).find(
+      : (await service.list(scope)).find(
           (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
         );
     const lineage =
@@ -909,10 +952,24 @@ export function createSourceLauncher(
           .replace(/^-+|-+$/g, "")
           .slice(0, 40) || "mod"
       }-${NodeCrypto.randomBytes(3).toString("hex")}`;
+    if (disposed) throw new Error("Launcher closed.");
     const submitted = await service.submit({
       package: { ...pkg, id: lineage },
       listing,
     });
+    if (disposed) throw new Error("Launcher closed.");
+    if (submitted.key !== sourceModKey(pkg) || submitted.id !== lineage)
+      throw new TeamModError("invalid", ["Submission does not match the reviewed mod."]);
+    // A delayed acknowledgement can arrive after another session replaced or withdrew the mod.
+    const current = (await service.list(scope)).find((entry) => entry.key === submitted.key);
+    if (disposed) throw new Error("Launcher closed.");
+    if (
+      !current?.isAuthor ||
+      current.id !== lineage ||
+      current.revision !== submitted.revision ||
+      current.visibleAt !== submitted.visibleAt
+    )
+      throw new TeamModError("not-found");
     return { team: { available: true as const, preview, submitted } };
   }
   const teamUpdate = (entry: TeamEntry) => ({
@@ -1250,7 +1307,8 @@ export function createSourceLauncher(
       return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
     }
     if (action === "desktopShortcut") {
-      const standalone = t3Supported && (await isT3Standalone(standaloneAppPath()));
+      const standalone =
+        t3Supported && (await isT3Standalone(standaloneAppPath(), undefined, "include-legacy"));
       if (enabled === true) await addT3DesktopShortcut(standalone);
       else if (enabled === false) await removeT3DesktopShortcut(standalone);
       return { enabled: await hasT3DesktopShortcut(standalone) };
@@ -1879,16 +1937,8 @@ export function createSourceLauncher(
           if (!standaloneRoot || !t3Supported || previewing || installer.active("t3"))
             throw new Error("Finish setting up T3 first.");
           const appPath = standaloneAppPath();
-          if (!(await isT3Standalone(appPath))) {
-            if (action !== "standaloneInstall") throw new Error("Install the Mac app first.");
-            await buildT3Standalone({
-              appPath,
-              root: standaloneRoot,
-              electronApp: hostElectronApp(),
-              runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
-              editionsRoot: NodePath.join(root, "t3-source"),
-            });
-          }
+          if (action === "standaloneOpen" && !(await isT3Standalone(appPath)))
+            throw new Error("Install the Mac app first.");
           await syncStandalone();
           if (action === "standaloneOpen") {
             const { shell } = await import("electron");
@@ -2135,6 +2185,7 @@ export function createSourceLauncher(
         const active = await editorEditions.activeDist(id);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
+            reportFallback(id);
             return undefined;
           }
           return {

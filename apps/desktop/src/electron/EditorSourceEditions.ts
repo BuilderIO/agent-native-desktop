@@ -136,6 +136,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly onFallback?: (name: string) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
@@ -2347,7 +2348,10 @@ export function createEditorSourceEditions(
     }
 
     async function activeDist(): Promise<EditorActiveDist | undefined> {
-      const state = await read().catch(() => undefined);
+      const state = await read().catch(() => {
+        options.onFallback?.(spec.name);
+        return undefined;
+      });
       if (!state) return undefined;
       const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
@@ -2363,6 +2367,7 @@ export function createEditorSourceEditions(
             ...(activeVersion ? { version: activeVersion } : {}),
           };
         }
+        options.onFallback?.(spec.name);
         previewing.delete(id);
       }
       const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
@@ -2379,6 +2384,7 @@ export function createEditorSourceEditions(
           () => true,
           () => false,
         );
+        if (!ok && edition === state.saved) options.onFallback?.(spec.name);
         if (ok) {
           return {
             dir: paths.dist(edition),

@@ -6718,7 +6718,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7129,7 +7128,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "ローカルプロジェクトを 1 つ編集できます。ここではレンダリングや書き出しはできません。",
   "10ee5f312e08a366": "元のアプリを使用します。ここではソースコードを編集できません。",
-  "5eafe2769a1851cb": "Mod はアプリのローカルコピーに適用されます。",
   "d9c427b8eee47ebd": "{name} について",
   "4da52d5ad32af71c": "{name} のスクリーンショット（{number}/{count}）",
   "7779d3262e25fcdb": "前のスクリーンショット",
@@ -14996,5 +14994,12 @@
   "28302b03fe8bfd13": "Mod を読み込めませんでした。",
   "a9008638969c73eb": "初回のセットアップには約 {size} GB の空き容量が必要です。",
   "c0d49d5d3cb7ce2d": "コードウィンドウを選び、コードを貼り付けて言語を選択します。再編集するにはブロックをダブルクリックします。",
-  "560f798d3f652b53": "履歴の状態を固定し、仕切りをドラッグして現在の画像と比較します。"
+  "560f798d3f652b53": "履歴の状態を固定し、仕切りをドラッグして現在の画像と比較します。",
+  "59a271473dde2ae2": "アプリのインストーラーがあれば使用してください。その他のリポジトリは、デスクトップ連携やバックグラウンドサービスのないローカル Web アプリとして開きます。",
+  "925025ad7ed75c6c": "対応する実行環境と更新を利用するには、{name} 専用のインストーラーを使用してください。",
+  "fa0d6c456a14934a": "ストアで {name} を表示",
+  "cfbbc04aa465abb2": "GitHub からのインポートはローカルサイトとして動作します。デスクトップ連携やバックグラウンドサービスにはネイティブインストーラーが必要です。保存前にビルドを確認してください。",
+  "e90532648b333ec9": "埋め込みプレビューは別のローカルプロファイルを使用します。T3 Connect のネイティブサインインと自動検出を使うには、ウインドウオプション → Mac アプリとしてインストールを選択してください。",
+  "0796200f95a9be9f": "OpenCode はローカルサーバーと専用プロファイルの Web クライアントを実行します。",
+  "2a360e09a433032d": "Mod はローカルの Web 版で動作します。デスクトップ専用機能は利用できない場合があります。"
 }

@@ -6740,7 +6740,6 @@
   "25e36adf393868d3": "Could not prepare the app workspace.",
   "eb5754f5cfb693c5": "Could not start the agent.",
   "25c000e876776f2b": "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-  "16803b28b21ac2b8": "Your agent will read the source and prepare a local web build. Review it before saving.",
   "26b4a20361eb6a1c": "GitHub repository URL",
   "eceb7e141f84a823": "Enter a GitHub repository URL.",
   "a5cb91e92f209862": "Public repos work without signing in. Private repos use your GitHub connection.",
@@ -7151,7 +7150,6 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "可编辑一个本地项目。此处不支持渲染和导出。",
   "10ee5f312e08a366": "使用原版应用。此处无法编辑源代码。",
-  "5eafe2769a1851cb": "模组会应用于该应用的本地副本。",
   "d9c427b8eee47ebd": "关于 {name}",
   "4da52d5ad32af71c": "{name} 截图，第 {number} 张，共 {count} 张",
   "7779d3262e25fcdb": "上一张截图",
@@ -15061,5 +15059,12 @@
   "28302b03fe8bfd13": "无法加载模组。",
   "a9008638969c73eb": "首次设置需要约 {size} GB 可用空间。",
   "c0d49d5d3cb7ce2d": "选择代码窗口，粘贴代码并选择语言。双击代码块即可再次编辑。",
-  "560f798d3f652b53": "在历史记录中固定一个状态，然后拖动分隔线与当前图像进行比较。"
+  "560f798d3f652b53": "在历史记录中固定一个状态，然后拖动分隔线与当前图像进行比较。",
+  "59a271473dde2ae2": "如有应用安装程序，请优先使用。其他仓库将作为本地网页应用打开，不支持桌面集成或后台服务。",
+  "925025ad7ed75c6c": "使用 {name} 专用安装程序获取受支持的运行环境和更新。",
+  "fa0d6c456a14934a": "在商店中查看 {name}",
+  "cfbbc04aa465abb2": "从 GitHub 导入的应用以本地网站形式运行。桌面集成和后台服务需要原生安装程序。保存前请检查构建结果。",
+  "e90532648b333ec9": "嵌入式预览使用独立的本地配置。选择“窗口选项 → 安装为 Mac 应用”即可使用 T3 Connect 原生登录和自动发现功能。",
+  "0796200f95a9be9f": "OpenCode 运行本地服务器和使用独立配置的网页客户端。",
+  "2a360e09a433032d": "模组在本地网页版中运行，部分桌面专属功能可能不可用。"
 }

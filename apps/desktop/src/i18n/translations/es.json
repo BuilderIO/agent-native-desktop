@@ -145,5 +145,7 @@
   "1d160d4ad1e53219": "Permitir una vez",
   "83ba8980ee48938f": "Un proceso local solicitó este cambio mediante el conector de Claude Desktop.",
   "9c1b20fbc881de5d": "Configuración de escritorio",
-  "1b14230874f19eb9": "Imágenes"
+  "1b14230874f19eb9": "Imágenes",
+  "7607c3ebcdc47641": "No se pudo cargar la versión seleccionada de {name}.",
+  "db038b047f9babbd": "El lanzador intentará abrir una versión anterior o la aplicación original. Revisa tus cambios en Mods antes de continuar."
 }
