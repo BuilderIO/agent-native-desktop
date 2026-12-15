@@ -121,6 +121,15 @@ import { userEvent } from "vite-plus/test/browser";
 import { hasSelectionChip } from "~/lib/selectedItem";
 it("keeps Content's attached text across a delayed switch, draft restore and an intentional clear", async () => {
   using _environment = installFakeEnvironment([], { acceptCommands: true });
+  // Browser test files share one origin, and subscribeLocalStorageKey reacts to storage events from
+  // other frames, so writes from this fixture would reshape launcher tabs in a file running beside it.
+  const memory = new Map<string, string>();
+  const spies = [
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation((k) => memory.get(k) ?? null),
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation((k, v) => void memory.set(k, v)),
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation((k) => void memory.delete(k)),
+    vi.spyOn(Storage.prototype, "clear").mockImplementation(() => memory.clear()),
+  ];
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -319,5 +328,6 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
     delete (window as { desktopBridge?: unknown }).desktopBridge;
     closeEditor("t3");
     await removeEditor(t3App);
+    for (const spy of spies) spy.mockRestore();
   }
 });
