@@ -1,4 +1,6 @@
 import {
+  currentWorkspaceAppMode,
+  shellAppKey,
   openWorkspaceApp,
   reportWorkspaceAppError,
   useWorkspaceApp,
@@ -8,22 +10,46 @@ import {
 } from "@agent-native/shell";
 
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { ensureLocalApi } from "~/localApi";
-import { NoProjectsHero } from "../NoProjectsHero";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useScratchProject } from "~/hooks/useScratchProject";
+import { showThreadTab, type LauncherTabKey } from "~/launcherThreadTabs";
+import { isLauncherIndex } from "~/lib/appLauncher";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import { useLibrary } from "./library";
 import { LauncherHome } from "./LauncherHome";
 
 export function LauncherLanding() {
   const entries = useWorkspaceAppEntries();
   const activeApp = useWorkspaceApp();
-  const mode = useWorkspaceAppMode();
+  const { active, tabs, appPaneHidden, sideChat } = useLibrary();
   const router = useRouter();
   const hash = useLocation({ select: (location) => location.hash });
   const gt = useGT();
 
-  if (activeApp && mode === "panel") return <NoProjectsHero />;
+  if (activeApp) {
+    const key = shellAppKey(activeApp);
+    return (
+      <AppDraft key={key} tab={`workspace:${key}`} name={activeApp.displayName} originApp={key} />
+    );
+  }
+  const editor = !appPaneHidden && !sideChat && tabs.find((tab) => tab.app.id === active);
+  if (editor) {
+    return (
+      <AppDraft
+        key={editor.app.id}
+        tab={`editor:${editor.app.id}`}
+        name={editor.app.name}
+        originApp={null}
+      />
+    );
+  }
 
   const open = (entry: ShellAppEntry) => {
     const launch = isElectron
@@ -48,6 +74,75 @@ export function LauncherLanding() {
           onOpenMods={() => void router.navigate({ to: "/mods" })}
         />
       </div>
+    </div>
+  );
+}
+
+/** The index owns the first draft only until navigation commits. Opening or hiding chat
+ * while scratch is starting changes the layout, never the identity of this Recent. */
+function AppDraft({
+  tab,
+  name,
+  originApp,
+}: {
+  tab: LauncherTabKey;
+  name: string;
+  originApp: string | null;
+}) {
+  const router = useRouter();
+  const gt = useGT();
+  const mode = useWorkspaceAppMode();
+  const scratch = useScratchProject();
+  const environment = scratch.scratchEnvironmentId(null);
+  const handleNewThread = useNewThreadHandler();
+  const [failed, setFailed] = useState(false);
+  const start = useEffectEvent(async (signal: AbortSignal) => {
+    if (!environment) return;
+    const project = await scratch.openScratchProject(environment);
+    if (signal.aborted || !isLauncherIndex(router.state.location)) return;
+    if (!project) return null;
+    return handleNewThread(
+      { environmentId: project.environmentId, projectId: project.id },
+      {
+        fresh: true,
+        originApp,
+        onFreshDraft: (threadId) =>
+          showThreadTab(
+            scopedThreadKey({ environmentId: project.environmentId, threadId }),
+            tab,
+            originApp !== null && currentWorkspaceAppMode() === "panel",
+            name,
+          ),
+      },
+    );
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the draft when the user leaves this app or selects a conversation
+  useEffect(() => {
+    if (!environment || failed) return;
+    const cancel = new AbortController();
+    void start(cancel.signal)
+      .catch(() => null)
+      .then((opened) => {
+        if (!cancel.signal.aborted && opened === null) setFailed(true);
+      });
+    return () => cancel.abort();
+  }, [environment, failed]);
+
+  if (!originApp || mode !== "panel") return null;
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-3">
+      {failed ? (
+        <>
+          <span role="alert">
+            <T>Couldn’t start a new thread</T>
+          </span>
+          <Button size="sm" onClick={() => setFailed(false)}>
+            {gt("Try again")}
+          </Button>
+        </>
+      ) : (
+        <Spinner size="md" tone="muted" />
+      )}
     </div>
   );
 }
