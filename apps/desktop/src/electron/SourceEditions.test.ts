@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
+import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -614,4 +615,28 @@ it("preserves a staged tree after interruption and can adapt when the saved chec
   expect(result.candidate).toBeDefined();
   await NodeFSP.rm(result.candidate!.workspace, { recursive: true, force: true });
   expect((await state()).pendingTree).toBeUndefined();
+});
+
+it("blocks automatic restart during a manual build but not an idle preview", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "manual-build-"),
+  );
+  const { engine, css } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const build = engine.preview(await engine.diff());
+  await started.promise;
+  const busy = localModWorkActive();
+  release.resolve();
+  await build;
+  expect(busy).toBe(true);
+  expect((await engine.status()).preview).toBe(true);
+  expect(localModWorkActive()).toBe(false);
+  await expect(engine.preview("stale")).rejects.toThrow("Review");
+  expect(localModWorkActive()).toBe(false);
 });
