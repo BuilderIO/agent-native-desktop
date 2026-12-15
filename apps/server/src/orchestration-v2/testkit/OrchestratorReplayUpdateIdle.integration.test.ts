@@ -4,11 +4,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, type ProviderReplayEntry } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
@@ -412,14 +414,22 @@ const holdFollowUp =
       }),
   });
 
-const until = <E, R>(label: string, condition: Effect.Effect<boolean, E, R>) =>
-  Effect.gen(function* () {
-    const deadline = performance.now() + 60_000;
-    while (!(yield* condition)) {
-      assert.isBelow(performance.now(), deadline, `timed out waiting until ${label}`);
-      yield* Effect.yieldNow;
-      yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
-    }
+/** Completes `held` once a command is waiting for a pause to end. */
+const reportHeldCommand =
+  (held: Deferred.Deferred<void>) =>
+  (
+    executor: ThreadCommandExecutor.ThreadCommandExecutor["Service"],
+  ): ThreadCommandExecutor.ThreadCommandExecutor["Service"] => ({
+    ...executor,
+    withLock: (key, effect) =>
+      Effect.gen(function* () {
+        // Starting at once runs the command up to its first wait, which a pause is.
+        const command = yield* executor
+          .withLock(key, effect)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        if (yield* executor.pauseHeldWork) yield* Deferred.succeed(held, undefined);
+        return yield* Fiber.join(command);
+      }),
   });
 
 describe("automatic restart while an agent's follow-up is not yet saved", () => {
@@ -457,6 +467,11 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
       const rootRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
       const reached = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
+      const commandHeld = yield* Deferred.make<void>();
+      const layerCommandExecutor = Layer.effect(
+        ThreadCommandExecutor.ThreadCommandExecutor,
+        ThreadCommandExecutor.make.pipe(Effect.map(reportHeldCommand(commandHeld))),
+      );
       const { harness } = makeClaudeRestartReplayHarness(transcript);
       const scenario = {
         name: `${SCENARIO}:update-idle-follow-up`,
@@ -504,7 +519,7 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
           assert.isFalse(yield* executor.pauseHeldWork);
           yield* Deferred.succeed(release, undefined);
           // The real dispatch is now waiting at the real lock.
-          yield* until("the follow-up waits on the pause", executor.pauseHeldWork);
+          yield* Deferred.await(commandHeld);
         }
         const allowed = token !== null && (yield* safety.confirm(token));
         if (arrivesDuringPause) {
@@ -524,10 +539,10 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
         }
         if (token !== null) yield* safety.cancel(token);
         yield* Deferred.succeed(release, undefined);
-        yield* until(
-          "the follow-up run is saved",
-          Effect.map(projection, (current) => current.runs.length === 2),
-        );
+        // The stored events replay from the start: the root run's, then the follow-up's.
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, eventType: "run.created" })
+          .pipe(Stream.take(2), Stream.runDrain);
         return false;
       }).pipe(
         Effect.provide(
@@ -538,6 +553,7 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
               {
                 databaseLayer: layerDatabase,
                 runContinuationWorker: true,
+                commandExecutorLayer: layerCommandExecutor,
                 wrapProjectionStore: holdFollowUp(reached, release),
               },
             ),
@@ -546,13 +562,13 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
               Layer.provide(
                 Layer.mergeAll(
                   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-                  ThreadCommandExecutor.layer,
+                  layerCommandExecutor,
                   AppActionApprovalState.layer,
                   NodeCrypto.layer,
                 ),
               ),
             ),
-            ThreadCommandExecutor.layer,
+            layerCommandExecutor,
             layerDatabase,
           ),
         ),
