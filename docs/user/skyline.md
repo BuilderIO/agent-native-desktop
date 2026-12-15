@@ -17,7 +17,7 @@ Desktop only. Mobile and remote windows do not offer Skyline.
 
 ## Edit Skyline's source
 
-After the release, Mods can edit Skyline's source in `src/` and rebuild it on your computer. Rolling back returns to the original download. A rebuild needs Node.js 24.15 or newer and Skyline's own Telegram API identity in `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. Without both, Mods says it cannot edit Skyline yet and changes nothing.
+After the release, Mods can edit Skyline's source in `src/` and rebuild it on your computer. Rolling back returns to the original download. A rebuild needs Node.js 24.15 or newer and Skyline's own Telegram API identity. Without that identity, Mods says it cannot edit Skyline yet and changes nothing.
 
 Skyline refuses any change to code that mentions sponsored messages, because Telegram requires them to stay visible. It also refuses a build that contains a Telegram logo.
 

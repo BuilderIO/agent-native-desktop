@@ -3,16 +3,22 @@ import { editorSourceById, skylineEditorSpec } from "@agent-native/shell/editorS
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import {
   readSkylineIdentity,
+  skylineMaxEntries,
+  skylinePublisher,
   skylineRelease,
+  skylineReleaseUrl,
   skylineSource,
+  validSkylineRelease,
 } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { expect, it } from "vite-plus/test";
+import * as NodeZlib from "node:zlib";
+import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions, validEditorPatch } from "./EditorSourceEditions.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
@@ -60,11 +66,7 @@ it("keeps Skyline's source identity single-sourced and its download gated on a r
     expect(editorSourceById(skylineSource.id)).toBeUndefined();
     return;
   }
-  const releases = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\//;
-  expect(skylineRelease.version).toBe(skylineSource.version);
-  expect(skylineRelease.sha256).toMatch(/^[0-9a-f]{64}$/);
-  expect(skylineRelease.url).toMatch(releases);
-  expect(skylineRelease.url.endsWith(`/skyline-web-${skylineRelease.version}.zip`)).toBe(true);
+  expect(validSkylineRelease(skylineRelease)).toBe(true);
   expect(editorSourceById(skylineSource.id)).toBe(skylineEditorSpec);
 });
 
@@ -342,6 +344,178 @@ it("tells the app Skyline is blocked on its identity before asking to set up any
       saved: false,
     });
   } finally {
+    await launcher.dispose();
+  }
+});
+
+it("pins Skyline's download to its own publisher and the version of the source it was built from", () => {
+  const sha256 = "a".repeat(64);
+  const good = {
+    version: skylineSource.version,
+    sha256,
+    url: skylineReleaseUrl(skylineSource.version),
+  };
+  expect(good.url).toBe(
+    `${skylinePublisher}/releases/download/skyline-v${skylineSource.version}/skyline-web-${skylineSource.version}.zip`,
+  );
+  expect(validSkylineRelease(good)).toBe(true);
+  expect(validSkylineRelease(undefined)).toBe(false);
+  for (const bad of [
+    { ...good, version: "13.0.7", url: skylineReleaseUrl("13.0.7") },
+    { ...good, sha256: "A".repeat(64) },
+    { ...good, sha256: "abc" },
+    { ...good, url: good.url.replace("BuilderIO/agent-native-desktop", "storytold/skyline") },
+    { ...good, url: skylineSource.upstream + "/releases/download/v13.0.6/skyline-web-13.0.6.zip" },
+    { ...good, url: good.url.replace(".zip", ".tar.gz") },
+    { ...good, url: good.url + "?x=1" },
+  ]) {
+    expect(validSkylineRelease(bad)).toBe(false);
+  }
+});
+
+function zip(files: Record<string, string>) {
+  const records: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const [path, text] of Object.entries(files)) {
+    const name = Buffer.from(path);
+    const data = Buffer.from(text);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(NodeZlib.crc32(data), 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(20, 4);
+    local.copy(central, 6, 4);
+    central.writeUInt32LE(offset, 42);
+    records.push(local, name, data);
+    directory.push(central, name);
+    offset += local.length + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(Buffer.concat(directory).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...records, ...directory, end]);
+}
+
+const pin = (data: Buffer, version: string) => ({
+  version,
+  url: skylineReleaseUrl(version),
+  sha256: NodeCrypto.createHash("sha256").update(data).digest("hex"),
+});
+
+it("lets only Skyline's package hold the emoji images a real build carries", async () => {
+  await using cache = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "skyline cap "),
+  );
+  const files = Object.fromEntries(
+    Array.from({ length: 10_001 }, (_, index) => [`e/${index}.png`, "x"]),
+  );
+  files["index.html"] = "<title>Skyline</title>";
+  expect(Object.keys(files).length).toBeLessThanOrEqual(skylineMaxEntries);
+  const archive = zip(files);
+  const packages = createLauncherPackages(
+    cache.path,
+    "t3code://app",
+    ["skyline", "figcraft"].map((id) => ({ id, web: pin(archive, "1.0.0") })),
+  );
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(archive));
+  try {
+    await expect(packages.ensure("figcraft", "manual")).rejects.toThrow("Too many package entries");
+    const { url } = await packages.ensure("skyline", "manual");
+    expect((await packages.serve(new Request(url + "e/9999.png"))).status).toBe(200);
+  } finally {
+    packages.close();
+    vi.restoreAllMocks();
+  }
+});
+
+it("serves the downloaded Skyline again after rolling back an edit or moving to another release", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "skyline pkg "));
+  const { source, revision, patches, bin } = await fixture(tmp.path);
+  const spec = { ...skylineEditorSpec, source, revision };
+  const launcher = createSourceLauncher(
+    NodePath.join(tmp.path, "launcher"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      resolveSpec: (id) => (id === "skyline" ? spec : undefined),
+      basePatchesDir: () => patches,
+      identity: () => fixtureIdentity,
+      env: { PATH: bin + NodePath.delimiter + "/usr/bin:/bin" },
+    },
+  );
+  const stock = zip({
+    "index.html": "<title>Skyline</title>stock download",
+    "assets/app.ts": "stock\n",
+  });
+  const next = zip({
+    "index.html": "<title>Skyline</title>next download",
+    "assets/app.ts": "next\n",
+  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (input) => new Response(String(input).includes("13.0.7") ? next : stock),
+  );
+  const open = (archive: Buffer, version: string) =>
+    createLauncherPackages(
+      NodePath.join(tmp.path, "pkg-" + version),
+      "t3code://app",
+      [{ id: "skyline", web: pin(archive, version) }],
+      Date.now,
+      { resolveEdition: (id, packageVersion) => launcher.editorEdition(id, packageVersion) },
+    );
+  const packages = open(stock, skylineSource.version);
+  const text = async (host: ReturnType<typeof open>, url: string, path = "") =>
+    (await host.serve(new Request(url + path))).text();
+  try {
+    const { url } = await packages.ensure("skyline", "manual");
+    expect(await text(packages, url)).toContain("stock download");
+
+    const { workspace } = (await launcher.handle({ action: "editorPrepare", id: "skyline" })) as {
+      workspace: string;
+    };
+    await NodeFSP.writeFile(NodePath.join(workspace, "src/app.ts"), "edited\n");
+    const { patch } = (await launcher.handle({ action: "editorReview", id: "skyline" })) as {
+      patch: string;
+    };
+    await launcher.handle({ action: "editorPreview", id: "skyline", reviewedPatch: patch });
+    await launcher.handle({ action: "editorSave", id: "skyline" });
+    expect(await text(packages, url, "assets/app.ts")).toBe("edited\n");
+    expect(await text(packages, url)).not.toContain("stock download");
+
+    await launcher.handle({ action: "editorRollback", id: "skyline" });
+    expect(await text(packages, url)).toContain("stock download");
+    expect(await text(packages, url, "assets/app.ts")).toBe("stock\n");
+
+    await NodeFSP.writeFile(NodePath.join(workspace, "src/app.ts"), "edited\n");
+    const again = (await launcher.handle({ action: "editorReview", id: "skyline" })) as {
+      patch: string;
+    };
+    await launcher.handle({ action: "editorPreview", id: "skyline", reviewedPatch: again.patch });
+    await launcher.handle({ action: "editorSave", id: "skyline" });
+    const upgraded = open(next, "13.0.7");
+    try {
+      const release = await upgraded.ensure("skyline", "manual");
+      expect(await text(upgraded, release.url)).toContain("next download");
+      expect(await text(upgraded, release.url, "assets/app.ts")).toBe("next\n");
+    } finally {
+      upgraded.close();
+    }
+  } finally {
+    packages.close();
+    vi.restoreAllMocks();
     await launcher.dispose();
   }
 });

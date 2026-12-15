@@ -31,7 +31,7 @@ cp -R "$here/brand/public/." public/
 cp -R "$here/brand/src/." src/
 rm -rf public/get public/share public/unsupported.png public/*-dev*
 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
-APP_ENV=production APP_NAME=Skyline APP_TITLE=Skyline npx vite build --outDir "$work/dist" --emptyOutDir >/dev/null
+APP_ENV=production APP_NAME=Skyline APP_TITLE=Skyline npx vite build --sourcemap false --outDir "$work/dist" --emptyOutDir >/dev/null
 test -s "$work/dist/index.html"
 grep -rqF "agent-native:telegram" "$work/dist/assets"
 if grep -rqF "M23.775 58.77" "$work/dist"; then

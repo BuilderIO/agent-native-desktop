@@ -51,3 +51,23 @@ export const skylineRelease: SkylineRelease | undefined = undefined;
 
 // Any changed line that mentions these is refused, so a mod cannot hide or restyle the ads.
 export const skylineProtectedText = /sponsored|BotAdPane|ReportAd|AboutAds|NewsFeedAd/i;
+
+// The built client ships thousands of emoji images, more than the 10,000 files other packages may hold.
+export const skylineMaxEntries = 20_000;
+
+// Where the publisher uploads the built client. The Store pins its URL exactly, like the ArtCraft
+// catalog does for its own repositories, but against this publisher instead of the upstream source.
+export const skylinePublisher = "https://github.com/BuilderIO/agent-native-desktop";
+
+export function skylineReleaseUrl(version: string) {
+  return `${skylinePublisher}/releases/download/skyline-v${version}/skyline-web-${version}.zip`;
+}
+
+export function validSkylineRelease(release: SkylineRelease | undefined) {
+  return (
+    !!release &&
+    release.version === skylineSource.version &&
+    /^[0-9a-f]{64}$/.test(release.sha256) &&
+    release.url === skylineReleaseUrl(release.version)
+  );
+}
