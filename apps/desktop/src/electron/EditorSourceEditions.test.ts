@@ -1105,6 +1105,23 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   }
 });
 
+it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
+  const spec = editorSourceById("excalidraw")!;
+  const bundled = await NodeFSP.readFile(
+    new URL("../../../../agent-native/mods/excalidraw/001-keyboard-undo.patch", import.meta.url),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundled, "base")).toBe(true);
+  expect(validEditorPatch(spec, bundled)).toBe(false);
+  expect(
+    validEditorPatch(
+      spec,
+      bundled.replaceAll("regressionTests.test.tsx.snap", "another.snap"),
+      "base",
+    ),
+  ).toBe(false);
+});
+
 it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reopen, and rollback to hosted fallback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-src-"));
   const upstreamDir = NodePath.join(tmp.path, "excalidraw-upstream");
@@ -1156,6 +1173,15 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   ].join("\n");
   expect(validEditorPatch(spec, validCodeWindowDiff)).toBe(true);
 
+  const snapshot = "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap";
+  const baseDir = NodePath.join(tmp.path, "base");
+  const basePatch = validCodeWindowDiff
+    .replaceAll("packages/excalidraw/element/codeWindow.ts", snapshot)
+    .replace('export const CODE_WINDOW_META_KEY = "codeWindow";', "history");
+  expect(validEditorPatch(spec, basePatch)).toBe(false);
+  await NodeFSP.mkdir(baseDir);
+  await NodeFSP.writeFile(NodePath.join(baseDir, "history.patch"), basePatch);
+
   for (const forbidden of [
     "package.json",
     "excalidraw-app/package.json",
@@ -1179,6 +1205,7 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   const makeEditions = () =>
     createEditorSourceEditions(storeRoot, {
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+      basePatchesDir: () => baseDir,
       env: { PATH: binDir },
       buildCommand: async ({ workspace, distDir }) => {
         await NodeFSP.mkdir(NodePath.join(distDir, "assets"), { recursive: true });
@@ -1215,6 +1242,8 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
 
     await editions.ensureTools("excalidraw", async () => true);
     const ws = await editions.prepare("excalidraw");
+    expect(await NodeFSP.readFile(NodePath.join(ws, snapshot), "utf8")).toBe("history\n");
+    expect(await editions.diff("excalidraw")).toBe("");
     await NodeFSP.writeFile(
       NodePath.join(ws, "packages/excalidraw/components/Actions.tsx"),
       `export const toolbar = "code-window";\n`,
