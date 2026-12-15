@@ -320,6 +320,7 @@ describe("workspace app per-guest cache", () => {
         name: entry.displayName,
       })),
       { path: "/fixture-app", name: "Fixture app" },
+      { path: "/another-fixture", name: "Another fixture" },
     ]);
     const pins = workspaceAppEntries().slice(-10).reverse();
     expect(pins).toHaveLength(10);

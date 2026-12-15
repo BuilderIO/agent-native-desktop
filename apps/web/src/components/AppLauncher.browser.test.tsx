@@ -19,7 +19,14 @@ import { AppSidebarLayout } from "./AppSidebarLayout";
 import { LauncherSurface } from "./launcher/LauncherSurface";
 import { TooltipProvider } from "./ui/tooltip";
 import "~/index.css";
-import { acquire, closeEditor, removeEditor, setEditor, useLibrary } from "./launcher/library";
+import {
+  acquire,
+  closeEditor,
+  removeEditor,
+  setEditor,
+  toggleEditorChat,
+  useLibrary,
+} from "./launcher/library";
 
 import { LauncherSideChatContext, setLauncherPreview } from "../lib/appLauncher";
 
@@ -52,19 +59,6 @@ function Shell() {
   );
 }
 
-it("keeps Home beyond the native Mac window controls as zoom changes", async () => {
-  using _launcher = enableLauncher();
-  await page.viewport(1100, 700);
-  await using screen = await render(<Shell />, { router: "/" });
-  const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
-  const home = screen.getByRole("button", { name: "Home", exact: true }).element();
-  for (const zoom of [1, 0.75, 1.25]) {
-    screen.container.style.setProperty("--desktop-window-controls-inset", `${90 / zoom}px`);
-    const offset = home.getBoundingClientRect().left - bar.getBoundingClientRect().left;
-    expect(offset * zoom).toBeGreaterThanOrEqual(89.9);
-  }
-});
-
 it("opens navigation over a half-screen window and restores the wide sidebar", async () => {
   using _launcher = enableLauncher();
   const root = document.documentElement;
@@ -74,19 +68,15 @@ it("opens navigation over a half-screen window and restores the wide sidebar", a
     await page.viewport(640, 600);
     await using screen = await render(<Shell />, { router: "/" });
     const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
-    const home = screen.getByRole("button", { name: "Home", exact: true });
     await expect.element(trigger).toBeVisible();
-    const bar = screen.getByRole("navigation", { name: "Open apps" }).element();
-    expect(bar.getBoundingClientRect().width).toBe(640);
     await trigger.click();
     const sheet = page.getByRole("dialog");
     await expect.element(sheet).toBeVisible();
     expect(sheet.element().getBoundingClientRect().width).toBe(320);
     expect(parseFloat(getComputedStyle(sheet.element()).paddingTop)).toBeGreaterThanOrEqual(46);
-    expect(bar.getBoundingClientRect().width).toBe(640);
     await userEvent.keyboard("{Escape}");
     await expect.element(sheet).not.toBeInTheDocument();
-    await expect.element(home).toBeVisible();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(640);
     await page.viewport(1280, 800);
     await vi.waitFor(() =>
       expect(screen.container.querySelector("[data-app-sidebar]")).not.toBeNull(),
@@ -105,16 +95,12 @@ it("defaults to desktop tabs without writing a preference and keeps the sidebar 
   try {
     await using screen = await render(<Shell />, { router: "/" });
     const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
-    const tabs = screen.getByRole("navigation", { name: "Open apps" });
     expect(sidebar()).not.toBeNull();
-    await expect.element(tabs).toBeVisible();
     expect(localStorage.getItem(key)).toBeNull();
     await act(() => setLauncherPreview(false));
     expect(localStorage.getItem(key)).toBe("0");
-    await expect.element(tabs).not.toBeInTheDocument();
     expect(sidebar()).not.toBeNull();
     await act(() => setLauncherPreview(true));
-    await expect.element(tabs).toBeVisible();
     expect(sidebar()).not.toBeNull();
   } finally {
     vi.unstubAllGlobals();
@@ -123,14 +109,14 @@ it("defaults to desktop tabs without writing a preference and keeps the sidebar 
   }
 });
 
-it("returns from a split chat to Apps, restores the sidebar in chat, and opens Providers from Home", async () => {
+it("keeps the sidebar through a split chat, returns to Apps, and opens Providers from Home", async () => {
   using _launcher = enableLauncher();
   await page.viewport(1280, 800);
   await using screen = await render(<Shell />, { router: "/?newThread=true" });
   const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
   expect(sidebar()).not.toBeNull();
   await act(() => setEditor("excalidraw", true));
-  expect(sidebar()).toBeNull();
+  expect(sidebar()).not.toBeNull();
   await screen.getByRole("button", { name: "Return home" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.href).toBe("/"));
   expect(sidebar()).not.toBeNull();
@@ -198,11 +184,13 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
     const buttons = bar.element().querySelectorAll("button");
     expect(buttons[0]).toBe(chat.element());
-    expect(buttons[1]).toBe(screen.getByRole("button", { name: "Home", exact: true }).element());
-    expect(buttons[buttons.length - 1]).toBe(modsButton.element());
+    expect(buttons[1]?.textContent).toContain("Sketch fixture");
+    const closePane = screen.getByRole("button", { name: "Close app pane", exact: true });
+    expect(buttons[buttons.length - 2]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 1]).toBe(closePane.element());
     const rightEdge = bar.element().getBoundingClientRect().right;
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
-    expect(modsButton.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
+    expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
     expect(chat.element().textContent).toBe("");
     expect(modsButton.element().textContent).toBe("");
     await modsButton.click();
@@ -225,8 +213,8 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await expect.element(tools).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));
-    const hide = screen.getByRole("button", { name: "Hide chat" });
-    await expect.element(hide).toBeVisible();
+    // The chat header owns Hide chat; the tab strip only reopens it, so it leaves while chat shows.
+    await expect.element(chat).not.toBeInTheDocument();
     await expect.element(screen.getByText("Docked")).toBeVisible();
     const controls = screen.getByText("Thread controls");
     expect(controls.element().getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -244,7 +232,6 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await expect.element(controls).toBeVisible();
     expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
-    await expect.element(hide).toHaveAttribute("aria-expanded", "true");
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
     await modsButton.click();
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "true");
@@ -256,20 +243,23 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
     await chat.click();
     await expect.element(controls).toBeVisible();
-    await hide.click();
+    await act(() => toggleEditorChat());
     await expect.element(controls).not.toBeVisible();
     await expect.element(mods).not.toBeInTheDocument();
     await chat.click();
     expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
-    await screen.getByRole("button", { name: "New tab", exact: true }).click();
+    const plus = screen.getByRole("button", { name: "New tab", exact: true });
+    await plus.click();
+    await expect.element(plus).toHaveAttribute("aria-expanded", "true");
     expect(frame!.contentDocument).toBe(document);
     await expect.element(closeTab).toBeInTheDocument();
     await expect.element(open).toBeVisible();
-    await expect.element(screen.getByText("Full")).toBeVisible();
+    await expect.element(screen.getByText("Docked")).toBeVisible();
     const second = { ...app, id: "second", name: "Sketch two" };
     await act(async () => {
       await acquire(second, "open");
+      setEditor(second.id, true);
     });
     const firstTab = screen.getByRole("button", { name: "Sketch fixture", exact: true });
     const unsubscribe = subscribeConfirmDialogHost(() => {});

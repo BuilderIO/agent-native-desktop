@@ -43,7 +43,11 @@ export interface PanelLayoutControlsProps {
   onToggleRightPanel: () => void;
   /** Beside an open app: start the app's next chat in this column and keep the app open. */
   onNewChatBesideApp?: (() => void) | undefined;
+  /** The column already shows a blank chat: a second new chat would change nothing. */
+  newChatBesideAppDisabled?: boolean | undefined;
   onCloseChatBesideApp?: (() => void) | undefined;
+  /** The app pane is hidden and this chat is alone: bring the app back beside it. */
+  onOpenAppPane?: (() => void) | undefined;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
@@ -65,7 +69,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleThreadPanel,
   onToggleRightPanel,
   onNewChatBesideApp,
+  newChatBesideAppDisabled,
   onCloseChatBesideApp,
+  onOpenAppPane,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const threadPanelToggle = (
@@ -102,7 +108,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
       data-chat-beside-app-controls={
-        onNewChatBesideApp || onCloseChatBesideApp ? "true" : undefined
+        onNewChatBesideApp || onCloseChatBesideApp || onOpenAppPane ? "true" : undefined
       }
     >
       {showThreadPanelControl ? threadPanelControl : null}
@@ -165,6 +171,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
                 size="icon-sm"
                 aria-label={gt("New chat")}
                 data-new-chat-beside-app
+                disabled={newChatBesideAppDisabled}
                 onClick={onNewChatBesideApp}
               >
                 <SquarePenIcon className="size-4" />
@@ -172,6 +179,25 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             }
           />
           <TooltipPopup side="bottom">{gt("New chat")}</TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {onOpenAppPane ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                className="shrink-0 [-webkit-app-region:no-drag]"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("Open app pane")}
+                data-open-app-pane
+                onClick={onOpenAppPane}
+              >
+                <PanelRightIcon className="size-4" />
+              </Button>
+            }
+          />
+          <TooltipPopup side="bottom">{gt("Open app pane")}</TooltipPopup>
         </Tooltip>
       ) : null}
       {onCloseChatBesideApp ? (

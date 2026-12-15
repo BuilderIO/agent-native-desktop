@@ -86,6 +86,17 @@ export function filterObservedWorkspaceApps<T extends ShellAppEntry>(
   return filterSmokeWorkspaceApps(apps, overrides, active);
 }
 
+// Keep existing links and integrations available without advertising these Labs apps.
+const hiddenLabsApps = new Set([
+  "dispatch",
+  "analytics",
+  "meeting-notes",
+  "meetings",
+  "voice",
+  "dictation",
+  "forms",
+]);
+
 let defaults = filterSmokeWorkspaceApps(labsEntries(), smokeOverrides, smokeOnly);
 let localEntries: readonly ShellAppEntry[] = [];
 let baseEntries: readonly ShellAppEntry[] = defaults;
@@ -182,7 +193,7 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
       return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
     });
   entries = allEntries.filter(
-    (entry) => entry.catalogId !== "dispatch" || entry.workspaceId !== LABS_WORKSPACE_ID,
+    (entry) => entry.workspaceId !== LABS_WORKSPACE_ID || !hiddenLabsApps.has(entry.appId),
   );
   for (const notify of listeners) notify();
 }

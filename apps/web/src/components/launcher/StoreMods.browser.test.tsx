@@ -1,12 +1,20 @@
 import "~/index.css";
-import { page } from "vite-plus/test/browser";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { StoreMods } from "./StoreMods";
-import { acquire, closeEditor, editors, setEditor, setTabEdition, t3App } from "./library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  removeEditor,
+  setEditor,
+  setTabEdition,
+  t3App,
+} from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
 
 const source = vi.hoisted(() => {
@@ -181,6 +189,76 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await screen.getByRole("button", { name: "Remove Compact rows" }).click();
   await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
+});
+
+function mockLocalCatalog() {
+  // A returning Store can read live progress before the catalog resolves.
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) =>
+    action === "reviewedList"
+      ? { reviewedStatus: { items: [], busy: false, canRetry: false } }
+      : {
+          mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
+          editorPatches: ["squoosh", "pdfcraft"],
+        },
+  );
+}
+
+it("narrows the Store to one source app from the app dropdown without syncing", async () => {
+  mockLocalCatalog();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  const filter = page.getByRole("combobox", { name: "Filter by app" });
+  await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
+  await filter.click();
+  await expect.element(page.getByRole("option", { name: "T3", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "Squoosh", exact: true }).click();
+  await expect.element(filter).toHaveTextContent("Squoosh");
+  await expect
+    .element(screen.getByRole("button", { name: "Open Squoosh for Batch compression" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Welcome question")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compare OCR")).not.toBeInTheDocument();
+  await filter.click();
+  await page.getByRole("option", { name: "All apps", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
+  expect(
+    source.mock.calls.every(
+      ([call]) => call.action === "catalog" || call.action === "reviewedList",
+    ),
+  ).toBe(true);
+});
+
+it("places installed apps before other downloads without starting setup", async () => {
+  const app = editors.find((item) => item.id === "squoosh")!;
+  const { web: _web, ...hosted } = app;
+  source.mockResolvedValueOnce({});
+  await acquire({ ...hosted, url: "about:blank" }, "open");
+  closeEditor(app.id);
+  try {
+    mockLocalCatalog();
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StoreMods query="" onManage={vi.fn()} />
+      </GTProvider>,
+    );
+    const mine = screen.getByRole("heading", { name: "For your apps" });
+    const more = screen.getByRole("heading", { name: "Discover more mods" });
+    await expect.element(mine).toBeVisible();
+    await expect.element(more).toBeVisible();
+    expect(mine.element().closest("section")?.textContent).toContain("Batch compression");
+    expect(more.element().closest("section")?.textContent).toContain("Compare OCR");
+    expect(more.element().closest("section")?.textContent).toContain("Welcome question");
+    expect(
+      source.mock.calls.every(
+        ([call]) => call.action === "catalog" || call.action === "reviewedList",
+      ),
+    ).toBe(true);
+  } finally {
+    await removeEditor(app);
+  }
 });
 
 it("shows removal and keeps the reopen instruction on a stale T3 tab until undo or close", async () => {

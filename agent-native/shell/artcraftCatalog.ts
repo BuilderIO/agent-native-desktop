@@ -264,14 +264,6 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     },
   },
   {
-    id: "artcraft",
-    name: "ArtCraft",
-    summary: "Create images and video with AI.",
-    category: "Video",
-    source: "https://github.com/storytold/artcraft",
-    url: "https://app.getartcraft.com/",
-  },
-  {
     id: "anicraft",
     name: "AniCraft",
     summary: "Animate 2D vector artwork.",

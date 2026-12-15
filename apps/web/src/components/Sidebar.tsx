@@ -308,6 +308,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
+import { SidebarRecentApps } from "./sidebar/SidebarRecentApps";
 import { shouldDismissWorkspaceAppForSidebarClick } from "./Sidebar.logic";
 import {
   SidebarProjectFolderHeader,
@@ -3084,11 +3085,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         hideWorkspaceApp();
       }}
     >
-      {launcherPreview ? (
-        <LauncherNavigation onNew={handleNewThreadClick} />
-      ) : (
-        <SidebarChromeHeader isElectron={isElectron} />
-      )}
+      <SidebarChromeHeader isElectron={isElectron} launcherPreview={launcherPreview} />
+      {launcherPreview ? <LauncherNavigation onNew={handleNewThreadClick} /> : null}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
@@ -3778,6 +3776,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 isDropTarget={dragTargetSection === "active"}
                               />,
                             );
+                            if (launcherPreview) {
+                              items.push(
+                                <SidebarRecentApps
+                                  key="recent-apps"
+                                  entries={shellAppEntries}
+                                  openWorkspaceApp={selectedWorkspaceApp}
+                                  onOpenWorkspaceApp={openAppWithItsChat}
+                                />,
+                              );
+                            }
                             break;
                           case "active-placeholder":
                             items.push(

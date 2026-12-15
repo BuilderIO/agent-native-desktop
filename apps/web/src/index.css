@@ -2916,28 +2916,7 @@ html[data-theme-id="agent-native"] {
   outline: none;
 }
 
-/* Keep the shell's live guests and fixed chat controls below the desktop tab bar. */
-[data-launcher-tabs] {
-  --launcher-bar: var(--workspace-topbar-height);
-  /* The native window buttons keep their physical size when the web UI zooms. */
-  --launcher-controls-left: max(
-    var(--workspace-controls-left),
-    var(--desktop-window-controls-inset, 0px)
-  );
-  padding-top: var(--launcher-bar);
-}
-[data-launcher-tabs] .workspace-app-layout {
-  contain: layout;
-  height: 100%;
-}
-[data-launcher-tabs] .workspace-app-layout [data-slot="sidebar-inset"] {
-  height: 100%;
-}
-[data-launcher-tabs] [data-slot="sidebar-container"] {
-  top: var(--launcher-bar);
-  height: calc(100dvh - var(--launcher-bar));
-}
-[data-launcher-tabs]
+[data-launcher]
   :is(nav, [data-testid="launcher-home"], [data-app-sidebar])
   :is(button:enabled, a[href], [role="button"]:not([aria-disabled="true"]), summary) {
   cursor: pointer;
@@ -2949,12 +2928,12 @@ html[data-theme-id="agent-native"] {
       transform: translateX(var(--enter-from));
     }
   }
-  [data-launcher-tabs] [data-slot="sidebar-inner"],
-  [data-launcher-tabs] [data-testid="launcher-home"] > aside {
+  [data-launcher] [data-slot="sidebar-inner"],
+  [data-launcher] [data-testid="launcher-home"] > aside {
     --enter-from: 22px;
     animation: launcher-enter 170ms ease-out;
   }
-  [data-launcher-tabs] [data-testid="launcher-home"] > aside {
+  [data-launcher] [data-testid="launcher-home"] > aside {
     --enter-from: -22px;
   }
 }

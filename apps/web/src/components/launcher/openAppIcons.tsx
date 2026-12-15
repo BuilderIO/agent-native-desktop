@@ -1,5 +1,4 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
-import artcraft from "./icons/hosted/artcraft.svg";
 import blender from "./icons/hosted/blender.svg";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
@@ -29,7 +28,6 @@ const artwork = new Map([
   ["marimo", marimo],
   ["drawdb", drawdb],
   ["worldmonitor", worldmonitor],
-  ["artcraft", artcraft],
   ["blender", blender],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],

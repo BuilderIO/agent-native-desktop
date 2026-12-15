@@ -27,7 +27,6 @@ import artbrain from "../../../assets/launcher/brain.png";
 import artblender from "../../../assets/launcher/blender.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
-import artcraft from "../../../assets/launcher/artcraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
 import deckcraft from "../../../assets/launcher/deckcraft.png";
 import designcraft from "../../../assets/launcher/designcraft.png";
@@ -99,7 +98,6 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   t3: artt3,
   worldmonitor: artworldmonitor,
   anicraft: anicraft,
-  artcraft: artcraft,
   cadcraft: cadcraft,
   deckcraft: deckcraft,
   designcraft: designcraft,

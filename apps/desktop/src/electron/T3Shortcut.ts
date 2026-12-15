@@ -117,7 +117,7 @@ let installing: Promise<string> | undefined;
 export async function installT3Shortcut(): Promise<string> {
   const home = launcherHome();
   if (!home || !currentPreference()?.enabled)
-    throw new Error("Enable App launcher in Labs on an installed Mac app to add the T3 shortcut.");
+    throw new Error("Enable the app launcher in the installed Mac app to add the T3 shortcut.");
   installing ??= install(home).finally(() => {
     installing = undefined;
   });
@@ -270,4 +270,83 @@ async function install(home: string) {
     if (!repair) await NodeFSP.rmdir(target).catch(() => {});
     throw error;
   }
+}
+
+export function standaloneDataRoot() {
+  const home = launcherHome();
+  return home ? NodePath.join(home, "Library", "Application Support", "T3 (Custom)") : undefined;
+}
+
+export function standaloneAppPath() {
+  const home = launcherHome();
+  if (!home || !currentPreference()?.enabled)
+    throw new Error("Enable the app launcher in Settings.");
+  return NodePath.join(home, "Applications", "T3 (Custom).app");
+}
+
+function desktopPaths(home: string, standalone = false) {
+  const file = standalone ? "T3 (Custom).app" : name;
+  return {
+    folder: NodePath.join(home, "Desktop"),
+    link: NodePath.join(home, "Desktop", file),
+    applet: NodePath.join(home, "Applications", file),
+  };
+}
+
+// Only a symbolic link to our own Applications applet counts as ours. Anything else on the Desktop is the user's.
+async function desktopState(link: string, applet: string) {
+  const entry = await NodeFSP.lstat(link).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!entry) return "missing";
+  return entry.isSymbolicLink() && (await NodeFSP.readlink(link)) === applet ? "owned" : "other";
+}
+
+let desktopQueue: Promise<unknown> = Promise.resolve();
+
+function serially<A>(run: () => Promise<A>) {
+  const next = desktopQueue.then(run);
+  desktopQueue = next.catch(() => {});
+  return next;
+}
+
+function requireDesktopHome(standalone: boolean) {
+  const home = launcherHome();
+  if (!home) throw new Error("The T3 shortcut needs an installed Mac app.");
+  return desktopPaths(home, standalone);
+}
+
+export async function hasT3DesktopShortcut(standalone = false): Promise<boolean> {
+  const home = launcherHome();
+  if (!home) return false;
+  const { link, applet } = desktopPaths(home, standalone);
+  return (await desktopState(link, applet)) === "owned";
+}
+
+export function addT3DesktopShortcut(standalone = false): Promise<string> {
+  return serially(async () => {
+    const { folder, link, applet } = requireDesktopHome(standalone);
+    if (!(await NodeFSP.lstat(folder).catch(() => undefined))?.isDirectory())
+      throw new Error("Expected a Desktop folder in your home directory.");
+    const collision = () => new Error(`A different item already exists at ${link}.`);
+    if ((await desktopState(link, applet)) === "other") throw collision();
+    // The Desktop item only points at the Applications applet, which stays available on its own.
+    if (!standalone) await installT3Shortcut();
+    await NodeFSP.symlink(applet, link).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST" || (await desktopState(link, applet)) !== "owned")
+        throw collision();
+    });
+    return link;
+  });
+}
+
+export function removeT3DesktopShortcut(standalone = false): Promise<void> {
+  return serially(async () => {
+    const { link, applet } = requireDesktopHome(standalone);
+    const state = await desktopState(link, applet);
+    if (state === "other")
+      throw new Error(`The item at ${link} is not the T3 shortcut, so it was left alone.`);
+    if (state === "owned") await NodeFSP.unlink(link);
+  });
 }

@@ -1,6 +1,20 @@
 import { msg, useMessages } from "gt-react";
+import {
+  CalendarPlusIcon,
+  CheckIcon,
+  FileTextIcon,
+  ListChecksIcon,
+  MailCheckIcon,
+  MessageSquareTextIcon,
+  PresentationIcon,
+  BotIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "~/lib/utils";
+import styles from "./store-tiles.module.css";
 
-type FeatureGroup = readonly [heading: string, first: string, second: string, ...more: string[]];
+type FeatureGroup = readonly [heading: string, first: string, second: string];
+type Workflow = { readonly icon: LucideIcon; readonly ask: string; readonly done: string };
 const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup, FeatureGroup]>> = {
   "super-productivity": [
     [
@@ -92,7 +106,6 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Interface design"),
       msg("Arrange text, images and controls in frames for phones, tablets and desktops."),
       msg("Use auto layout to keep spacing consistent when labels grow or screens change size."),
-      msg("Draw icons and illustrations with editable vector paths."),
     ],
     [
       msg("Design systems"),
@@ -425,25 +438,6 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Switch to the calendar to check appointments while planning a reply."),
       msg(
         "Keep the people you contact and the tasks you need to follow up on alongside your mail.",
-      ),
-    ],
-  ],
-  artcraft: [
-    [
-      msg("Scene planning"),
-      msg("Combine visual references and cutouts on a two-dimensional canvas."),
-      msg("Arrange characters, props and cameras in a 3D scene to plan perspective and staging."),
-    ],
-    [
-      msg("Image and video generation"),
-      msg("Choose a generation model suited to the kind of shot you want to make."),
-      msg("Use the scene as a visual starting point and describe the style or action in words."),
-    ],
-    [
-      msg("Art direction"),
-      msg("Change the lighting or remove a background to reuse a subject in another scene."),
-      msg(
-        "Mask an area to revise one part of an image while preserving the rest of the composition.",
       ),
     ],
   ],
@@ -1032,30 +1026,131 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+// A real request to the agent and what it leaves behind, shown beside the feature tiles.
+const workflows: Readonly<Record<string, readonly [Workflow, Workflow]>> = {
+  "calendar-2": [
+    {
+      icon: CalendarPlusIcon,
+      ask: msg("Add a design review with Maya on Thursday at 2 PM"),
+      done: msg("Added to Calendar for Thursday at 2:00 PM"),
+    },
+    {
+      icon: CalendarPlusIcon,
+      ask: msg("Find two hours of focus time tomorrow morning"),
+      done: msg("Focus block added from 9:00 to 11:00 AM"),
+    },
+  ],
+  "mail-2": [
+    {
+      icon: MailCheckIcon,
+      ask: msg("Reply to the vendor and remind me Friday if they don’t answer"),
+      done: msg("Draft ready and a reminder set for Friday"),
+    },
+    {
+      icon: MailCheckIcon,
+      ask: msg("Show unanswered questions from this week"),
+      done: msg("Four threads are waiting on you"),
+    },
+  ],
+  "content-2": [
+    {
+      icon: FileTextIcon,
+      ask: msg("Turn today’s meeting notes into a project brief"),
+      done: msg("Brief created and shared with the team"),
+    },
+    {
+      icon: ListChecksIcon,
+      ask: msg("List the open follow-ups from the launch plan"),
+      done: msg("Five tasks added with due dates"),
+    },
+  ],
+  "slack-2": [
+    {
+      icon: MessageSquareTextIcon,
+      ask: msg("Catch me up on what I missed in the launch channel"),
+      done: msg("Three decisions and two questions for you"),
+    },
+    {
+      icon: MessageSquareTextIcon,
+      ask: msg("Draft a reply in the thread about the release date"),
+      done: msg("Reply drafted for you to review"),
+    },
+  ],
+  "super-productivity": [
+    {
+      icon: ListChecksIcon,
+      ask: msg("Plan my day from the tasks in my inbox"),
+      done: msg("Five tasks scheduled in Today"),
+    },
+    {
+      icon: ListChecksIcon,
+      ask: msg("Start a timer on the next task"),
+      done: msg("Timer running on your first task"),
+    },
+  ],
+  deckcraft: [
+    {
+      icon: PresentationIcon,
+      ask: msg("Build a five-slide pitch from this brief"),
+      done: msg("Deck created with a title, story and closing slide"),
+    },
+    {
+      icon: PresentationIcon,
+      ask: msg("Add speaker notes to every slide"),
+      done: msg("Notes added to all five slides"),
+    },
+  ],
+};
+
 export function StoreHighlights({ id }: { id: string }) {
   const m = useMessages();
   const points = modFeatures[id];
   if (points && Object.hasOwn(modFeatures, id)) {
     return (
-      <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-foreground/85 marker:text-muted-foreground">
+      <ul className="mt-3 space-y-2 text-sm leading-relaxed text-foreground/85">
         {points.map((point) => (
-          <li key={point}>{m(point)}</li>
+          <li key={point} className="flex gap-2">
+            <CheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <span>{m(point)}</span>
+          </li>
         ))}
       </ul>
     );
   }
   const features = appFeatures[id];
   if (!features || !Object.hasOwn(appFeatures, id)) return null;
+  const asks = Object.hasOwn(workflows, id) ? workflows[id] : undefined;
   return (
-    <div className="@container mt-5">
-      <div className="grid gap-x-8 gap-y-5 @3xl:grid-cols-3">
-        {features.map(([heading, ...items]) => (
-          <div key={heading} className="row-span-2 grid grid-rows-subgrid gap-y-2 text-sm">
-            <h3 className="text-balance font-semibold leading-snug">{m(heading)}</h3>
-            <ul className="list-disc space-y-1.5 pl-4 leading-relaxed text-foreground/80 marker:text-muted-foreground">
-              {items.map((item) => (
-                <li key={item}>{m(item)}</li>
-              ))}
+    <div className="@container mt-5 space-y-3">
+      {asks ? (
+        <div className="grid gap-3 @2xl:grid-cols-2">
+          {asks.map(({ icon: Icon, ask, done }, i) => (
+            <div
+              key={ask}
+              className={cn(styles.tile, styles[`tint${i}`], "space-y-2.5 rounded-2xl p-4")}
+            >
+              <p className="flex items-start gap-2 rounded-xl bg-background p-3 text-sm font-medium shadow-xs">
+                <BotIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <span>{m(ask)}</span>
+              </p>
+              <p className="flex items-center gap-2 px-1 text-sm text-foreground/80">
+                <Icon className="size-4 shrink-0" />
+                <span>{m(done)}</span>
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="grid gap-3 @2xl:grid-cols-3">
+        {features.map(([heading, first, second], i) => (
+          <div
+            key={heading}
+            className={cn(styles.tile, styles[`tint${i + (asks ? 2 : 0)}`], "rounded-2xl p-4")}
+          >
+            <h3 className="text-balance text-sm font-semibold leading-snug">{m(heading)}</h3>
+            <ul className="mt-1.5 space-y-1 text-sm leading-snug text-foreground/75">
+              <li>{m(first)}</li>
+              <li>{m(second)}</li>
             </ul>
           </div>
         ))}

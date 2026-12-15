@@ -44,7 +44,9 @@ import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
-import { setEditor } from "~/components/launcher/library";
+import { AppPanePicker } from "~/components/launcher/AppPanePicker";
+import { LauncherTabs } from "~/components/launcher/LauncherTabs";
+import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
 import { isLauncherHome, useLauncherPreview } from "~/lib/appLauncher";
 import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
@@ -201,6 +203,9 @@ function ChatRouteLayout() {
   });
   const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
+  // An editor's side chat is only a chat: never the launcher, My Apps or a nested app.
+  const { sideChat, pickerOpen } = useLibrary();
+  const editorChatOpen = sideChat && launcher;
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
   const newThreadContext = useHandleNewThread();
@@ -252,6 +257,7 @@ function ChatRouteLayout() {
 
   const visibleWorkspaceApp =
     workspaceApp &&
+    !editorChatOpen &&
     (!workspaceAppCache.length ||
       workspaceAppCache.some(
         (app) =>
@@ -510,23 +516,32 @@ function ChatRouteLayout() {
                 visibleWorkspaceApp && !modalOpen
                   ? appMode === "panel"
                     ? launcher
-                      ? "relative h-full min-w-0 flex-1 border-l border-border"
-                      : "relative h-full min-w-[770px] flex-1 border-l border-border"
-                    : "relative h-full min-w-0 flex-1"
-                  : "pointer-events-none absolute inset-0 overflow-hidden opacity-0"
+                      ? "relative flex h-full min-w-0 flex-1 flex-col border-l border-border"
+                      : "relative flex h-full min-w-[770px] flex-1 flex-col border-l border-border"
+                    : "relative flex h-full min-w-0 flex-1 flex-col"
+                  : "pointer-events-none absolute inset-0 flex flex-col overflow-hidden opacity-0"
               }
               inert={!visibleWorkspaceApp || modalOpen}
             >
-              <WorkspaceAppHost
-                showHeader={!launcher}
-                environmentId={primaryEnvironmentId}
-                getConfig={getWorkspaceAppConfig}
-                mode={appMode}
-                visible={!!visibleWorkspaceApp && !modalOpen}
-                appSettings={renderWorkspaceAppSettings}
-                starterMods={starterMods}
-                appHeaderMenu={renderAppPaneMenu}
-              />
+              {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
+              {launcher && visibleWorkspaceApp && !modalOpen ? <LauncherTabs /> : null}
+              <div className="relative min-h-0 flex-1">
+                {launcher && visibleWorkspaceApp && !modalOpen && pickerOpen ? (
+                  <div className="absolute inset-0 z-10 bg-background">
+                    <AppPanePicker onDismiss={() => setPickerOpen(false)} />
+                  </div>
+                ) : null}
+                <WorkspaceAppHost
+                  showHeader={!launcher}
+                  environmentId={primaryEnvironmentId}
+                  getConfig={getWorkspaceAppConfig}
+                  mode={appMode}
+                  visible={!!visibleWorkspaceApp && !modalOpen}
+                  appSettings={renderWorkspaceAppSettings}
+                  starterMods={starterMods}
+                  appHeaderMenu={renderAppPaneMenu}
+                />
+              </div>
             </div>
           </WorkspaceAppLayout>
         </LauncherSurface>

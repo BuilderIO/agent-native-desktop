@@ -187,6 +187,10 @@ type Request = {
     | "pop"
     | "dock"
     | "shortcut"
+    | "desktopShortcut"
+    | "standaloneStatus"
+    | "standaloneInstall"
+    | "standaloneOpen"
     | "catalog"
     | "bounds"
     | "studioRemove"
@@ -203,6 +207,7 @@ type Request = {
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   workspace?: string;
+  retryStartup?: boolean;
   reviewedPatch?: string;
   reviewedUrl?: string;
   id?: string;
@@ -321,6 +326,7 @@ const bridge = (
       t3ShortcutSupported?: boolean;
       source?: (request: Request) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
+      onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
@@ -330,6 +336,9 @@ export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
 export function subscribeToTabStop(listener: (id: string, feedback?: string) => void) {
   return bridge?.onAppTabStopped?.(listener);
+}
+export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | "failed") => void) {
+  return bridge?.onT3Update?.(listener);
 }
 export function subscribeToT3Window(listener: (separate: boolean) => void) {
   return bridge?.onT3WindowChange?.(listener);

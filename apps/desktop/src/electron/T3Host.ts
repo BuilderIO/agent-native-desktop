@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
+// @effect-diagnostics globalDate:off -- Bounded polling for a leftover server runs outside any Effect fiber.
+// @effect-diagnostics globalTimers:off -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
 import * as NodeSqlite from "node:sqlite";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -36,6 +38,114 @@ const maxArchiveBytes = 256 * 1024 * 1024;
 const sha256Pattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^[0-9A-Za-z._-]+$/;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+export type T3LaunchFailure = "already-running" | "exited" | "timeout";
+
+/** A T3 start failure with a short summary and a bounded, scrubbed detail that is safe to show or share. */
+// @effect-diagnostics-next-line extendsNativeError:off - crosses the desktop IPC boundary as a plain Error with a failure code.
+export class T3LaunchError extends Error {
+  readonly code: T3LaunchFailure;
+  readonly detail: string;
+  constructor(code: T3LaunchFailure, summary: string, detail: string) {
+    super(detail ? `${summary}\n\nDetails:\n${detail}` : summary);
+    this.name = "T3LaunchError";
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+const maxDetailLines = 12;
+const maxDetailLineLength = 300;
+
+/** Keeps only what helps diagnose a failed start: no tokens, keys, user names or install paths. */
+export function sanitizeT3Output(text: string, root: string): string {
+  const scrubbed = text
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")
+    .replaceAll(root, "<app data>")
+    .replaceAll(NodeOS.homedir(), "~")
+    .replace(/\/(Users|home)\/[^/\s'"]+/g, "/$1/…")
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 …")
+    .replace(/(token|key|secret|password|authorization)([=:]\s*)\S+/gi, "$1$2…")
+    .replace(/[A-Za-z0-9_+/=-]{32,}/g, "…");
+  return scrubbed
+    .split("\n")
+    .map((line) => line.trimEnd().slice(0, maxDetailLineLength))
+    .filter((line) => line.trim() !== "")
+    .slice(-maxDetailLines)
+    .join("\n");
+}
+
+// Capture the native ps dialect before tests simulate a macOS guest on a Linux host.
+const darwinPs = HostProcess.Platform.defaultValue() === "darwin";
+const processTable = ["-axww", "-o", "pid=,ppid=,command="];
+
+async function psOutput(args: string[]) {
+  const { stdout } = await execFile("/bin/ps", args, { maxBuffer: 64 * 1024 * 1024 }).catch(() => ({
+    stdout: "",
+  }));
+  return String(stdout);
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Finds T3 servers that an earlier session of this app left running: our own runtime under this root whose parent is
+ * gone (adopted by launchd) and, where the system shows it, started with this exact profile. Nothing read here is kept.
+ */
+async function findLeftoverServers(root: string): Promise<number[]> {
+  const base = escapeRegExp(root);
+  const ours = new RegExp(
+    `^(?:/bin/sh )?(?:${base}/runtime/[^/]+|${base}/tmp/client-[^/]+)/t3 serve --no-browser --host 127[.]0[.]0[.]1 --port [0-9]+$`,
+  );
+  const candidates: number[] = [];
+  for (const line of (await psOutput(processTable)).split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (match && Number(match[2]) === 1 && ours.test(match[3]!)) candidates.push(Number(match[1]));
+  }
+  const profile = NodePath.join(root, "profile");
+  const leftovers: number[] = [];
+  for (const pid of candidates) {
+    const environment = await psOutput([
+      darwinPs ? "-Eww" : "eww",
+      "-p",
+      String(pid),
+      "-o",
+      "command=",
+    ]);
+
+    const exact = new RegExp(`(?:^| )T3CODE_HOME=${escapeRegExp(profile)}(?:\\s|$)`);
+    if (exact.test(environment.trim())) leftovers.push(pid);
+    else if (environment && !environment.includes("T3CODE_HOME=") && darwinPs) {
+      // macOS can suppress process environments. Require the private working directory as well as the exact launch command.
+      const workspace = await NodeFSP.realpath(NodePath.join(root, "Workspace")).catch(() => null);
+      const cwd = await execFile("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
+        timeout: 2000,
+      }).catch(() => null);
+      if (workspace && cwd?.stdout.split("\n").includes("n" + workspace)) leftovers.push(pid);
+    }
+  }
+  return leftovers;
+}
+
+/** Asks a proven leftover to shut down. Never forces it: work in that session is not ours to discard. */
+async function closeLeftoverServers(root: string, pids: readonly number[]): Promise<boolean> {
+  const proven = new Set(await findLeftoverServers(root));
+  const closing = pids.filter((pid) => proven.has(pid));
+  for (const pid of closing) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {}
+  }
+  const deadline = Date.now() + 10_000;
+  let remaining = closing;
+  while (remaining.length > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const live = new Set(await findLeftoverServers(root));
+    remaining = remaining.filter((pid) => live.has(pid));
+  }
+  return remaining.length === 0;
+}
 
 type InstalledRuntimes = {
   readonly active: T3RuntimePin;
@@ -312,10 +422,33 @@ async function launch(
         },
       },
     );
+    let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+    let spawnFailure: string | undefined;
+    let tail = "";
     const ended = new Promise<void>((resolve) => {
-      child.once("exit", () => resolve());
-      child.once("error", () => resolve());
+      child.once("exit", (code, signal) => {
+        exit = { code, signal };
+        resolve();
+      });
+      child.once("error", (error) => {
+        spawnFailure = (error as NodeJS.ErrnoException).code ?? "spawn failed";
+        resolve();
+      });
     });
+    const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+    const failure = (code: T3LaunchFailure, summary: string) => {
+      const facts = [
+        spawnFailure
+          ? `Could not start (${spawnFailure})`
+          : exit?.signal
+            ? `Stopped by ${exit.signal}`
+            : exit?.code != null
+              ? `Exit code ${exit.code}`
+              : "",
+        sanitizeT3Output(tail, root),
+      ].filter(Boolean);
+      return new T3LaunchError(code, summary, facts.join("\n"));
+    };
     async function shutdown() {
       const grace = AbortSignal.timeout(5000);
       const force = () => child.kill("SIGKILL");
@@ -329,12 +462,30 @@ async function launch(
     }
     const ready = Promise.withResolvers<string>();
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-    const cancel = () => ready.reject(new Error("T3 startup was cancelled or timed out."));
+    const cancel = () =>
+      ready.reject(
+        signal.aborted
+          ? new Error("T3 startup was cancelled.")
+          : failure("timeout", "T3 took too long to start."),
+      );
     deadline.addEventListener("abort", cancel, { once: true });
-    void ended.then(() => ready.reject(new Error("T3 exited before startup.")));
+    void ended.then(async () => {
+      // Let the last output arrive before reading it.
+      await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 500))]);
+      const owned = /ServerAlreadyRunningError|already owns/i.test(tail);
+      ready.reject(
+        owned
+          ? failure(
+              "already-running",
+              "Another T3 server is already using this T3 profile. Quit it, then try again.",
+            )
+          : failure("exited", "T3 stopped before it finished starting."),
+      );
+    });
     const listen = (stream: NodeJS.ReadableStream) => {
       let buffer = "";
       const parse = (chunk: Buffer) => {
+        tail = (tail + chunk.toString()).slice(-4096);
         buffer = (buffer + chunk.toString()).slice(-32768).replace(/\x1b\[[0-9;]*m/g, "");
         const value = /(?:^|\n)Pairing URL: (http:\/\/127\.0\.0\.1:\d+\/pair#token=\S+)\r?\n/.exec(
           buffer,
@@ -417,6 +568,7 @@ export function createT3Host(
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
+  let leftovers: number[] = [];
   let lifetime = new AbortController();
   let pending = Promise.resolve();
   function serial<T>(work: () => Promise<T>) {
@@ -478,7 +630,7 @@ export function createT3Host(
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },
-    open(clientDir?: string): Promise<string> {
+    open(clientDir?: string, retryStartup = false): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
@@ -516,15 +668,51 @@ export function createT3Host(
         signal.throwIfAborted();
         await shutdown();
 
+        const start = async (runtimePath: string) => {
+          if (retryStartup && leftovers.length > 0) {
+            // The person chose Retry after we found a proven leftover: ask it to close, never force it.
+            const offered = leftovers;
+            leftovers = [];
+            if (!(await closeLeftoverServers(base, offered)))
+              throw new T3LaunchError(
+                "already-running",
+                "A T3 session from earlier did not close. Quit it from Activity Monitor, then try again.",
+                `T3 process ${offered.join(", ")} is still running`,
+              );
+          }
+          try {
+            return await launch(base, runtimePath, clientDir, signal);
+          } catch (error) {
+            if (
+              signal.aborted ||
+              !(error instanceof T3LaunchError) ||
+              error.code !== "already-running"
+            )
+              throw error;
+            leftovers = await findLeftoverServers(base);
+            if (leftovers.length === 0) throw error;
+            throw new T3LaunchError(
+              "already-running",
+              "A T3 session from earlier is still running and is blocking this one. Retry to close it and start again.",
+              error.detail,
+            );
+          }
+        };
         let running: Awaited<ReturnType<typeof launch>>;
         try {
-          running = await launch(base, runtime, clientDir, signal);
+          running = await start(runtime);
         } catch (launchError) {
-          if (signal.aborted || usingFallback || alreadyVerifiedActive) throw launchError;
+          if (
+            signal.aborted ||
+            usingFallback ||
+            alreadyVerifiedActive ||
+            (launchError instanceof T3LaunchError && launchError.code === "already-running")
+          )
+            throw launchError;
           const fallback = await findFallbackRuntime(signal);
           if (!fallback) throw launchError;
           try {
-            running = await launch(base, fallback.runtime, clientDir, signal);
+            running = await start(fallback.runtime);
           } catch {
             throw launchError;
           }
