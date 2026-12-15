@@ -18,7 +18,7 @@ interface LocalServer {
 
 type TabApp =
   | {
-      id: "hyperframes" | "plannotator";
+      id: "hyperframes" | "plannotator" | "opencode";
       start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
@@ -128,9 +128,11 @@ export function createAppTab(app: TabApp) {
             ? "Could not start HyperFrames. Check your connection and try again."
             : app.id === "plannotator"
               ? "Could not start Plannotator. Check your connection and try again."
-              : app.id === "drawdb"
-                ? "Could not open drawDB. Check your connection and try again."
-                : "Could not open World Monitor. Check your connection and try again.",
+              : app.id === "opencode"
+                ? "Could not start OpenCode. Check your connection and try again."
+                : app.id === "drawdb"
+                  ? "Could not open drawDB. Check your connection and try again."
+                  : "Could not open World Monitor. Check your connection and try again.",
         );
       }
     },

@@ -802,6 +802,29 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  opencode: [
+    [
+      msg("Coding agent"),
+      msg(
+        "Ask an agent to read, edit and run code in a local project, with each step shown as it happens.",
+      ),
+      msg("Keep several sessions per project and return to an earlier one."),
+    ],
+    [
+      msg("Your own provider"),
+      msg(
+        "Connect an API key for the model service you already use, including Claude, GPT and Gemini.",
+      ),
+      msg("Keys and sessions stay in a private profile on this computer."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "Runs the OpenCode release and its web interface locally. Sign-in pages that open a browser window are not supported, so use an API key.",
+      ),
+      msg("Add a progress marker to the review panel with a reversible mod."),
+    ],
+  ],
   orca: [
     [
       msg("Parallel development"),

@@ -14733,5 +14733,20 @@
   "af6cb7f5a644f636": "See chats waiting on you below Search.",
   "1d83ec1f19f579e4": "Keep working threads in the main sidebar list.",
   "6865ee1d5c109787": "Give buttons and inputs tighter corners.",
-  "70e261eadc5830e0": "Make scrollbars ten pixels wide."
+  "70e261eadc5830e0": "Make scrollbars ten pixels wide.",
+  "009410e008498559": "Ta bort OpenCode? Dina sessioner och leverantörsnycklar ligger kvar i appens mapp.",
+  "fbc1c1d028dcb558": "Lokal app · 118 MB nedladdning",
+  "17f63e4299f1d45e": "OpenCode stoppades. Öppna det igen för att fortsätta.",
+  "6c2916651b8bc87a": "Granskningsförlopp",
+  "f8f1a48c0fc21a67": "Markera varje ändrad fil som granskad och gå vidare till nästa.",
+  "147671164cdc819f": "Anslut din egen AI-leverantör och låt OpenCode arbeta med ett lokalt projekt.",
+  "e06b3c90c07e62c2": "OpenCode är en kodagent med öppen källkod. Anslut din egen AI-leverantör, peka den mot ett projekt och följ arbetet i sessioner som du kan granska. Det här är en inofficiell utgåva: Agent Native kör den publicerade OpenCode-servern och webbappen på din Mac.",
+  "cb9e98870179d6e0": "Kodagent",
+  "96ea1b53c41a734b": "Be en agent läsa, ändra och köra kod i ett lokalt projekt, med varje steg synligt medan det sker.",
+  "605fcd7f29f65e1f": "Ha flera sessioner per projekt och återgå till en tidigare.",
+  "4b62d0e3f93abcc8": "Din egen leverantör",
+  "b407ab554a5eedb0": "Anslut en API-nyckel för den modelltjänst du redan använder, till exempel Claude, GPT och Gemini.",
+  "9a26c0267f621da8": "Nycklar och sessioner finns kvar i en privat profil på den här datorn.",
+  "c976dc917cff782c": "Kör OpenCode-utgåvan och dess webbgränssnitt lokalt. Inloggningssidor som öppnar ett webbläsarfönster stöds inte, så använd en API-nyckel.",
+  "73e80075c32c315d": "Lägg till en förloppsmarkering i granskningspanelen med en återställningsbar mod."
 }

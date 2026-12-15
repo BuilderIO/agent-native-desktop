@@ -14728,5 +14728,20 @@
   "af6cb7f5a644f636": "See chats waiting on you below Search.",
   "1d83ec1f19f579e4": "Keep working threads in the main sidebar list.",
   "6865ee1d5c109787": "Give buttons and inputs tighter corners.",
-  "70e261eadc5830e0": "Make scrollbars ten pixels wide."
+  "70e261eadc5830e0": "Make scrollbars ten pixels wide.",
+  "009410e008498559": "OpenCode entfernen? Deine Sitzungen und Anbieter-Schlüssel bleiben im Ordner dieser App.",
+  "fbc1c1d028dcb558": "Lokale App · 118 MB Download",
+  "17f63e4299f1d45e": "OpenCode wurde beendet. Öffne es erneut, um fortzufahren.",
+  "6c2916651b8bc87a": "Fortschritt der Prüfung",
+  "f8f1a48c0fc21a67": "Markiere jede geänderte Datei als geprüft und springe zur nächsten.",
+  "147671164cdc819f": "Verbinde deinen eigenen KI-Anbieter und lass OpenCode an einem lokalen Projekt arbeiten.",
+  "e06b3c90c07e62c2": "OpenCode ist ein quelloffener Coding-Agent. Verbinde deinen eigenen KI-Anbieter, richte ihn auf ein Projekt und verfolge seine Arbeit in Sitzungen, die du prüfen kannst. Dies ist eine inoffizielle Edition: Agent Native führt den veröffentlichten OpenCode-Server und die Web-App auf deinem Mac aus.",
+  "cb9e98870179d6e0": "Coding-Agent",
+  "96ea1b53c41a734b": "Bitte einen Agenten, Code in einem lokalen Projekt zu lesen, zu bearbeiten und auszuführen, wobei jeder Schritt direkt angezeigt wird.",
+  "605fcd7f29f65e1f": "Führe mehrere Sitzungen pro Projekt und kehre zu einer früheren zurück.",
+  "4b62d0e3f93abcc8": "Dein eigener Anbieter",
+  "b407ab554a5eedb0": "Verbinde einen API-Schlüssel für den Modelldienst, den du bereits nutzt, etwa Claude, GPT und Gemini.",
+  "9a26c0267f621da8": "Schlüssel und Sitzungen bleiben in einem privaten Profil auf diesem Computer.",
+  "c976dc917cff782c": "Führt die OpenCode-Version und ihre Weboberfläche lokal aus. Anmeldeseiten, die ein Browserfenster öffnen, werden nicht unterstützt. Verwende daher einen API-Schlüssel.",
+  "73e80075c32c315d": "Füge dem Prüfbereich mit einem umkehrbaren Mod eine Fortschrittsmarkierung hinzu."
 }
