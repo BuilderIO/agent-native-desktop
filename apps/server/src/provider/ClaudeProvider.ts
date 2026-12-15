@@ -722,6 +722,13 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 
   if (Result.isFailure(versionProbe)) {
     const error = versionProbe.failure;
+    // A PATH search with no runnable claude can end in EACCES or ENOTDIR instead of ENOENT.
+    const missing =
+      isCommandMissingCause(error) ||
+      (claudeSettings.binaryPath === "claude" &&
+        error._tag === "PlatformError" &&
+        error.reason.method === "spawn" &&
+        (error.reason._tag === "PermissionDenied" || error.reason._tag === "BadResource"));
     yield* Effect.logWarning("Claude Agent CLI health check failed.", {
       errorTag: error._tag,
     });
@@ -732,11 +739,11 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         checkedAt,
         models: allModels,
         probe: {
-          installed: !isCommandMissingCause(error),
+          installed: !missing,
           version: null,
           status: "error",
           auth: { status: "unknown" },
-          message: isCommandMissingCause(error)
+          message: missing
             ? "Claude Agent CLI (`claude`) was not found on PATH."
             : "Failed to execute Claude Agent CLI health check.",
         },
