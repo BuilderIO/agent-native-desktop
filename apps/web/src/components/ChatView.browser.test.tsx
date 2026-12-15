@@ -1139,3 +1139,77 @@ it("opening Settings without a page event closes the composer model picker and p
   await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expect.element(permissions).not.toBeInTheDocument();
 });
+
+it("keeps Open app pane clickable beside the full-width chat controls", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await page.viewport(1280, 800);
+  const thread = threadWithHistory("editor-pane-chat", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const app = {
+    id: "test-sketch",
+    name: "Sketch fixture",
+    category: "Drawing",
+    summary: "",
+    source: "",
+    url: "about:blank",
+  };
+  const key = "agent-native:launcher-preview";
+  const previous = localStorage.getItem(key);
+  const { setLauncherPreview } = await import("~/lib/appLauncher");
+  const { acquire, setEditor, closeEditor, setAppPaneHidden } = await import("./launcher/library");
+  setLauncherPreview(true);
+  try {
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+    await act(async () => {
+      await acquire(app, "open");
+      setEditor(app.id, true);
+    });
+    const close = page.getByRole("button", { name: "Close app pane", exact: true });
+    await close.click();
+    const open = page.getByRole("button", { name: "Open app pane", exact: true });
+    await expect.element(open).toBeVisible();
+    const panel = page.getByRole("button", { name: "Toggle right panel", exact: true });
+    await expect.element(panel).toBeVisible();
+    for (const width of [1460, 760, 390]) {
+      await page.viewport(width, 760);
+      const title = page.getByRole("button", { name: /Thread actions for/ }).element();
+      const actions = open.element().closest("[data-panel-layout-controls]")!;
+      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+        actions.getBoundingClientRect().left,
+      );
+
+      for (const control of [panel.element(), open.element()]) {
+        const b = control.getBoundingClientRect();
+        expect(
+          control.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
+        ).toBe(true);
+      }
+    }
+    await open.click();
+    await expect.element(close).toBeVisible();
+    await page.viewport(1280, 800);
+    await close.click();
+    await panel.click();
+    await page.getByRole("button", { name: /^Files/ }).click();
+    await expect.element(panel).toHaveAttribute("aria-pressed", "true");
+    await open.click();
+    await expect.element(close).toBeVisible();
+  } finally {
+    setAppPaneHidden(false);
+    closeEditor(app.id);
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  }
+});
