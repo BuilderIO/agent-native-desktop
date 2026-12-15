@@ -145,8 +145,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   const refresh = (workspace: string) =>
     syncModAgentFiles(workspace, history, guide).catch(() => undefined);
   // The newest saved change is kept so a later chat can isolate it. History never blocks a save.
-  async function remember(edition: Edition, base: string, forced?: "reviewed") {
-    const kind = forced ?? (await history.take().catch(() => "edit" as const));
+  async function remember(edition: Edition, base: string, kind: "edit" | "reviewed") {
     const patch = await NodeFSP.readFile(delta(edition), "utf8").catch(() => "");
     await history.record({ kind, base, patch }).catch(() => undefined);
   }
@@ -671,13 +670,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   async function keep(state: State, shown: Edition) {
     const active = checkout(state.active);
+    // Recorded before the version is committed: a kept change is never missing from history.
+    const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+    await remember(shown, state.active.revision, kind);
     await publish(state, {
       active: state.active,
       saved: shown,
       previous: state.saved,
       skipAutomatic: state.skipAutomatic,
     });
-    await remember(shown, state.active.revision);
+    await history.unstage().catch(() => undefined);
     await refresh(active.workspace);
   }
   async function rollback(failedUpgrade?: string) {
