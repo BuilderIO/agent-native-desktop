@@ -3,6 +3,10 @@ App Store screenshot credits
 These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
+Blender is a registered trademark of Blender Foundation.
+The unmodified application icon identifies Blender. https://www.blender.org/about/logo/
+https://github.com/blender/blender/blob/65e671d5b7e7198bdb40477437bfc4c13d74ef59/release/freedesktop/icons/scalable/apps/blender.svg
+
 Website listings added December 14, 2026
 Each hosted icon is the upstream PNG, unchanged. Each screenshot is converted to WebP.
 Icons identify only the listed upstream website. No endorsement or trademark license is implied.
