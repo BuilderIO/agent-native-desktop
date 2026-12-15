@@ -269,6 +269,7 @@ export const sourceRequest = Schema.Struct({
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -396,12 +397,12 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
-  async function load(path?: string) {
+  async function load(path?: string, deferMacAgents = false) {
     if (closeRequested) return;
     view ??= createT3View(appearance);
     loaded = false;
     try {
-      const url = await host.open(path);
+      const url = await host.open(path, deferMacAgents);
       if (closeRequested) return;
       await view.load(url);
       loaded = true;
@@ -410,16 +411,16 @@ export function createSourceLauncher(
       throw error;
     }
   }
-  async function production() {
+  async function production(deferMacAgents = false) {
     const path = await editions.current();
     previewing = false;
     try {
-      await load(path);
+      await load(path, deferMacAgents);
     } catch (error) {
       if (!path || closeRequested || disposed) throw error;
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
-      await load(previous);
+      await load(previous, deferMacAgents);
       updateError = "Could not open the saved edition.";
     }
   }
@@ -709,6 +710,7 @@ export function createSourceLauncher(
       version: release,
       workspace: expectedWorkspace,
       enabled,
+      deferMacAgents,
       reviewedCss,
       reviewedDigest,
       teamKey,
@@ -1254,7 +1256,7 @@ export function createSourceLauncher(
           break;
         }
         case "open":
-          await production();
+          await production(deferMacAgents);
           void updates.onOpen(() => upgrade(true));
           return { version: host.activeVersion?.() ?? version };
         case "close":

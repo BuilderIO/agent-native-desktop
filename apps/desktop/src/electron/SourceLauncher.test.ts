@@ -79,6 +79,14 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     },
   };
 }
+it("defers Mac agent setup only when explicitly exploring without AI", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open", deferMacAgents: true });
+  expect(desktop.open).toHaveBeenLastCalledWith(undefined, true);
+  await app.handle({ action: "close" });
+  await app.handle({ action: "open" });
+  expect(desktop.open).toHaveBeenLastCalledWith(undefined, false);
+});
 it("scopes agent guidance to each new app and preserves the managed checkout", async () => {
   await using app = await fixture();
   const managed = NodePath.join(app.root, "t3-source", "workspace");

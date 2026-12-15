@@ -106,6 +106,7 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type Request = {
+  deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
     | "reviewedAdapt"

@@ -259,6 +259,7 @@ async function launch(
   runtime: string,
   client: string | undefined,
   signal: AbortSignal,
+  deferMacAgents: boolean,
 ) {
   const profile = NodePath.join(root, "profile");
   const workspace = NodePath.join(root, "Workspace");
@@ -267,6 +268,7 @@ async function launch(
     [profile, workspace, temp].map((dir) => NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 })),
   );
   if (
+    !deferMacAgents &&
     (process.env.AGENT_NATIVE_LAUNCHER === "1" ||
       (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
     !process.argv.includes("--agent-native-desktop-smoke")
@@ -443,7 +445,7 @@ export function createT3Host(
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },
-    open(clientDir?: string): Promise<string> {
+    open(clientDir?: string, deferMacAgents = false): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
@@ -483,13 +485,13 @@ export function createT3Host(
 
         let running: Awaited<ReturnType<typeof launch>>;
         try {
-          running = await launch(base, runtime, clientDir, signal);
+          running = await launch(base, runtime, clientDir, signal, deferMacAgents);
         } catch (launchError) {
           if (signal.aborted || usingFallback || alreadyVerifiedActive) throw launchError;
           const fallback = await findFallbackRuntime(signal);
           if (!fallback) throw launchError;
           try {
-            running = await launch(base, fallback.runtime, clientDir, signal);
+            running = await launch(base, fallback.runtime, clientDir, signal, deferMacAgents);
           } catch {
             throw launchError;
           }

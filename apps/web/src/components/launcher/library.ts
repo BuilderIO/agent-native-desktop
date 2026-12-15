@@ -1,3 +1,4 @@
+import { exploringWithoutAI } from "../../lib/appLauncher";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -496,7 +497,10 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     const guest = appTab
       ? await source({ action: "open", id: app.id })
       : app.id === t3App.id
-        ? await source({ action: "open" })
+        ? await source({
+            action: "open",
+            ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+          })
         : null;
     const nativeBlender =
       app.id === blenderApp.id
