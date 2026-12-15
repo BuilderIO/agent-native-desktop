@@ -285,7 +285,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
     const git = (args: string[], input?: string) =>
       run(workspace, "git", ["-c", "core.hooksPath=/dev/null", ...args], input);
-    async function checkWorkspace() {
+    async function checkCheckout() {
       for (const path of [
         workspace,
         NodePath.join(workspace, ".git"),
@@ -296,6 +296,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await checkDirectory(path);
       if ((await git(["rev-parse", "HEAD"])).trim() !== revision)
         throw new Error("The managed T3 checkout no longer matches the pinned revision.");
+    }
+    async function checkWorkspace() {
+      await checkCheckout();
       const outside = ["--", ".", ":(exclude)apps/web/src/**"];
       if (
         (await git(["diff", "--no-ext-diff", "--name-only", revision, ...outside])).trim() ||
@@ -486,6 +489,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       hasStagedChanges,
       replay,
       build,
+      checkCheckout,
       checkWorkspace,
       indexed,
       tree,
@@ -695,17 +699,20 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await history.unstage().catch(() => undefined);
   }
 
-  async function verifiedSaved() {
+  async function verifiedSaved(readOnlyCatalog = false) {
     const { active, saved } = await read();
     if (!saved || active.revision !== pin) return;
     await verify(saved);
     const repo = checkout(active);
-    await repo.checkWorkspace();
+    // The catalog reads the verified saved tree in a private index. An unrelated
+    // draft can block builds without making installed mods disappear.
+    if (readOnlyCatalog) await repo.checkCheckout();
+    else await repo.checkWorkspace();
     await repo.savedTree(saved);
     return { repo, saved };
   }
   async function installedPatches(patches: readonly string[]): Promise<string[]> {
-    const verified = await verifiedSaved().catch(() => undefined);
+    const verified = await verifiedSaved(true).catch(() => undefined);
     if (!verified) return [];
     const installed: string[] = [];
     for (const text of patches) {
@@ -859,12 +866,15 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       const { saved } = await read();
       return saved ? NodeFSP.readFile(changes(saved), "utf8") : "";
     }),
-    status: serial(async () => {
+    status: serial(async (loaded?: { clientDir: string | undefined }) => {
       const state = await read();
       const prepared = await checkout(state.active).prepared();
       return {
         prepared,
         ...(prepared && state.active.revision !== pin ? { updatePending: true } : {}),
+        ...(loaded && loaded.clientDir !== (state.saved && dist(state.saved))
+          ? { reopenRequired: true }
+          : {}),
         saved: !!state.saved,
         canRollback: !!state.saved,
         preview: !!state.preview,
