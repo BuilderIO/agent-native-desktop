@@ -146,3 +146,28 @@ it.effect("stops confirming a pause once a turn resumes in another window, or it
     ),
   ),
 );
+
+it.effect("refuses to confirm a pause once work has started outside a thread lock", () => {
+  let busy = false;
+  return Effect.gen(function* () {
+    const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+    const token = (yield* safety.prepare)!;
+    busy = true;
+    assert.isFalse(yield* safety.confirm(token));
+    busy = false;
+    assert.isTrue(yield* safety.confirm(token));
+  }).pipe(
+    Effect.provide(
+      DesktopUpdateSafety.layer.pipe(
+        Layer.provide(ThreadCommandExecutor.layer),
+        Layer.provide(AppActionApprovalState.layer),
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2, {
+            hasUpdateBlockingWork: Effect.sync(() => busy),
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  );
+});
