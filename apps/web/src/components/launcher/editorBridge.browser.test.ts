@@ -3,10 +3,17 @@ import { bindSelectedItem } from "~/lib/selectedItem";
 import {
   currentAppDocument,
   currentAppSelection,
+  registerAppCaptureTarget,
   registerWorkspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
-import { attachEditorBridge, editVisibleSelection } from "./editorBridge";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import {
+  attachEditorBridge,
+  editVisibleSelection,
+  editorForSend,
+  createVisibleContent,
+} from "./editorBridge";
 import { setEditor, toggleEditorChat } from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
 
@@ -229,6 +236,113 @@ it.each([
       setEditor(null);
       vi.unstubAllGlobals();
       Reflect.deleteProperty(navigator, "userActivation");
+    }
+  },
+);
+
+it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
+  "creates once in the bound %s frame without a selection",
+  async (id) => {
+    const app = id.startsWith("photo-copy-") ? "photocraft" : id;
+    const origin =
+      app === "excalidraw"
+        ? "https://excalidraw.com"
+        : location.protocol + "//" + app + ".artcraft.invalid";
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    const sent: unknown[] = [];
+    let port: MessagePort | undefined;
+    guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+      if (!(ports?.[0] instanceof MessagePort)) return;
+      port = ports[0];
+      port.onmessage = ({ data }) => {
+        if (data.type === "assistants" && app !== "excalidraw") return;
+        sent.push(data);
+        port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+      };
+    };
+    const clear = registerAppCaptureTarget({
+      key: "editor:" + id,
+      appId: id,
+      appName: app,
+      token: "mounted",
+      kind: "editor-frame",
+      getElement: () => frame,
+    });
+    const detach = attachEditorBridge(guest, id, app, origin + "/")!;
+    const payload = () =>
+      appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
+        editor: editorForSend("thread", "local"),
+      })?.record.payload as { createTarget?: string } | undefined;
+    const elements = [
+      { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" },
+    ] as const;
+    const apply = (token: unknown, confirm = false, thread = "thread", environment = "local") =>
+      createVisibleContent(
+        { operation: "createContent", target: String(token), confirm, elements },
+        thread,
+        environment,
+        visible,
+      );
+    try {
+      setEditor(id, true);
+      expect(payload()).not.toHaveProperty("createTarget");
+      if (app === "excalidraw") {
+        const ready = (from: string) =>
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              origin: from,
+              source: guest,
+              data: { channel: "excalidraw:ready" },
+            }),
+          );
+        ready("https://excalidraw.com.invalid");
+        expect(port).toBeUndefined();
+        ready(origin);
+      }
+      port!.postMessage({ type: "canvas", target }, []);
+      await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      const initial = payload();
+      expect(initial).toMatchObject({
+        note: expect.stringContaining("agent_native_create_content"),
+        selection: "",
+      });
+      const token = initial?.createTarget;
+      expect(token).not.toBe(target);
+      expect(await apply(token, false, "other")).toBe(false);
+      expect(await apply(token, false, "thread", "remote")).toBe(false);
+      expect(await apply(target)).toBe(false);
+      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(false);
+      expect(await apply(token, true)).toBe(false);
+      expect(await apply(token)).toBe(false);
+      const stale = payload()?.createTarget;
+      vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+        port!.postMessage({ type: "canvas", target: null }, []);
+        await vi.waitFor(() => expect(payload()).not.toHaveProperty("createTarget"));
+        return true;
+      });
+      expect(await apply(stale, true)).toBe(false);
+      port!.postMessage({ type: "canvas", target }, []);
+      await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      const switched = payload()?.createTarget;
+      setEditor("other", true);
+      expect(await apply(switched)).toBe(false);
+      setEditor(id, true, { source: "/tmp/workspace" });
+      expect(payload()).not.toHaveProperty("createTarget");
+      setEditor(id, true);
+      expect(sent).toEqual([]);
+      const fresh = payload()?.createTarget;
+      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(true);
+      expect(await apply(fresh, true)).toBe(true);
+      expect(await apply(fresh)).toBe(false);
+      expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
+    } finally {
+      detach();
+      clear();
+      frame.remove();
+      port?.close();
+      setEditor(null);
     }
   },
 );

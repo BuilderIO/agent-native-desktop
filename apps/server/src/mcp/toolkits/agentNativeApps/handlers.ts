@@ -1,5 +1,7 @@
 import {
   AppActionReceipt,
+  type EditorContentRequest,
+  type EditorSelectionRequest,
   AppUpdateSuggestion,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
@@ -930,44 +932,62 @@ export const layerScreenshot = McpToolAccess.toLayer(AppScreenshotToolkit, {
   ),
 });
 
+const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
+  input:
+    | Omit<typeof EditorSelectionRequest.Type, "confirm">
+    | Omit<typeof EditorContentRequest.Type, "confirm">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Editing the canvas is unavailable in plan mode.",
+    });
+  if (
+    input.operation === "editSelection" &&
+    ((input.name !== undefined && !input.name.trim()) ||
+      (input.name === undefined && input.opacity === undefined && input.fill === undefined))
+  )
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "Provide a name, opacity or FigCraft fill.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: {
+        ...input,
+        confirm:
+          limits.runtimeMode !== "full-access" ||
+          (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access"),
+      },
+      timeoutMs: 65000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
+  return asRecord(result)?.applied === true;
+});
+
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
+  agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied = yield* editCanvas({ ...input, operation: "createContent" });
+      return {
+        applied,
+        message: applied
+          ? "Created editable content. Use Undo in the editor to revert."
+          : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
+      };
+    }),
+  ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-        Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
-      );
-      const { limits } = yield* loadCaller();
-      if (limits.interactionMode !== "default")
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Editing a selection is unavailable in plan mode.",
-        });
-      if (
-        (input.name !== undefined && !input.name.trim()) ||
-        (input.name === undefined && input.opacity === undefined && input.fill === undefined)
-      )
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: "Provide a name, opacity or FigCraft fill.",
-        });
-      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-      const result = yield* broker
-        .invoke<unknown>({
-          scope,
-          operation: "workspaceApp",
-          input: {
-            ...input,
-            operation: "editSelection",
-            confirm:
-              limits.runtimeMode !== "full-access" ||
-              (scope.runtimeModeCeiling !== undefined &&
-                scope.runtimeModeCeiling !== "full-access"),
-          },
-          timeoutMs: 65000,
-          updateCurrentTab: false,
-        })
-        .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
-      const applied = asRecord(result)?.applied === true;
+      const applied = yield* editCanvas({ ...input, operation: "editSelection" });
       return {
         applied,
         message: applied

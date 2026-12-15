@@ -2,23 +2,105 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
-import { type EditorSelectionRequest, decodeAlwaysOnDiscussionMention } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import {
+  type EditorContentRequest,
+  type EditorSelectionRequest,
+  decodeAlwaysOnDiscussionMention,
+} from "@t3tools/contracts";
 import {
   publishAppSelection,
   currentAppSelection,
+  currentAppCaptureTarget,
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { activeEditor, activeEditorChat, openPhotoCopy } from "./library";
+import { activeCraftChat, activeEditor, activeEditorChat, openPhotoCopy } from "./library";
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
-const editors = new Map<string, (input: SelectionEdit) => Promise<boolean>>();
+type Creation = typeof EditorContentRequest.Type;
+type Editor = {
+  send: (input: SelectionEdit | Creation) => Promise<boolean>;
+  environment: string | null;
+  canvas?: string | undefined;
+  grant?:
+    | {
+        target: string;
+        threadId: string;
+        capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
+        expires: number;
+      }
+    | undefined;
+};
+const editors = new Map<string, Editor>();
+
+// A guest never supplies model instructions or a reusable tool target. Bind one
+// send to this mounted frame, thread and document before attachment uploads.
+export function editorForSend(threadId: string | undefined, environment: string) {
+  const editor = activeCraftChat();
+  if (!editor || editor.source || !threadId) return editor;
+  const bridge = editors.get(editor.id);
+  const capture = currentAppCaptureTarget("editor:" + editor.id);
+  if (!bridge?.canvas || bridge.environment !== environment || !capture) return editor;
+  const target = randomUUID();
+  bridge.grant = { target, threadId, capture, expires: Date.now() + 300_000 };
+  return { ...editor, createTarget: target };
+}
+
+export async function createVisibleContent(
+  input: Creation,
+  threadId: string,
+  environment: string,
+  visible: () => boolean,
+) {
+  const id = activeEditorChat();
+  const bridge = id && editors.get(id);
+  if (!bridge || !bridge.canvas || !bridge.grant) return false;
+  const { grant, canvas } = bridge;
+  const live = () =>
+    visible() &&
+    id === activeEditorChat() &&
+    bridge === editors.get(id) &&
+    bridge.environment === environment &&
+    environment === readPrimaryEnvironmentId() &&
+    bridge.canvas === canvas &&
+    grant === bridge.grant &&
+    grant.threadId === threadId &&
+    grant.target === input.target &&
+    grant.expires > Date.now() &&
+    grant.capture === currentAppCaptureTarget(grant.capture.key) &&
+    !!grant.capture.getElement?.()?.getClientRects().length;
+  if (!live()) return false;
+  if (input.confirm) {
+    const expires = Date.now() + 50000;
+    const message =
+      id === "excalidraw"
+        ? m(msg("Add editable objects to this Excalidraw board?"))
+        : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
+    const approved = await requestConfirmDialog(
+      message +
+        "\n" +
+        input.elements
+          .map((e) => e.text)
+          .filter(Boolean)
+          .join(" · ")
+          .slice(0, 180),
+    );
+    if (!approved || Date.now() > expires || !live()) {
+      if (bridge.grant === grant) bridge.grant = undefined;
+      return false;
+    }
+  }
+  bridge.grant = undefined;
+  return bridge.send({ ...input, target: canvas });
+}
 
 export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
   const id = activeEditorChat();
   if (!id || !visible()) return false;
-  const send = editors.get(id);
+  const send = editors.get(id)?.send;
   const item = currentAppSelection("editor:" + id);
   if (
     !send ||
@@ -44,7 +126,7 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   if (
     !visible() ||
     id !== activeEditorChat() ||
-    send !== editors.get(id) ||
+    send !== editors.get(id)?.send ||
     !hasSelectionChip(item) ||
     item !== currentAppSelection(item.key)
   )
@@ -56,9 +138,11 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
 
 export function attachEditorBridge(guest: Window, id: string, name: string, url: string) {
   const app = id.startsWith("photo-copy-") ? "photocraft" : id;
+  const drawing = app === "excalidraw";
   if (
-    (app !== "figcraft" && app !== "photocraft") ||
-    url !== window.location.protocol + "//" + app + ".artcraft.invalid/"
+    (!drawing && app !== "figcraft" && app !== "photocraft") ||
+    (url !== window.location.protocol + "//" + app + ".artcraft.invalid/" &&
+      !(drawing && url === "https://excalidraw.com/"))
   )
     return;
   const key = "editor:" + id;
@@ -77,7 +161,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       : [];
     port.postMessage({ type: "assistants", assistants }, []);
   };
-  const stop = subscribeWorkspaceAppAssistantMentions(sync);
+  const stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
   async function mention(raw: unknown) {
     if (
       activeEditor() !== id ||
@@ -134,7 +218,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     });
   }
   let inFlight: { id: string; finish: (ok: boolean) => void } | undefined;
-  const edit = (input: SelectionEdit) =>
+  const edit = (input: SelectionEdit | Creation) =>
     new Promise<boolean>((resolve) => {
       if (inFlight || lifetime.signal.aborted || environment !== readPrimaryEnvironmentId()) {
         resolve(false);
@@ -152,21 +236,30 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       };
       port.postMessage(
         {
-          type: "editSelection",
+          type: input.operation,
           id: requestId,
           target: input.target,
-          name: input.name,
-          opacity: input.opacity,
-          fill: input.fill,
+          ...(input.operation === "createContent"
+            ? { elements: input.elements }
+            : { name: input.name, opacity: input.opacity, fill: input.fill }),
           expires: Date.now() + 4000,
         },
         [],
       );
     });
-  editors.set(id, edit);
+  const bridge: Editor = { send: edit, environment };
+  editors.set(id, bridge);
   port.onmessage = ({ data }) => {
+    if (data?.type === "canvas") {
+      bridge.grant = undefined;
+      bridge.canvas =
+        typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
+          ? data.target
+          : undefined;
+    }
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
       inFlight.finish(data.ok === true);
+    if (drawing) return;
     if (
       data?.type === "photo" &&
       id === "figcraft" &&
@@ -206,14 +299,33 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         .then((ok) => port.postMessage({ type: "result", id: data.id, ok }, []));
     }
   };
-  guest.postMessage({ channel: "agent-native:editor" }, url.slice(0, -1), [channel.port2]);
-  sync();
+  const origin = url.slice(0, -1);
+  const connect = () =>
+    guest.postMessage({ channel: "agent-native:editor" }, origin, [channel.port2]);
+  if (drawing) {
+    // Electron installs the adapter after frame load. Either side can finish first.
+    const ready = (event: MessageEvent) => {
+      if (
+        event.source !== guest ||
+        event.origin !== origin ||
+        event.data?.channel !== "excalidraw:ready"
+      )
+        return;
+      window.removeEventListener("message", ready);
+      connect();
+    };
+    window.addEventListener("message", ready, { signal: lifetime.signal });
+    guest.postMessage({ channel: "excalidraw:probe" }, origin);
+  } else {
+    connect();
+    sync();
+  }
   return () => {
     lifetime.abort();
-    stop();
+    stop?.();
     port.close();
     inFlight?.finish(false);
-    if (editors.get(id) !== edit) return;
+    if (editors.get(id) !== bridge) return;
     editors.delete(id);
     publishAppSelection(key, id, name, null);
   };

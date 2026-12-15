@@ -1,5 +1,6 @@
 import {
   EditorSelectionEdit,
+  EditorContent,
   ActionReceipt,
   AppUpdateSuggestion,
   WorkspaceAppPaneResult,
@@ -297,6 +298,18 @@ export const AppScreenshotTool = Tool.make("agent_native_screenshot", {
 
 export const AppScreenshotToolkit = Toolkit.make(AppScreenshotTool);
 
+const CreateContentTool = Tool.make("agent_native_create_content", {
+  ...shared,
+  description:
+    "Create editable objects requested in the visible editor side chat. Copy target from the current message's createTarget. Excalidraw adds a selection to this board. PhotoCraft and FigCraft create a new document. Send one batch of 1-64 rectangles, ellipses or text in drawing order. Use integer pixel x,y from top left, positive width,height within 4096 × 4096, and #RRGGBB color (fill or text). Only text objects take text (1-512 characters, height is line box). Only report success on applied=true. Never guess, retry or edit source.",
+  parameters: EditorContent,
+  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+})
+  .annotate(Tool.Title, "Create editable content")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   ...shared,
   description:
@@ -310,6 +323,7 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const AgentNativeAppsToolkit = Toolkit.make(
+  CreateContentTool,
   EditSelectionTool,
   AppsTool,
   AppToolsTool,

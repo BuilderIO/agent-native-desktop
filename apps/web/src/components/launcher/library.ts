@@ -315,6 +315,7 @@ export function activeCraftChat() {
       source: true,
       modWorkspace: true,
     };
+  if (id === excalidraw.id) return { id, name: excalidraw.name, source: !!session.styleWorkspace };
   const app = artcraftCatalog.find(
     (entry) => entry.id === (id.startsWith("photo-copy-") ? "photocraft" : id),
   );
