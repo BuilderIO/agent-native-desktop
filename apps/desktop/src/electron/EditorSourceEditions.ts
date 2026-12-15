@@ -78,6 +78,7 @@ interface State extends ReviewedState {
   active: Checkout;
   skipAutomatic?: string | undefined;
   prior?: Checkout | undefined;
+  stock?: Edition | undefined;
   saved?: Edition | undefined;
   previous?: Edition | undefined;
   preview?: Edition | undefined;
@@ -427,7 +428,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
   });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
-      spec.kind === "node-rollup" || spec.kind === "npm-vite"
+      spec.kind === "node-rollup" || spec.kind === "npm-vite" || spec.kind === "node-angular"
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
@@ -441,7 +442,9 @@ function workspaceGuide(spec: EditorSourceSpec) {
       "",
       spec.kind === "node-rollup"
         ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
-        : "You are editing real upstream TypeScript/React + Vite source for this app.",
+        : spec.kind === "node-angular"
+          ? "You are editing real upstream TypeScript/Angular source for this app."
+          : "You are editing real upstream TypeScript/React + Vite source for this app.",
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -665,7 +668,7 @@ export function createEditorSourceEditions(
           throw new Error(`Invalid local ${spec.name} workspace.`);
         }
       }
-      for (const edition of [state.preview, state.saved, state.previous]) {
+      for (const edition of [state.stock, state.preview, state.saved, state.previous]) {
         if (
           edition !== undefined &&
           (!/^edition-[a-zA-Z0-9]{6}$/.test(edition.id) ||
@@ -696,8 +699,11 @@ export function createEditorSourceEditions(
           .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
           .catch(() => undefined);
       }
-      for (const item of [old.preview, old.saved, old.previous]) {
-        if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id)) {
+      for (const item of [old.stock, old.preview, old.saved, old.previous]) {
+        if (
+          item &&
+          ![next.stock, next.preview, next.saved, next.previous].some((e) => e?.id === item.id)
+        ) {
           await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
             () => undefined,
           );
@@ -822,6 +828,57 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
     }
 
+    async function ensureAngularDepsAndPrereqs(workspace: string) {
+      if (spec.kind !== "node-angular") return;
+      const readyMarker = NodePath.join(workspace, ".agent-native-angular-prereqs-ready");
+      if ((await exists(readyMarker))?.isFile()) return;
+      const npmCache = NodePath.join(root, "npm-cache");
+      await NodeFSP.mkdir(npmCache, { recursive: true, mode: 0o700 });
+      const npmEnv: NodeJS.ProcessEnv = {
+        npm_config_cache: npmCache,
+        NG_CLI_ANALYTICS: "false",
+        DO_NOT_TRACK: "1",
+      };
+      const ngCli = NodePath.join(workspace, "node_modules/@angular/cli/bin/ng.js");
+      if (!(await exists(ngCli))?.isFile()) {
+        await run(spec, workspace, "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
+          env: npmEnv,
+          timeout: 600_000,
+        });
+      }
+      const tsPatchBin = NodePath.join(workspace, "node_modules/ts-patch/bin/ts-patch.js");
+      if ((await exists(tsPatchBin))?.isFile()) {
+        await run(spec, workspace, "node", [tsPatchBin, "install", "-s"], {
+          env: npmEnv,
+          timeout: 60_000,
+        });
+      }
+      const tsupBin = NodePath.join(workspace, "node_modules/tsup/dist/cli-default.js");
+      const tscBin = NodePath.join(workspace, "node_modules/typescript/bin/tsc");
+      for (const pkg of [
+        "packages/sync-core",
+        "packages/sync-providers",
+        "packages/shared-schema",
+      ]) {
+        const pkgDir = NodePath.join(workspace, pkg);
+        if ((await exists(pkgDir))?.isDirectory() && (await exists(tsupBin))?.isFile()) {
+          await run(spec, pkgDir, "node", [tsupBin], { env: npmEnv, timeout: 120_000 });
+        }
+      }
+      const pluginApiDir = NodePath.join(workspace, "packages/plugin-api");
+      if ((await exists(pluginApiDir))?.isDirectory() && (await exists(tscBin))?.isFile()) {
+        await run(spec, pluginApiDir, "node", [tscBin], { env: npmEnv, timeout: 120_000 });
+      }
+      const loadEnvScript = NodePath.join(workspace, "tools/load-env.js");
+      if ((await exists(loadEnvScript))?.isFile()) {
+        await run(spec, workspace, "node", [loadEnvScript, "--ensure"], {
+          env: npmEnv,
+          timeout: 60_000,
+        });
+      }
+      await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
+    }
+
     async function ensurePnpmDepsAndPrereqs(workspace: string) {
       if (spec.kind !== "pnpm-esbuild") return;
       const readyMarker = NodePath.join(workspace, ".agent-native-pnpm-ready");
@@ -861,14 +918,17 @@ export function createEditorSourceEditions(
         ".DS_Store",
         "target/",
         "dist/",
+        ".angular/",
         "node_modules/",
         "packages/*/node_modules/",
         "packages/*/dist/",
+        "src/app/config/env.generated.ts",
         `${spec.webDir}/build/`,
         ".agent-native-mod-guide.md",
         ".agent-native-proposal/",
         ".agent-native-base-patches/",
         ".agent-native-bun-prereqs-ready",
+        ".agent-native-angular-prereqs-ready",
         ".agent-native-pnpm-ready",
       ];
       await NodeFSP.writeFile(excludePath, lines.join("\n") + "\n");
@@ -885,7 +945,7 @@ export function createEditorSourceEditions(
         webDir,
         spec.kind === "node-rollup"
           ? "rollup.config.js"
-          : spec.kind === "pnpm-esbuild"
+          : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
             ? "src/index.html"
             : "index.html",
       );
@@ -1181,37 +1241,43 @@ export function createEditorSourceEditions(
                   NODE_ENV: "production",
                   VITE_APP_DISABLE_SENTRY: "true",
                 }
-              : spec.kind === "bun-vite"
+              : spec.kind === "node-angular"
                 ? {
                     NODE_ENV: "production",
-                    HYPERFRAMES_SKIP_SKILLS: "1",
-                    HYPERFRAMES_NO_TELEMETRY: "1",
+                    NG_CLI_ANALYTICS: "false",
                     DO_NOT_TRACK: "1",
-                    // The release build's channel picks its icons and update behavior.
-                    ...(spec.id === "opencode"
-                      ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
-                      : {}),
                   }
-                : spec.kind === "pnpm-esbuild"
-                  ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
-                  : {
-                      CRAFT_FONTS_DIR: fontsDir,
-                      CARGO_TARGET_DIR: paths.targetDir,
-                      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                        "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                      // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                      CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                      CARGO_PROFILE_DEV_DEBUG: "0",
-                      CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                      CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                      CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                      CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                      CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                      CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                      CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                      CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                      CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-                    };
+                : spec.kind === "bun-vite"
+                  ? {
+                      NODE_ENV: "production",
+                      HYPERFRAMES_SKIP_SKILLS: "1",
+                      HYPERFRAMES_NO_TELEMETRY: "1",
+                      DO_NOT_TRACK: "1",
+                      // The release build's channel picks its icons and update behavior.
+                      ...(spec.id === "opencode"
+                        ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
+                        : {}),
+                    }
+                  : spec.kind === "pnpm-esbuild"
+                    ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
+                    : {
+                        CRAFT_FONTS_DIR: fontsDir,
+                        CARGO_TARGET_DIR: paths.targetDir,
+                        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                          "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                        // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                        CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                        CARGO_PROFILE_DEV_DEBUG: "0",
+                        CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                        CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                        CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                        CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                        CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                        CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                        CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                        CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                        CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                      };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -1272,6 +1338,43 @@ export function createEditorSourceEditions(
               { env: buildEnv, timeout: 600_000 },
             );
             await NodeFSP.rm(scratch, { recursive: true, force: true });
+          } else if (spec.kind === "node-angular") {
+            await ensureAngularDepsAndPrereqs(workspace);
+            const loadEnvScript = NodePath.join(workspace, "tools/load-env.js");
+            if ((await exists(loadEnvScript))?.isFile()) {
+              await run(spec, workspace, "node", [loadEnvScript, "--ensure"], {
+                env: buildEnv,
+                timeout: 60_000,
+              });
+            }
+            const ngCli = NodePath.join(workspace, "node_modules/@angular/cli/bin/ng.js");
+            if (!(await exists(ngCli))?.isFile()) {
+              throw new Error(
+                `${spec.name} build dependencies are incomplete (missing Angular CLI).`,
+              );
+            }
+            const ngOut = NodePath.join(stage, "ng-out");
+            await run(
+              spec,
+              workspace,
+              "node",
+              [
+                ngCli,
+                "build",
+                "--configuration",
+                "production",
+                "--source-map=false",
+                "--output-path",
+                ngOut,
+              ],
+              { env: buildEnv, timeout: 600_000 },
+            );
+            const browserOut = NodePath.join(ngOut, "browser");
+            const sourceOut = (await exists(browserOut))?.isDirectory() ? browserOut : ngOut;
+            await checkDirectory(sourceOut);
+            await NodeFSP.rm(outDir, { recursive: true, force: true });
+            await NodeFSP.rename(sourceOut, outDir);
+            await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
             await ensureNodeDeps(before, stage);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
@@ -1441,6 +1544,15 @@ export function createEditorSourceEditions(
           await exists(NodePath.join(activeWorkspace, "node_modules/.yarn-integrity"))
         )?.isFile();
       }
+      if (spec.kind === "node-angular") {
+        const state = await read();
+        const activeWorkspace = state
+          ? checkout(state.active).workspace
+          : NodePath.join(paths.appDir, "workspace");
+        return !(
+          await exists(NodePath.join(activeWorkspace, ".agent-native-angular-prereqs-ready"))
+        )?.isFile();
+      }
       if (spec.kind === "bun-vite" || spec.kind === "pnpm-esbuild") {
         const state = await read();
         const activeWorkspace = state
@@ -1496,9 +1608,21 @@ export function createEditorSourceEditions(
       const state = await read();
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
-        const workspace = checkout(state.active).workspace;
-        await refresh(workspace);
-        return workspace;
+        const repo = checkout(state.active);
+        if (spec.kind === "node-angular") {
+          const stockOk = state.stock
+            ? await verify(state.stock).then(
+                () => true,
+                () => false,
+              )
+            : false;
+          if (!stockOk) {
+            const stock = await trackJob("prepare", async () => repo.build(await repo.baseTree()));
+            await publish(state, { ...state, stock });
+          }
+        }
+        await refresh(repo.workspace);
+        return repo.workspace;
       }
       if (!setupAllowed.has(id)) {
         throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
@@ -1528,7 +1652,13 @@ export function createEditorSourceEditions(
           if (patchedBase !== rootTree) {
             await repo.replace(rootTree, patchedBase);
           }
-          await publish(state, { active: ref });
+          const stock = spec.kind === "node-angular" ? await repo.build(patchedBase) : undefined;
+          try {
+            await publish(state, { active: ref, ...(stock ? { stock } : {}) });
+          } catch (error) {
+            if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+            throw error;
+          }
           await refresh(repo.workspace);
           return repo.workspace;
         } finally {
@@ -1824,6 +1954,7 @@ export function createEditorSourceEditions(
       }
       await publish(state, {
         active: state.active,
+        ...(state.stock ? { stock: state.stock } : {}),
         saved: shown,
         previous: state.saved,
         skipAutomatic: state.skipAutomatic,
@@ -1880,6 +2011,7 @@ export function createEditorSourceEditions(
       }
       await publish(state, {
         active: prior ?? state.active,
+        ...(state.stock && !prior ? { stock: state.stock } : {}),
         saved: previous,
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
@@ -1913,6 +2045,7 @@ export function createEditorSourceEditions(
         version: spec.version,
       };
       let saved: Edition | undefined;
+      let stock: Edition | undefined;
       const untrack = trackLocalModWork(() => true);
       try {
         await fetchRepo(stage, spec.source, spec.revision);
@@ -1927,6 +2060,10 @@ export function createEditorSourceEditions(
           await candidate.replace(rootTree, patchedBase);
         }
         await candidate.checkWorkspace();
+        stock =
+          spec.kind === "node-angular"
+            ? await trackJob("upgrade", () => candidate.build(patchedBase))
+            : undefined;
         const merged = state.saved
           ? await candidate.replay(state.active, state.saved, expected)
           : undefined;
@@ -1940,11 +2077,13 @@ export function createEditorSourceEditions(
         await old.assertClean(state.saved);
         await publish(state, {
           active: nextRef,
+          ...(stock ? { stock } : {}),
           saved,
           previous: state.saved,
           prior: state.saved ? state.active : undefined,
         });
       } catch (error) {
+        if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
         if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
         await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
@@ -2185,6 +2324,7 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
+        [state.stock, activeVersion],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;

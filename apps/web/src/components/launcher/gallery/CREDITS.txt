@@ -18,10 +18,12 @@ Website listings added December 14, 2026
 Each hosted icon is the upstream PNG, unchanged. Each screenshot is converted to WebP.
 Icons identify only the listed upstream website. No endorsement or trademark license is implied.
 
-Super Productivity (MIT), Today list with synthetic field guide tasks
+Super Productivity (MIT), local build of v20.3.2 (6b023e11b87c2e5087950ac203eea941e4d79ade)
+with synthetic field guide, exhibition launch and home studio tasks and before/after mod captures
 Copyright (c) 2018 Johannes Millan
-https://app.super-productivity.com/
+https://github.com/super-productivity/super-productivity/tree/6b023e11b87c2e5087950ac203eea941e4d79ade
 https://github.com/super-productivity/super-productivity/blob/201c1cbf9874533c44151bedfbff2e6f991bce27/build/icon.png
+Unofficial local build. Super Productivity is not affiliated with or endorsing Agent Native.
 
 Pixelorama (MIT), original pixel landscape imported into the web editor
 Copyright (c) 2019-present Orama Interactive and contributors
