@@ -383,6 +383,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
       if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
     }
+    async function hasStagedChanges() {
+      return !!(await git(["diff", "--no-ext-diff", "--cached", "--name-only", revision])).trim();
+    }
     async function assertClean(saved?: Edition, restoring = false) {
       if (!restoring || !saved?.sourceDigest) await verify(saved);
       const draft = await snapshot();
@@ -391,10 +394,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         restoring && saved?.sourceDigest
           ? NodeCrypto.hash("sha256", await patch(revision, draft)) === saved.sourceDigest
           : draft === (await savedTree(saved));
-      if (
-        !matches ||
-        (await git(["diff", "--no-ext-diff", "--cached", "--name-only", revision])).trim()
-      )
+      if (!matches || (await hasStagedChanges()))
         throw new Error(
           "Discard or save your draft and clear staged changes before switching versions.",
         );
@@ -471,6 +471,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       prepared: async () => !!(await exists(vp))?.isFile() && !(await exists(incomplete)),
       install,
       assertClean,
+      hasStagedChanges,
       replay,
       build,
       checkWorkspace,
@@ -481,6 +482,23 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       savedTree,
       replace,
     };
+  }
+
+  // Only serialized workspace operations can recover a reviewed install. A live build
+  // also has a pending tree, so ordinary pointer reads must never attempt repair.
+  async function recover(state: State): Promise<State> {
+    if (!state.pendingTree || state.preview) return state;
+    const repo = checkout(state.active);
+    await verify(state.saved);
+    const draft = await repo.snapshot();
+    const saved = await repo.savedTree(state.saved);
+    if (draft !== saved) {
+      if (draft !== state.pendingTree || (await repo.hasStagedChanges())) return state;
+      await repo.replace(draft, saved, state);
+    }
+    const clean = { ...state, pendingTree: undefined };
+    await publish(state, clean);
+    return clean;
   }
 
   async function ensureTools(confirm: (plan: T3SetupPlan) => Promise<boolean>) {
@@ -518,7 +536,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
 
   async function upgrade(automatic = false): Promise<void> {
-    const state = await read();
+    const state = await recover(await read());
     const old = checkout(state.active);
     if (
       state.active.revision === pin ||
@@ -563,7 +581,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   async function apply(input: string, requireClean = false) {
     if (Buffer.byteLength(input) > maxPatch || !validPatch(input))
       throw new Error("Choose a plain-text Git patch for apps/web/src up to 2 MB.");
-    const state = await read();
+    const state = await recover(await read());
     const active = checkout(state.active);
     if (requireClean && state.active.revision !== pin)
       throw new Error("Update T3 before applying a mod for this version.");
@@ -580,7 +598,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   async function preview(reviewedPatch?: string) {
     await prepare();
-    const state = await read();
+    const state = await recover(await read());
     const active = checkout(state.active);
     await verify(state.saved);
     const clean = { ...state, preview: undefined };
@@ -620,7 +638,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return dist(shown);
   }
   async function rollback(failedUpgrade?: string) {
-    const state = await read();
+    const state = await recover(await read());
     const { saved, previous, prior } = state;
     if (!saved || (failedUpgrade && (!prior || dist(saved) !== failedUpgrade))) return;
     const active = checkout(state.active);
@@ -647,7 +665,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before)))
       throw new Error("The draft changed. Review it again before discarding.");
     await active.replace(before, saved, state);
-    await publish(state, { ...state, preview: undefined });
+    await publish(state, { ...state, preview: undefined, pendingTree: undefined });
     await history.unstage().catch(() => undefined);
   }
 
@@ -723,7 +741,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   return {
     adapt: serial(async (request: AdaptationRequest) => {
-      const state = await read();
+      const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
       const repo = checkout(state.active);
@@ -789,6 +807,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
         return "";
       }
+      await recover(state);
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
     }),
