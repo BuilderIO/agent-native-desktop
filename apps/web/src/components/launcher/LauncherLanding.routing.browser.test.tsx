@@ -120,7 +120,12 @@ async function renderLauncher() {
   }
   async function showChat() {
     await vi.waitFor(() => expect(router.state.status).toBe("idle"));
-    if (currentWorkspaceAppMode() !== "panel") await button("Chat").click();
+    if (currentWorkspaceAppMode() !== "panel") {
+      await page
+        .getByRole("navigation", { name: "Open apps", exact: true })
+        .getByRole("button", { name: /^Chat(?: about .+)?$/ })
+        .click();
+    }
     await expect.element(editor).toBeVisible();
   }
   async function openFromHome(name: string, chat = true) {
