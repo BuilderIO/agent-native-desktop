@@ -14756,5 +14756,20 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "009410e008498559": "Remove OpenCode? Your sessions and provider keys stay in this app's folder.",
+  "fbc1c1d028dcb558": "Local app · 118 MB download",
+  "17f63e4299f1d45e": "OpenCode stopped. Reopen it to continue.",
+  "6c2916651b8bc87a": "Review progress",
+  "f8f1a48c0fc21a67": "Mark each changed file reviewed and jump to the next one.",
+  "147671164cdc819f": "Connect your own AI provider and let OpenCode work on a local project.",
+  "e06b3c90c07e62c2": "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
+  "cb9e98870179d6e0": "Coding agent",
+  "96ea1b53c41a734b": "Ask an agent to read, edit and run code in a local project, with each step shown as it happens.",
+  "605fcd7f29f65e1f": "Keep several sessions per project and return to an earlier one.",
+  "4b62d0e3f93abcc8": "Your own provider",
+  "b407ab554a5eedb0": "Connect an API key for the model service you already use, including Claude, GPT and Gemini.",
+  "9a26c0267f621da8": "Keys and sessions stay in a private profile on this computer.",
+  "c976dc917cff782c": "Runs the OpenCode release and its web interface locally. Sign-in pages that open a browser window are not supported, so use an API key.",
+  "73e80075c32c315d": "Add a progress marker to the review panel with a reversible mod."
 }
