@@ -45,7 +45,6 @@
 [data-sidebar-style] {
   background: var(--background);
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 [data-sidebar-style] > [data-chat-header] {
   /* A themed or collapsed shell normally paints its own toolbar here. */
@@ -116,7 +115,6 @@
 [data-sidebar-style="claude"] [data-editor-suggestions] button svg {
   color: var(--sidebar-action);
 }
-[data-draft-style="claude"],
-[data-sidebar-style="claude"] [data-assistant-citation-source] .chat-markdown {
+[data-draft-style="claude"] {
   font-family: Georgia, "Times New Roman", serif;
 }
