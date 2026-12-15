@@ -503,7 +503,7 @@ describe("MailspringApp", () => {
         ...made.runner,
         freePort,
         execFile: (file, args, options) =>
-          file === "/bin/ps" || file.endsWith("/lsof")
+          file === "/bin/ps" || file === "lsof" || file.endsWith("/lsof")
             ? probe.run(file, args).then((stdout) => ({ stdout: stdout ?? "", stderr: "" }))
             : made.runner.execFile(file, args, options),
         spawn: (file, args) => {

@@ -147,12 +147,11 @@ export async function resolveMailspringAgentLink(
     return refuse("unverified");
   }
 
-  const listening = await probe.run("/usr/sbin/lsof", [
-    "-nP",
-    `-iTCP:${port}`,
-    "-sTCP:LISTEN",
-    "-Fpn",
-  ]);
+  let listening: string | undefined;
+  for (const lsof of ["/usr/sbin/lsof", "/usr/bin/lsof"]) {
+    listening = await probe.run(lsof, ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"]);
+    if (listening !== undefined) break;
+  }
   const listeners = listening === undefined ? undefined : loopbackListeners(listening, port);
   if (listeners === undefined || listeners.length === 0) return refuse("unverified");
   for (const listener of listeners) {
