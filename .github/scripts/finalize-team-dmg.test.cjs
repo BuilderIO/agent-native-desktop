@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const test = require("node:test");
@@ -37,4 +37,69 @@ releaseDate: '2026-12-13T21:47:24.878Z'
   assert.deepEqual(readFileSync(dmg), bytes);
   const map = JSON.parse(gunzipSync(readFileSync(dmg + ".blockmap")).toString());
   assert.deepEqual(map.files[0].sizes, [bytes.length]);
+});
+
+const desktop = require("node:module").createRequire(
+  join(__dirname, "../../apps/desktop/package.json"),
+);
+const { MacUpdater } = desktop("electron-updater/out/MacUpdater");
+const { parseUpdateInfo, resolveFiles, findFile } = desktop(
+  "electron-updater/out/providers/Provider",
+);
+
+test("team feed selects the verified app for each Mac and preserves the arm64 fallback", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "team-feed-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const version = "0.2.1073";
+  function stage(arch) {
+    const dir = join(root, "verified-" + arch);
+    mkdirSync(dir);
+    const name = "Agent-Native-" + version + "-" + arch;
+    const files = ["zip", "dmg"].map((ext) => {
+      const url = name + "." + ext;
+      const sha512 = createHash("sha512").update(url).digest("base64");
+      writeFileSync(join(dir, url), url);
+      writeFileSync(join(dir, url + ".blockmap"), "map");
+      return "  - url: " + url + "\n    sha512: " + sha512 + "\n    size: " + url.length;
+    });
+    writeFileSync(
+      join(dir, "latest-mac.yml"),
+      ["version: " + version, "files:", ...files, "releaseDate: '2026-12-15T00:00:00Z'"].join("\n"),
+    );
+  }
+  function assemble(out) {
+    execFileSync(process.execPath, [join(__dirname, "assemble-team-dmg.mjs"), root, out, version], {
+      stdio: "pipe",
+    });
+    const base = new URL("https://example.invalid/v" + version + "/");
+    const info = parseUpdateInfo(
+      readFileSync(join(out, "latest-mac.yml"), "utf8"),
+      "latest-mac.yml",
+      base,
+    );
+    assert.equal(info.version, version);
+    assert.equal(info.path, "Agent-Native-" + version + "-arm64.zip");
+    assert.equal(info.sha512, info.files.find((f) => f.url === info.path).sha512);
+    return resolveFiles(info, base);
+  }
+  assert.throws(() => assemble(join(root, "empty")), /ENOENT/);
+  stage("arm64");
+  const arm = assemble(join(root, "single"));
+  assert.equal(arm.length, 2);
+  assert.deepEqual(MacUpdater.filterFilesForArch(arm, false), []);
+  stage("x64");
+  const out = join(root, "both");
+  const files = assemble(out);
+  assert.equal(files.length, 4);
+  for (const arch of ["x64", "arm64"]) {
+    const selected = MacUpdater.filterFilesForArch(files, arch === "arm64");
+    const name = "Agent-Native-" + version + "-" + arch;
+    assert.equal(findFile(selected, "zip", ["pkg", "dmg"]).info.url, name + ".zip");
+    assert.equal(readFileSync(join(out, "Agent-Native-" + arch + ".dmg"), "utf8"), name + ".dmg");
+  }
+  writeFileSync(join(root, "verified-x64", "Agent-Native-" + version + "-x64.zip"), "wrong");
+  assert.throws(() => assemble(join(root, "bad")), /mismatch/);
+  const x64Manifest = join(root, "verified-x64", "latest-mac.yml");
+  writeFileSync(x64Manifest, readFileSync(x64Manifest, "utf8").replace(version, "0.2.1072"));
+  assert.throws(() => assemble(join(root, "stale")), /0\.2\.1072/);
 });

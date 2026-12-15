@@ -4,9 +4,12 @@ name: Desktop team DMG
 # a throwaway keychain and Apple ID notarization. Without those secrets it still
 # builds, ad-hoc, under an artifact name that says not to share it.
 on:
-  # workflow_dispatch is for the isolated QA proof build only (background_proof=true); a push to
-  # team-dmg never selects it, so the team build step, artifact name and publish behaviour are the
-  # same as before for every ordinary merge.
+  # The sync job dispatches the team build. Only a team-dmg ref can publish.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/desktop-team-dmg.yml
+      - .github/scripts/*team-dmg*
   workflow_dispatch:
     inputs:
       background_proof:
@@ -66,16 +69,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  dmg:
-    needs: editors
-    runs-on: macos-latest
-    timeout-minutes: 90
+  prune:
+    if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
+    runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      # Cancelling queued runs for older heads needs this; nothing else uses it.
+      contents: read
       actions: write
-    env:
-      APPLE_TEAM_ID: W3PMF2T3MW
     steps:
       # Runs before the build so the queue is shortest when it matters. Only QUEUED
       # runs are dropped, and never the branch tip, so this frees the line for the
@@ -94,6 +93,32 @@ jobs:
             echo "dropping queued run $id (head is not the tip)"
             gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
           done
+
+  dmg:
+    needs: editors
+    outputs:
+      arm64_ready: ${{ steps.ready.outputs.arm64_ready }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.background_proof && '["arm64"]' || '["arm64","x64"]') }}
+    # Swift, Cargo, and the speech runtime compile for the host. Never cross-package these helpers.
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-latest' }}
+    timeout-minutes: 90
+    env:
+      APPLE_TEAM_ID: W3PMF2T3MW
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Require native build host
+        run: |
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          if [[ "$ARCH" == x64 ]]; then
+            test "$(uname -m)" = x86_64
+            test "$(sysctl -in sysctl.proc_translated)" != 1
+          else
+            test "$(uname -m)" = arm64
+          fi
 
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
@@ -114,7 +139,7 @@ jobs:
       # Fixes merged to main reached no teammate while team-dmg lagged (2026-11-16: a recording
       # fix sat on main for six hours). A team build must contain everything merged to main.
       - name: Require every main commit in this build
-        if: ${{ !inputs.background_proof }}
+        if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,7 +160,7 @@ jobs:
       # main is the single source of truth for the app layer; team-dmg may only differ in release
       # and build config. Fail if any app-layer path diverges from origin/main.
       - name: Require app layer identical to main
-        if: ${{ !inputs.background_proof }}
+        if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
         shell: bash
         env:
           TOKEN: ${{ github.token }}
@@ -178,6 +203,7 @@ jobs:
           toolchain: stable
 
       - name: Resolve signing
+        if: github.event_name != 'pull_request'
         id: signing
         shell: bash
         env:
@@ -247,8 +273,8 @@ jobs:
         shell: bash
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           # Steve 11/3 chose a public update feed: installs read releases from this public, downloads-only repository.
           T3CODE_DESKTOP_UPDATE_REPOSITORY: BuilderIO/agent-native-desktop-releases
           # scripts/build-desktop-artifact.ts switches appId to com.agentnative.nativeproof (plus
@@ -258,7 +284,7 @@ jobs:
         run: |
           set -euo pipefail
           # Every team build is newer than the last, so installed apps see it as an update.
-          args=(--platform mac --target dmg --arch arm64 --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}")
+          args=(--platform mac --target dmg --arch "$ARCH" --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}")
           [[ "$SIGNED" == "true" ]] && args+=(--signed)
           vp run dist:desktop:artifact "${args[@]}"
 
@@ -277,7 +303,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           set -euo pipefail
-          dmg=$(ls release/*.dmg | head -1)
+          dmg="release/Agent-Native-0.2.$GITHUB_RUN_NUMBER-$ARCH.dmg"
           codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
           xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
           xcrun stapler staple "$dmg"
@@ -287,12 +313,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dmg=$(ls release/*.dmg | head -1)
+          dmg="release/Agent-Native-0.2.$GITHUB_RUN_NUMBER-$ARCH.dmg"
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
           mount="$RUNNER_TEMP/team-dmg"
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
-          app=$(ls -d "$mount"/*.app | head -1)
+          apps=("$mount"/*.app)
+          app=${apps[0]}
           codesign --verify --deep --strict --verbose=2 "$app"
           # Validate the files the installed app reads outside app.asar, including hashed chunks.
           resources="$app/Contents/Resources"
@@ -321,41 +348,78 @@ jobs:
           node scripts/brand-url-guard.mjs "$app/Contents/Resources/app.asar"
           hdiutil detach "$mount"
 
-      # Connecting Builder.io must need nothing installed, so the app carries the runtime and the
-      # app's own binary -- Node under ELECTRON_RUN_AS_NODE -- runs it.
-      - name: Verify the bundled Builder.io runtime
-        if: steps.signing.outputs.signed == 'true'
+      - name: Smoke test the packaged Electron app and matching update
+        if: ${{ !inputs.background_proof }}
         shell: bash
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
-          dmg=$(ls release/*.dmg | head -1)
-          mount="$RUNNER_TEMP/builder-runtime"
-          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
-          app=$(ls -d "$mount"/*.app | head -1)
-          runtime="$app/Contents/Resources/builder-runtime"
-          ls -laR "$runtime" | head -40
-          entry=$(find "$runtime" -type f -path '*/dist/bundle/*' -name cli.js -print -quit)
-          test -n "$entry"
-          executable=$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)
-          version=$(ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/$executable" "$entry" --version)
-          test "$version" = "1.5.0"
-          # The runtime can leave a short-lived helper holding the mount; detaching must not decide the check.
-          hdiutil detach "$mount" || hdiutil detach "$mount" -force
+          bash .github/scripts/verify-team-dmg.sh "$ARCH"
+          node .github/scripts/finalize-team-dmg.mjs "release/Agent-Native-0.2.$GITHUB_RUN_NUMBER-$ARCH.dmg"
+          node --test .github/scripts/finalize-team-dmg.test.cjs
 
-      - name: Upload DMG
+      - name: Upload isolated QA build
+        if: github.event_name != 'pull_request' && (inputs.background_proof || steps.signing.outputs.signed != 'true' || github.ref != 'refs/heads/team-dmg')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'Agent-Native-Proof-arm64-notarized-QA-only' || format('Agent-Native-arm64-{0}', steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share') }}
+          name: ${{ format('Agent-Native-Proof-{0}-{1}', matrix.arch, steps.signing.outputs.signed == 'true' && 'notarized-QA-only' || 'UNSIGNED-do-not-share') }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 14
 
-      # One link that always serves the newest notarized build, because each
-      # run's artifact has its own URL and expires after 14 days.
+      - name: Stage only verified notarized release files
+        id: stage
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: verified-${{ matrix.arch }}
+          overwrite: true
+          path: |
+            release/*.zip
+            release/*.dmg
+            release/*.blockmap
+            release/latest-mac.yml
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+      - id: ready
+        if: matrix.arch == 'arm64' && steps.stage.outcome == 'success'
+        run: echo "arm64_ready=true" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: dmg
+    # Intel can fail independently. Assembly always requires a verified Apple silicon app.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/team-dmg' &&
+      github.event_name != 'pull_request' && !inputs.background_proof &&
+      needs.dmg.outputs.arm64_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/lib
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: verified-*
+          path: builds
+      - name: Verify and assemble this run's release
+        run: |
+          set -euo pipefail
+          if [[ ! -d builds/verified-x64 ]]; then
+            echo "::warning::No verified Intel package. Publishing Apple silicon only."
+          fi
+          node --experimental-strip-types .github/scripts/assemble-team-dmg.mjs builds release "0.2.$GITHUB_RUN_NUMBER"
+
       - name: Publish to the team-latest download
-        # Never for the proof build: installed apps update from team-latest, and nobody may end up on
-        # a background (LSUIElement) proof app.
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
+        id: team
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -368,7 +432,7 @@ jobs:
           latest_dir="$RUNNER_TEMP/team-latest-current"
           mkdir -p "$latest_dir"
           if gh release view team-latest --repo "$GH_REPO" >/dev/null 2>&1; then
-            gh release download team-latest --repo "$GH_REPO" --pattern latest-mac.yml --dir "$latest_dir" || true
+            gh release download team-latest --repo "$GH_REPO" --pattern latest-mac.yml --dir "$latest_dir"
             if [[ -f "$latest_dir/latest-mac.yml" ]]; then
               published_version=$(awk '$1 == "version:" { print $2; exit }' "$latest_dir/latest-mac.yml")
             fi
@@ -381,29 +445,24 @@ jobs:
               exit 0
             fi
           fi
-          dmg=$(ls release/*.dmg | head -1)
-          node .github/scripts/finalize-team-dmg.mjs "$dmg"
-          cp "$dmg" "$RUNNER_TEMP/Agent-Native-arm64.dmg"
           notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
           if gh release view team-latest >/dev/null 2>&1; then
             gh release edit team-latest --notes "$notes"
-            # Prune old versioned assets so team-latest never hits GitHub's 1000-asset release cap.
-            stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq '.assets[] | select(.name | test("^Agent-Native-0\\.2\\.")) | .id' || true)
-            for asset_id in $stale_ids; do
-              gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
-            done
           else
             gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
           fi
-          gh release upload team-latest "$RUNNER_TEMP/Agent-Native-arm64.dmg" --clobber
-          # The update files ride along so the public feed can mirror this exact build (zip, blockmaps, latest-mac.yml).
-          shopt -s nullglob
-          update_files=(release/*.zip release/*.blockmap release/latest-mac.yml)
-          (( ${#update_files[@]} )) && gh release upload team-latest "${update_files[@]}" --clobber
+          gh release upload team-latest release/*.zip release/*.dmg release/*.blockmap --clobber
+          gh release upload team-latest release/latest-mac.yml --clobber
+          echo "current=true" >> "$GITHUB_OUTPUT"
+          # Keep the previous files until the new manifest is in place.
+          stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq ".assets[] | select(.name | startswith(\"Agent-Native-0.2.\") and (startswith(\"Agent-Native-0.2.$current_build-\") | not)) | .id" || true)
+          for asset_id in $stale_ids; do
+            gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
+          done
 
       - name: Mint public release feed token
         id: releases-token
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
+        if: steps.team.outputs.current == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
         with:
           app-id: ${{ secrets.BUILDER_BOT_FOR_LINT_APP_ID }}
@@ -414,28 +473,16 @@ jobs:
 
       # electron-updater reads this public release feed; keep it on the same notarized tip.
       - name: Publish to the public auto-updater feed
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
+        if: steps.team.outputs.current == 'true'
         shell: bash
         env:
-          REPO_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ steps.releases-token.outputs.token }}
         run: |
           set -euo pipefail
-          version=$(grep '^version:' release/latest-mac.yml | awk '{print $2}')
-          if [[ -z "$version" ]]; then
-            echo "::error::Could not read version from release/latest-mac.yml."
-            exit 1
-          fi
-          current_build=${version##*.}
+          version="0.2.$GITHUB_RUN_NUMBER"
+          current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          zip="release/Agent-Native-$version-arm64.zip"
-          dmg="release/Agent-Native-$version-arm64.dmg"
-          alias_dmg="$RUNNER_TEMP/Agent-Native-arm64.dmg"
-          assets=("$zip" "$zip.blockmap" "$dmg" "$dmg.blockmap" "$alias_dmg" release/latest-mac.yml)
-          for file in "${assets[@]}"; do
-            test -s "$file"
-          done
-          cmp "$dmg" "$alias_dmg"
+          assets=(release/*)
 
           repo=BuilderIO/agent-native-desktop-releases
           latest_tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
@@ -465,4 +512,5 @@ jobs:
               exit 1
             fi
           done
+          test "$(jq '.assets | length' <<<"$release")" = "${#assets[@]}"
           gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
