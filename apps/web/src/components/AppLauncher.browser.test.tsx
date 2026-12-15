@@ -32,12 +32,16 @@ import {
   useLibrary,
 } from "./launcher/library";
 
-import { LauncherSideChatContext, setLauncherPreview } from "../lib/appLauncher";
+import {
+  enableLauncherPreview,
+  LauncherSideChatContext,
+  readLauncherPreview,
+} from "../lib/appLauncher";
 
 function enableLauncher() {
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
-  setLauncherPreview(true);
+  enableLauncherPreview();
   return {
     [Symbol.dispose]() {
       if (previous === null) localStorage.removeItem(key);
@@ -90,7 +94,7 @@ it("opens navigation over a half-screen window and restores the wide sidebar", a
   }
 });
 
-it("defaults to desktop tabs without writing a preference and keeps the sidebar on opt-out", async () => {
+it("defaults to desktop tabs without writing a preference and ignores a saved opt-out", async () => {
   await page.viewport(1280, 800);
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
@@ -100,12 +104,13 @@ it("defaults to desktop tabs without writing a preference and keeps the sidebar 
     await using screen = await render(<Shell />, { router: "/" });
     const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
     expect(sidebar()).not.toBeNull();
+    expect(readLauncherPreview()).toBe(true);
     expect(localStorage.getItem(key)).toBeNull();
-    await act(() => setLauncherPreview(false));
+    localStorage.setItem(key, "0");
+    await using existing = await render(<Shell />, { router: "/" });
+    expect(readLauncherPreview()).toBe(true);
+    expect(existing.container.querySelector("[data-app-sidebar]")).not.toBeNull();
     expect(localStorage.getItem(key)).toBe("0");
-    expect(sidebar()).not.toBeNull();
-    await act(() => setLauncherPreview(true));
-    expect(sidebar()).not.toBeNull();
   } finally {
     vi.unstubAllGlobals();
     if (previous === null) localStorage.removeItem(key);
@@ -210,10 +215,6 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await screen.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(grid).toBeChecked();
     const tools = screen.getByRole("group", { name: "Design tools" });
-    await expect.element(tools).toBeVisible();
-    await act(() => setLauncherPreview(false));
-    await expect.element(open).toBeVisible();
-    await act(() => setLauncherPreview(true));
     await expect.element(tools).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));

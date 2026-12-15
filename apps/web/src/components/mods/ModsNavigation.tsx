@@ -1,4 +1,4 @@
-import { hasDesktopStore, setLauncherPreview } from "../../lib/appLauncher";
+import { hasDesktopStore } from "../../lib/appLauncher";
 import { prepareLauncherHome } from "../../hooks/useNavigateToLauncher";
 import { hideWorkspaceApp } from "@agent-native/shell";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -22,7 +22,6 @@ export function ModsNavigation({
   const store = hasDesktopStore();
   function open() {
     if (!store) return hideWorkspaceApp();
-    setLauncherPreview(true);
     prepareLauncherHome();
   }
   const target = store ? { to: "/" as const, hash: "mods", search: {} } : { to: "/mods" as const };

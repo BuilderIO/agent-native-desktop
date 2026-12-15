@@ -19,28 +19,26 @@ function desktopStore() {
   ).launcherPackages;
 }
 
+// Only an explicit "1" counts. A saved "0" from the removed Labs switch is ignored.
 function launcherChoice() {
   try {
-    const saved = globalThis.localStorage?.getItem(key);
-    if (saved == null) return undefined;
-    return saved === "1";
+    return globalThis.localStorage?.getItem(key) === "1";
   } catch {
-    // Match the preload when the desktop preference cannot be read.
     return false;
   }
 }
 
 export function readLauncherPreview() {
   return (
-    launcherChoice() ??
-    (desktopStore()?.enabledByDefault === true ||
-      import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1")
+    desktopStore()?.enabledByDefault === true ||
+    import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" ||
+    launcherChoice()
   );
 }
 
 // A default layout is not evidence that a fresh profile has completed setup.
 export function skipLauncherSetup() {
-  return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" || launcherChoice() === true;
+  return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" || launcherChoice();
 }
 
 export function useSkipLauncherSetup() {
@@ -64,7 +62,7 @@ export function exploringWithoutAI() {
 export function finishStoreOnboarding() {
   if (!hasDesktopStore()) return false;
   try {
-    if (globalThis.localStorage.getItem(key) === null) setLauncherPreview(true);
+    if (globalThis.localStorage.getItem(key) === null) enableLauncherPreview();
     return readLauncherPreview();
   } catch {
     return false;
@@ -79,8 +77,8 @@ export function useLauncherPreview() {
   return useSyncExternalStore(subscribe, readLauncherPreview, readLauncherPreview);
 }
 
-export function setLauncherPreview(enabled: boolean) {
-  writeLocalStorageValue(key, enabled ? 1 : 0, 0, mode);
+export function enableLauncherPreview() {
+  writeLocalStorageValue(key, 1, 0, mode);
 }
 
 const chatStyleKey = "agent-native:launcher-chat-style";

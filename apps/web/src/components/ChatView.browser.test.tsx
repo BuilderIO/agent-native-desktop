@@ -1197,9 +1197,9 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
   };
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
-  const { setLauncherPreview } = await import("~/lib/appLauncher");
+  const { enableLauncherPreview } = await import("~/lib/appLauncher");
   const { acquire, setEditor, closeEditor, setAppPaneHidden } = await import("./launcher/library");
-  setLauncherPreview(true);
+  enableLauncherPreview();
   try {
     const router = getRouter(
       createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),

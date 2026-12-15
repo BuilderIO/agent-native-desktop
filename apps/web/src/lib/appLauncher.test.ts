@@ -39,9 +39,8 @@ describe("launcher chat appearance", () => {
 describe("launcher startup", () => {
   const home = { pathname: "/", search: {} };
 
-  it("keeps the existing landing page by default and after opting out", async () => {
+  it("keeps the existing landing page outside the desktop launcher", async () => {
     expect((await startup("", null)).isLauncherHome(home)).toBe(false);
-    expect((await startup("1", "0")).isLauncherHome(home)).toBe(false);
     expect((await startup("", "0")).isLauncherHome(home)).toBe(false);
   });
 
@@ -64,9 +63,12 @@ describe("launcher startup", () => {
     expect(launcher.skipLauncherSetup()).toBe(false);
     expect(launcher.isLauncherHome({ ...home, search: { newThread: true } })).toBe(false);
     expect(launcher.isLauncherHome({ ...home, pathname: "/local/thread-123" })).toBe(false);
-    expect((await startup("", "0")).isLauncherHome(home)).toBe(false);
-    expect((await startup("", "invalid")).isLauncherHome(home)).toBe(false);
-    expect((await startup("", "1")).isLauncherHome(home)).toBe(true);
+    // A saved opt-out from the removed Labs switch no longer selects the old chat landing page.
+    for (const stored of ["0", "invalid", "1"]) {
+      expect((await startup("", stored)).isLauncherHome(home)).toBe(true);
+    }
+    expect((await startup("1", "0")).isLauncherHome(home)).toBe(true);
+    expect((await startup("", "0")).skipLauncherSetup()).toBe(false);
     expect((await startup("", "1")).skipLauncherSetup()).toBe(true);
     expect((await startup("1", null)).skipLauncherSetup()).toBe(true);
   });
@@ -79,19 +81,19 @@ describe("launcher startup", () => {
         throw new Error("Storage disabled");
       },
     });
-    expect((await import("./appLauncher")).isLauncherHome(home)).toBe(false);
+    expect((await import("./appLauncher")).isLauncherHome(home)).toBe(true);
   });
 });
 
-it("opens the desktop store after setup while preserving opt-outs and non-desktop defaults", async () => {
+it("opens the desktop store after setup, ignoring a saved opt-out, and leaves non-desktop alone", async () => {
   const localStorage = { getItem: vi.fn(() => null as string | null), setItem: vi.fn() };
   vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("window", { localStorage, dispatchEvent: vi.fn() });
   const launcher = await import("./appLauncher");
   expect(launcher.finishStoreOnboarding()).toBe(false);
-  vi.stubGlobal("launcherPackages", { ensure: vi.fn() });
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), enabledByDefault: true });
   localStorage.getItem.mockReturnValue("0");
-  expect(launcher.finishStoreOnboarding()).toBe(false);
+  expect(launcher.finishStoreOnboarding()).toBe(true);
   expect(localStorage.setItem).not.toHaveBeenCalled();
   const data = new Map<string, string>();
   localStorage.getItem.mockImplementation((key?: string) => data.get(key ?? "") ?? null);
