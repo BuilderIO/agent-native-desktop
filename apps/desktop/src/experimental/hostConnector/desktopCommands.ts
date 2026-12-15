@@ -219,9 +219,9 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
     }
     if (pending) return busy;
     if (operation === "download" && version) return { status: "already_installed" };
+    if (operation === "update" && version === release.version) return { status: "up_to_date" };
     if (operation === "update" && (!version || runtime.packages.version?.(appId)))
       return unsupported;
-    if (operation === "update" && version === release.version) return { status: "up_to_date" };
     if (!writePackage && !version) return { status: "not_installed" };
     let action: ApprovalAction = "undo";
     if (writePackage) action = operation;

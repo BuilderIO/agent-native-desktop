@@ -22,9 +22,14 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
-import { createVisibleContent, editVisibleSelection } from "../launcher/editorBridge";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
+  createVisibleContent,
+  editVisibleSelection,
+  readSelectedChart,
+} from "../launcher/editorBridge";
+import {
+  EditorChartReadRequest,
   EditorContentRequest,
   EditorSelectionRequest,
   GitContextRequest,
@@ -43,6 +48,7 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorContentRequest,
     EditorSelectionRequest,
     GitContextRequest,
+    EditorChartReadRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -108,6 +114,8 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "readSelection") {
+              response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
               response = {
                 applied: await editVisibleSelection(

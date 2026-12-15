@@ -3,27 +3,20 @@
 // @effect-diagnostics globalTimers:off -- Imperative Electron process launch polls local readiness.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
-/** Official AppFlowy 0.15.3 (AGPL-3.0), Developer ID signed and notarized. Corresponding source: `AppFlowy-IO/AppFlowy` at `commit`. */
+/** The official AppFlowy 0.15.3 (AGPL-3.0). Only its identity is kept, to recognize a copy installed by an earlier version. Source: `AppFlowy-IO/AppFlowy` at `commit`. */
 export const APPFLOWY_RELEASE = {
   version: "0.15.3",
   commit: "8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93",
-  sha256: "6ee6f472ba5947fd6d54c2ba0097b8a7d6e9681f0a14e4f54af6ed02567f5bff",
-  bytes: 120_954_511,
   bundleId: "com.appflowy.appflowy.flutter",
   teamId: "VHB67HRSZG",
   license: "AGPL-3.0",
-  urls: [
-    "https://github.com/AppFlowy-IO/AppFlowy/releases/download/0.15.3/AppFlowy-0.15.3-macos-arm64.dmg",
-  ],
 } as const;
 
 /** A source edition is re-identified so its preferences never mix with the official app's. */
@@ -35,12 +28,11 @@ export const APPFLOWY_BRIDGE = { version: "1.0.0" } as const;
 /** The only actions the desktop forwards to the bridge. */
 const BRIDGE_ACTIONS = new Set(["sync_assistants", "claim_pending_mentions", "post_thread_reply"]);
 
-const maxDownloadBytes = 200 * 1024 * 1024;
 const BRIDGE_PATHS = new Set(["/health", "/action"]);
 const LOCAL_MODE_KEY = "flutter.kCloudType";
 
 const OFFICIAL_LAUNCH_BLOCKED =
-  "Agent Native can't open the official AppFlowy privately. It keeps its settings in one place that every AppFlowy on this Mac shares, and Agent Native will not change them. Set up your own edition to open AppFlowy with its own settings.";
+  "Agent Native can't open the official AppFlowy privately. It keeps its settings in one place that every AppFlowy on this Mac shares, and Agent Native will not change them. Build your own edition on this Mac to open AppFlowy with its own settings.";
 
 interface AppFlowyBridgeContext {
   readonly ok: boolean;
@@ -62,6 +54,8 @@ export interface AppFlowyStatus {
   readonly version: string | null;
   readonly verified: boolean;
   readonly teamId: string | null;
+  /** An official copy an earlier version put in this app's folder; Remove deletes it. Never launched. */
+  readonly legacyManaged: boolean;
   readonly assistantEnabled: boolean;
   /** Only a source edition carries the agent bridge. */
   readonly assistantAvailable: boolean;
@@ -161,12 +155,6 @@ async function verifyCodeSignature(appPath: string, runner: AppFlowyRunner) {
   } catch {
     return { verified: false, teamId: null };
   }
-}
-
-async function sha256File(filePath: string) {
-  const hash = NodeCrypto.createHash("sha256");
-  await NodeStreamPromises.pipeline(NodeFS.createReadStream(filePath), hash);
-  return hash.digest("hex");
 }
 
 function isProcessAlive(pid: number) {
@@ -341,8 +329,9 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
 
   async function statusImpl(): Promise<AppFlowyStatus> {
     const state = await readState();
-    const [detected, health] = await Promise.all([
+    const [detected, legacy, health] = await Promise.all([
       supported ? detectInstall() : Promise.resolve(null),
+      readAppMetadata(managedAppPath),
       supported && state.assistantEnabled
         ? queryBridge("GET", "/health", undefined, 2_000)
         : Promise.resolve(null),
@@ -356,133 +345,13 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       version: detected?.version ?? null,
       verified: detected?.verified ?? false,
       teamId: detected?.teamId ?? null,
+      legacyManaged: legacy?.bundleId === APPFLOWY_RELEASE.bundleId,
       assistantEnabled: state.assistantEnabled,
       assistantAvailable: detected?.source === "edition",
       running,
       bridge: running ? (health as unknown as AppFlowyBridgeContext) : null,
       workspaceDir: homeDir,
     };
-  }
-
-  async function downloadVerifiedDmg(tempDmgPath: string) {
-    let lastError: unknown;
-    for (const url of APPFLOWY_RELEASE.urls) {
-      try {
-        await NodeFSP.rm(tempDmgPath, { force: true }).catch(() => {});
-        const response = await runner.fetchImpl(url, {
-          credentials: "omit",
-          signal: AbortSignal.timeout(300_000),
-        });
-        if (!response.ok || !response.body) {
-          throw new Error(`AppFlowy download returned HTTP ${response.status}`);
-        }
-        let downloaded = 0;
-        await NodeStreamPromises.pipeline(
-          response.body,
-          async function* (stream) {
-            for await (const chunk of stream) {
-              downloaded += chunk.byteLength;
-              if (downloaded > maxDownloadBytes) {
-                throw new Error("AppFlowy installer exceeds size limit.");
-              }
-              yield chunk;
-            }
-          },
-          NodeFS.createWriteStream(tempDmgPath, { flags: "wx", mode: 0o600 }),
-        );
-        const digest = await sha256File(tempDmgPath);
-        if (digest !== APPFLOWY_RELEASE.sha256) {
-          throw new Error(
-            `AppFlowy SHA-256 mismatch (expected ${APPFLOWY_RELEASE.sha256}, got ${digest}).`,
-          );
-        }
-        return;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error("Could not download the verified AppFlowy installer.");
-  }
-
-  async function install(): Promise<AppFlowyStatus> {
-    if (!supported) throw new Error("AppFlowy installation requires an Apple silicon Mac.");
-    return serialize(async () => {
-      const state = await readState();
-      const found = await detectInstall();
-      const existing = found && found.source !== "edition" ? found : null;
-      if (existing) {
-        await writeState({
-          ...state,
-          source: existing.source,
-          version: existing.version ?? APPFLOWY_RELEASE.version,
-          installedAt: state.installedAt ?? Date.now(),
-        });
-        return statusImpl();
-      }
-
-      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-      const workDir = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));
-      const dmgPath = NodePath.join(workDir, `AppFlowy-${APPFLOWY_RELEASE.version}.dmg`);
-      const mountPoint = NodePath.join(workDir, "mount");
-      const stagedApp = NodePath.join(workDir, "AppFlowy.app");
-      let mounted = false;
-      try {
-        await downloadVerifiedDmg(dmgPath);
-        await NodeFSP.mkdir(mountPoint, { recursive: true, mode: 0o700 });
-        await runner.execFile("/usr/bin/hdiutil", [
-          "attach",
-          "-nobrowse",
-          "-readonly",
-          "-mountpoint",
-          mountPoint,
-          dmgPath,
-        ]);
-        mounted = true;
-        await runner.execFile("/usr/bin/ditto", [
-          NodePath.join(mountPoint, "AppFlowy.app"),
-          stagedApp,
-        ]);
-        await runner.execFile("/usr/bin/hdiutil", ["detach", mountPoint]);
-        mounted = false;
-
-        const sig = await verifyCodeSignature(stagedApp, runner);
-        if (!sig.verified) {
-          throw new Error("Downloaded AppFlowy failed Apple Developer ID verification.");
-        }
-
-        const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
-        const hadPrev = await NodeFSP.stat(managedAppPath).then(
-          () => true,
-          () => false,
-        );
-        if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
-        try {
-          await NodeFSP.rename(stagedApp, managedAppPath);
-        } catch (error) {
-          if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
-          throw error;
-        }
-        if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
-
-        signatureCache.delete(managedAppPath);
-        await writeState({
-          ...state,
-          source: "managed",
-          version: APPFLOWY_RELEASE.version,
-          installedAt: Date.now(),
-        });
-        return statusImpl();
-      } finally {
-        if (mounted) {
-          await runner
-            .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
-            .catch(() => {});
-        }
-        await NodeFSP.rm(workDir, { recursive: true, force: true }).catch(() => {});
-      }
-    });
   }
 
   async function setAssistant(enabled: boolean): Promise<AppFlowyStatus> {
@@ -543,7 +412,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       if (options?.preview && detected?.source !== "edition") {
         throw new Error("Build a preview before trying it.");
       }
-      if (!detected) throw new Error("Install AppFlowy before launching it.");
+      if (!detected) throw new Error("Build AppFlowy on this Mac before launching it.");
       if (detected.source !== "edition") throw new Error(OFFICIAL_LAUNCH_BLOCKED);
 
       let state = await readState();
@@ -611,5 +480,5 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     });
   }
 
-  return { status: statusImpl, install, launch, setAssistant, action, remove, homeDir };
+  return { status: statusImpl, launch, setAssistant, action, remove, homeDir };
 }

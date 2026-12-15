@@ -5,6 +5,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
+import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { validate, type SourceMod } from "./SourceModStore.ts";
@@ -160,6 +162,17 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
+it("builds AppFlowy from the pinned source with no edits, but never without a reviewed patch", async () => {
+  await using app = await fixture();
+  await expect(app.handle({ action: "appflowySourcePreview" })).rejects.toThrow(
+    "Review the changes before building.",
+  );
+  // An empty reviewed patch is a build with no edits. It reaches the builder, which has no checkout here.
+  await expect(app.handle({ action: "appflowySourcePreview", reviewedPatch: "" })).rejects.toThrow(
+    "Set up AppFlowy source editing first.",
+  );
+});
+
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -294,6 +307,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "pdfcraft",
       "excalidraw",
       "squoosh",
+      "super-productivity",
       "hyperframes",
       "posthog",
       "opencode",
@@ -731,6 +745,32 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   expect(desktop.buildMac).toHaveBeenCalledOnce();
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  "shows one Inbox and preserves the installed removal patch (old=%s)",
+  async (old) => {
+    desktop.cached.mockResolvedValueOnce([validate(previousInbox), validate(inbox)]);
+    const saved = old ? [previousInbox.patch] : [];
+    desktop.installedPatches.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+    await using app = await fixture();
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw Error("Expected reviewed mods");
+    const catalog = await app.handle({ action: "catalog" });
+    if (!("mods" in catalog)) throw Error("Expected catalog");
+    expect(
+      catalog.mods.filter((item) => item.name === inbox.name).map((item) => item.patch),
+    ).toEqual([old ? previousInbox.patch : inbox.patch]);
+    const rows = result.reviewedStatus.items.filter((item) => item.name === inbox.name);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      installed: old,
+      id: old
+        ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
+        : "t3:a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+    });
+  },
+);
 
 it.each([
   { cached: [previousSidebar], installed: false, undo: false },

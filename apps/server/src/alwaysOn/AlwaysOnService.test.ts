@@ -336,6 +336,14 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         yield* assistants.receiveMention({ ...editor, app: "photocraft" }),
         discussion,
       );
+      // Only a PostHog chart mention's chat carries the app in its id, which scopes the chart tool.
+      const chart = yield* assistants.receiveMention({ ...editor, app: "posthog" });
+      assert.match(chart, /^assistant-discussion-posthog-[0-9a-f]{64}$/);
+      assert.notMatch(discussion, /^assistant-discussion-posthog-/);
+      assert.strictEqual(
+        yield* assistants.receiveMention({ ...editor, app: "posthog", deliveryId: "again" }),
+        chart,
+      );
       // A messaging client's private panel never gets an agent chat, whatever it sends.
       yield* Effect.flip(
         assistants.receiveMention({
@@ -347,7 +355,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         }),
       );
       assert.lengthOf((yield* assistants.state).bots, 0);
-      assert.lengthOf(yield* Ref.get(launches), 2);
+      assert.lengthOf(yield* Ref.get(launches), 3);
       for (const launch of yield* Ref.get(launches)) {
         assert.strictEqual(launch.runtimeMode, "approval-required");
         assert.deepEqual(launch.modelSelection, {
@@ -355,7 +363,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
           model: "local",
         });
       }
-      assert.lengthOf(yield* Ref.get(sends), 3);
+      assert.lengthOf(yield* Ref.get(sends), 5);
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({

@@ -1,6 +1,13 @@
 import { createElement } from "react";
 import { act, render } from "../../../test/render";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  EditorChartReadRequest,
+  EditorChartReadResult,
+  EnvironmentId,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
+import * as Schema from "effect/Schema";
 import { bindSelectedItem } from "~/lib/selectedItem";
 import {
   currentAppDocument,
@@ -17,6 +24,8 @@ import {
   editVisibleSelection,
   editorForSend,
   createVisibleContent,
+  grantSelectedChartRead,
+  readSelectedChart,
 } from "./editorBridge";
 import { subscribeSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
@@ -29,6 +38,8 @@ vi.mock("~/state/environments", async (original) => ({
   readPrimaryEnvironmentId: () => "local",
 }));
 
+const decodeChartRead = Schema.decodeSync(EditorChartReadResult);
+const decodeChartRequest = Schema.decodeSync(EditorChartReadRequest);
 const target = "12345678-abcd-4000-8012-123456789012";
 const edit = {
   operation: "editSelection",
@@ -320,6 +331,180 @@ it("scopes a PostHog mention to the selected insight and rejects mismatches", as
   } finally {
     detach();
     stop();
+    port.close();
+    setEditor(null);
+  }
+});
+
+it("reads a mentioned PostHog chart back only while it stays as shared, for its own chat", async () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const posthogChat = (name: string) => assistantDiscussionThreadPrefix("posthog") + name;
+  // The same two steps _chat.tsx takes once the server names the chat a mention opened.
+  const deliver = vi.fn(async (_app: string, key: string, mention: { deliveryId: string }) => {
+    grantSelectedChartRead(key, posthogChat("a"), mention.deliveryId);
+    return true;
+  });
+  const stop = registerWorkspaceAppAssistantMentions({
+    environmentId: EnvironmentId.make("local"),
+    editorsOnly: true,
+    assistants: [],
+    editorRecipients: [
+      { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+    ],
+    deliver,
+  });
+  const received: unknown[] = [];
+  let port!: MessagePort;
+  const guest = frame.contentWindow!;
+  guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (ports?.[0] instanceof MessagePort) {
+      port = ports[0];
+      port.onmessage = ({ data }) => received.push(data);
+    }
+  };
+  const clear = registerAppCaptureTarget({
+    key: "editor:posthog",
+    appId: "posthog",
+    appName: "PostHog",
+    token: "mounted",
+    kind: "editor-frame",
+    getElement: () => frame,
+  });
+  const url = location.protocol + "//posthog.artcraft.invalid/";
+  let detach = attachEditorBridge(guest, "posthog", "PostHog", url)!;
+  const select = (id: string | null, metadata: Record<string, string> = { interval: "week" }) =>
+    port.postMessage({
+      type: "selection",
+      item:
+        id === null
+          ? null
+          : { id, documentId: "7", title: "Chart " + id, kind: "insight", metadata },
+    });
+  const source = "posthog:7:insight-2";
+  let ids = 0;
+  const mention = async () => {
+    const id = ++ids;
+    port.postMessage({
+      type: "mention",
+      id,
+      mention: { handle: "editor-pi", prompt: "Why?", source, deliveryId: "d" + id },
+    });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id, ok: true }));
+  };
+  const shared = {
+    selected: true,
+    title: "Chart 2",
+    kind: "insight",
+    metadata: { interval: "week" },
+  };
+  const start = new Date("2026-12-15T12:00:00Z");
+  vi.setSystemTime(start);
+  try {
+    setEditor("posthog");
+    await vi.waitFor(() =>
+      expect(received).toContainEqual(expect.objectContaining({ type: "assistants" })),
+    );
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual(shared);
+    // The answer is exactly what the tool contract accepts, and the request is the one it sends.
+    expect(decodeChartRead(readSelectedChart(posthogChat("a")))).toEqual(shared);
+    expect(decodeChartRequest({ operation: "readSelection", app: "posthog" })).toBeDefined();
+    // Another chat reads nothing, and a delivery id is good for one grant only.
+    expect(readSelectedChart(posthogChat("b"))).toEqual({ selected: false });
+    grantSelectedChartRead("editor:posthog", posthogChat("b"), "d1");
+    expect(readSelectedChart(posthogChat("b"))).toEqual({ selected: false });
+
+    // A hidden app is no longer the active PostHog app.
+    const rects = vi.spyOn(frame, "getClientRects").mockReturnValue([] as unknown as DOMRectList);
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+    rects.mockRestore();
+    expect(readSelectedChart(posthogChat("a"))).toEqual(shared);
+
+    // Details the mention never shared end the grant, even for the same chart.
+    select("2", { interval: "week", dateFrom: "-90d" });
+    await vi.waitFor(() =>
+      expect(currentAppSelection("editor:posthog")?.metadata.dateFrom).toBe("-90d"),
+    );
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+    select("2");
+    await vi.waitFor(() =>
+      expect(currentAppSelection("editor:posthog")?.metadata.dateFrom).toBeUndefined(),
+    );
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // Deselecting, which the guest does on close, navigation, unmount and page hide, ends it for good.
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual(shared);
+    select(null);
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")).toBeNull());
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // So does moving to another chart and back.
+    await mention();
+    select("3");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("3"));
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // The grant lapses after five minutes.
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual(shared);
+    vi.setSystemTime(new Date(start.getTime() + 300_001));
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+    vi.setSystemTime(start);
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // A reload or sign-out loads a new guest document: the old frame's grant ends with its bridge,
+    // and the same chart in the new document stays unreadable until it is mentioned again.
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual(shared);
+    detach();
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+    detach = attachEditorBridge(guest, "posthog", "PostHog", url)!;
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // The user can close and reopen the same chart before the server returns the chat id.
+    deliver.mockImplementationOnce(async (_app, key, message) => {
+      select(null);
+      await vi.waitFor(() => expect(currentAppSelection(key)).toBeNull());
+      select("2");
+      await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("2"));
+      grantSelectedChartRead(key, posthogChat("a"), message.deliveryId);
+      return true;
+    });
+    await mention();
+    expect(readSelectedChart(posthogChat("a"))).toEqual({ selected: false });
+
+    // A chat id the server did not derive for PostHog gets no grant.
+    port.postMessage({
+      type: "mention",
+      id: 99,
+      mention: { handle: "editor-pi", prompt: "Why?", source, deliveryId: "dx" },
+    });
+    deliver.mockImplementationOnce(async (_app, key, mention) => {
+      grantSelectedChartRead(key, "assistant-discussion-" + "f".repeat(64), mention.deliveryId);
+      return true;
+    });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 99, ok: true }));
+    expect(readSelectedChart("assistant-discussion-" + "f".repeat(64))).toEqual({
+      selected: false,
+    });
+  } finally {
+    vi.useRealTimers();
+    detach();
+    clear();
+    stop();
+    frame.remove();
     port.close();
     setEditor(null);
   }

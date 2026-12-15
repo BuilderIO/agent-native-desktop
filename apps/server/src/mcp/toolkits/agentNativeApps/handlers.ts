@@ -1,5 +1,6 @@
 import {
   AppActionReceipt,
+  EditorChartReadResult,
   type EditorContentRequest,
   type EditorSelectionRequest,
   GitContextResult,
@@ -45,8 +46,14 @@ import { gitReviewConversation, releaseGitReviewThread } from "../../GitReviewTh
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { loadCaller } from "../../threadAccess.ts";
+import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
-import { AgentNativeAppsToolkit, AppScreenshotToolkit, LivePaneView } from "./tools.ts";
+import {
+  AgentNativeAppsToolkit,
+  AppScreenshotToolkit,
+  LivePaneView,
+  PosthogChartToolkit,
+} from "./tools.ts";
 import type {
   PaneSettleDetails,
   PaneSettleOutcome,
@@ -1005,6 +1012,8 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result)?.applied === true;
 });
 
+const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
+
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
@@ -1824,5 +1833,41 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
       })),
     ),
+  ),
+});
+
+export const layerPosthogChart = McpToolAccess.toLayer(PosthogChartToolkit, {
+  agent_native_selected_chart: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This thread cannot access the Desktop app pane.",
+            }),
+        ),
+      );
+      if (!isPosthogDiscussionThreadId(scope.thread.threadId))
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the chat started by a mention on a PostHog chart can read that chart.",
+        });
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const result = yield* broker
+        .invoke<unknown>({
+          scope,
+          operation: "workspaceApp",
+          input: { operation: "readSelection", app: "posthog" },
+          timeoutMs: 5000,
+          updateCurrentTab: false,
+        })
+        .pipe(Effect.option);
+      // An unanswered, malformed or refused read is the same as nothing selected.
+      return Option.getOrElse(
+        Option.flatMap(result, decodeChartRead),
+        (): EditorChartReadResult => ({ selected: false }),
+      );
+    }),
   ),
 });
