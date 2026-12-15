@@ -55,7 +55,7 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
       title: "Review progress",
       description:
         "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again.",
-      sha256: "310ff23975b829503c9084ba8407478d0ab67b030187f6bda490e8d45168ff53",
+      sha256: "17f64aabc93a357e82e12262111fc06b8ed2f2f61c98fa415bcdce8e3c67cc6b",
     },
   ],
   editableRoots: ["app/src/ui/", "app/styles/", "app/src/lib/review-progress/"],

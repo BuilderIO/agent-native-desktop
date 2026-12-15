@@ -519,12 +519,13 @@ index ac6785b..7b24624 100644
      const filesSelected = files.filter(
 diff --git a/app/src/ui/changes/review-progress-bar.tsx b/app/src/ui/changes/review-progress-bar.tsx
 new file mode 100644
-index 0000000..5ee007f
+index 0000000..b933182
 --- /dev/null
 +++ b/app/src/ui/changes/review-progress-bar.tsx
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,67 @@
 +import * as React from 'react'
 +import { Octicon } from '../octicons'
++import { TooltippedContent } from '../lib/tooltipped-content'
 +import * as octicons from '../octicons/octicons.generated'
 +
 +interface IReviewProgressBarProps {
@@ -549,6 +550,9 @@ index 0000000..5ee007f
 +      onNext,
 +    } = this.props
 +    const done = total > 0 && reviewed === total
++    const markLabel = selectionReviewed
++      ? 'Mark selected files as not reviewed'
++      : 'Mark selected files as reviewed'
 +
 +    return (
 +      <div
@@ -560,31 +564,37 @@ index 0000000..5ee007f
 +          {done ? <Octicon symbol={octicons.check} /> : null}
 +          {reviewed} of {total} reviewed
 +        </span>
-+        <button
-+          type="button"
-+          className="review-progress-button"
-+          disabled={selectedCount === 0}
-+          onClick={onToggleSelected}
-+        >
-+          {selectionReviewed ? 'Unmark' : 'Mark reviewed'}
-+        </button>
-+        <button
-+          type="button"
-+          className="review-progress-button"
-+          disabled={done}
-+          onClick={onNext}
-+        >
-+          Next unreviewed
-+        </button>
++        <TooltippedContent tooltip={markLabel}>
++          <button
++            type="button"
++            className="review-progress-button"
++            aria-label={markLabel}
++            disabled={selectedCount === 0}
++            onClick={onToggleSelected}
++          >
++            {selectionReviewed ? 'Unmark' : 'Mark'}
++          </button>
++        </TooltippedContent>
++        <TooltippedContent tooltip="Next unreviewed file">
++          <button
++            type="button"
++            className="review-progress-button"
++            aria-label="Next unreviewed file"
++            disabled={done}
++            onClick={onNext}
++          >
++            Next
++          </button>
++        </TooltippedContent>
 +      </div>
 +    )
 +  }
 +}
 diff --git a/app/styles/ui/changes/_changes-list.scss b/app/styles/ui/changes/_changes-list.scss
-index 2b95dc8..0e11b0a 100644
+index 2b95dc8..9de9daf 100644
 --- a/app/styles/ui/changes/_changes-list.scss
 +++ b/app/styles/ui/changes/_changes-list.scss
-@@ -330,3 +330,59 @@
+@@ -330,3 +330,63 @@
      flex-shrink: 0;
    }
  }
@@ -609,6 +619,10 @@ index 2b95dc8..0e11b0a 100644
 +    color: var(--text-secondary-color);
 +
 +    @include ellipsis;
++  }
++
++  > span:not(.review-progress-count) {
++    flex: 0 0 auto;
 +  }
 +
 +  .review-progress-button {
