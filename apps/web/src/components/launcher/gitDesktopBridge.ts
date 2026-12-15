@@ -9,10 +9,10 @@ import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
+import { hasMacTools } from "./library";
 import { NO_FINAL_REPLY } from "./editorReply";
 import {
   gitAction,
-  gitDesktopPreview,
   gitStatus,
   type GitDesktopAgent,
   type GitDesktopRequest,
@@ -482,11 +482,11 @@ export function createGitDesktopHost(deps: GitHostDeps) {
   };
 }
 
-/** Starts the window-wide host while the preview is on. Mount it once, outside any tab. */
+/** Starts the window-wide host on supported Macs. Mount it once, outside any tab. */
 export function useGitDesktopHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pumps the live loopback app's outbox for the whole window, independent of any tab.
   useEffect(() => {
-    if (!gitDesktopPreview) return;
+    if (!hasMacTools) return;
     const host = createGitDesktopHost({
       status: gitStatus,
       act: gitAction,
