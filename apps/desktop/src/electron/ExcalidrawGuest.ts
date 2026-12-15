@@ -18,6 +18,43 @@ function installDrawing(origin: string, url: string) {
     port?.postMessage({ type: "canvas", target });
   };
 
+  type SceneElement = {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    angle: number;
+    points?: readonly (readonly [number, number])[];
+    customData?: { drawingBatch?: string } | undefined;
+  };
+  let batchTag: string | undefined;
+
+  function bounds(element: SceneElement) {
+    const { x, y, width, height, angle, points } = element;
+    let left = x,
+      right = x + width,
+      top = y,
+      bottom = y + height;
+    if (points?.length) {
+      right = left;
+      bottom = top;
+      for (const [dx, dy] of points) {
+        left = Math.min(left, x + dx);
+        right = Math.max(right, x + dx);
+        top = Math.min(top, y + dy);
+        bottom = Math.max(bottom, y + dy);
+      }
+    }
+    if (!angle) return { left, right, top, bottom };
+    const cx = (left + right) / 2,
+      cy = (top + bottom) / 2;
+    const cos = Math.abs(Math.cos(angle)),
+      sin = Math.abs(Math.sin(angle));
+    const rx = (right - cx) * cos + (bottom - cy) * sin;
+    const ry = (right - cx) * sin + (bottom - cy) * cos;
+    return { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
+  }
+
   function connectBoard(root: HTMLElement) {
     // Both editors lack a public integration API. Only adapt the component owning this board.
     type Position = { x: number; y: number };
@@ -26,8 +63,21 @@ function installDrawing(origin: string, url: string) {
       actionManager?: { actions?: Record<string, Shortcut> };
       setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
-      state: unknown;
-      scene: { getSelectedElements(state: unknown): Position[] };
+      state: {
+        zoom: { value: number };
+        scrollX: number;
+        scrollY: number;
+        offsetLeft: number;
+        offsetTop: number;
+      };
+      scene: {
+        getSelectedElements(state: unknown): Position[];
+        getNonDeletedElements(): SceneElement[];
+      };
+      addElementsFromPasteOrLibrary?(options: {
+        elements: SceneElement[];
+        position: "cursor" | "center" | { clientX: number; clientY: number };
+      }): void;
       store: { scheduleCapture?(): void; shouldCaptureIncrement?(): void };
     };
     const key = Object.keys(root).find((name) => name.startsWith("__reactFiber$"));
@@ -35,6 +85,45 @@ function installDrawing(origin: string, url: string) {
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    // Native paste centers the entire batch at the cursor. Override only our
+    // tagged inserts, after text measurement and before the single history entry.
+    const insert = editor.addElementsFromPasteOrLibrary;
+    if (typeof insert === "function" && typeof editor.scene?.getNonDeletedElements === "function") {
+      // @effect-diagnostics-next-line cryptoRandomUUID:off -- Marker local to the serialized editor frame.
+      const tag = crypto.randomUUID();
+      batchTag = tag;
+      editor.addElementsFromPasteOrLibrary = (options) => {
+        const first = options.elements[0];
+        if (!first || first.customData?.drawingBatch !== tag) return insert.call(editor, options);
+        const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)];
+        const existing = editor.scene.getNonDeletedElements();
+        if (!existing.length) return insert.call(editor, { ...options, elements });
+        const batch = elements.map(bounds);
+        const left = Math.min(...batch.map((b) => b.left));
+        const top = Math.min(...batch.map((b) => b.top));
+        const right = Math.max(...batch.map((b) => b.right));
+        const bottom = Math.max(...batch.map((b) => b.bottom));
+        let ceiling = Infinity;
+        let overlaps = false;
+        for (const item of existing) {
+          const box = bounds(item);
+          ceiling = Math.min(ceiling, box.top);
+          if (left < box.right && right > box.left && top < box.bottom && bottom > box.top)
+            overlaps = true;
+        }
+        const { zoom, scrollX, scrollY, offsetLeft, offsetTop } = editor.state;
+        const x = (left + right) / 2;
+        const y = (top + bottom) / 2 + (overlaps ? ceiling - bottom - 32 : 0);
+        return insert.call(editor, {
+          ...options,
+          elements,
+          position: {
+            clientX: (x + scrollX) * zoom.value + offsetLeft,
+            clientY: (y + scrollY) * zoom.value + offsetTop,
+          },
+        });
+      };
+    }
     // On Mac both bracket actions match Cmd+Option and the editor cancels
     // ambiguous shortcuts. Keep the editor's own selection, lock and undo logic.
     const actions = editor.actionManager?.actions;
@@ -139,14 +228,18 @@ function installDrawing(origin: string, url: string) {
       "text/plain",
       JSON.stringify({
         type: "excalidraw-api/clipboard",
-        elements: elements.map((element) => {
+        elements: elements.map((element, index) => {
           const { type, x, y, color, width, height, text } = element;
+          const base = {
+            type,
+            x,
+            y,
+            strokeColor: color,
+            ...(index === 0 && batchTag ? { customData: { drawingBatch: batchTag } } : {}),
+          };
           if (type === "arrow") {
             return {
-              type,
-              x,
-              y,
-              strokeColor: color,
+              ...base,
               endArrowhead: "arrow",
               points: [
                 [0, 0],
@@ -156,23 +249,17 @@ function installDrawing(origin: string, url: string) {
           }
           return type === "text"
             ? {
-                type,
-                x,
-                y,
+                ...base,
                 text,
-                strokeColor: color,
                 fontSize: Math.max(
                   8,
                   Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
                 ),
               }
             : {
-                type,
-                x,
-                y,
+                ...base,
                 width,
                 height,
-                strokeColor: color,
                 backgroundColor: color,
                 fillStyle: "solid",
               };
@@ -254,8 +341,9 @@ function installDrawing(origin: string, url: string) {
           if (applied)
             board()?.dispatchEvent(
               new KeyboardEvent("keydown", {
-                key: "@",
-                code: "Digit2",
+                // Fit the result together with the artwork it was placed around.
+                key: "!",
+                code: "Digit1",
                 shiftKey: true,
                 bubbles: true,
                 cancelable: true,
