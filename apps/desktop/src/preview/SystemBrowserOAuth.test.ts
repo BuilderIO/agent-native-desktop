@@ -96,6 +96,38 @@ describe("system browser OAuth", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
+  it("drops an abandoned attempt when the same pane retries, leaving other panes and callbacks alone", () => {
+    const { view } = setup();
+    const other = { loadURL: vi.fn(async (_url: string) => {}) };
+    views.set(8, other);
+    const first = signedState({ hs: "t3code", f: "first" });
+    const retry = signedState({ hs: "t3code", f: "retry" });
+    const otherPane = signedState({ hs: "t3code", f: "other-pane" });
+    const connection = signedState({ hs: "t3code", f: "connection" });
+    const connectionUrl = new URL(consentUrl(connection));
+    connectionUrl.searchParams.set(
+      "redirect_uri",
+      `${APP}/mail-2/_agent-native/connections/oauth/gmail/callback`,
+    );
+    divertGoogleConsent(consentUrl(first), 7);
+    divertGoogleConsent(consentUrl(otherPane), 8);
+    divertGoogleConsent(connectionUrl.href, 7);
+    divertGoogleConsent(consentUrl(retry), 7);
+
+    const back = (state: string) =>
+      `t3code://app/oauth-callback?code=x&state=${encodeURIComponent(state)}`;
+    expect(completeSystemBrowserOAuth(back(first))).toBe(true);
+    expect(view.loadURL).not.toHaveBeenCalled();
+    expect(completeSystemBrowserOAuth(back(retry))).toBe(true);
+    expect(view.loadURL).toHaveBeenCalledTimes(1);
+    expect(completeSystemBrowserOAuth(back(retry))).toBe(true);
+    expect(view.loadURL).toHaveBeenCalledTimes(1);
+    expect(completeSystemBrowserOAuth(back(otherPane))).toBe(true);
+    expect(other.loadURL).toHaveBeenCalledTimes(1);
+    expect(completeSystemBrowserOAuth(back(connection))).toBe(true);
+    expect(view.loadURL).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores a callback link for a consent it did not start or that expired", () => {
     let now = 1_000;
     const { view } = setup(() => now);
