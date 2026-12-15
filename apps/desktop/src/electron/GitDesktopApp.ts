@@ -183,7 +183,6 @@ export function patchDigest(patches: readonly { readonly text: string }[]) {
 
 const actionNames = [
   "get_context",
-  "get_head",
   "claim_requests",
   "mark_reviewed",
   "request_review",
@@ -193,9 +192,13 @@ const actionNames = [
 ] as const;
 export type GitDesktopActionName = (typeof actionNames)[number];
 
+/** What the connector may offer outside clients. */
 export function isGitDesktopAction(name: string): name is GitDesktopActionName {
   return (actionNames as readonly string[]).includes(name);
 }
+
+/** The launcher's own read of the open repository's revision; never offered to outside clients. */
+const HEAD_ACTION = "get_head";
 
 function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
@@ -485,11 +488,12 @@ export function createGitDesktopApp(
   }
 
   async function action(name: string, params: Record<string, unknown> = {}) {
-    if (!isGitDesktopAction(name)) throw new Error("Unknown Agent Native Git action.");
+    if (name !== HEAD_ACTION && !isGitDesktopAction(name))
+      throw new Error("Unknown Agent Native Git action.");
     switch (name) {
       case "get_context":
         return bridge("GET", "/v1/context");
-      case "get_head": {
+      case HEAD_ACTION: {
         // One fixed read in the repository the app has open: the revision a shared diff belongs to.
         const repoPath = (await context())?.repository?.path;
         if (!repoPath) return { repoPath: null, headSha: null };

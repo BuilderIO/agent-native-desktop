@@ -219,7 +219,8 @@ describe("actions", () => {
     delete process.env.AGENT_NATIVE_TEST_SECRET;
     reply = "fatal: not a git repository";
     expect(await app.action("get_head")).toEqual({ repoPath: "/work/repo", headSha: null });
-    expect(isGitDesktopAction("get_head")).toBe(true);
+    // The connector offers outside clients only the actions it lists; the launcher's own read is not one.
+    expect(isGitDesktopAction("get_head")).toBe(false);
   });
 
   it("asks for the app to be open when no bridge is running", async () => {

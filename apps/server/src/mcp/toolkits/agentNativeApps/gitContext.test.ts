@@ -177,9 +177,13 @@ it.effect("offers the read tool only to the discussion a diff was shared with", 
 it.effect("returns the shared diff and asks the desktop only for the caller's own share", () =>
   run(
     Effect.gen(function* () {
-      bindGitReviewThread(reviewThread, "git:one");
       bindGitReviewThread(otherReviewThread, "git:two");
+      bindGitReviewThread(reviewThread, "git:one");
       const { asked, client } = yield* connect(() => shared);
+      // A newer share takes the tool from the discussion that had it, on both sides at once.
+      expect(gitReviewConversation(otherReviewThread)).toBeUndefined();
+      expect(yield* (yield* client("other")).listed()).toEqual([]);
+      expect((yield* (yield* client("other")).call()).isError).toBe(true);
       const review = yield* client("review");
       const result = yield* review.call();
       expect(result.isError).not.toBe(true);
