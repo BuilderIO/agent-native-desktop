@@ -14,14 +14,22 @@ function ThreadProbe(props: { threadId: string }) {
     root,
     true,
     false,
-    () => composerRef.current?.focus(),
+    () => {
+      const editor = composerRef.current;
+      if (!editor) return;
+      editor.focus();
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+    },
   );
   return (
     <div ref={setRoot}>
       <div data-sidebar-row="thread:beta">
         <input aria-label="Thread title" />
       </div>
-      <textarea aria-label="Message" ref={composerRef} />
+      <section data-testid="app-pane-picker" aria-keyshortcuts="Escape">
+        <button type="button">Docs</button>
+      </section>
+      <textarea data-testid="composer-editor" aria-label="Message" ref={composerRef} />
     </div>
   );
 }
@@ -42,4 +50,30 @@ it("keeps the sidebar rename input when a double-click opens another thread", as
   await screen.rerender(<ThreadProbe threadId="beta" />);
   await act(() => vi.advanceTimersToNextFrame());
   await expect.element(renameInput).toHaveFocus();
+});
+
+it("leaves focus on a New tab choice opened before the entry frame", async () => {
+  using _frames = fakeTimers();
+  await using screen = await render(<ThreadProbe threadId="alpha" />, { router: false });
+  const tile = screen.getByRole("button", { name: "Docs" });
+  tile.element().focus();
+  await act(() => vi.advanceTimersToNextFrame());
+  await expect.element(tile).toHaveFocus();
+
+  tile.element().blur();
+  await screen.rerender(<ThreadProbe threadId="beta" />);
+  await act(() => vi.advanceTimersToNextFrame());
+  await expect.element(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+});
+
+it("preserves the insertion point when typing starts before the entry frame", async () => {
+  using _frames = fakeTimers();
+  await using screen = await render(<ThreadProbe threadId="alpha" />, { router: false });
+  const editor = screen.getByRole("textbox", { name: "Message" }).element() as HTMLTextAreaElement;
+  editor.value = "draft";
+  editor.focus();
+  editor.setRangeText("my", 0, 0, "end");
+  await act(() => vi.advanceTimersToNextFrame());
+  editor.setRangeText(" ", editor.selectionStart, editor.selectionEnd, "end");
+  expect(editor.value).toBe("my draft");
 });
