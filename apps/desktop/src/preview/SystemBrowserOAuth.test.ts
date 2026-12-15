@@ -1,12 +1,30 @@
+import {
+  connectedWorkspaceId,
+  setConnectedDesktopWorkspaces,
+} from "@agent-native/shell/appProfile";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const views = vi.hoisted(() => new Map<number, { loadURL: ReturnType<typeof vi.fn> }>());
+interface TestView {
+  loadURL: ReturnType<typeof vi.fn>;
+  url?: string;
+  destroyed?: boolean;
+  focus?: ReturnType<typeof vi.fn>;
+}
+
+const views = vi.hoisted(() => new Map<number, TestView>());
 
 vi.mock("electron", () => ({
   webContents: {
     fromId: (id: number) => {
       const view = views.get(id);
-      return view && { ...view, isDestroyed: () => false, focus: () => {} };
+      return (
+        view && {
+          ...view,
+          isDestroyed: () => view.destroyed === true,
+          focus: view.focus ?? (() => {}),
+          getURL: () => view.url ?? "https://labs.agent-native.com/dispatch",
+        }
+      );
     },
   },
 }));
@@ -35,7 +53,7 @@ const consentUrl = (state: string) => {
 
 function setup(now = () => 1_000) {
   const openExternal = vi.fn(async (_url: string) => true);
-  const view = { loadURL: vi.fn(async (_url: string) => {}) };
+  const view: TestView = { loadURL: vi.fn(async (_url: string) => {}) };
   views.set(7, view);
   configureSystemBrowserOAuth({ scheme: "t3code", openExternal, now });
   return { openExternal, view };
@@ -87,6 +105,47 @@ describe("system browser OAuth", () => {
     expect(view.loadURL).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["refused", "rejected"])(
+    "clears a %s browser launch and lets the pane retry",
+    async (failure) => {
+      const { openExternal, view } = setup();
+      const failed = vi.fn();
+      const state = signedState({ hs: "t3code", f: "first" });
+      const retry = signedState({ hs: "t3code", f: "retry" });
+      const back = (value: string) =>
+        `t3code://app/oauth-callback?state=${encodeURIComponent(value)}`;
+      const launch = Promise.withResolvers<boolean>();
+      openExternal.mockReturnValueOnce(launch.promise);
+      expect(divertGoogleConsent(consentUrl(state), 7, failed)).toBe(true);
+      if (failure === "refused") launch.resolve(false);
+      else launch.reject(new Error("No default browser"));
+      await launch.promise.catch(() => false);
+
+      completeSystemBrowserOAuth(back(state));
+      expect(view.loadURL).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(divertGoogleConsent(consentUrl(retry), 7, failed)).toBe(true);
+      completeSystemBrowserOAuth(back(retry));
+      expect(view.loadURL).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("ignores a delayed refusal once the pane retries the same consent", async () => {
+    const { openExternal, view } = setup();
+    const failed = vi.fn();
+    const state = signedState({ hs: "t3code", f: "same" });
+    const first = Promise.withResolvers<boolean>();
+    openExternal.mockReturnValueOnce(first.promise);
+    divertGoogleConsent(consentUrl(state), 7, failed);
+    divertGoogleConsent(consentUrl(state), 7, failed);
+    first.resolve(false);
+    await first.promise;
+    expect(failed).not.toHaveBeenCalled();
+    completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
+    expect(view.loadURL).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps unmarked consent in the app", () => {
     const { openExternal } = setup();
 
@@ -98,6 +157,7 @@ describe("system browser OAuth", () => {
 
   it("drops an abandoned attempt when the same pane retries, leaving other panes and callbacks alone", () => {
     const { view } = setup();
+    view.url = `${APP}/mail-2/settings`;
     const other = { loadURL: vi.fn(async (_url: string) => {}) };
     views.set(8, other);
     const first = signedState({ hs: "t3code", f: "first" });
@@ -147,5 +207,135 @@ describe("system browser OAuth", () => {
     ).toBe(true);
     expect(view.loadURL).not.toHaveBeenCalled();
     expect(completeSystemBrowserOAuth("t3code://app/settings")).toBe(false);
+  });
+
+  describe("late return after the pane moved on", () => {
+    const back = (state: string) =>
+      `t3code://app/oauth-callback?code=x&state=${encodeURIComponent(state)}`;
+    const pane = (url: string, focus = vi.fn()): TestView => ({
+      loadURL: vi.fn(async (_url: string) => {}),
+      focus,
+      url,
+    });
+    const mountedConsent = (state: string, mount: string) => {
+      const url = new URL(consentUrl(state));
+      url.searchParams.set("redirect_uri", `${APP}${mount}/_agent-native/google/callback`);
+      return url.href;
+    };
+
+    it("does not replace unrelated content, but a neighbor pane still completes", () => {
+      const { openExternal } = setup();
+      const abandoned = pane(`${APP}/clips/library`);
+      const neighbor = pane(`${APP}/design/board/1`);
+      views.set(7, abandoned);
+      views.set(8, neighbor);
+      const abandonedState = signedState({ hs: "t3code", f: "abandoned" });
+      const neighborState = signedState({ hs: "t3code", f: "neighbor" });
+      expect(divertGoogleConsent(mountedConsent(abandonedState, "/clips"), 7)).toBe(true);
+      expect(divertGoogleConsent(mountedConsent(neighborState, "/design"), 8)).toBe(true);
+      expect(openExternal).toHaveBeenCalledTimes(2);
+
+      abandoned.url = "https://example.com/unrelated-draft";
+
+      expect(completeSystemBrowserOAuth(back(abandonedState))).toBe(true);
+      expect(abandoned.loadURL).not.toHaveBeenCalled();
+      expect(abandoned.focus).not.toHaveBeenCalled();
+      expect(completeSystemBrowserOAuth(back(neighborState))).toBe(true);
+      expect(neighbor.loadURL).toHaveBeenCalledTimes(1);
+      expect(neighbor.focus).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["/clips/library", "/design/board/1", "", 0],
+      ["/clips/library", "/clips/editor/3", "", 1],
+      ["/", "/?view=apps", "", 1],
+      ["/", "/design", "", 0],
+      ["/mail-2/settings", "/design/board/9", "/mail-2", 0],
+      ["/clips", "/clips-archive/1", "/clips", 0],
+      ["/clips/library", "/clips/library", "/clips", 1],
+      ["/mail-2/inbox", "/mail-2/thread/42", "/mail-2", 1],
+    ] as const)("handles a return after moving from %s to %s", (from, to, mount, expected) => {
+      setup();
+      const guest = pane(APP + from);
+      views.set(7, guest);
+      const state = signedState({ hs: "t3code", f: "move" });
+      expect(divertGoogleConsent(mountedConsent(state, mount), 7)).toBe(true);
+      guest.url = APP + to;
+      completeSystemBrowserOAuth(back(state));
+      expect(guest.loadURL).toHaveBeenCalledTimes(expected);
+      expect(guest.focus).toHaveBeenCalledTimes(expected);
+    });
+
+    it("keeps a root callback on another origin to the origin, so in-app moves still finish", () => {
+      setup();
+      const custom = pane("http://127.0.0.1:4173/settings");
+      views.set(7, custom);
+      const state = signedState({ hs: "t3code", f: "custom" });
+      const url = new URL(consentUrl(state));
+      url.searchParams.set("redirect_uri", "http://127.0.0.1:4173/_agent-native/google/callback");
+      divertGoogleConsent(url.href, 7);
+      custom.url = "http://127.0.0.1:4173/inbox";
+      completeSystemBrowserOAuth(back(state));
+      expect(custom.loadURL).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a late launch refusal after switching apps", async () => {
+      const { view, openExternal } = setup();
+      const failed = vi.fn();
+      const launch = Promise.withResolvers<boolean>();
+      openExternal.mockReturnValueOnce(launch.promise);
+      const state = signedState({ hs: "t3code", f: "gone" });
+      divertGoogleConsent(consentUrl(state), 7, failed);
+      view.url = APP + "/design";
+      launch.resolve(false);
+      await launch.promise;
+      expect(failed).not.toHaveBeenCalled();
+      completeSystemBrowserOAuth(back(state));
+      expect(view.loadURL).not.toHaveBeenCalled();
+    });
+
+    it("keeps a relayed callback tied to the initiating workspace and app", () => {
+      setup();
+      const origin = "https://workspace.example.com";
+      setConnectedDesktopWorkspaces([
+        { origin, displayName: "Workspace", workspaceId: connectedWorkspaceId(origin), apps: [] },
+      ]);
+      try {
+        const moved = pane(origin + "/mail/inbox");
+        const staying = pane(origin + "/mail/inbox");
+        views.set(7, moved);
+        views.set(8, staying);
+        const first = signedState({ hs: "t3code", f: "moved" });
+        const second = signedState({ hs: "t3code", f: "staying" });
+        divertGoogleConsent(consentUrl(first), 7);
+        divertGoogleConsent(consentUrl(second), 8);
+        moved.url = origin + "/notes";
+        staying.url = origin + "/mail/42";
+        completeSystemBrowserOAuth(back(first));
+        completeSystemBrowserOAuth(back(second));
+        expect(moved.loadURL).not.toHaveBeenCalled();
+        expect(staying.loadURL).toHaveBeenCalledTimes(1);
+      } finally {
+        setConnectedDesktopWorkspaces([]);
+      }
+    });
+
+    it("does nothing for a closed pane and still completes a retry from the app", () => {
+      setup();
+      const closed = pane(`${APP}/clips`);
+      views.set(7, closed);
+      const first = signedState({ hs: "t3code", f: "first" });
+      divertGoogleConsent(mountedConsent(first, "/clips"), 7);
+      closed.destroyed = true;
+      expect(completeSystemBrowserOAuth(back(first))).toBe(true);
+      expect(closed.loadURL).not.toHaveBeenCalled();
+
+      const reopened = pane(`${APP}/clips`);
+      views.set(9, reopened);
+      const retry = signedState({ hs: "t3code", f: "retry" });
+      divertGoogleConsent(mountedConsent(retry, "/clips"), 9);
+      completeSystemBrowserOAuth(back(retry));
+      expect(reopened.loadURL).toHaveBeenCalledTimes(1);
+    });
   });
 });

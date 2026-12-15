@@ -75,7 +75,7 @@ import { SourceTurnStatus } from "./SourceTurnStatus";
 import { rememberSourceDraft } from "./sourceTurn";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
-import { acquire, closeEditor, editors, toggleDrawer, setEditor } from "./library";
+import { acquire, closeEditor, editors, toggleDrawer, setEditor, t3App } from "./library";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -520,3 +520,41 @@ it("opens a generated listing beside source chat and refreshes after a refinemen
     closeEditor(app.id);
   }
 });
+
+it.each([t3App, ...editors.filter((app) => app.id === "hyperframes")])(
+  "hides the $name native view for New tab and restores it on Escape",
+  async (app) => {
+    vi.clearAllMocks();
+    const bounds: unknown[] = [];
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "bounds") bounds.push(request.rect);
+      return { version: "1.0.0" };
+    });
+    await acquire(app, app.id === "t3" ? "get" : "open");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <div>home</div>
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    try {
+      const plus = screen.getByRole("button", { name: "New tab", exact: true });
+      const picker = screen.getByTestId("app-pane-picker");
+      await vi.waitFor(() => expect(bounds.at(-1)).toMatchObject({ width: expect.any(Number) }));
+      const original = bounds.at(-1);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await plus.click();
+        await expect.element(picker).toBeVisible();
+        expect(bounds.at(-1)).toBeNull();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(picker).not.toBeInTheDocument();
+        await vi.waitFor(() => expect(bounds.at(-1)).toEqual(original));
+      }
+    } finally {
+      closeEditor(app.id);
+    }
+  },
+);

@@ -40,6 +40,10 @@ it("marks workspace apps as Preview even when they open directly from the Store"
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
+    if (entry.catalogId === "merge-2") {
+      await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
+      continue;
+    }
     await expect.element(listing(entry.displayName)).toHaveAccessibleDescription("Preview");
   }
   await listing("Forms").click();
@@ -92,7 +96,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
 });
 
-it("scopes shared mentions, Calendar and Merge to the live listing", async () => {
+it("scopes shared mentions, Calendar and Mail to the live listing", async () => {
   const state = { enabledStarterMods: [], pausedStarterMods: [] };
   const change = vi.fn();
   const current = {
@@ -130,37 +134,32 @@ it("scopes shared mentions, Calendar and Merge to the live listing", async () =>
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
-  await listing("Merge").click();
-  await expect.element(page.getByRole("heading", { name: "Merge" })).toBeVisible();
+  await listing("Mail").click();
   await expect.element(page.getByRole("group", { name: "Screenshots" })).toBeVisible();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByText("No mods yet.")).toBeVisible();
-  installer.mockReturnValue({ ...current, available: ["merge-review-draft-tray"] });
+  await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
+  installer.mockReturnValue({ ...current, available: ["mail-unanswered-questions"] });
   await screen.rerender(store());
-  await screen.getByRole("button", { name: "Preview Review draft tray" }).click();
+  await screen.getByRole("button", { name: "Preview Unanswered questions" }).click();
   const sheet = page.getByRole("dialog");
   const enlarge = sheet.getByRole("button", { name: "Show full window" });
   await enlarge.click();
-  const after = page.getByRole("dialog", { name: "Review draft tray · After" });
+  const after = page.getByRole("dialog", { name: "Unanswered questions · After" });
   await expect.element(after).toBeVisible();
   const edited = after.getByRole("img").element().getAttribute("src");
   await userEvent.keyboard("{Escape}");
   await expect.element(enlarge).toHaveFocus();
   await sheet.getByRole("button", { name: "Before", exact: true }).click();
   await enlarge.click();
-  const before = page.getByRole("dialog", { name: "Review draft tray · Before" });
+  const before = page.getByRole("dialog", { name: "Unanswered questions · Before" });
   await expect.element(before).toBeVisible();
   expect(before.getByRole("img").element().getAttribute("src")).not.toBe(edited);
   await userEvent.keyboard("{Escape}");
   await expect.element(enlarge).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(sheet).not.toBeInTheDocument();
-  await page.getByRole("button", { name: "Open Merge" }).click();
-  expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "merge-2"));
-  await back.click();
-  await listing("Mail").click();
-  await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Open Mail" }).click();
+  expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -195,7 +194,7 @@ it("filters the Mod Store by required app and restores all features", async () =
     state: { enabledStarterMods: [], pausedStarterMods: [] },
     ready: true,
     resolved: true,
-    available: [],
+    available: ["merge-review-draft-tray"],
     change: vi.fn(),
   });
   await page.viewport(1120, 800);
@@ -207,6 +206,7 @@ it("filters the Mod Store by required app and restores all features", async () =
     </GTProvider>,
   );
   await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();

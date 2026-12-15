@@ -1,3 +1,4 @@
+import { useLauncherThreads } from "./launcherThreadTabs";
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -1728,7 +1729,10 @@ export function readComposerDraftPrompt(target: ComposerThreadTarget): string | 
 function draftThreadHasOpenPreview(draftThread: DraftThreadState | undefined): boolean {
   if (draftThread === undefined) return false;
   const ref = scopeThreadRef(draftThread.environmentId, draftThread.threadId);
-  return Object.keys(readThreadPreviewState(ref).sessions).length > 0;
+  return (
+    useLauncherThreads.getState().has(scopedThreadKey(ref)) ||
+    Object.keys(readThreadPreviewState(ref).sessions).length > 0
+  );
 }
 
 function isComposerThreadKeyInUse(mappings: Record<string, string>, threadKey: string): boolean {

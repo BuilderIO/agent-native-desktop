@@ -88,7 +88,13 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     onAppTabStopped: (listener: (id: string, feedback?: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, id: unknown, feedback?: unknown) => {
         if (id === "plannotator") listener(id, typeof feedback === "string" ? feedback : undefined);
-        else if (id === "hyperframes" || id === "worldmonitor" || id === "drawdb") listener(id);
+        else if (
+          id === "hyperframes" ||
+          id === "opencode" ||
+          id === "worldmonitor" ||
+          id === "drawdb"
+        )
+          listener(id);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);

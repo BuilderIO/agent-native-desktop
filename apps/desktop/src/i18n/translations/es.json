@@ -55,6 +55,8 @@
   "7b20c92539acb4b6": "Confía en él solo si sabes que este certificado pertenece al sitio. Al borrar las cookies de este perfil del navegador se olvida.",
   "c67ec08c2c8d0cd9": "No se pudo confiar en el certificado de {host}",
   "448670e43c875aad": "Agent-Native could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "6a3eba708fbc5e17": "No se pudo abrir el navegador",
+  "06f7f43bb1994c9e": "Comprueba tu navegador predeterminado y vuelve a intentar iniciar sesión con Google.",
   "a0315d43e8e5be7e": "Permitir",
   "2ec823ca24387055": "Bloquear",
   "709219ff9ff49a4f": "{origin} quiere conocer tu ubicación",

@@ -570,6 +570,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  skyline: [
+    [
+      msg("Messaging"),
+      msg("Sign in with your Telegram account to read and send messages as usual."),
+      msg("Sponsored messages stay visible, as Telegram requires of every client."),
+    ],
+    [
+      msg("Ask Claude privately"),
+      msg("Open the Claude panel beside the message box to ask a question in private."),
+      msg("It sees only what you type there. Nothing is posted to the chat or saved as a draft."),
+    ],
+    [
+      msg("Open source"),
+      msg("Skyline is a modified copy of Telegram Web A under the GPL-3.0 license."),
+      msg("It is an unofficial client that Telegram does not make, endorse or support."),
+    ],
+  ],
   squoosh: [
     [
       msg("Image optimization"),
@@ -819,6 +836,29 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg(
         "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
       ),
+    ],
+  ],
+  opencode: [
+    [
+      msg("Coding agent"),
+      msg(
+        "Ask an agent to read, edit and run code in a local project, with each step shown as it happens.",
+      ),
+      msg("Keep several sessions per project and return to an earlier one."),
+    ],
+    [
+      msg("Your own provider"),
+      msg(
+        "Connect an API key for the model service you already use, including Claude, GPT and Gemini.",
+      ),
+      msg("Keys and sessions stay in a private profile on this computer."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "Runs the OpenCode release and its web interface locally. Sign-in pages that open a browser window are not supported, so use an API key.",
+      ),
+      msg("Add a progress marker to the review panel with a reversible mod."),
     ],
   ],
   orca: [

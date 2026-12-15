@@ -13,6 +13,7 @@
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
     "./artcraftCatalog": "./artcraftCatalog.ts",
+    "./skylineSource": "./skylineSource.ts",
     "./launcherControl": "./launcherControl.ts",
     "./t3Guest": "./t3Guest.ts",
     "./appUrlOverrides": "./appUrlOverrides.ts",
