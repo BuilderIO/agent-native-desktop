@@ -1,0 +1,203 @@
+import { createMemoryHistory } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
+  ThreadId,
+  type ModelSelection,
+} from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { AppRoot } from "~/AppRoot";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+// The route loads ChatView lazily; importing it keeps its first transform out of the timeout.
+import "~/components/ChatView";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
+import { waitForProject } from "~/state/entities";
+import {
+  CODEX_PROVIDER,
+  ENVIRONMENT_ID,
+  PROJECT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  setFakeProviders,
+  type FakeDriver,
+} from "../../test/fakeEnvironment";
+import { render } from "../../test/render";
+
+// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
+}));
+
+const checkedAt = "2026-12-15T12:00:00.000Z";
+const piSnapshot = (instanceId: string, overrides: object) => ({
+  instanceId,
+  driver: "pi",
+  enabled: true,
+  installed: true,
+  version: "0.84.3",
+  checkedAt,
+  models: [],
+  ...overrides,
+});
+// Stock Pi with no sign-in of its own: every turn sent to it fails.
+const signedOutPi = piSnapshot("pi", {
+  status: "warning",
+  auth: { status: "unauthenticated", type: "pi" },
+  message: "Pi has no usable models.",
+  models: [{ slug: "default", name: "Default", isCustom: false, capabilities: null }],
+});
+// Builder.io just after sign-in: the instance exists and its first check is still running.
+const checkingBuilder = piSnapshot("builder", {
+  status: "warning",
+  auth: { status: "unknown" },
+});
+const instances = {
+  pi: { driver: "pi", enabled: true },
+  builder: { driver: "pi", enabled: true, displayName: "Builder.io" },
+} as never;
+
+async function openDraft(
+  name: string,
+  providers: ReadonlyArray<unknown>,
+  selection?: { readonly modelSelection: ModelSelection; readonly explicit: boolean },
+) {
+  const environment = installFakeEnvironment([], { providers });
+  setFakeProviders(providers, instances);
+  const launched: Array<{ readonly modelSelection: ModelSelection; readonly text: string }> = [];
+  const launches = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: {
+      readonly modelSelection: ModelSelection;
+      readonly initialMessage?: { readonly text: string };
+    }) => {
+      launched.push({
+        modelSelection: input.modelSelection,
+        text: input.initialMessage?.text ?? "",
+      });
+      return Effect.never;
+    },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make(`connect-ai-${name}`);
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId: ThreadId.make(`connect-ai-thread-${name}`),
+  });
+  if (selection) {
+    drafts.setModelSelection(
+      draftId,
+      selection.modelSelection,
+      selection.explicit ? { explicit: true } : {},
+    );
+  }
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  const app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  // The send needs the project, which arrives with the shell snapshot.
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  return {
+    router,
+    editor,
+    launched,
+    [Symbol.asyncDispose]: async () => {
+      await app[Symbol.asyncDispose]();
+      launches[Symbol.dispose]();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+const pickerLabel = () =>
+  document.querySelector("[data-chat-provider-model-picker-label]")?.textContent ?? null;
+
+const SEEDED_PI = {
+  modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "default" },
+  explicit: false,
+};
+
+it.each([
+  {
+    name: "Builder.io still checking",
+    connected: checkingBuilder,
+    label: "default",
+    sent: { instanceId: "builder", model: "default" },
+  },
+  {
+    name: "ChatGPT ready",
+    connected: CODEX_PROVIDER,
+    label: "6.2 Sol",
+    sent: { instanceId: "codex", model: "gpt-6.2-sol" },
+  },
+])(
+  "a message sent right after $name connects goes there, not to a signed-out seeded Pi",
+  async ({ name, connected, label, sent }) => {
+    await using chat = await openDraft(name.replaceAll(" ", "-"), [signedOutPi], SEEDED_PI);
+    await vi.waitFor(() => expect(pickerLabel()).toBe("Default"));
+    await expect.element(page.getByText("Pi has no usable models.")).toBeVisible();
+
+    setFakeProviders([signedOutPi, connected], instances);
+    await vi.waitFor(() => expect(pickerLabel()).toBe(label));
+    await expect.element(page.getByText("Pi has no usable models.")).not.toBeInTheDocument();
+    await userEvent.click(chat.editor);
+    await userEvent.keyboard("Hello there{Enter}");
+
+    await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
+    expect(chat.launched[0]).toMatchObject({ text: "Hello there", modelSelection: sent });
+  },
+);
+
+it("an explicit pick stays when another AI connects", async () => {
+  await using chat = await openDraft("explicit-pi", [signedOutPi], {
+    ...SEEDED_PI,
+    explicit: true,
+  });
+  setFakeProviders([signedOutPi, checkingBuilder, CODEX_PROVIDER], instances);
+  await userEvent.click(chat.editor);
+  await userEvent.keyboard("Use Pi{Enter}");
+
+  await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
+  expect(chat.launched[0]?.modelSelection).toEqual({ instanceId: "pi", model: "default" });
+});
+
+it("Connect AI keeps the unsent message and sends it once to the AI connected meanwhile", async () => {
+  await using chat = await openDraft("round-trip", []);
+  await userEvent.click(chat.editor);
+  await userEvent.keyboard("Keep me");
+  await page.getByRole("button", { name: "Connect AI" }).click();
+  await vi.waitFor(() => expect(chat.router.state.location.pathname).toBe("/settings/providers"));
+
+  setFakeProviders([CODEX_PROVIDER], instances);
+  chat.router.history.back();
+  await expect.element(chat.editor).toHaveTextContent("Keep me");
+  await vi.waitFor(() => expect(pickerLabel()).toBe("6.2 Sol"));
+  await userEvent.click(chat.editor);
+  await userEvent.keyboard("{End}{Enter}");
+
+  await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
+  expect(chat.launched[0]).toMatchObject({
+    text: "Keep me",
+    modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
+  });
+});

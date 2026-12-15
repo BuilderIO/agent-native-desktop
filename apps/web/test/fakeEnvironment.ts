@@ -690,6 +690,21 @@ export function installFakeEnvironment(
   };
 }
 
+/** Replaces the served provider snapshots, as a server does when a provider connects or finishes its check. */
+export function setFakeProviders(
+  providers: ReadonlyArray<unknown>,
+  providerInstances?: ServerConfig["settings"]["providerInstances"],
+): void {
+  baseServerConfig = {
+    ...baseServerConfig,
+    providers: makeServerConfig(providers).providers,
+    ...(providerInstances === undefined
+      ? {}
+      : { settings: { ...baseServerConfig.settings, providerInstances } }),
+  };
+  pushServerConfigSnapshot();
+}
+
 /** Answers the oldest unanswered command with the server's rejection. */
 export async function rejectPendingCommand(message: string): Promise<void> {
   const pending = pendingDispatches.shift();

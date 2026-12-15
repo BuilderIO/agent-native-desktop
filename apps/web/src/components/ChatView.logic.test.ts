@@ -793,6 +793,155 @@ describe("resolveComposerProviderSelection", () => {
       expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
     });
 
+    it.each(["codex", "claudeAgent"])(
+      "moves a seeded unhealthy instance to a healthy %s instance",
+      (driver) => {
+        const selection = resolveComposerProviderSelection({
+          entries: [strandedPi(), entry(driver)],
+          candidateInstanceIds: [ProviderInstanceId.make("pi")],
+          seededInstanceId: ProviderInstanceId.make("pi"),
+          lockedProvider: null,
+          lockedInstanceId: null,
+        });
+
+        expect(selection.selectedProviderEntry?.instanceId).toBe(driver);
+      },
+    );
+
+    it("moves a seeded signed-out instance to one that is still being checked", () => {
+      const checkingBuilder = entry("pi", "builder", {
+        status: "warning",
+        auth: { status: "unknown" },
+      });
+      const selection = resolveComposerProviderSelection({
+        entries: [strandedPi(), checkingBuilder],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("builder");
+    });
+
+    it("prefers a healthy instance over one still being checked", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          strandedPi(),
+          entry("pi", "builder", { status: "warning", auth: { status: "unknown" } }),
+          entry("codex"),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("codex");
+    });
+
+    it("keeps a seeded instance that is only being checked itself", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          entry("pi", "pi", { status: "warning", auth: { status: "unknown" } }),
+          entry("pi", "builder", { status: "warning", auth: { status: "unknown" } }),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("keeps a seeded signed-out instance when every other one is signed out too", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          strandedPi(),
+          entry("codex", "codex", { status: "warning", auth: { status: "unauthenticated" } }),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it.each(["codex", "claudeAgent"])(
+      "keeps a signed-in %s default with a warning while another driver is healthy",
+      (driver) => {
+        const selection = resolveComposerProviderSelection({
+          entries: [
+            entry(driver, driver, { status: "warning", auth: { status: "authenticated" } }),
+            entry(driver === "codex" ? "claudeAgent" : "codex"),
+          ],
+          candidateInstanceIds: [ProviderInstanceId.make(driver)],
+          seededInstanceId: ProviderInstanceId.make(driver),
+          lockedProvider: null,
+          lockedInstanceId: null,
+        });
+
+        expect(selection.selectedProviderEntry?.instanceId).toBe(driver);
+      },
+    );
+
+    it("keeps a Pi default whose sign-in is unknown while another driver is healthy", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          entry("pi", "pi", { status: "warning", auth: { status: "unknown" } }),
+          entry("codex"),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("does not stand in another driver that is still being checked or not installed", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          strandedPi(),
+          entry("codex", "codex", {
+            status: "warning",
+            installed: false,
+            auth: { status: "unknown" },
+          }),
+          entry("pi", "builder", {
+            status: "warning",
+            installed: false,
+            auth: { status: "unknown" },
+          }),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        seededInstanceId: ProviderInstanceId.make("pi"),
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
+    it("keeps an explicit signed-out pick while another instance is checked", () => {
+      const selection = resolveComposerProviderSelection({
+        entries: [
+          strandedPi(),
+          entry("pi", "builder", { status: "warning", auth: { status: "unknown" } }),
+          entry("codex"),
+        ],
+        candidateInstanceIds: [ProviderInstanceId.make("pi")],
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("pi");
+    });
+
     it("does not move a started thread off its locked provider", () => {
       const selection = resolveComposerProviderSelection({
         entries: [strandedPi(), readyBuilder(), entry("codex")],
