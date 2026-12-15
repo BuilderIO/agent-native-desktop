@@ -16,7 +16,12 @@ import second from "./gallery/figcraft-2.webp";
 const { source, nav } = vi.hoisted(() => ({ source: vi.fn(), nav: vi.fn() }));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
-vi.mock("./sourceClient", () => ({ source, hasSource: true, hasT3: false }));
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  source,
+  hasSource: true,
+  hasT3: false,
+}));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => nav,

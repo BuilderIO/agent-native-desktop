@@ -31,6 +31,8 @@ import {
   type SourceStatus,
   type TeamEntry,
 } from "./sourceClient";
+import { LauncherErrorDetails } from "./LauncherErrorDetails";
+import { formatLauncherError, isT3StartFailure, splitLauncherError } from "./launcherError";
 import { modDetails } from "./modDetails";
 import {
   didReloadT3,
@@ -106,6 +108,7 @@ export function T3Editor({
   const [previewPatch, setPreviewPatch] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [startFailure, setStartFailure] = useState({ summary: "", detail: "" });
   const [note, setNote] = useState("");
   const [imported, setImported] = useState("");
   const [review, setReview] = useState<{ patch: string } | null>(null);
@@ -195,9 +198,16 @@ export function T3Editor({
     setBusy(label);
     try {
       await work();
-    } catch {
-      // Native errors can include machine-specific paths and process output.
-      setError(failure ?? gt("Couldn’t finish this step. Try again or review your changes."));
+    } catch (cause) {
+      // Native errors can include machine-specific paths and process output, so only the T3 host's
+      // own scrubbed start failures are shown; everything else keeps the generic sentence.
+      const { summary, detail } = splitLauncherError(formatLauncherError(cause, ""));
+      if (isT3StartFailure(summary)) {
+        setError(summary);
+        setStartFailure({ summary, detail });
+      } else {
+        setError(failure ?? gt("Couldn’t finish this step. Try again or review your changes."));
+      }
       refresh();
     }
     setBusy("");
@@ -407,9 +417,16 @@ export function T3Editor({
               </p>
             ) : null}
             {error ? (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
+              <div role="alert" className="space-y-2 text-xs text-destructive">
+                <p>{error}</p>
+                <div className="text-muted-foreground">
+                  <LauncherErrorDetails
+                    summary={error}
+                    detail={startFailure.summary === error ? startFailure.detail : ""}
+                    subject="T3"
+                  />
+                </div>
+              </div>
             ) : null}
             {note ? (
               <p role="status" className="text-xs text-muted-foreground">

@@ -1,0 +1,277 @@
+/**
+ * Main process of a standalone T3 app, written into its app.asar. `<root>/standalone.json` is untrusted: it can only
+ * pick a client directory inside the baked editions root, and nothing in it is executed.
+ */
+export const t3StandaloneMain = String.raw`"use strict";
+const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const net = require("node:net");
+const path = require("node:path");
+const childProcess = require("node:child_process");
+
+const baked = JSON.parse(fs.readFileSync(path.join(__dirname, "standalone-config.json"), "utf8"));
+const host = "127.0.0.1";
+const profile = path.join(baked.root, "profile");
+const workspace = path.join(baked.root, "Workspace");
+const temp = path.join(baked.root, "tmp");
+
+app.setName(baked.name);
+app.setPath("userData", path.join(baked.root, "electron"));
+app.setPath("sessionData", path.join(baked.root, "electron"));
+app.setPath("logs", path.join(baked.root, "electron", "logs"));
+
+function inside(parent, child) {
+  const relative = path.relative(parent, child);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+function sha256(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    fs.createReadStream(file).on("data", (chunk) => hash.update(chunk)).on("error", reject).on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
+async function verifyFile(file, expected) {
+  if (!(await fs.promises.lstat(file)).isFile() || (await sha256(file)) !== expected) throw new Error("T3 release verification failed.");
+}
+
+/** A selected client directory is used only when it resolves inside the baked editions directory. */
+async function customClient() {
+  let value;
+  try {
+    value = JSON.parse(await fs.promises.readFile(path.join(baked.root, "standalone.json"), "utf8")).clientDir;
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "string" || !path.isAbsolute(value)) return undefined;
+  try {
+    const editions = await fs.promises.realpath(baked.editionsRoot);
+    const client = await fs.promises.realpath(value);
+    if (!inside(editions, client)) return undefined;
+    if (!(await fs.promises.lstat(path.join(client, "index.html"))).isFile()) return undefined;
+    return client;
+  } catch {
+    return undefined;
+  }
+}
+
+function loopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      server.close(() => (address && typeof address !== "string" ? resolve(address.port) : reject(new Error("No local port."))));
+    });
+  });
+}
+
+function safeExternal(value) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function startServer() {
+  const runtime = baked.runtimeDir;
+  await Promise.all([profile, workspace, temp].map((dir) => fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })));
+  await verifyFile(path.join(runtime, "t3"), baked.executableHash);
+  const client = await customClient();
+  if (!client) await verifyFile(path.join(runtime, "client", "index.html"), baked.clientHash);
+  let directory = runtime;
+  let cleanup = async () => {};
+  if (client) {
+    // t3 resolves client/ beside its executable. Keep the verified runtime unchanged and point client/ at the edition.
+    directory = await fs.promises.mkdtemp(path.join(temp, "client-"));
+    cleanup = () => fs.promises.rm(directory, { recursive: true, force: true });
+    await fs.promises.link(path.join(runtime, "t3"), path.join(directory, "t3"));
+    for (const name of ["node_modules", "resource-monitor", "client"]) {
+      await fs.promises.symlink(name === "client" ? client : path.join(runtime, name), path.join(directory, name), "dir");
+    }
+  }
+  const port = await loopbackPort();
+  // Nothing from the launching environment is inherited: RunAsNode and NODE_OPTIONS stay inert.
+  const child = childProcess.spawn(path.join(directory, "t3"), ["serve", "--no-browser", "--host", host, "--port", String(port)], {
+    cwd: workspace,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      HOME: profile,
+      SHELL: "/bin/zsh",
+      T3CODE_HOME: profile,
+      TMPDIR: temp,
+      LANG: "en_US.UTF-8",
+      PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      T3CODE_LAN: "0",
+      T3CODE_TELEMETRY_ENABLED: "0",
+      DO_NOT_TRACK: "1",
+    },
+  });
+  const ended = new Promise((resolve) => {
+    child.once("exit", () => resolve());
+    child.once("error", () => resolve());
+  });
+  let tail = "";
+  const pairing = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("T3 took too long to start.")), 60000);
+    ended.then(() =>
+      setTimeout(() => {
+        clearTimeout(timer);
+        reject(new Error(/ServerAlreadyRunningError|already owns/i.test(tail) ? "Another T3 server is already using this T3 profile. Quit it, then try again." : "T3 stopped before it finished starting."));
+      }, 300),
+    );
+    let buffer = "";
+    const listen = (chunk) => {
+      tail = (tail + chunk.toString()).slice(-4096);
+      buffer = (buffer + chunk.toString()).slice(-32768).replace(/\x1b\[[0-9;]*m/g, "");
+      const url = /(?:^|\n)Pairing URL: (http:\/\/127\.0\.0\.1:\d+\/pair#token=\S+)\r?\n/.exec(buffer)?.[1];
+      if (url && url.startsWith("http://" + host + ":" + port + "/")) {
+        clearTimeout(timer);
+        resolve(url);
+      }
+    };
+    child.stdout.on("data", listen);
+    child.stderr.on("data", listen);
+  });
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const force = setTimeout(() => child.kill("SIGKILL"), 5000);
+      child.kill("SIGTERM");
+      await ended;
+      clearTimeout(force);
+    }
+    await cleanup();
+  };
+  try {
+    return { url: await pairing, port, ended, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+let server;
+let quitting = false;
+let window;
+
+function openWindow() {
+  window = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 640,
+    minHeight: 480,
+    show: false,
+    title: baked.name,
+    backgroundColor: "#0b0b0f",
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
+  });
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    const external = safeExternal(url);
+    if (external) void shell.openExternal(external).catch(() => {});
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (new URL(url).origin === "http://" + host + ":" + server.port) return;
+    event.preventDefault();
+    const external = safeExternal(url);
+    if (external) void shell.openExternal(external).catch(() => {});
+  });
+  contents.session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === "clipboard-sanitized-write" || permission === "notifications"));
+  window.once("ready-to-show", () => window.show());
+  window.on("closed", () => {
+    window = undefined;
+  });
+  return window;
+}
+
+async function pair(contents, url) {
+  const parsed = new URL(url);
+  const credential = new URLSearchParams(parsed.hash.slice(1)).get("token");
+  if (parsed.origin !== "http://" + host + ":" + server.port || parsed.pathname !== "/pair" || !credential) throw new Error("Invalid local T3 pairing URL.");
+  // Fetch through the session so the token never appears in a navigation URL.
+  const response = await contents.session.fetch(parsed.origin + "/api/auth/browser-session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    redirect: "error",
+    body: JSON.stringify({ credential }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok || (await response.json()).authenticated !== true) throw new Error("T3 pairing failed.");
+  await contents.loadURL(parsed.origin);
+}
+
+// Touches <root>/launched once the server is paired and the client is loading, so the parent app can tell a real
+// launch from a failed one. A failure to write it never affects the app.
+function signalLaunched() {
+  try {
+    fs.mkdirSync(baked.root, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(baked.root, "launched"), String(Date.now()), { mode: 0o600 });
+  } catch {}
+}
+
+function menu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: "appMenu" },
+      { role: "fileMenu" },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" },
+    ]),
+  );
+}
+
+async function begin() {
+  menu();
+  try {
+    server = await startServer();
+    server.ended.then(() => {
+      if (!quitting) {
+        quitting = true;
+        dialog.showErrorBox(baked.name, "The T3 server stopped unexpectedly.");
+        app.exit(1);
+      }
+    });
+    const created = openWindow();
+    await pair(created.webContents, server.url);
+    signalLaunched();
+  } catch (error) {
+    quitting = true;
+    if (server) await server.stop();
+    dialog.showErrorBox(baked.name, error instanceof Error ? error.message : "T3 could not start.");
+    app.exit(1);
+  }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else {
+  app.on("second-instance", () => {
+    if (window) {
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    }
+  });
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => app.quit());
+  app.on("window-all-closed", () => app.quit());
+  app.on("activate", () => {
+    if (server && !window) {
+      // The paired session cookie outlives the window, so the one-time token is not needed again.
+      void openWindow().webContents.loadURL("http://" + host + ":" + server.port);
+    }
+  });
+  app.on("before-quit", (event) => {
+    if (!server || quitting) return;
+    event.preventDefault();
+    quitting = true;
+    void server.stop().finally(() => app.exit(0));
+  });
+  app.whenReady().then(begin);
+}
+`;

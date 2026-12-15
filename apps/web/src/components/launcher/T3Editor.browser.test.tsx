@@ -12,6 +12,7 @@ import {
   useLibrary,
 } from "./library";
 import { SourceMods } from "./StoreMods";
+import { TeamShare } from "./TeamMods";
 import { T3Editor } from "./T3Editor";
 import type { SourceMod } from "./sourceClient";
 
@@ -33,6 +34,7 @@ vi.mock("./sourceClient", () => ({
   hasT3: true,
   hasT3Shortcut: true,
   subscribeToT3Window: mocks.onWindowChange,
+  subscribeToT3Update: vi.fn(),
   source: mocks.call,
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
@@ -351,6 +353,76 @@ it("asks the team service for its list only once the user opens Team", async () 
   await button("Team mods").click();
   await expect.poll(() => teamCalls().length).toBe(1);
   expect(teamCalls()[0]?.[0]).toMatchObject({ action: "teamList", id: "t3" });
+});
+
+it("refreshes the open Team list after the author confirms sharing a reviewed proposal", async () => {
+  const state = edition();
+  state.savedPatch = "saved diff";
+  const bridge = mocks.call.getMockImplementation()!;
+  let shared = false;
+  const listing = { title: "Tidy threads", summary: "Fit more threads." };
+  mocks.call.mockImplementation(async (request) => {
+    if (request.action === "teamSubmit") {
+      shared = true;
+      return { team: { available: true, submitted: { revision: 2 } } };
+    }
+    if (request.action === "teamList") {
+      return {
+        team: {
+          available: true,
+          preview: false,
+          items: shared
+            ? [
+                {
+                  key: "k1",
+                  id: "id1",
+                  app: "t3",
+                  base: starter.base,
+                  revision: 2,
+                  visibleAt: "2026-12-14T20:00:00.000Z",
+                  updatedAt: "2026-12-14T20:00:00.000Z",
+                  author: { email: "a@example.test", name: "Sam" },
+                  isAuthor: true,
+                  listing,
+                  packageSummary: { name: "Tidy threads", files: [] },
+                },
+              ]
+            : [],
+        },
+      };
+    }
+    return bridge(request);
+  });
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  expect(teamCalls()).toEqual([]);
+  await button("Team mods").click();
+  await expect.element(screen.getByText(/Nothing shared with the team yet/)).toBeVisible();
+  const digest = "a".repeat(64);
+  await using proposal = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare workspace="/managed/app" digest={digest} />
+    </GTProvider>,
+  );
+  expect(teamCalls().map(([request]) => request.action)).toEqual(["teamList"]);
+  await button("Share with team").click();
+  expect(shared).toBe(false);
+  await button("Confirm team sharing").click();
+  await expect.element(proposal.getByText("Shared with the team")).toBeVisible();
+  expect(mocks.call).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "teamSubmit",
+      workspace: "/managed/app",
+      reviewedDigest: digest,
+    }),
+  );
+  await expect.element(screen.getByText("Sam - version 2")).toBeVisible();
+  expect(teamCalls().map(([request]) => request.action)).toEqual([
+    "teamList",
+    "teamList",
+    "teamSubmit",
+    "teamList",
+  ]);
 });
 
 it("checks a private import after a restart, and offers adaptation for other versions", async () => {

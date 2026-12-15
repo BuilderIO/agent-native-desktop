@@ -606,7 +606,7 @@ describe("desktop workspace shortcut catalog", () => {
       appKey: teamChatKey,
       appId: "team-chat",
       name: "Team Chat",
-      workspaceName: "Labs",
+      workspaceName: "Agent Native",
     });
     const { controller, registrar } = await makeController({ catalog: desktopCatalog });
     await controller.setBinding({ appKey: teamChatKey, accelerator: "Control+Alt+T" });

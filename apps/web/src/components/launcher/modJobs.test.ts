@@ -1,0 +1,211 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  answerModJob,
+  askModJobAgent,
+  attachModJobChat,
+  decideModJob,
+  resumeModJobChats,
+  type ModJobGateway,
+} from "./modJobChat";
+import {
+  classifyFailure,
+  createModJobStore,
+  jobPrompt,
+  jobSummary,
+  observe,
+  type InstallerItem,
+} from "./modJobs";
+
+const item = (over: Partial<InstallerItem> & { id: string }): InstallerItem => ({
+  appId: over.id.split(":")[0] ?? "app",
+  name: "Mod",
+  installed: false,
+  phase: "idle",
+  ...over,
+});
+const memory = () => {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+};
+const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
+  createThread: vi.fn(async () => ({ environmentId: "env", threadId: "thread-1" })),
+  sendTurn: vi.fn(async () => {}),
+  answer: vi.fn(async () => {}),
+  decide: vi.fn(async () => {}),
+  ...over,
+});
+
+describe("mod jobs", () => {
+  it("shares one job between repeats of a running request and tells updates from installs", () => {
+    const store = createModJobStore(memory());
+    const items = [item({ id: "mail:a" }), item({ id: "cal:b", installed: true })];
+    const first = store.begin(["mail:a"], items);
+    expect(first?.kind).toBe("install");
+    expect(store.begin(["mail:a"], items)?.id).toBe(first?.id);
+    expect(store.list()).toHaveLength(1);
+    const update = store.begin(
+      ["cal:c"],
+      [item({ id: "cal:b", installed: true }), item({ id: "cal:c" })],
+    );
+    expect(update?.kind).toBe("update");
+    expect(store.begin(["unknown"], items)).toBeUndefined();
+  });
+
+  it("follows the installer to success, and to failure with only a fixed sentence", () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1", "b:1"], [item({ id: "a:1" }), item({ id: "b:1" })])!;
+    store.observe({
+      busy: true,
+      items: [item({ id: "a:1", phase: "building" }), item({ id: "b:1", phase: "waiting" })],
+    });
+    expect(store.get(job.id)?.status).toBe("running");
+    const secret = "Mod conflicts with the other changes in /Users/steve/secret/src.ts: token=abc";
+    store.observe({
+      busy: false,
+      items: [
+        item({ id: "a:1", installed: true }),
+        item({ id: "b:1", phase: "failed", error: secret }),
+      ],
+    });
+    const failed = store.get(job.id)!;
+    expect(failed.status).toBe("failed");
+    expect(failed.failure).toBe("conflict");
+    const visible = JSON.stringify(failed) + jobSummary(failed) + jobPrompt(failed, "why?");
+    expect(visible).not.toContain("secret");
+    expect(visible).not.toContain("token");
+    expect(visible).not.toContain("/Users");
+  });
+
+  it("does not settle a job while the installer is busy, and cancelled when nothing finished", () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    const still = observe(job, { busy: true, items: [item({ id: "a:1", phase: "waiting" })] });
+    expect(still.status).toBe("running");
+    expect(observe(job, { busy: false, items: [item({ id: "a:1" })] }).status).toBe("cancelled");
+    expect(observe(job, { busy: true, items: [] })).toBe(job);
+  });
+
+  it("retry continues the failed job instead of minting another", () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    store.observe({
+      busy: false,
+      items: [
+        item({ id: "a:1", phase: "failed", error: "Your draft changed during installation" }),
+      ],
+    });
+    expect(store.get(job.id)?.failure).toBe("draft-changed");
+    expect(store.resume(["a:1"])?.id).toBe(job.id);
+    expect(store.get(job.id)).toMatchObject({ status: "running" });
+    expect(store.get(job.id)?.failure).toBeUndefined();
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it("classifies installer messages and falls back to unknown", () => {
+    expect(classifyFailure("cannot be safely reversed")).toBe("irreversible");
+    expect(classifyFailure("boom at /private/path")).toBe("unknown");
+    expect(classifyFailure(undefined)).toBe("unknown");
+  });
+
+  it("keeps jobs across a reload and drops corrupt entries", () => {
+    const storage = memory();
+    const first = createModJobStore(storage);
+    const job = first.begin(["a:1"], [item({ id: "a:1" })])!;
+    storage.setItem(
+      "agent-native.modJobs.v1",
+      JSON.stringify([...first.list(), { id: 5 }, null, "x"]),
+    );
+    const reloaded = createModJobStore(storage);
+    expect(reloaded.list().map((entry) => entry.id)).toEqual([job.id]);
+    expect(createModJobStore({ getItem: () => "{not json", setItem: () => {} }).list()).toEqual([]);
+  });
+
+  it("tracks a T3 update without letting mod installs touch it", () => {
+    const store = createModJobStore(memory());
+    const job = store.beginT3Update();
+    expect(store.beginT3Update().id).toBe(job.id);
+    expect(store.resume([])).toBeUndefined();
+    store.observe({ busy: false, items: [] });
+    expect(store.get(job.id)?.status).toBe("running");
+    store.finishT3Update("failed", "Mod conflicts with the other changes at /Users/x");
+    const done = store.get(job.id)!;
+    expect(done).toMatchObject({ status: "failed", failure: "conflict" });
+    expect(jobSummary(done)).not.toContain("/Users");
+    expect(createModJobStore(memory()).finishT3Update("succeeded")).toBeUndefined();
+    const reloadStorage = memory();
+    const other = createModJobStore(reloadStorage);
+    const running = other.beginT3Update();
+    expect(createModJobStore(reloadStorage).get(running.id)?.kind).toBe("t3-update");
+  });
+});
+
+describe("mod job conversation", () => {
+  it("creates the thread once, silently, with a sanitized title and no model turn", async () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1", name: "Dark mail" })])!;
+    const api = gateway();
+    await Promise.all([attachModJobChat(store, job.id, api), attachModJobChat(store, job.id, api)]);
+    expect(api.createThread).toHaveBeenCalledTimes(1);
+    expect(api.createThread).toHaveBeenCalledWith("Installing Dark mail");
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    expect(store.get(job.id)).toMatchObject({ chat: "ready", asked: false });
+  });
+
+  it("marks chat unavailable when no thread can be made, and does not retry", async () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    const api = gateway({ createThread: vi.fn(async () => null) });
+    await attachModJobChat(store, job.id, api);
+    await attachModJobChat(store, job.id, api);
+    expect(store.get(job.id)?.chat).toBe("unavailable");
+    expect(api.createThread).toHaveBeenCalledTimes(1);
+    await expect(askModJobAgent(store, job.id, "help", api)).rejects.toThrow();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+  });
+
+  it("starts a model turn only when asked, with the summary and job id but no raw error", async () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1", name: "Dark mail" })])!;
+    store.observe({
+      busy: false,
+      items: [
+        item({ id: "a:1", phase: "failed", error: "cannot be safely reversed: /etc/passwd" }),
+      ],
+    });
+    const api = gateway();
+    await expect(askModJobAgent(store, job.id, "  ", api)).rejects.toThrow();
+    await askModJobAgent(store, job.id, "What went wrong?", api);
+    const sent = vi.mocked(api.sendTurn).mock.calls[0]?.[1] ?? "";
+    expect(sent).toContain(`(job ${job.id})`);
+    expect(sent).toContain("What went wrong?");
+    expect(sent).not.toContain("/etc");
+    expect(store.get(job.id)?.asked).toBe(true);
+  });
+
+  it("answers questions and approvals in the job's thread, and resumes pending chats on reload", async () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    const api = gateway();
+    expect(() => answerModJob(store, job.id, "r1", {}, api)).toThrow();
+    const resumed = createModJobStore(storage);
+    resumeModJobChats(resumed, api);
+    await vi.waitFor(() => expect(resumed.get(job.id)?.chat).toBe("ready"));
+    expect(api.createThread).toHaveBeenCalledTimes(1);
+    const reloaded = createModJobStore(storage);
+    await answerModJob(reloaded, job.id, "r1", { q: ["yes"] }, api);
+    await decideModJob(reloaded, job.id, "r2", false, api);
+    expect(api.answer).toHaveBeenCalledWith({ environmentId: "env", threadId: "thread-1" }, "r1", {
+      q: ["yes"],
+    });
+    expect(api.decide).toHaveBeenCalledWith(
+      { environmentId: "env", threadId: "thread-1" },
+      "r2",
+      false,
+    );
+  });
+});

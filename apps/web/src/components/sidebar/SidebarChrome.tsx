@@ -31,8 +31,10 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  launcherPreview = false,
 }: {
   isElectron: boolean;
+  launcherPreview?: boolean;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -61,7 +63,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt("Toggle main sidebar")}
         />
       </div>
-      {pillLabel ? (
+      {pillLabel && !(launcherPreview && pillLabel === "Dev") ? (
         <div className="relative z-10 ml-3 min-w-0 md:ml-[var(--workspace-titlebar-content-left)]">
           <Badge data-environment-identification="pill" size="sm" variant="secondary">
             {pillLabel}

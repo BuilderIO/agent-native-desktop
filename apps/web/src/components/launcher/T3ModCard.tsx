@@ -71,12 +71,23 @@ export function artworkRank(kind: Artwork) {
 }
 
 export function orderedT3Mods(mods: readonly SourceMod[]) {
-  return mods
-    .map((mod) => {
-      const kind = modArtwork(mod);
-      return { mod, kind, rank: artworkRank(kind) };
-    })
-    .sort((a, b) => a.rank - b.rank);
+  return (
+    mods
+      .map((mod) => {
+        const kind = modArtwork(mod);
+
+        return { mod, kind, rank: artworkRank(kind) };
+      })
+      // Keep private imports available while retiring the older public demos.
+      .filter(
+        ({ kind }) =>
+          kind === "custom" ||
+          kind === "simple-sidebar" ||
+          kind === "browser-element-picker" ||
+          kind === "agent-inbox",
+      )
+      .sort((a, b) => a.rank - b.rank)
+  );
 }
 
 export function T3ModComparison({ name }: { name: string }) {

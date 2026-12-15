@@ -236,6 +236,10 @@ type Session = {
   proposalMessage?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
+  // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
+  pickerOpen: boolean;
+  // The person hid the app pane to give the chat the whole window. The tab stays mounted.
+  appPaneHidden: boolean;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -278,6 +282,8 @@ let session: Session = {
   sourceChat: false,
   panel: null,
   requestedMod: null,
+  pickerOpen: false,
+  appPaneHidden: false,
 };
 // A download may finish after the user switches tabs or goes back to their chats.
 let selection = 0;
@@ -330,6 +336,8 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     selection++;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
+    next.pickerOpen ??= false;
+    next.appPaneHidden ??= false;
     next.proposalMessage = undefined;
   }
   if (next.library) {
@@ -376,10 +384,20 @@ export function toggleDrawer() {
   patch({ panel: session.panel === "mods" ? null : "mods" });
 }
 export function toggleEditorChat() {
-  if (session.sideChat) patch({ panel: session.panel === "chat" ? null : "chat" });
+  // Closing the chat must never leave the window with no pane at all.
+  if (session.sideChat && !session.appPaneHidden)
+    patch({ panel: session.panel === "chat" ? null : "chat" });
+}
+export function setAppPaneHidden(hidden: boolean) {
+  if (session.appPaneHidden === hidden) return;
+  // The chat fills the window while the app pane is hidden.
+  patch({ appPaneHidden: hidden, ...(hidden && session.sideChat ? { panel: "chat" } : {}) });
 }
 export function selectLauncherPage(page: LauncherPage) {
-  patch({ page, visit: session.visit + 1, error: "" });
+  patch({ page, visit: session.visit + 1, error: "", pickerOpen: false });
+}
+export function setPickerOpen(open: boolean) {
+  if (session.pickerOpen !== open) patch({ pickerOpen: open });
 }
 export function clearError() {
   patch({ error: "" });
@@ -606,7 +624,12 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
   });
 }
 
-export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check", modId?: string) {
+export async function acquire(
+  app: ArtcraftApp,
+  action: "get" | "open" | "check",
+  modId?: string,
+  retryStartup = false,
+) {
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   // A package update replaces the files behind a stable origin. Keep its open document intact.
@@ -627,7 +650,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     const guest = appTab
       ? await source({ action: "open", id: app.id })
       : app.id === t3App.id
-        ? await source({ action: "open" })
+        ? await source({ action: "open", ...(retryStartup && { retryStartup: true }) })
         : null;
     const nativeBlender =
       app.id === blenderApp.id
@@ -680,7 +703,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     patch({
       busy: null,
       error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
-      retry: () => void acquire(app, action, modId),
+      retry: () => void acquire(app, action, modId, true),
     });
   }
 }

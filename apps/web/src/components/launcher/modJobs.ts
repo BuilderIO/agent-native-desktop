@@ -1,0 +1,336 @@
+import { msg } from "gt-react";
+import { useSyncExternalStore } from "react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
+
+/**
+ * One job per explicit mod install batch or update. The installer lives in the desktop main
+ * process and has no job id, so the web side mints one, follows the installer's status and
+ * keeps this sanitized snapshot. Nothing here carries logs, source, paths or raw error text;
+ * the failure kind maps to a fixed sentence.
+ */
+export type ModJobKind = "install" | "update" | "t3-update";
+export type ModJobStatus = "running" | "succeeded" | "failed" | "cancelled";
+export type ModJobPhase =
+  | "waiting"
+  | "preparing"
+  | "building"
+  | "installed"
+  | "failed"
+  | "cancelled";
+export type ModJobFailureKind = "conflict" | "irreversible" | "draft-changed" | "unknown";
+export type ModJobChatState = "pending" | "ready" | "unavailable";
+
+export type ModJobItem = {
+  id: string;
+  appId: string;
+  name: string;
+  phase: ModJobPhase;
+  failure?: ModJobFailureKind | undefined;
+};
+export type ModJobThread = { environmentId: string; threadId: string };
+export type ModJob = {
+  id: string;
+  kind: ModJobKind;
+  status: ModJobStatus;
+  items: ModJobItem[];
+  failure?: ModJobFailureKind | undefined;
+  /** Silent conversation for this job; created without a model turn or a route change. */
+  chat: ModJobChatState;
+  thread?: ModJobThread;
+  /** Set once the user asked the agent; the thread has a model turn from then on. */
+  asked: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** The slice of the installer's status this module reads. */
+export type InstallerItem = {
+  id: string;
+  appId: string;
+  name: string;
+  installed: boolean;
+  phase: "idle" | ModJobPhase;
+  error?: string;
+};
+export type InstallerStatus = { items: readonly InstallerItem[]; busy: boolean };
+
+const KEEP = 20;
+const STORAGE_KEY = "agent-native.modJobs.v1";
+
+const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
+  conflict: msg("This mod conflicts with other changes you have installed."),
+  irreversible: msg("This change could not be made safely reversible, so it was not installed."),
+  "draft-changed": msg("Your draft changed while the mod was installing."),
+  unknown: msg("The install did not finish."),
+};
+
+/** Maps the installer's message to a fixed kind; the message itself is never kept. */
+export function classifyFailure(error: string | undefined): ModJobFailureKind {
+  const text = (error ?? "").toLowerCase();
+  if (text.includes("conflicts with the other changes")) return "conflict";
+  if (text.includes("cannot be safely reversed")) return "irreversible";
+  if (text.includes("your draft changed during installation")) return "draft-changed";
+  return "unknown";
+}
+
+function requestKey(kind: ModJobKind, ids: readonly string[]): string {
+  return `${kind}:${[...new Set(ids)].toSorted().join(",")}`;
+}
+function keyOf(job: Pick<ModJob, "kind" | "items">) {
+  return requestKey(
+    job.kind,
+    job.items.map((item) => item.id),
+  );
+}
+
+/** A mod is an update when its app already has a different reviewed patch installed. */
+function jobKind(ids: readonly string[], items: readonly InstallerItem[]): ModJobKind {
+  const requested = items.filter((item) => ids.includes(item.id));
+  return requested.some((item) =>
+    items.some((other) => other.appId === item.appId && other.installed && other.id !== item.id),
+  )
+    ? "update"
+    : "install";
+}
+
+function mintId(now: number, random: () => number) {
+  return `modjob-${now.toString(36)}-${Math.floor(random() * 36 ** 5)
+    .toString(36)
+    .padStart(5, "0")}`;
+}
+
+function newJob(
+  ids: readonly string[],
+  items: readonly InstallerItem[],
+  now = Date.now(),
+  random = Math.random,
+): ModJob {
+  const requested = [...new Set(ids)].flatMap((id) => items.find((item) => item.id === id) ?? []);
+  return {
+    id: mintId(now, random),
+    kind: jobKind(ids, items),
+    status: "running",
+    items: requested.map((item) => ({
+      id: item.id,
+      appId: item.appId,
+      name: item.name,
+      phase: "waiting",
+    })),
+    chat: "pending",
+    asked: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** Folds the installer's status into a job; returns the same object when nothing changed. */
+export function observe(job: ModJob, status: InstallerStatus, now = Date.now()): ModJob {
+  if (job.status !== "running") return job;
+  const items = job.items.map((item): ModJobItem => {
+    const live = status.items.find((candidate) => candidate.id === item.id);
+    if (!live) return item;
+    if (live.phase === "failed") {
+      return { ...item, phase: "failed", failure: classifyFailure(live.error) };
+    }
+    if (live.phase === "idle") {
+      return live.installed ? { ...item, phase: "installed" } : item;
+    }
+    return { ...item, phase: live.phase, failure: undefined };
+  });
+  const failed = items.find((item) => item.phase === "failed");
+  const settled = !status.busy;
+  const status_: ModJobStatus = !settled
+    ? "running"
+    : failed
+      ? "failed"
+      : items.every((item) => item.phase === "installed")
+        ? "succeeded"
+        : "cancelled";
+  const changed = status_ !== job.status || items.some((item, index) => item !== job.items[index]);
+  return changed
+    ? { ...job, items, status: status_, failure: failed?.failure, updatedAt: now }
+    : job;
+}
+
+/** What the user can read in Updates: no model text, only fixed sentences and mod names. */
+export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
+  const names = job.items.map((item) => item.name).join(", ");
+  const reason = resolve(MOD_JOB_FAILURE_TEXT[job.failure ?? "unknown"]);
+  if (job.kind === "t3-update") {
+    if (job.status === "succeeded") return resolve(msg("Updated T3 and replayed your mods"));
+    if (job.status === "cancelled") return resolve(msg("Cancelled the T3 update"));
+    if (job.status === "failed") return resolve(msg("Updating T3 failed. {reason}", { reason }));
+    return resolve(msg("Updating T3 and replaying your mods"));
+  }
+  const update = job.kind === "update";
+  if (job.status === "succeeded") {
+    return update
+      ? resolve(msg("Updated {names}", { names }))
+      : resolve(msg("Installed {names}", { names }));
+  }
+  if (job.status === "cancelled") return resolve(msg("Cancelled {names}", { names }));
+  if (job.status === "failed") {
+    return update
+      ? resolve(msg("Updating {names} failed. {reason}", { names, reason }))
+      : resolve(msg("Installing {names} failed. {reason}", { names, reason }));
+  }
+  return update
+    ? resolve(msg("Updating {names}", { names }))
+    : resolve(msg("Installing {names}", { names }));
+}
+
+/** The only text sent to a model, and only after the user asks: summary plus their question. */
+export function jobPrompt(job: ModJob, question: string): string {
+  return `${jobSummary(job)} (job ${job.id})\n\n${question.trim()}`;
+}
+
+type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
+const PHASES = ["waiting", "preparing", "building", "installed", "failed", "cancelled"];
+const STATUSES = ["running", "succeeded", "failed", "cancelled"];
+const isText = (value: unknown): value is string => typeof value === "string";
+
+function parseJob(value: unknown): ModJob | null {
+  if (!value || typeof value !== "object") return null;
+  const job = value as Partial<ModJob>;
+  if (
+    !isText(job.id) ||
+    !(job.kind === "install" || job.kind === "update" || job.kind === "t3-update") ||
+    !STATUSES.includes(job.status as string) ||
+    !Array.isArray(job.items) ||
+    typeof job.createdAt !== "number"
+  ) {
+    return null;
+  }
+  const items = job.items.filter(
+    (item): item is ModJobItem =>
+      !!item &&
+      isText(item.id) &&
+      isText(item.appId) &&
+      isText(item.name) &&
+      PHASES.includes(item.phase),
+  );
+  if (!items.length && job.kind !== "t3-update") return null;
+  const thread =
+    job.thread && isText(job.thread.environmentId) && isText(job.thread.threadId)
+      ? { environmentId: job.thread.environmentId, threadId: job.thread.threadId }
+      : undefined;
+  return {
+    id: job.id,
+    kind: job.kind,
+    status: job.status as ModJobStatus,
+    items,
+    ...(job.failure ? { failure: job.failure } : {}),
+    chat: thread ? "ready" : job.chat === "unavailable" ? "unavailable" : "pending",
+    ...(thread ? { thread } : {}),
+    asked: job.asked === true,
+    createdAt: job.createdAt,
+    updatedAt: typeof job.updatedAt === "number" ? job.updatedAt : job.createdAt,
+  };
+}
+
+export function createModJobStore(
+  storage: Storage | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+) {
+  const listeners = new Set<() => void>();
+  let jobs: readonly ModJob[] = [];
+  try {
+    const raw = storage?.getItem(STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    jobs = Array.isArray(parsed) ? parsed.flatMap((entry) => parseJob(entry) ?? []) : [];
+  } catch {
+    jobs = [];
+  }
+  const set = (next: readonly ModJob[]) => {
+    jobs = next.toSorted((a, b) => b.createdAt - a.createdAt).slice(0, KEEP);
+    try {
+      storage?.setItem(STORAGE_KEY, JSON.stringify(jobs));
+    } catch {
+      // Quota or private mode: the in-memory jobs still work for this session.
+    }
+    for (const listener of listeners) listener();
+  };
+  const patch = (id: string, change: (job: ModJob) => ModJob) => {
+    const current = jobs.find((job) => job.id === id);
+    if (!current) return;
+    const next = change(current);
+    if (next !== current) set(jobs.map((job) => (job.id === id ? next : job)));
+  };
+  return {
+    list: () => jobs,
+    get: (id: string) => jobs.find((job) => job.id === id),
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** An explicit install or update; repeats of a running request share one job. */
+    begin(ids: readonly string[], items: readonly InstallerItem[]): ModJob | undefined {
+      const job = newJob(ids, items);
+      if (!job.items.length) return undefined;
+      const running = jobs.find(
+        (other) => other.status === "running" && keyOf(other) === keyOf(job),
+      );
+      if (running) return running;
+      set([job, ...jobs]);
+      return job;
+    },
+    /** A retry continues the newest failed job that covers these ids (all failed when empty). */
+    resume(ids: readonly string[]): ModJob | undefined {
+      const failed = jobs.find(
+        (job) =>
+          job.kind !== "t3-update" &&
+          job.status === "failed" &&
+          (!ids.length || ids.every((id) => job.items.some((item) => item.id === id))),
+      );
+      if (!failed) return undefined;
+      patch(failed.id, (job) => ({
+        ...job,
+        status: "running",
+        failure: undefined,
+        items: job.items.map((item) =>
+          item.phase === "failed" ? { ...item, phase: "waiting", failure: undefined } : item,
+        ),
+        updatedAt: Date.now(),
+      }));
+      return jobs.find((job) => job.id === failed.id);
+    },
+    observe(status: InstallerStatus) {
+      for (const job of jobs) {
+        if (job.status === "running" && job.kind !== "t3-update") {
+          patch(job.id, (j) => observe(j, status));
+        }
+      }
+    },
+    /** A source version replay (Update with mods); there are no mod items, only the outcome. */
+    beginT3Update(): ModJob {
+      const running = jobs.find((job) => job.kind === "t3-update" && job.status === "running");
+      if (running) return running;
+      const job: ModJob = { ...newJob([], []), kind: "t3-update" };
+      set([job, ...jobs]);
+      return job;
+    },
+    /**
+     * Settles the newest running T3 update. The replay restarts the app, so call this on open
+     * too. A failure message is classified and dropped, never stored.
+     */
+    finishT3Update(outcome: "succeeded" | "failed" | "cancelled", error?: string) {
+      const running = jobs.find((job) => job.kind === "t3-update" && job.status === "running");
+      if (!running) return undefined;
+      patch(running.id, (job) => ({
+        ...job,
+        status: outcome,
+        failure: outcome === "failed" ? classifyFailure(error) : undefined,
+        updatedAt: Date.now(),
+      }));
+      return jobs.find((job) => job.id === running.id);
+    },
+    patch,
+  };
+}
+export type ModJobStore = ReturnType<typeof createModJobStore>;
+
+export const modJobStore = createModJobStore();
+
+export function useModJobs(): readonly ModJob[] {
+  return useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
+}

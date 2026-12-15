@@ -1,22 +1,24 @@
-import { useGT } from "gt-react";
-import { SquarePenIcon } from "lucide-react";
 import { ClaudeAI, OpenAI } from "../Icons";
-import { Button } from "../ui/button";
 import "./sidebarAppearance.css";
 
 export function SidebarBrand({
+  iconOnly = false,
   appearance,
   showAcp,
   provider,
-  newChat,
 }: {
+  iconOnly?: boolean;
   appearance: "claude" | "chatgpt";
   showAcp: boolean;
   provider?: string | undefined;
-  newChat?: (() => void) | undefined;
 }) {
-  const gt = useGT();
   const claude = appearance === "claude";
+  if (iconOnly)
+    return claude ? (
+      <ClaudeAI aria-label="Claude" className="size-5 shrink-0" />
+    ) : (
+      <OpenAI aria-label="ChatGPT" className="size-5 shrink-0" />
+    );
   return (
     <div className="flex min-w-0 grow items-center gap-2" data-sidebar-brand="">
       {claude ? (
@@ -33,17 +35,6 @@ export function SidebarBrand({
         </span>
       ) : null}
       {provider ? <span className="truncate text-xs text-muted-foreground">{provider}</span> : null}
-      {newChat ? (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={gt("New chat")}
-          className="ml-auto"
-          onClick={newChat}
-        >
-          <SquarePenIcon />
-        </Button>
-      ) : null}
     </div>
   );
 }

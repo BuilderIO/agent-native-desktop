@@ -198,6 +198,48 @@ it.each(["figcraft", "photocraft"])(
   },
 );
 
+it.each([
+  ["figcraft", "figcraft", true, true, 1],
+  ["a click that is no longer fresh", "figcraft", false, true, 0],
+  ["another editor", "photocraft", true, true, 0],
+  ["a desktop without the bridge", "figcraft", true, false, 0],
+] as const)(
+  "pastes natively for the guest's click: %s",
+  async (_name, id, active, bridge, calls) => {
+    const pasteAsText = vi.fn(async () => {});
+    vi.stubGlobal("desktopBridge", bridge ? { pasteAsText } : undefined);
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { isActive: active },
+    });
+    let port!: MessagePort;
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+      },
+    } as unknown as Window;
+    const origin = location.protocol + "//" + id + ".artcraft.invalid/";
+    const detach = attachEditorBridge(guest, id, id, origin)!;
+    try {
+      setEditor(id, true);
+      port.postMessage({ type: "paste" });
+      // Port messages arrive in order: once the selection after it is seen, the paste was handled.
+      port.postMessage({
+        type: "selection",
+        item: { id: "2", documentId: "a", kind: "layer", title: "Cover", metadata: { count: 1 } },
+      });
+      await vi.waitFor(() => expect(currentAppSelection("editor:" + id)).not.toBeNull());
+      expect(pasteAsText).toHaveBeenCalledTimes(calls);
+    } finally {
+      detach();
+      port.close();
+      setEditor(null);
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, "userActivation");
+    }
+  },
+);
+
 it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
   "creates once in the bound %s frame without a selection",
   async (id) => {

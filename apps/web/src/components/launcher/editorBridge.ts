@@ -286,6 +286,17 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     ) {
       void openPhotoCopy(data.file).catch(() => port.postMessage({ type: "importFailed" }, []));
     }
+    // The guest's Edit > Paste cannot read the system clipboard itself (no clipboard-read
+    // permission is granted). Re-issue the user's click as a native paste so the focused editor
+    // frame receives a trusted DOM paste event with the clipboard text or image.
+    if (
+      data?.type === "paste" &&
+      id === "figcraft" &&
+      activeEditor() === id &&
+      navigator.userActivation?.isActive
+    ) {
+      void window.desktopBridge?.pasteAsText();
+    }
     if (data?.type === "selection") {
       const doc = app === "photocraft" ? data.documentId : undefined;
       if (

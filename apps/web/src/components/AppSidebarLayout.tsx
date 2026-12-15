@@ -1,8 +1,4 @@
-import {
-  WorkspaceAppTooltipProvider,
-  setWorkspaceSettingsHandler,
-  useWorkspaceApp,
-} from "@agent-native/shell";
+import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
 import { DesktopAppRail } from "./DesktopAppRail";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -18,9 +14,7 @@ import {
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
-import { LauncherTabs } from "./launcher/LauncherTabs";
-import { useLibrary } from "./launcher/library";
-import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
+import { isLauncherHome, useLauncherPreview } from "../lib/appLauncher";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
@@ -351,13 +345,7 @@ function CollapsedAppRail() {
   return <DesktopAppRail onExpand={toggleSidebar} />;
 }
 
-function SidebarControl({
-  showSidebar,
-  withTabs,
-}: {
-  readonly showSidebar: boolean;
-  readonly withTabs: boolean;
-}) {
+function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -434,7 +422,7 @@ function SidebarControl({
       )}
       data-sidebar-control=""
     >
-      {showSidebar && !withTabs ? (
+      {showSidebar ? (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -468,13 +456,7 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const launcherPreview = useLauncherPreview();
-  const selectedApp = useWorkspaceApp();
-  const { sideChat, active } = useLibrary();
-  const launcherHome = useLocation({ select: isLauncherIndex });
-  const showSidebar =
-    sidebarAllowed &&
-    !(launcherPreview && (selectedApp !== null || (launcherHome && active !== null) || sideChat));
-  const withTabs = sidebarAllowed && launcherPreview;
+  const showSidebar = sidebarAllowed;
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -515,13 +497,12 @@ export function AppSidebarLayout({
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
-        data-launcher-tabs={withTabs ? "" : undefined}
+        data-launcher={launcherPreview ? "" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         data-window-fullscreen={isWindowFullscreen || undefined}
         style={sidebarProviderStyle}
       >
-        {withTabs ? <LauncherTabs /> : null}
         {showSidebar ? (
           <>
             <Sidebar
@@ -542,7 +523,7 @@ export function AppSidebarLayout({
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
-            {!withTabs ? <CollapsedAppRail /> : null}
+            {!launcherPreview && <CollapsedAppRail />}
             <AlwaysOnIntro />
           </>
         ) : null}
@@ -550,7 +531,7 @@ export function AppSidebarLayout({
           {children}
         </WorkspaceAppTooltipProvider>
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} withTabs={withTabs} />
+        <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
