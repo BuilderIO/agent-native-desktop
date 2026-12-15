@@ -11,6 +11,7 @@ import { buildT3Standalone } from "./T3Standalone.ts";
 function fixture() {
   const boot = Buffer.from('require("./main.cjs")');
   const main = Buffer.from('current: "t3code-v2"');
+  const pkg = Buffer.from('{"name":"t3code"}');
   const desktop = {
     files: {
       "boot.cjs": { offset: "0", size: boot.length },
@@ -24,11 +25,18 @@ function fixture() {
       server: { files: { dist: { files: { client: { files: {} } } } } },
     },
   };
-  const json = Buffer.from(JSON.stringify({ files: { apps } }));
+  const json = Buffer.from(
+    JSON.stringify({
+      files: {
+        "package.json": { offset: String(boot.length + main.length), size: pkg.length },
+        apps,
+      },
+    }),
+  );
   const prefix = Buffer.alloc(16);
   prefix.writeUInt32LE(json.length + 8, 4);
   prefix.writeUInt32LE(json.length, 12);
-  return Buffer.concat([prefix, json, boot, main]);
+  return Buffer.concat([prefix, json, boot, main, pkg]);
 }
 it("retains upstream preload and boot, scopes M2 data and includes the kept client", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(
@@ -38,13 +46,15 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   const { archive, headerHash } = await nativeArchive(fixture(), dir.path, dir.path);
   const header = archive.subarray(16, 16 + archive.readUInt32LE(12));
   expect(NodeCrypto.createHash("sha256").update(header).digest("hex")).toBe(headerHash);
-  const apps = JSON.parse(header.toString()).files.apps.files;
+  const rootFiles = JSON.parse(header.toString()).files;
+  const apps = rootFiles.apps.files;
   const desktop = apps.desktop.files["dist-electron"].files;
   expect(desktop["preload.cjs"].size).toBe(5);
   const read = (node: { offset: string; size: number }) => {
     const start = 8 + archive.readUInt32LE(4) + Number(node.offset);
     return archive.subarray(start, start + node.size).toString();
   };
+  expect(JSON.parse(read(rootFiles["package.json"])).name).toBe("agent-native-t3-custom");
   const boot = read(desktop["boot.cjs"]);
   expect(boot).toContain(NodePath.join(dir.path, "profile"));
   expect(boot).toContain('require("./main.cjs")');
