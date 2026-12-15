@@ -2,12 +2,19 @@
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
 export default async function register(pi: any) {
-  const piDirectory = NodePath.dirname(NodeFS.realpathSync(process.argv[1]));
+  const cli = NodeURL.pathToFileURL(NodeFS.realpathSync(process.argv[1]));
+  const manifest = NodeModule.findPackageJSON(cli);
+  if (!manifest) throw new Error("Cannot locate the Pi CLI package");
+  const { dependencies } = JSON.parse(NodeFS.readFileSync(manifest, "utf8"));
+  const name = Object.keys(dependencies ?? {}).find((key) => key.endsWith("/pi-ai"));
+  const aiManifest = name && NodeModule.findPackageJSON(name, cli);
+  if (!aiManifest) throw new Error("Cannot locate the Pi CLI's pi-ai dependency");
   const ai = await import(
-    NodeURL.pathToFileURL(NodePath.resolve(piDirectory, "../../../pi-ai/dist/index.js")).href
+    NodeURL.pathToFileURL(NodePath.join(NodePath.dirname(aiManifest), "dist/index.js")).href
   );
   const baseUrl = process.env.T3_PROOF_GATEWAY_URL;
   if (baseUrl) validateOrigin(baseUrl);

@@ -15,6 +15,7 @@ const projects = [
   t3Repository,
   "excalidraw/excalidraw",
   "blender/blender",
+  "Foundry376/Mailspring",
   "jgraph/drawio",
   "mermaid-js/mermaid-live-editor",
   "SVG-Edit/svgedit",

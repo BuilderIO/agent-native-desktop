@@ -1,0 +1,12 @@
+{
+  "name": "keyboard-triage",
+  "displayName": "Keyboard Triage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Press Cmd+Shift+P to run any mail action from the keyboard.",
+  "license": "GPL-3.0",
+  "main": "./lib/main",
+  "engines": {
+    "mailspring": "*"
+  }
+}

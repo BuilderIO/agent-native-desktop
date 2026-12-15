@@ -1140,16 +1140,24 @@ export const make = Effect.gen(function* () {
     const headDirectory = path.dirname(headPath);
     // Closing an FSEvents watch can synchronously block the server for minutes.
     // Git renames HEAD.lock over HEAD, so check file identity even for equal-size refs.
+    // Terminal commits replace the index and branch ref without touching HEAD.
+    const indexPath = path.join(headDirectory, "index");
+    const stampFor = (file: string) =>
+      fs.stat(file).pipe(
+        Effect.map(
+          (info) =>
+            `${info.dev}:${info.ino.valueOrUndefined}:${info.mtime.valueOrUndefined?.getTime()}:${info.size}`,
+        ),
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
+      );
     const pollHead = () =>
       Stream.tick("1 second").pipe(
         Stream.mapEffect(() =>
-          fs.stat(headPath).pipe(
-            Effect.map(
-              (info) =>
-                `${info.dev}:${info.ino.valueOrUndefined}:${info.mtime.valueOrUndefined?.getTime()}:${info.size}`,
-            ),
-            Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
-          ),
+          Effect.gen(function* () {
+            const head = yield* stampFor(headPath);
+            if (head === null) return null;
+            return `${head}:${yield* stampFor(indexPath)}`;
+          }),
         ),
         Stream.takeWhileEffect((stamp) =>
           stamp === null ? fs.exists(headDirectory) : Effect.succeed(true),
@@ -1172,7 +1180,10 @@ export const make = Effect.gen(function* () {
               ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
               : Effect.succeed(false),
           ),
-          Stream.filter((event) => path.basename(event.path) === "HEAD"),
+          Stream.filter((event) => {
+            const name = path.basename(event.path);
+            return name === "HEAD" || name === "index";
+          }),
           Stream.as(undefined),
         );
     const changes = platform === "darwin" ? pollHead() : watchDirectory();

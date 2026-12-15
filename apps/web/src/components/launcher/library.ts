@@ -140,6 +140,18 @@ const gitDesktopApp: ArtcraftApp = {
 export function isGitDesktopApp(app: { readonly id: string }) {
   return app.id === gitDesktopApp.id;
 }
+const mailspringApp: ArtcraftApp = {
+  id: "mailspring",
+  name: "Mailspring",
+  get summary() {
+    return m(msg("Read mail from several accounts with a keyboard-first inbox."));
+  },
+  get category() {
+    return m(msg("Mail", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/Foundry376/Mailspring",
+};
 const dbeaverApp: ArtcraftApp = {
   id: "dbeaver",
   name: "DBeaver",
@@ -153,7 +165,12 @@ const dbeaverApp: ArtcraftApp = {
   source: "https://github.com/dbeaver/dbeaver",
 };
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id || app.id === dbeaverApp.id || isGitDesktopApp(app);
+  return (
+    app.id === blenderApp.id ||
+    app.id === dbeaverApp.id ||
+    app.id === mailspringApp.id ||
+    isGitDesktopApp(app)
+  );
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -162,6 +179,7 @@ export const editors = [
   t3App,
   blenderApp,
   ...(gitDesktopPreview ? [gitDesktopApp] : []),
+  mailspringApp,
   dbeaverApp,
   studioApp,
   plannotator,
@@ -754,6 +772,10 @@ export async function acquire(
     const nativeGit = isGitDesktopApp(app)
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
+    const nativeMailspring =
+      app.id === mailspringApp.id
+        ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
+        : null;
     const nativeDBeaver =
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
@@ -784,16 +806,25 @@ export async function acquire(
           }
         : nativeGit
           ? { url: "", version: nativeGit.git?.version ?? "", checkedAt: Date.now() }
-          : app.web && runtime
-            ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
-            : managedSourceEdition?.editionUrl
-              ? {
-                  url: managedSourceEdition.editionUrl,
-                  version:
-                    managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
-                  checkedAt: Date.now(),
-                }
-              : { url: app.url, version: "web", checkedAt: Date.now() };
+          : nativeMailspring
+            ? {
+                url: "",
+                version: nativeMailspring.mailspring?.version ?? "1.26.2",
+                checkedAt: Date.now(),
+              }
+            : app.web && runtime
+              ? await runtime.ensure(
+                  app.id,
+                  action === "check" ? "now" : (old?.schedule ?? "weekly"),
+                )
+              : managedSourceEdition?.editionUrl
+                ? {
+                    url: managedSourceEdition.editionUrl,
+                    version:
+                      managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                    checkedAt: Date.now(),
+                  }
+                : { url: app.url, version: "web", checkedAt: Date.now() };
     rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
@@ -973,6 +1004,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
+    else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;

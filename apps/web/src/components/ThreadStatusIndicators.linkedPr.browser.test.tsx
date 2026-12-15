@@ -4,7 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { makeThreadFixture } from "../test-fixtures";
-import { ThreadRowLeadingStatus } from "./ThreadStatusIndicators";
+import { InlineButton } from "./ui/button";
+import { ThreadPullRequestBadgeControl, ThreadRowLeadingStatus } from "./ThreadStatusIndicators";
 
 const environmentId = EnvironmentId.make("environment-test");
 
@@ -63,4 +64,22 @@ it("updates palette PR status from linked snapshots without a legacy link or bra
   );
   await expect.element(screen.getByLabelText("PR #7 - Draft: Linked change")).toBeVisible();
   await expect.element(screen.getByLabelText("PR #7, status pending")).not.toBeInTheDocument();
+});
+
+it("presents pending PR numbers with the same compact styling as linked issues", async () => {
+  await using screen = await render(
+    <ThreadPullRequestBadgeControl
+      render={<InlineButton />}
+      badge={null}
+      pullRequests={[]}
+      number={124}
+      url="https://github.com/example/repo/pull/124"
+      status={null}
+      onOpenList={vi.fn()}
+      onOpenPullRequest={vi.fn()}
+    />,
+  );
+  const badge = screen.getByRole("link", { name: "PR #124, status pending" });
+  await expect.element(badge).toHaveTextContent("124");
+  expect(badge.element().querySelector("span")).toHaveClass("contents", "text-xs", "tabular-nums");
 });

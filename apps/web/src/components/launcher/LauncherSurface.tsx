@@ -43,6 +43,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
 import { GitDesktopSurface } from "./GitDesktopSurface";
+import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -418,7 +419,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : isGitDesktopApp(app) ? (
                   <GitDesktopSurface visible={show && !listing && active === app.id} />
                 ) : isNativeApp(app) ? (
-                  app.id === "dbeaver" ? (
+                  app.id === "mailspring" ? (
+                    <MailspringSurface visible={show && !listing && active === app.id} />
+                  ) : app.id === "dbeaver" ? (
                     <DBeaverSurface visible={show && !listing && active === app.id} />
                   ) : (
                     <BlenderSurface visible={show && !listing && active === app.id} />
