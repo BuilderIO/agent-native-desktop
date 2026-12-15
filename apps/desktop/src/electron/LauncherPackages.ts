@@ -18,6 +18,7 @@ import {
 } from "./ExcalidrawLocalAssets.ts";
 import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
+import { skylineSource } from "@agent-native/shell/skylineSource";
 
 export interface LauncherRequest {
   readonly signal: AbortSignal;
@@ -537,22 +538,23 @@ export function createLauncherPackages(
   const pending = new Map<string, { task: Promise<unknown>; open: Open | undefined }>();
   const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
   const scheme = new URL(origin).protocol;
-  const policy = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-    "style-src 'self' 'unsafe-inline'",
-    "connect-src 'self' blob:",
-    "img-src 'self' blob: data:",
-    "worker-src 'self' blob:",
-    "media-src 'self' blob: data:",
-    "font-src 'self' data:",
-    "frame-src 'none'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    `frame-ancestors ${origin}`,
-    "sandbox allow-scripts allow-same-origin allow-downloads",
-  ].join("; ");
+  const policyFor = (id: string) =>
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      `connect-src 'self' blob:${id === skylineSource.id ? " " + skylineSource.network.join(" ") : ""}`,
+      "img-src 'self' blob: data:",
+      "worker-src 'self' blob:",
+      "media-src 'self' blob: data:",
+      "font-src 'self' data:",
+      "frame-src 'none'",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      `frame-ancestors ${origin}`,
+      "sandbox allow-scripts allow-same-origin allow-downloads",
+    ].join("; ");
 
   async function enqueue<T>(id: string, work: () => Promise<T>, open?: Open) {
     const previous = pending.get(id);
@@ -972,7 +974,7 @@ export function createLauncherPackages(
       if (!name) return new Response(null, { status: 400 });
       const headers = {
         "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
-        "Content-Security-Policy": policy,
+        "Content-Security-Policy": policyFor(id),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
         "Permissions-Policy":
