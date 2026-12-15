@@ -336,3 +336,71 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     ]);
   },
 );
+
+it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
+  "positions generated batches in scene coordinates without covering existing work on %s",
+  (href) => {
+    const root = { querySelector: () => ({}) };
+    const windows = [
+      { x: 136, y: 125, width: 620, height: 210 },
+      { x: 452, y: 423, width: 620, height: 210 },
+    ];
+    const insert = vi.fn();
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: { scrollX: -76, scrollY: 193, zoom: { value: 0.8 }, offsetLeft: 10, offsetTop: 5 },
+      scene: { getNonDeletedElements: () => windows },
+      store: {},
+      addElementsFromPasteOrLibrary: insert,
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, href)!, {
+      window: Object.assign(new EventTarget(), { parent: { postMessage: vi.fn() } }),
+      document: { querySelector: () => root, hidden: false },
+      location: { href },
+      crypto: { randomUUID: () => "fixture" },
+      IntersectionObserver: class {
+        observe() {}
+      },
+    });
+    const heading = { type: "text", x: 100, y: 50, width: 165, height: 30 };
+    const marker = { drawingBatch: "fixture" };
+    const paste = (elements: object[]) => {
+      editor.addElementsFromPasteOrLibrary({ elements, position: "cursor" });
+      return insert.mock.calls.at(-1)?.[0];
+    };
+    const scene = ({ clientX, clientY }: { clientX: number; clientY: number }) => [
+      Math.round((clientX - 10) / 0.8 + 76),
+      Math.round((clientY - 5) / 0.8 - 193),
+    ];
+    const title = paste([{ ...heading, customData: marker }]);
+    expect(title.elements).toEqual([heading]);
+    expect(scene(title.position)).toEqual([183, 65]);
+
+    // The backwards arrow extends to x=90, to the left of the box. The batch
+    // center must include both endpoints and the editor must insert it once.
+    const box = { type: "rectangle", x: 200, y: 165, width: 100, height: 80 };
+    const arrow = {
+      type: "arrow",
+      x: 190,
+      y: 205,
+      width: 100,
+      height: 0,
+      points: [
+        [0, 0],
+        [-100, 0],
+      ],
+    };
+    const group = paste([{ ...box, customData: marker }, arrow]);
+    expect(scene(group.position)).toEqual([195, 53]);
+    expect(group.elements).toEqual([box, arrow]);
+    expect(insert).toHaveBeenCalledTimes(2);
+    const manual = { ...box, customData: { drawingBatch: "outside" } };
+    expect(paste([manual])).toEqual({ elements: [manual], position: "cursor" });
+    windows.length = 0;
+    expect(paste([{ ...box, customData: marker }])).toEqual({
+      elements: [box],
+      position: "cursor",
+    });
+  },
+);
