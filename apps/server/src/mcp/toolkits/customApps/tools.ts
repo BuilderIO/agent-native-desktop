@@ -22,7 +22,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const flow =
-  "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs dependencies and starts a local live preview; nothing is pushed or deployed remotely. Edit files under the returned appPath with your normal file tools. Changes appear in the pane immediately through HMR. Call custom_app_publish(appId, summary) afterwards to save a local commit on the custom branch. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
+  "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs dependencies and starts a local live preview; nothing is pushed or deployed remotely. Edit files under the returned appPath with your normal file tools. Check the changes, then save locally with custom_app_publish(appId, summary). To show the finished view, call custom_app_select with mode 'custom' and verify the requested result in the pane. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
 const serverSteps = `Recipe steps that add migrations or server actions cannot run in the "labs" preview. To try them, call custom_app_prepare with previewMode "local-server" (a local database and dev user, not the user's Labs data) and tell the user which steps need it; never fake them.`;
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -36,7 +36,7 @@ const shared = {
 export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_prepare", {
     ...shared,
-    description: `Prepare local editing of an app. Use a Labs catalog id such as mail-2 or social. Use it when the user wants an app to work differently or gain a view, sort, setting or screen it lacks; never hand that to the app's ask_app. After editing, open the changed screen with agent_native_app_open. previewMode "labs", where apps start, keeps the user's live Labs data and identity and allows UI/client edits only. For server changes (actions, tables, flags), pass "local-server": it runs the app's own server here on a local database with a dev user, without the user's Labs data. Omit previewMode to keep the current one. ${flow}`,
+    description: `Prepare local editing of an app. Use a Labs catalog id such as mail-2 or social. Use it when the user wants an app to work differently or gain a view, sort, setting or screen it lacks; never hand that to the app's ask_app. After selecting the finished preview, open the changed screen with agent_native_app_open. previewMode "labs", where apps start, keeps the user's live Labs data and identity and allows UI/client edits only. For server changes (actions, tables, flags), pass "local-server": it runs the app's own server here on a local database with a dev user, without the user's Labs data. Omit previewMode to keep an open preview or start with Labs for a regular app. Regular apps stay open during editing. An already visible preview updates through HMR. ${flow}`,
     parameters: CustomAppPrepareInput,
     success: CustomAppPrepareResult,
   }),
@@ -49,13 +49,15 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_status", {
     ...shared,
-    description: `Read local custom app versions and active preview URLs. Omit appId to list all. ${flow}`,
+    description:
+      "Read local custom app versions and active preview URLs. Omit appId to list all. To edit, call custom_app_prepare.",
     parameters: CustomAppStatusInput,
     success: CustomAppStatusResult,
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_fork", {
     ...shared,
-    description: `Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. ${flow}`,
+    description:
+      "Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. To edit and preview the branch, follow custom_app_prepare.",
     parameters: CustomAppInput,
     success: CustomAppForkResult,
   }),
@@ -73,14 +75,14 @@ export const CustomAppsToolkit = Toolkit.make(
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_install_mod", {
     ...shared,
-    description: `Start applying a curated mod recipe to its app. Prepares the app like custom_app_prepare and returns the recipe (mod.modMd), the worktree path and appPath, and the exact modTrailer. Build what modMd describes under appPath, then call custom_app_publish(appId, summary, modTrailer) with that modTrailer. ${serverSteps}`,
+    description: `Start applying a curated mod recipe to its app. Prepares the app like custom_app_prepare and returns the recipe (mod.modMd), the worktree path and appPath, and the exact modTrailer. Build what modMd describes under appPath, then call custom_app_publish(appId, summary, modTrailer) with that modTrailer. After a successful save, call custom_app_select with mode 'custom' and verify the result. ${serverSteps}`,
     parameters: CustomAppInstallModInput,
     success: CustomAppInstallModResult,
   }),
   Tool.make("custom_app_select", {
     ...shared,
     description:
-      "Choose custom or prod for this app. Selecting custom starts the local preview server on this desktop if it is not already running.",
+      "Choose custom or prod for this app. Selecting custom starts the local preview server on this desktop if it is not already running. If the screen is blank or shows unexpected sign-in, restore mode 'prod' and report the problem.",
     parameters: CustomAppSelectInput,
     success: CustomAppRecord,
   }),
