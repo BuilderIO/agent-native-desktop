@@ -11,6 +11,8 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
+import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
@@ -298,6 +300,20 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
+    "appflowyStatus",
+    "appflowyInstall",
+    "appflowyLaunch",
+    "appflowyLaunchPreview",
+    "appflowySetAssistant",
+    "appflowyAction",
+    "appflowyRemove",
+    "appflowySourceStatus",
+    "appflowySourcePrepare",
+    "appflowySourceReview",
+    "appflowySourcePreview",
+    "appflowySourceSave",
+    "appflowySourceDiscard",
+    "appflowySourceRollback",
     "mailspringStatus",
     "mailspringInstall",
     "mailspringLaunch",
@@ -345,6 +361,8 @@ export const sourceRequest = Schema.Struct({
   listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
@@ -416,6 +434,30 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const appflowyRoot = NodePath.join(root, "appflowy");
+  const appflowyTools = createEditorBuildTools(
+    NodePath.join(appflowyRoot, "tool-git"),
+    process.env,
+  );
+  const appflowySource = createAppFlowySource({
+    root: NodePath.join(appflowyRoot, "source"),
+    env: process.env,
+    findGit: () => appflowyTools.gitCommand(),
+    installGit: async () => {
+      await NodeFS.promises.mkdir(NodePath.join(appflowyRoot, "tool-git"), {
+        recursive: true,
+        mode: 0o700,
+      });
+      await appflowyTools.installGit();
+    },
+    gitDownload: appflowyTools.gitDownload,
+    patchesDir: () => resolveBundledEditorDir("editor-mods", "appflowy"),
+  });
+  const appflowy = createAppFlowyApp(
+    appflowyRoot,
+    t3Supported,
+    defaultAppFlowyRunner(appflowySource.edition, appflowySource.previewEdition),
+  );
   const dbeaverRoot = NodePath.join(root, "dbeaver");
   const dbeaverTools = createEditorBuildTools(NodePath.join(dbeaverRoot, "tool-git"), process.env);
   const dbeaverSource = createDBeaverSource({
@@ -893,6 +935,8 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
+      case "appflowyStatus":
+      case "appflowySourceStatus":
       case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
@@ -929,6 +973,8 @@ export function createSourceLauncher(
       listing,
       blenderAction,
       blenderParams,
+      appflowyAction,
+      appflowyParams,
       dbeaverAction,
       dbeaverParams,
       captureKind,
@@ -1114,6 +1160,56 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
+    if (action === "appflowyInstall") return { appflowy: await appflowy.install() };
+    if (action === "appflowyLaunch")
+      return {
+        appflowy: await appflowy.launch(
+          enabled === undefined ? undefined : { assistantEnabled: enabled },
+        ),
+      };
+    if (action === "appflowyLaunchPreview")
+      return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetAssistant")
+      return { appflowy: await appflowy.setAssistant(enabled === true) };
+    if (action === "appflowyAction") {
+      if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
+      return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
+    }
+    if (action === "appflowyRemove") return { appflowy: await appflowy.remove() };
+    if (action === "appflowySourceStatus") return { appflowySource: await appflowySource.status() };
+    if (action === "appflowySourcePrepare") {
+      let cancelled = false;
+      try {
+        const ready = await appflowySource.prepare(async (plan) => {
+          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          cancelled = !approved || disposed;
+          return !cancelled;
+        });
+        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
+      } catch {
+        return { setupIssue: cancelled ? "cancelled" : "failed" };
+      }
+      return { appflowySource: await appflowySource.status() };
+    }
+    if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
+    if (action === "appflowySourcePreview") {
+      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      await appflowySource.preview(reviewedPatch);
+      return { appflowySource: await appflowySource.status() };
+    }
+    if (action === "appflowySourceSave") {
+      await appflowySource.save();
+      return { appflowySource: await appflowySource.status() };
+    }
+    if (action === "appflowySourceDiscard") {
+      await appflowySource.discard();
+      return { appflowySource: await appflowySource.status() };
+    }
+    if (action === "appflowySourceRollback") {
+      await appflowySource.rollback();
+      return { appflowySource: await appflowySource.status() };
+    }
     if (action === "mailspringStatus") return { mailspring: await mailspring.status() };
     if (action === "mailspringInstall") return { mailspring: await mailspring.install() };
     if (action === "mailspringLaunch")

@@ -1,4 +1,5 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
+import appflowy from "./icons/hosted/appflowy.png";
 import blender from "./icons/hosted/blender.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
@@ -35,6 +36,7 @@ const artwork = new Map([
   ["drawdb", drawdb],
   ["worldmonitor", worldmonitor],
   ["blender", blender],
+  ["appflowy", appflowy],
   ["dbeaver", dbeaver],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],

@@ -794,6 +794,27 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Commit changes, push a branch and open a pull request from the workspace."),
     ],
   ],
+  appflowy: [
+    [
+      msg("Notes, docs and databases"),
+      msg("Write pages with headings, lists, tables and images, and organize them in a sidebar."),
+      msg("Turn a list into a board, grid or calendar when you need to track many items."),
+    ],
+    [
+      msg("Stays on this Mac"),
+      msg("Opens with its own local workspace. No account, server or sync is set up."),
+      msg(
+        "Bring pages from Notion by importing its Markdown and CSV export. Notion sync is not included.",
+      ),
+    ],
+    [
+      msg("Ask an assistant about selected text"),
+      msg(
+        "Select text in your own edition of AppFlowy and ask an assistant you choose to improve it.",
+      ),
+      msg("Only the selection and your question are sent. Nothing is edited for you."),
+    ],
+  ],
   blender: [
     [
       msg("3D modeling and materials"),
