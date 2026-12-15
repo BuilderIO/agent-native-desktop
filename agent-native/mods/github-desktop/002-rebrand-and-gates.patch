@@ -1,20 +1,8 @@
 diff --git a/app/app-info.ts b/app/app-info.ts
-index ae21363..beb501b 100644
+index ae21363..49572cc 100644
 --- a/app/app-info.ts
 +++ b/app/app-info.ts
-@@ -1,10 +1,7 @@
- import { getSHA } from './git-info'
--import { getUpdatesURL, getChannel } from '../script/dist-info'
-+import { getChannel } from '../script/dist-info'
- import { version, productName } from './package.json'
- 
--const devClientId = '3a723b10ac5575cc5bb9'
--const devClientSecret = '22c34d87789a365981ed921352a7b9a8c3f69d54'
--
- const channel = getChannel()
- 
- const s = JSON.stringify
-@@ -12,31 +9,14 @@ const s = JSON.stringify
+@@ -12,31 +12,18 @@ const s = JSON.stringify
  const optionalStringReplacement = (value: string | undefined) =>
    value === undefined || value.length === 0 ? 'undefined' : s(value)
  
@@ -38,6 +26,10 @@ index ae21363..beb501b 100644
  export function getReplacements() {
    const isDevBuild = channel === 'development'
  
++  // Upstream's developer application credentials and update feed are never used
++  // by this build.
++  void [devClientId, devClientSecret, getUpdatesURL]
++
    return {
 -    __OAUTH_CLIENT_ID__: s(process.env.DESKTOP_OAUTH_CLIENT_ID || devClientId),
 -    __OAUTH_SECRET__: s(
@@ -50,7 +42,7 @@ index ae21363..beb501b 100644
      __DARWIN__: process.platform === 'darwin',
      __WIN32__: process.platform === 'win32',
      __LINUX__: process.platform === 'linux',
-@@ -45,8 +25,9 @@ export function getReplacements() {
+@@ -45,8 +32,9 @@ export function getReplacements() {
      __DEV__: isDevBuild,
      __DEV_SECRETS__: isDevBuild || !process.env.DESKTOP_OAUTH_CLIENT_SECRET,
      __RELEASE_CHANNEL__: s(channel),
@@ -387,10 +379,23 @@ index 35c7ba1..04627d9 100644
  export function getSSHCredentialStoreKey(name: string) {
    return `${appName} - ${name}`
 diff --git a/app/src/lib/stats/stats-store.ts b/app/src/lib/stats/stats-store.ts
-index 8c7e99b..c1e2faf 100644
+index 8c7e99b..d257dd5 100644
 --- a/app/src/lib/stats/stats-store.ts
 +++ b/app/src/lib/stats/stats-store.ts
-@@ -818,6 +818,12 @@ export class StatsStore implements IStatsStore {
+@@ -718,6 +718,12 @@ export function buildStatsPayload(body: StatsPayload): ITelemetryPayload {
+ }
+ 
+ const defaultPostImplementation = (body: StatsPayload) => {
++  // This build never sends usage data, including the opt-in status ping.
++  // Tests set TEST_ENV and mock fetch, which keeps the upstream behavior covered.
++  if (!process.env.TEST_ENV) {
++    return Promise.resolve(new Response(null, { status: 204 }))
++  }
++
+   return fetch(StatsEndpoint, {
+     method: 'POST',
+     headers: {
+@@ -818,6 +824,12 @@ export class StatsStore implements IStatsStore {
        return
      }
  

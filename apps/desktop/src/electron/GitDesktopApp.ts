@@ -324,7 +324,21 @@ export function createGitDesktopApp(
   }
 
   async function findNode(): Promise<string> {
-    for (const dir of (process.env.PATH ?? "").split(NodePath.delimiter)) {
+    // A Dock-launched app has a short PATH, so also look where Node managers install it.
+    const home = process.env.HOME ?? "";
+    const managed = home
+      ? await NodeFSP.readdir(NodePath.join(home, ".nvm", "versions", "node")).catch(() => [])
+      : [];
+    const candidates = [
+      ...(process.env.PATH ?? "").split(NodePath.delimiter),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      ...managed
+        .toSorted()
+        .toReversed()
+        .map((v) => NodePath.join(home, ".nvm", "versions", "node", v, "bin")),
+    ];
+    for (const dir of candidates) {
       if (!NodePath.isAbsolute(dir)) continue;
       const node = NodePath.join(dir, "node");
       try {

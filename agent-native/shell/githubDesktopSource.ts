@@ -32,7 +32,7 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
     },
     {
       name: "002-rebrand-and-gates.patch",
-      sha256: "f580577028db66bfc4b280a89791a11eeaf24395c5a94dfdac4602975d14a8c1",
+      sha256: "3f057e19076f51d2d5c12bd2f76598ca7538c50cf2908460220a1049b252057a",
     },
   ],
 };
