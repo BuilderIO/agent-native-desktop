@@ -33,6 +33,7 @@ const ref = (item: ReturnType<typeof thread>) => ({ environmentId, threadId: ite
 const key = (item: ReturnType<typeof thread>) => scopedThreadKey(ref(item));
 const pick = (overrides: Partial<Parameters<typeof resolveAppShortcutThread>[0]> = {}) =>
   resolveAppShortcutThread({
+    source: "shortcut",
     environmentId,
     appKey: mail,
     threads: [],
@@ -79,6 +80,42 @@ describe("desktop app shortcut destination", () => {
       pick({ threads: [recent], drafts: { draft: { ...draft, promotedTo: ref(recent) } } })?.key,
     ).toBe(key(recent));
   });
+  it("opens the app’s own Recent from My Apps, even when a different app has a newer or pinned secondary tab", () => {
+    const shared = { ...pin, originApp: other };
+    const tabs = {
+      tabs: [`workspace:${other}`, `workspace:${mail}`],
+      active: `workspace:${mail}`,
+      chat: true,
+      visitedAt: 90_000,
+    } as const;
+    const direct = {
+      source: "launcher" as const,
+      launcherThreads: new Map([[key(shared), tabs]]),
+      lastApp: () => mail,
+    };
+    expect(pick({ ...direct, threads: [shared] })).toBeNull();
+    expect(
+      pick({
+        ...direct,
+        threads: [{ ...recent, originApp: null }],
+        launchTab: () => `workspace:${mail}`,
+      })?.key,
+    ).toBe(key(recent));
+    expect(pick({ ...direct, threads: [recent, thread("newer", 60)] })?.key).toBe(
+      key(thread("newer", 60)),
+    );
+    expect(pick({ ...direct, threads: [shared, recent] })?.key).toBe(key(recent));
+    expect(pick({ ...direct, threads: [{ ...shared, pinnedAt: null }, recent] })?.key).toBe(
+      key(recent),
+    );
+    expect(pick({ ...direct, threads: [shared], launcherThreads: new Map() })).toBeNull();
+    expect(pick({ ...direct, threads: [shared], drafts: { draft } })?.target).toEqual({
+      kind: "draft",
+      draftId: "draft",
+    });
+    expect(pick({ ...direct, threads: [pin, recent], drafts: { draft } })?.key).toBe(key(pin));
+  });
+
   it("selects an inactive Mail tab inside a pin without mixing workspaces", () => {
     const tab = {
       tabs: ["editor:figcraft", `workspace:${mail}`],
