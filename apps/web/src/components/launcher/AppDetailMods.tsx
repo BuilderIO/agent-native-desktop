@@ -71,6 +71,14 @@ function guestArt(id: string) {
   return artworkForDigest(id.slice("t3:".length));
 }
 
+export function reviewedCardsForApp(mods: ReviewedMods, app: ArtcraftApp) {
+  const items = mods.items.filter((item) => item.appId === app.id);
+  if (app.id === t3App.id) {
+    items.sort((a, b) => artworkRank(guestArt(a.id)) - artworkRank(guestArt(b.id)));
+  }
+  return items;
+}
+
 function ReviewedCards({
   mods,
   app,
@@ -81,10 +89,7 @@ function ReviewedCards({
   children: ReactNode;
 }) {
   const gt = useGT();
-  const items = mods.items.filter((item) => item.appId === app.id);
-  if (app.id === t3App.id) {
-    items.sort((a, b) => artworkRank(guestArt(a.id)) - artworkRank(guestArt(b.id)));
-  }
+  const items = reviewedCardsForApp(mods, app);
   const cost = !items.some((item) => item.installed)
     ? items.find((item) => !item.installed && !item.disabledReason && item.setupGB)?.setupGB
     : undefined;
@@ -123,11 +128,13 @@ function ReviewedCards({
   );
 }
 
-function ReviewedCard({
+export function ReviewedCard({
+  onboarding = false,
   item,
   mods,
   singleUndo,
 }: {
+  onboarding?: boolean;
   item: ReviewedMod;
   mods: ReviewedMods;
   singleUndo: boolean;
@@ -150,75 +157,90 @@ function ReviewedCard({
   const summary = (kind && summaryFor(kind)) || item.description;
   return (
     <article className="min-w-0 space-y-2.5" aria-label={name}>
-      {capture && <ModScreenshot id={capture} name={name} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {kind && !capture && <T3ModArtwork kind={kind} />}
-        <h3 className="mr-auto font-semibold wrap-anywhere">{name}</h3>
-        <span
-          role="status"
-          className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
-        >
-          {working || item.submitting ? (
-            phase === "waiting" ? (
-              gt("Queued")
-            ) : (
-              action.label
-            )
-          ) : phase === "cancelled" ? (
-            gt("Cancelled")
-          ) : phase === "failed" ? (
-            gt("Failed")
-          ) : installed ? (
-            <>
-              {!disabledReason && <CheckIcon className="size-4 text-success" />}
-              {disabledReason ? gt("Installed") : action.label}
-            </>
+      {capture && !onboarding && <ModScreenshot id={capture} name={name} />}
+      <div className={onboarding ? "flex items-center gap-3" : "flex flex-wrap items-center gap-2"}>
+        {kind && (onboarding || !capture) && <T3ModArtwork kind={kind} />}
+        <div className="mr-auto min-w-0">
+          <h3 className="font-semibold wrap-anywhere">{name}</h3>
+          {onboarding && (
+            <p className="mt-0.5 text-sm wrap-anywhere text-muted-foreground">{summary}</p>
+          )}
+        </div>
+        <div className={onboarding ? "flex shrink-0 flex-col-reverse items-end gap-1" : "contents"}>
+          <span
+            role="status"
+            className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
+          >
+            {working || item.submitting ? (
+              phase === "waiting" ? (
+                gt("Queued")
+              ) : (
+                action.label
+              )
+            ) : phase === "cancelled" ? (
+              gt("Cancelled")
+            ) : phase === "failed" ? (
+              gt("Failed")
+            ) : installed ? (
+              <>
+                {!disabledReason && <CheckIcon className="size-4 text-success" />}
+                {disabledReason ? gt("Installed") : action.label}
+              </>
+            ) : null}
+          </span>
+          {working ? (
+            <Button
+              size="sm-pill"
+              variant="outline"
+              aria-label={gt("Cancel {name}", { name })}
+              onClick={() => void mods.cancel(id)}
+            >
+              {gt("Cancel")}
+            </Button>
+          ) : action.run ? (
+            <Button
+              size="sm-pill"
+              variant={retry ? "outline" : "default"}
+              disabled={!!disabledReason || (retry && (!mods.canRetry || mods.busy))}
+              aria-label={
+                retry
+                  ? gt("Retry {name}", { name })
+                  : onboarding
+                    ? gt("Get {name}", { name })
+                    : gt("Add {name}", { name })
+              }
+              onClick={action.run}
+            >
+              {onboarding && !retry ? gt("Get") : action.label}
+            </Button>
+          ) : installed && !onboarding ? (
+            <Button
+              size="sm-pill"
+              variant="outline"
+              disabled={mods.busy || !!disabledReason}
+              aria-label={gt("Remove {name}", { name })}
+              onClick={() => void mods.remove(id)}
+            >
+              {gt("Remove")}
+            </Button>
           ) : null}
-        </span>
-        {working ? (
-          <Button
-            size="sm-pill"
-            variant="outline"
-            aria-label={gt("Cancel {name}", { name })}
-            onClick={() => void mods.cancel(id)}
-          >
-            {gt("Cancel")}
-          </Button>
-        ) : action.run ? (
-          <Button
-            size="sm-pill"
-            variant={retry ? "outline" : "default"}
-            disabled={!!disabledReason || (retry && (!mods.canRetry || mods.busy))}
-            aria-label={retry ? gt("Retry {name}", { name }) : gt("Add {name}", { name })}
-            onClick={action.run}
-          >
-            {action.label}
-          </Button>
-        ) : installed ? (
-          <Button
-            size="sm-pill"
-            variant="outline"
-            disabled={mods.busy || !!disabledReason}
-            aria-label={gt("Remove {name}", { name })}
-            onClick={() => void mods.remove(id)}
-          >
-            {gt("Remove")}
-          </Button>
-        ) : null}
-        {singleUndo && item.canUndo && !working && (
-          <Button
-            size="sm-pill"
-            variant="secondary"
-            disabled={mods.busy || !!disabledReason}
-            onClick={() => void mods.undo(appId)}
-          >
-            {gt("Undo")}
-          </Button>
-        )}
+          {singleUndo && item.canUndo && !working && (
+            <Button
+              size="sm-pill"
+              variant="secondary"
+              disabled={mods.busy || !!disabledReason}
+              onClick={() => void mods.undo(appId)}
+            >
+              {gt("Undo")}
+            </Button>
+          )}
+        </div>
       </div>
-      <p className="line-clamp-1 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-        {summary}
-      </p>
+      {!onboarding && (
+        <p className="line-clamp-1 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+          {summary}
+        </p>
+      )}
       {capture === "figcraft-classic" && (
         <p className="text-xs text-muted-foreground">
           {gt(

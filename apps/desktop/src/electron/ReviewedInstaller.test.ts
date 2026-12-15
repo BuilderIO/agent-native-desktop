@@ -181,7 +181,7 @@ it("queues an immediate retry after cancelling a removal while the aborted batch
   expect(items[0]?.phase).toBe("idle");
 });
 
-it("keeps a cancelled Undo cancelled when another action starts while the aborted batch unwinds", async () => {
+it("retires an obsolete grouped Undo retry when removing one sibling as cancellation settles", async () => {
   const job = fixture();
   await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
@@ -198,13 +198,15 @@ it("keeps a cancelled Undo cancelled when another action starts while the aborte
   await job.handle("reviewedRemove", ["t3:a"]);
   hold.resolve();
   await vi.waitFor(() => expect(job.busy()).toBe(false));
-  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  const { items, canRetry } = (await job.handle("reviewedList")).reviewedStatus;
   expect(
     items.filter((row) => row.appId === "t3").map((row) => [row.id, row.installed, row.phase]),
   ).toEqual([
     ["t3:a", false, "idle"],
-    ["t3:b", true, "cancelled"],
+    ["t3:b", true, "installed"],
   ]);
+  expect(canRetry).toBe(false);
+  expect(items.filter((item) => item.canUndo).map((item) => item.id)).toEqual(["t3:a"]);
 });
 
 it("does not apply a queued group Undo to a removal that committed before cancellation", async () => {
@@ -233,4 +235,21 @@ it("does not apply a queued group Undo to a removal that committed before cancel
     [false, true, "idle"],
     [true, false, "installed"],
   ]);
+});
+
+it("retries the original group from either cancelled card before another change", async () => {
+  const job = fixture();
+  await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const hold = Promise.withResolvers<void>();
+  job.prepare.mockImplementationOnce(() => hold.promise);
+  await job.handle("reviewedUndo", ["t3"]);
+  await job.handle("reviewedCancel", ["t3:a"]);
+  hold.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  await job.handle("reviewedRetry", ["t3:b"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const change = job.apply.mock.calls.at(-1)![1];
+  expect(change.operation).toBe("undo");
+  expect(change.patches.map((item) => item.id)).toEqual(["t3:a", "t3:b"]);
 });

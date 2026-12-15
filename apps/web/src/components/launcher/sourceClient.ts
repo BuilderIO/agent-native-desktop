@@ -177,6 +177,7 @@ type Request = {
     | "editorExport"
     | "editorImport"
     | "editorStageTeam"
+    | "editorStageCommunity"
     | "teamList"
     | "teamSubmit"
     | "teamInstall"

@@ -1,7 +1,10 @@
+import { useStoreDirectory } from "./StoreDirectory";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui/button";
-import { showModListing } from "./library";
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { canLaunch, editors, openEditorMods, selectSourceMod, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
 import { source, type ProposedMod, type PublishedMod } from "./sourceClient";
 
@@ -33,37 +36,54 @@ function ModCard({ entry }: { entry: ProposedMod }) {
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
   return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
 }
-export function CommunityMods({ query }: { query: string }) {
-  const gt = useGT();
-  const [mods, setMods] = useState<PublishedMod[]>([]);
-  const [message, setMessage] = useState("");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the approved directory when the Mod Store opens.
-  useEffect(() => {
-    let live = true;
-    void source({ action: "modDirectory" }).then(
-      (r) => {
-        if (live) setMods(r.publicMods?.filter((m) => m.repo && m.revision) ?? []);
-      },
-      () => {
-        if (live) setMessage(gt("Could not load Community mods."));
-      },
+function reviewTarget({ mod }: PublishedMod) {
+  const id = mod.app;
+  const pin = id === "t3" ? t3Guest.revision : editorSourceById(id)?.revision;
+  if (!pin || pin !== mod.base) return;
+  return editors.find((app) => app.id === id && canLaunch(app));
+}
+
+async function reviewMod(entry: PublishedMod, trigger: HTMLElement) {
+  const app = reviewTarget(entry);
+  if (!app) return;
+  if (app.id === "t3") {
+    const directory = await source({ action: "modDirectory" });
+    const current = directory.publicMods?.find(
+      (row) => row.digest === entry.digest && row.mod.app === app.id,
     );
-    return () => {
-      live = false;
-    };
-  }, [gt]);
-  const matches = mods.filter((m) =>
-    [m.mod.app, m.listing.title, m.listing.summary].some((s) => s.toLowerCase().includes(query)),
+    if (!current) throw new Error("Refresh the Mod Store.");
+    if (!trigger.isConnected) return;
+    await openEditorMods(app);
+    selectSourceMod(current.mod);
+  } else {
+    const result = await source({
+      action: "editorStageCommunity",
+      id: app.id,
+      reviewedDigest: entry.digest,
+    });
+    if (result.setupIssue === "cancelled") return;
+    if (!result.patch) throw new Error("This change is unavailable.");
+    // The editor's existing Review changes action reads the staged draft before any build.
+    if (trigger.isConnected) await openEditorMods(app);
+  }
+}
+
+export function CommunityMods({ query, active = "all" }: { query: string; active?: string }) {
+  const gt = useGT();
+  const { data, failure } = useStoreDirectory("modDirectory");
+  const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
+  const matches = mods.filter(
+    (m) =>
+      (active === "all" || m.mod.app === active) &&
+      [m.mod.app, m.listing.title, m.listing.summary].some((s) => s.toLowerCase().includes(query)),
   );
-  if (!matches.length && !message) return null;
+  if (!matches.length && !failure) return null;
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">{gt("Community mods")}</h2>
-      {message && (
-        <p role="status" className="text-sm">
-          {message}
-        </p>
-      )}
+      {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
         {matches.map((m) => (
           <article key={m.digest} className="space-y-3 rounded-xl border p-4">
@@ -76,21 +96,67 @@ export function CommunityMods({ query }: { query: string }) {
             >
               {gt("View source on GitHub")} · {m.repo}
             </a>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                try {
-                  const result = await source({ action: "modDownload", reviewedDigest: m.digest });
-                  if (result.downloaded)
-                    setMessage(gt("Open the app and choose Import mod to preview your download."));
-                } catch {
-                  setMessage(gt("Could not download this mod. Reopen the Store and try again."));
-                }
-              }}
-            >
-              {gt("Download mod")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {reviewTarget(m) && (
+                <Button
+                  size="sm"
+                  aria-label={gt("Get {name}", { name: m.listing.title })}
+                  aria-busy={preparing === m.digest}
+                  disabled={preparing !== null}
+                  onClick={(event) => {
+                    const trigger = event.currentTarget;
+                    setFeedback(null);
+                    setPreparing(m.digest);
+                    void reviewMod(m, trigger)
+                      .catch(() => {
+                        if (trigger.isConnected)
+                          setFeedback({
+                            digest: m.digest,
+                            text: gt(
+                              "Couldn’t finish this step. Try again or review your changes.",
+                            ),
+                          });
+                      })
+                      .finally(() => setPreparing(null));
+                  }}
+                >
+                  {preparing === m.digest ? gt("Preparing…") : gt("Get")}
+                </Button>
+              )}
+              <Button
+                disabled={preparing !== null}
+                variant="outline"
+                size="sm"
+                onClick={async (event) => {
+                  const trigger = event.currentTarget;
+                  setFeedback(null);
+                  try {
+                    const result = await source({
+                      action: "modDownload",
+                      reviewedDigest: m.digest,
+                    });
+                    if (trigger.isConnected && result.downloaded)
+                      setFeedback({
+                        digest: m.digest,
+                        text: gt("Open the app and choose Import mod to preview your download."),
+                      });
+                  } catch {
+                    if (trigger.isConnected)
+                      setFeedback({
+                        digest: m.digest,
+                        text: gt("Could not download this mod. Reopen the Store and try again."),
+                      });
+                  }
+                }}
+              >
+                {gt("Download mod")}
+              </Button>
+            </div>
+            {feedback?.digest === m.digest && (
+              <p role="status" className="text-sm">
+                {feedback.text}
+              </p>
+            )}
           </article>
         ))}
       </div>

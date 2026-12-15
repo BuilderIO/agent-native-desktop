@@ -6959,6 +6959,7 @@
   "25117af5d6964fce": "Neue App konnte nicht gestartet werden. Versuche es erneut.",
   "90d145b22f6896bd": "Dieser Ordner konnte nicht importiert werden. Er braucht eine app.json und eine public/index.html, keine Links und keine versteckten Dateien.",
   "00299c33fd1ca9c6": "Lokale Apps konnten nicht geladen werden.",
+  "8ed78afbb02b68b1": "Mods hinzufügen",
   "6ce97c482160c9ae": "{app} wird vorbereitet…",
   "4dd012e9559bc62b": "Agent Native gleicht den Download vor dem Öffnen mit der festgelegten Version ab.",
   "a01e407d8e5ef285": "See all mods",
