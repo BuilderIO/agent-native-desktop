@@ -24,7 +24,7 @@ grep -qx 'owner: BuilderIO' "$resources/app-update.yml"
 find "$app" -type f -exec file -N -F '|' {} + > "$RUNNER_TEMP/bundle-files"
 awk -F'\\|' '$2 ~ /Mach-O/ {print $1}' "$RUNNER_TEMP/bundle-files" > "$RUNNER_TEMP/mach-o"
 while IFS= read -r path; do
-  lipo -verify_arch "$cpu" "$path" || { echo "Missing $cpu in $path"; exit 1; }
+  lipo "$path" -verify_arch "$cpu" || { echo "Missing $cpu in $path"; exit 1; }
 done < "$RUNNER_TEMP/mach-o"
 for tool in native/agent-native-{input,audio-input,observe,computer,capture}-helper \
             native/agent-native-companion-identity native/local-voice-helper \
