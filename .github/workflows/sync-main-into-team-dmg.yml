@@ -52,7 +52,10 @@ jobs:
           # mergeable is computed lazily; poll until GitHub has an answer.
           state=null
           for _ in $(seq 1 30); do
-            state=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.mergeable | tostring')
+            snapshot=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" \
+              --jq 'select(.base.ref == "team-dmg" and .head.ref == "main" and .base.repo.id == .head.repo.id) |
+                [(.mergeable | tostring), .head.sha] | @tsv')
+            read -r state main_sha <<< "$snapshot"
             [ "$state" != "null" ] && break
             sleep 5
           done
@@ -62,8 +65,13 @@ jobs:
             exit 1
           fi
 
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}/merge" -X PUT -f merge_method=merge
-          echo "Merged PR #$pr"
+          # If main advances before the merge, its queued sync owns the new revision.
+          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]
+          team_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}/merge" -X PUT \
+            -f merge_method=merge -f sha="$main_sha" --jq 'select(.merged == true) | .sha')
+          [[ "$team_sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "Merged PR #$pr from main $main_sha into team-dmg $team_sha"
 
-          # Merges made with the workflow token do not trigger push workflows, so start the DMG build directly.
-          gh workflow run desktop-team-dmg.yml --ref team-dmg
+          # Token merges do not trigger push workflows. Bind the dispatch to this exact merge.
+          gh workflow run desktop-team-dmg.yml --ref team-dmg \
+            -f synced_main_sha="$main_sha" -f synced_team_sha="$team_sha"
