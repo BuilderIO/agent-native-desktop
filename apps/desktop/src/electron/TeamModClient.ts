@@ -503,6 +503,8 @@ export function createDirectoryTeamService(options: {
             item.id === stored.id &&
             item.author.email === stored.author.email,
         );
+        // A stale Withdraw button must not remove the newer revision in this lineage.
+        if (lineage.some((item) => item.supersedesKey === key)) throw new TeamModError("not-found");
         for (const item of lineage) {
           await NodeFS.promises.writeFile(
             fileFor(item.key),

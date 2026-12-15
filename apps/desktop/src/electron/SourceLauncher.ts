@@ -66,6 +66,7 @@ import {
 } from "./TeamModClient.ts";
 import {
   extractPatchFiles,
+  sourceModKey,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -888,9 +889,10 @@ export function createSourceLauncher(
     // the author's own active entry with this name so an update supersedes it. Otherwise mint a
     // unique id, so a new mod never collides with a teammate's.
 
+    const scope = { app, base: pkg.base };
     const own = pkg.id
       ? undefined
-      : (await service.list({ app, base: pkg.base })).find(
+      : (await service.list(scope)).find(
           (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
         );
     const lineage =
@@ -903,10 +905,24 @@ export function createSourceLauncher(
           .replace(/^-+|-+$/g, "")
           .slice(0, 40) || "mod"
       }-${NodeCrypto.randomBytes(3).toString("hex")}`;
+    if (disposed) throw new Error("Launcher closed.");
     const submitted = await service.submit({
       package: { ...pkg, id: lineage },
       listing,
     });
+    if (disposed) throw new Error("Launcher closed.");
+    if (submitted.key !== sourceModKey(pkg) || submitted.id !== lineage)
+      throw new TeamModError("invalid", ["Submission does not match the reviewed mod."]);
+    // A delayed acknowledgement can arrive after another session replaced or withdrew the mod.
+    const current = (await service.list(scope)).find((entry) => entry.key === submitted.key);
+    if (disposed) throw new Error("Launcher closed.");
+    if (
+      !current?.isAuthor ||
+      current.id !== lineage ||
+      current.revision !== submitted.revision ||
+      current.visibleAt !== submitted.visibleAt
+    )
+      throw new TeamModError("not-found");
     return { team: { available: true as const, preview, submitted } };
   }
   async function handleTeam(
