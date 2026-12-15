@@ -65,6 +65,8 @@ export function editorAnswer(
   return last.text.trim().slice(0, 8000);
 }
 
+export const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
+
 export function watchEditorAnswer(
   ref: ScopedThreadRef,
   deliveryId: string,
@@ -85,7 +87,7 @@ export function watchEditorAnswer(
   }
   const timeout = setTimeout(() => {
     stop();
-    send("No final reply received. Check the assistant conversation.");
+    send(NO_FINAL_REPLY);
   }, 10 * 60_000);
   function update(answer: string | null) {
     if (answer) {
