@@ -12,6 +12,9 @@ import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
+import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
+import { createDBeaverSource } from "./DBeaverSource.ts";
+import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
@@ -25,6 +28,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import {
   createEditorSourceEditions,
+  editorModsName,
   type EditorSetupPlan,
   type EditorSourceEditionsOptions,
 } from "./EditorSourceEditions.ts";
@@ -302,6 +306,20 @@ export const sourceRequest = Schema.Struct({
     "mailspringRevertSource",
     "mailspringRevealSource",
     "mailspringRemove",
+    "dbeaverStatus",
+    "dbeaverInstall",
+    "dbeaverLaunch",
+    "dbeaverLaunchPreview",
+    "dbeaverSetAssistant",
+    "dbeaverAction",
+    "dbeaverRemove",
+    "dbeaverSourceStatus",
+    "dbeaverSourcePrepare",
+    "dbeaverSourceReview",
+    "dbeaverSourcePreview",
+    "dbeaverSourceSave",
+    "dbeaverSourceDiscard",
+    "dbeaverSourceRollback",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -327,6 +345,8 @@ export const sourceRequest = Schema.Struct({
   listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -396,6 +416,34 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const dbeaverRoot = NodePath.join(root, "dbeaver");
+  const dbeaverTools = createEditorBuildTools(NodePath.join(dbeaverRoot, "tool-git"), process.env);
+  const dbeaverSource = createDBeaverSource({
+    root: NodePath.join(dbeaverRoot, "source"),
+    env: process.env,
+    findGit: () => dbeaverTools.gitCommand(),
+    installGit: async () => {
+      await NodeFS.promises.mkdir(NodePath.join(dbeaverRoot, "tool-git"), {
+        recursive: true,
+        mode: 0o700,
+      });
+      await dbeaverTools.installGit();
+    },
+    gitDownload: dbeaverTools.gitDownload,
+  });
+  const dbeaver = createDBeaverApp(
+    dbeaverRoot,
+    t3Supported,
+    defaultDBeaverRunner(
+      async () => {
+        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
+        if (!dir) throw new Error("The DBeaver assistant is missing from this build.");
+        return NodeFS.promises.readFile(NodePath.join(dir, "assistant.jar"));
+      },
+      dbeaverSource.edition,
+      dbeaverSource.previewEdition,
+    ),
+  );
   const mailspring = createMailspringApp(
     root,
     t3Supported,
@@ -404,7 +452,7 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
-    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
+    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
@@ -846,6 +894,8 @@ export function createSourceLauncher(
       case "modDirectory":
       case "blenderStatus":
       case "mailspringStatus":
+      case "dbeaverStatus":
+      case "dbeaverSourceStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner));
@@ -879,6 +929,8 @@ export function createSourceLauncher(
       listing,
       blenderAction,
       blenderParams,
+      dbeaverAction,
+      dbeaverParams,
       captureKind,
       guestWebContentsId,
     }: typeof sourceRequest.Type,
@@ -965,7 +1017,7 @@ export function createSourceLauncher(
               name: row.name,
               instructions:
                 spec && row.id === spec.id + ":" + spec.reviewedPatchSha256
-                  ? editorPatchIntents[spec.id]
+                  ? editorPatchIntents[spec.id as keyof typeof editorPatchIntents]
                   : row.description || row.name,
               patch: row.patch,
             };
@@ -1081,6 +1133,56 @@ export function createSourceLauncher(
     }
     if (action === "mailspringRemove")
       return { mailspring: await mailspring.remove({ deleteData: enabled === true }) };
+    if (action === "dbeaverStatus") return { dbeaver: await dbeaver.status() };
+    if (action === "dbeaverInstall") return { dbeaver: await dbeaver.install() };
+    if (action === "dbeaverLaunch")
+      return {
+        dbeaver: await dbeaver.launch(
+          enabled === undefined ? undefined : { assistantEnabled: enabled },
+        ),
+      };
+    if (action === "dbeaverLaunchPreview")
+      return { dbeaver: await dbeaver.launch({ preview: true }) };
+    if (action === "dbeaverSetAssistant")
+      return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverAction") {
+      if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
+      return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
+    }
+    if (action === "dbeaverRemove") return { dbeaver: await dbeaver.remove() };
+    if (action === "dbeaverSourceStatus") return { dbeaverSource: await dbeaverSource.status() };
+    if (action === "dbeaverSourcePrepare") {
+      let cancelled = false;
+      try {
+        const ready = await dbeaverSource.prepare(async (plan) => {
+          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          cancelled = !approved || disposed;
+          return !cancelled;
+        });
+        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
+      } catch {
+        return { setupIssue: cancelled ? "cancelled" : "failed" };
+      }
+      return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "dbeaverSourceReview") return { patch: await dbeaverSource.diff() };
+    if (action === "dbeaverSourcePreview") {
+      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      await dbeaverSource.preview(reviewedPatch);
+      return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "dbeaverSourceSave") {
+      await dbeaverSource.save();
+      return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "dbeaverSourceDiscard") {
+      await dbeaverSource.discard();
+      return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "dbeaverSourceRollback") {
+      await dbeaverSource.rollback();
+      return { dbeaverSource: await dbeaverSource.status() };
+    }
     if (action === "modDirectory")
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
@@ -1269,7 +1371,17 @@ export function createSourceLauncher(
     if (action.startsWith("editor")) {
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
+      let identityBlocked = false;
+      const setupReply = (setupIssue: "cancelled" | "failed") => ({
+        setupIssue,
+        blocked: identityBlocked ? ("identity" as const) : undefined,
+        workspace: undefined,
+      });
       async function setupEditor(): Promise<"cancelled" | "failed" | undefined> {
+        if (editorEditions.blocked(id!)) {
+          identityBlocked = true;
+          return "failed";
+        }
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
@@ -1284,7 +1396,7 @@ export function createSourceLauncher(
       }
       async function prepareEditorSource() {
         const setupIssue = await setupEditor();
-        if (setupIssue) return { setupIssue };
+        if (setupIssue) return setupReply(setupIssue);
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
@@ -1321,7 +1433,7 @@ export function createSourceLauncher(
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
           const setupIssue = await setupEditor();
-          if (setupIssue) return { setupIssue };
+          if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
           return withEditionUrl({
             ...(await editorEditions.status(id)),
@@ -1375,7 +1487,7 @@ export function createSourceLauncher(
         }
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
-          if (setupIssue) return { setupIssue };
+          if (setupIssue) return setupReply(setupIssue);
           await editorEditions.upgrade(id, false);
           return withEditionUrl(await editorEditions.status(id));
         }

@@ -42,6 +42,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
 import { MailspringSurface } from "./MailspringSurface";
+import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
@@ -416,6 +417,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 ) : isNativeApp(app) ? (
                   app.id === "mailspring" ? (
                     <MailspringSurface visible={show && !listing && active === app.id} />
+                  ) : app.id === "dbeaver" ? (
+                    <DBeaverSurface visible={show && !listing && active === app.id} />
                   ) : (
                     <BlenderSurface visible={show && !listing && active === app.id} />
                   )

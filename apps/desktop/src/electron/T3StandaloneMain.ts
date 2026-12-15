@@ -1,4 +1,5 @@
 import { configureGuestWrites, installGuestLinks } from "./T3GuestLinks.ts";
+import { macProviders } from "./T3MacAgents.ts";
 
 export const guestPreload = `if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") require("electron").contextBridge.executeInMainWorld({ func: ${installGuestLinks.toString()}, args: [] });`;
 /**
@@ -6,7 +7,7 @@ export const guestPreload = `if (process.isMainFrame && location.protocol === "h
  * pick a client directory inside the baked editions root, and nothing in it is executed.
  */
 export const t3StandaloneMain = String.raw`"use strict";
-const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, Menu, MenuItem, dialog, shell } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -80,12 +81,43 @@ function safeExternal(value) {
   }
 }
 
+// Finder does not load shell startup files. Only add known executable directories.
+const account = require("node:os").userInfo();
+const bins = [
+  path.join(account.homedir, ".local", "bin"),
+  path.join(account.homedir, ".bun", "bin"),
+  path.join(account.homedir, ".volta", "bin"),
+  "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+];
+
+async function configureMacAgents() {
+  // Earlier standalone versions could already have userdata but no settings.
+  const dir = path.join(profile, "userdata");
+  const file = path.join(dir, "settings.json");
+  if (fs.existsSync(file)) return;
+  const hasAgy = bins.some((bin) => {
+    try { fs.accessSync(path.join(bin, "agy"), fs.constants.X_OK); return true; }
+    catch { return false; }
+  });
+  // Serve mode reorders PATH during its shell probe. Keep the user's CLI ahead
+  // of a second install from onboarding, even after that probe.
+  const providerInstances = (${macProviders.toString()})(account, {
+    path: bins.join(path.delimiter),
+    hasAgy,
+    hasCodexHome: fs.existsSync(path.join(account.homedir, ".codex")),
+  });
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(file, JSON.stringify({ providerInstances, defaultRuntimeMode: "auto" }), { flag: "wx", mode: 0o600 })
+    .catch((error) => { if (error.code !== "EEXIST") throw error; });
+}
+
 async function startServer() {
   const runtime = baked.runtimeDir;
   await Promise.all([profile, workspace, temp].map((dir) => fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })));
   await verifyFile(path.join(runtime, "t3"), baked.executableHash);
   const client = await customClient();
   if (!client) await verifyFile(path.join(runtime, "client", "index.html"), baked.clientHash);
+  await configureMacAgents();
   let directory = runtime;
   let cleanup = async () => {};
   if (client) {
@@ -98,7 +130,7 @@ async function startServer() {
     }
   }
   const port = await loopbackPort();
-  // Nothing from the launching environment is inherited: RunAsNode and NODE_OPTIONS stay inert.
+  // Keep the server and chat data isolated even when providers use Mac settings.
   const child = childProcess.spawn(path.join(directory, "t3"), ["serve", "--no-browser", "--host", host, "--port", String(port)], {
     cwd: workspace,
     stdio: ["ignore", "pipe", "pipe"],
@@ -108,7 +140,7 @@ async function startServer() {
       T3CODE_HOME: profile,
       TMPDIR: temp,
       LANG: "en_US.UTF-8",
-      PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      PATH: bins.join(path.delimiter),
       T3CODE_LAN: "0",
       T3CODE_TELEMETRY_ENABLED: "0",
       DO_NOT_TRACK: "1",
@@ -169,10 +201,27 @@ function openWindow() {
     minHeight: 480,
     show: false,
     title: baked.name,
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 16, y: 19 },
     backgroundColor: "#0b0b0f",
     webPreferences: { preload: path.join(__dirname, "guest.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
   });
   const contents = window.webContents;
+  // Use the pinned client's existing titlebar geometry without adding a desktop bridge.
+  contents.on("dom-ready", () => {
+    void contents.insertCSS([
+      // Open Mac app can select a previously saved web edition with text labels.
+      '[data-composer-shortcut="composer.mode"] [data-composer-control-label], [data-composer-context-control]:has(> :is(.lucide-lock, .lucide-pen-line, .lucide-shield-check, .lucide-shield-off)) [data-composer-label] { display: none; }',
+      '[data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
+      '[data-workspace-area="home"]::before { content: ""; flex: none; height: var(--workspace-topbar-height); -webkit-app-region: drag; }',
+      '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] { -webkit-app-region: drag; }',
+      '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] > * { -webkit-app-region: initial; }',
+      // Electron inherits drag regions. The client can mount its controls outside the header.
+      // Leave room for all four controls, including Maximize, even while they animate.
+      'main header[data-chat-header]::before { content: ""; position: absolute; inset: 0 calc(var(--workspace-controls-right) + 8rem) 0 0; pointer-events: none; -webkit-app-region: drag; }',
+      '[data-sidebar-control], [data-sidebar-control] *, header :is(button, input, a, [role="button"]), [data-slot="sidebar-inner"] :is(button, input, a, [role="button"]) { -webkit-app-region: no-drag; }',
+    ].join("\n"));
+  });
   contents.setWindowOpenHandler(({ url }) => {
     const external = safeExternal(url);
     if (external) void shell.openExternal(external).catch(() => {});
@@ -218,16 +267,31 @@ function signalLaunched() {
   } catch {}
 }
 
+function openSettings() {
+  if (!window || window.isDestroyed() || !server) return;
+  const contents = window.webContents;
+  const url = URL.parse(contents.getURL());
+  if (!url || url.origin !== "http://" + host + ":" + server.port ||
+      url.pathname === "/pair" || /^\/settings(\/|$)/.test(url.pathname)) return;
+  // Use the client's history router without reloading the page or exposing a desktop bridge.
+  void contents.executeJavaScript('history.pushState(null, "", "/settings")').catch(() => {});
+}
+
 function menu() {
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      { role: "appMenu" },
-      { role: "fileMenu" },
-      { role: "editMenu" },
-      { role: "viewMenu" },
-      { role: "windowMenu" },
-    ]),
-  );
+  const menu = Menu.buildFromTemplate([
+    { role: "appMenu" },
+    { role: "fileMenu" },
+    { role: "editMenu" },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+  ]);
+  menu.items[0].submenu.insert(2, new MenuItem({
+    id: "standalone-settings",
+    label: "Settings…",
+    accelerator: "CmdOrCtrl+,",
+    click: openSettings,
+  }));
+  Menu.setApplicationMenu(menu);
 }
 
 async function begin() {

@@ -131,6 +131,9 @@ const descriptions: Readonly<Record<string, string>> = {
   mailspring: msg(
     "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent Native builds on your Mac, and its source stays on your disk.",
   ),
+  dbeaver: msg(
+    "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
+  ),
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),

@@ -1,6 +1,7 @@
 import type { ModListing } from "./submitListing";
 import type { BlenderStatus } from "./blenderClient";
 import type { MailspringStatus } from "./mailspringClient";
+import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -84,6 +85,8 @@ export type TeamReply =
     };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
+  /** Skyline can only be edited and rebuilt with its own Telegram API identity. */
+  blocked?: "identity";
   prepared: boolean;
   hasReviewedPatch?: boolean;
   saved: boolean;
@@ -212,6 +215,20 @@ type Request = {
     | "mailspringRevertSource"
     | "mailspringRevealSource"
     | "mailspringRemove"
+    | "dbeaverStatus"
+    | "dbeaverInstall"
+    | "dbeaverLaunch"
+    | "dbeaverLaunchPreview"
+    | "dbeaverSetAssistant"
+    | "dbeaverAction"
+    | "dbeaverRemove"
+    | "dbeaverSourceStatus"
+    | "dbeaverSourcePrepare"
+    | "dbeaverSourceReview"
+    | "dbeaverSourcePreview"
+    | "dbeaverSourceSave"
+    | "dbeaverSourceDiscard"
+    | "dbeaverSourceRollback"
     | "captureView";
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -232,6 +249,8 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  dbeaverAction?: string;
+  dbeaverParams?: Record<string, unknown>;
   mod?: SourceMod;
   teamKey?: string;
   teamBase?: string;
@@ -327,6 +346,9 @@ type Reply = Partial<SourceStatus> & {
   blender?: BlenderStatus;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
+  dbeaver?: DBeaverStatus;
+  dbeaverSource?: DBeaverSourceStatus;
+  dbeaverResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";

@@ -16,6 +16,7 @@ const websites = new Map([
   ["orca", "https://orca.dev/"],
   ["blender", "https://www.blender.org/"],
   ["mailspring", "https://getmailspring.com/"],
+  ["dbeaver", "https://dbeaver.io/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],
   ["mailcraft", "https://mailcraft.work/"],

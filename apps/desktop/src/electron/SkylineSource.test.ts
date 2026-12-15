@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reads the pinned patches and build recipe from the repository.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -81,13 +82,49 @@ describe("Skyline source", () => {
     expect(composerAdded).toContain("closeAgents();");
   });
 
+  it("adds the private @ entry as a sentinel that only opens the panel", () => {
+    const text = patches[0]!.text;
+    const forbidden =
+      /getGlobal|setGlobal|getActions|withGlobal|callApi|sendMessage|saveDraft|selectChat|localStorage|indexedDB|fetch\(|WebSocket|navigator\.clipboard|requestAgentsReply/;
+    for (const file of [
+      "src/components/common/tooltips/extensions/richEditorTooltips/mention.ts",
+      "src/components/common/tooltips/extensions/richEditorTooltips/controller.ts",
+      "src/components/common/tooltips/MentionTooltip.tsx",
+    ]) {
+      expect(added(text, file)).not.toMatch(forbidden);
+    }
+    const mention = added(
+      text,
+      "src/components/common/tooltips/extensions/richEditorTooltips/mention.ts",
+    );
+    expect(mention).toContain("deleteRange(range)");
+    expect(mention).toContain("onAgentsSelect?.()");
+    expect(added(text, "src/components/common/Composer.tsx")).toContain(
+      "onAgentsSelect: openAgents",
+    );
+    expect(added(text, "src/components/common/agents/AgentsComposer.tsx")).toContain(
+      "captureEscKeyListener(onClose)",
+    );
+  });
+
   it("stays out of the ordinary install catalog until a release is published", () => {
     expect(artcraftCatalog.some((app) => app.id === skylineSource.id)).toBe(false);
   });
 
-  it("builds only with its own API identity and carries no first-party mark", () => {
+  it("refuses credentials in the public build and carries no first-party mark", () => {
     const build = read("build.sh");
-    expect(build).toContain("TELEGRAM_API_ID");
+    for (const name of ["TELEGRAM_API_ID", "TELEGRAM_API_HASH"]) {
+      const result = NodeChildProcess.spawnSync(
+        "bash",
+        [NodePath.join(mods, "build.sh"), "unused"],
+        {
+          env: { PATH: process.env.PATH, [name]: "fixture" },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain("Do not pass Telegram credentials");
+    }
     expect(build).toContain("exit 3");
     expect(build).not.toMatch(/echo[^\n]*\$\{?TELEGRAM_API_(ID|HASH)/);
     expect(build).not.toMatch(/^\s*set -x/m);
