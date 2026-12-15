@@ -38,7 +38,7 @@ interface EditorContext {
 
 // Instructions sent to the model, outside the translated UI.
 const SOURCE_WORKSPACE_NOTE =
-  "This chat edits the app source in the prepared mod workspace. Review the diff and preview before Keep. Do not edit canvas content.";
+  "This chat edits the app source in the prepared mod workspace. Review the diff and preview before Keep. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard.";
 const NO_SELECTION_NOTE =
   "This is an editor side chat. No editable selection is attached. Do not claim canvas changes or modify source. Only a selection with editTarget supports live edits.";
 const SELECTED_ITEM_NOTE =
@@ -61,7 +61,7 @@ function appViewNote(
     editor && createTarget
       ? "For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. " +
         (editor.id === "excalidraw"
-          ? "It adds objects to the visible board. "
+          ? "For flowcharts, add shapes, text and arrows directly to the visible board. Do not substitute a scene file or the clipboard. "
           : "It opens a new document. ") +
         "Only claim creation on applied=true. Do not edit source, use scripts or send messages. "
       : "";

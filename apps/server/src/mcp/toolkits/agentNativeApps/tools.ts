@@ -301,7 +301,7 @@ export const AppScreenshotToolkit = Toolkit.make(AppScreenshotTool);
 const CreateContentTool = Tool.make("agent_native_create_content", {
   ...shared,
   description:
-    "Create editable objects requested in the visible editor side chat. Copy target from the current message's createTarget. Excalidraw adds a selection to this board. PhotoCraft and FigCraft create a new document. Send one batch of 1-64 rectangles, ellipses or text in drawing order. Use integer pixel x,y from top left, positive width,height within 4096 × 4096, and #RRGGBB color (fill or text). Only text objects take text (1-512 characters, height is line box). Only report success on applied=true. Never guess, retry or edit source.",
+    "Create 1-64 editable objects in visible side chat. Send one batch in drawing order. Never substitute files or source edits. Use current createTarget, never guess or retry. Excalidraw adds to this board and supports arrows (width,height are signed deltas from x,y). PhotoCraft/FigCraft open a new document. All support rectangles, ellipses and text with positive sizes. Integer pixels within 4096×4096, #RRGGBB color. Only text takes text (1-512 chars). Report success only on applied=true.",
   parameters: EditorContent,
   success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
 })

@@ -24,9 +24,10 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   const parent = { postMessage: vi.fn() };
   const port = { postMessage: vi.fn(), onmessage: (_event: { data: unknown }) => {} };
   const canvas = new EventTarget();
+  let hover = false;
   const root = {
     focus: vi.fn(),
-    querySelector: () => canvas,
+    querySelector: (selector: string) => (selector === "canvas" || hover ? canvas : null),
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
@@ -35,6 +36,7 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   let blocked = false;
   let modal = false;
   const page = {
+    activeElement: root,
     hidden: false,
     elementFromPoint: (x: number) =>
       blocked || (welcome && x === 400) ? { closest: () => welcome } : canvas,
@@ -84,6 +86,7 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
         target: token,
         expires,
         elements: [
+          { type: "arrow", x: 150, y: 35, width: -125, height: 0, color: "#1900af" },
           { type: "text", x: 5, y: 10, width: 100, height: 25, color: "#000011", text: "<script>" },
         ],
       },
@@ -103,6 +106,16 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   send(target());
   expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
   welcome = true;
+  root.focus.mockClear();
+  win.dispatchEvent(new Event("paste"));
+  expect(root.focus).not.toHaveBeenCalled();
+  hover = true;
+  win.dispatchEvent(new Event("paste"));
+  expect(root.focus).toHaveBeenCalledOnce();
+  modal = true;
+  win.dispatchEvent(new Event("paste"));
+  expect(root.focus).toHaveBeenCalledOnce();
+  modal = false;
   send(target());
   expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
   expect(setData).toHaveBeenCalledTimes(3);
@@ -117,6 +130,17 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   expect(JSON.parse(setData.mock.calls.at(-1)?.[1])).toEqual({
     type: "excalidraw-api/clipboard",
     elements: [
+      {
+        type: "arrow",
+        x: 150,
+        y: 35,
+        points: [
+          [0, 0],
+          [-125, 0],
+        ],
+        endArrowhead: "arrow",
+        strokeColor: "#1900af",
+      },
       { type: "text", x: 5, y: 10, fontSize: 20, strokeColor: "#000011", text: "<script>" },
     ],
   });

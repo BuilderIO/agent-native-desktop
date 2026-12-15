@@ -18,7 +18,7 @@ function installDrawing(origin: string, url: string) {
     port?.postMessage({ type: "canvas", target });
   };
 
-  function create(elements: (typeof EditorContent.Type)["elements"]) {
+  function aimAtBoard() {
     const root = board();
     if (!root || document.querySelector(".Modal, .excalidraw-wysiwyg")) return;
     const clientY = innerHeight * 0.74;
@@ -33,13 +33,37 @@ function installDrawing(origin: string, url: string) {
       }
     }
     if (!(canvas instanceof HTMLCanvasElement) || !root.contains(canvas)) return;
+    root.focus({ preventScroll: true });
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", { clientX, clientY, bubbles: true, pointerType: "mouse" }),
+    );
+    return canvas;
+  }
+
+  function create(elements: (typeof EditorContent.Type)["elements"]) {
+    const canvas = aimAtBoard();
+    if (!canvas) return;
     const clipboardData = new DataTransfer();
     clipboardData.setData(
       "text/plain",
       JSON.stringify({
         type: "excalidraw-api/clipboard",
-        elements: elements.map(({ type, x, y, width, height, color, text }) =>
-          type === "text"
+        elements: elements.map((element) => {
+          const { type, x, y, color, width, height, text } = element;
+          if (type === "arrow") {
+            return {
+              type,
+              x,
+              y,
+              strokeColor: color,
+              endArrowhead: "arrow",
+              points: [
+                [0, 0],
+                [width, height],
+              ],
+            };
+          }
+          return type === "text"
             ? {
                 type,
                 x,
@@ -60,23 +84,48 @@ function installDrawing(origin: string, url: string) {
                 strokeColor: color,
                 backgroundColor: color,
                 fillStyle: "solid",
-              },
-        ),
+              };
+        }),
       }),
-    );
-    root.focus({ preventScroll: true });
-    canvas.dispatchEvent(
-      new PointerEvent("pointermove", { clientX, clientY, bubbles: true, pointerType: "mouse" }),
     );
     const paste = new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
     canvas.dispatchEvent(paste);
     return paste;
   }
 
+  // Native paste looks up the last pointer position, even for a keyboard shortcut.
+  window.addEventListener(
+    "paste",
+    (event) => {
+      const root = board();
+      if (
+        event.defaultPrevented ||
+        !available() ||
+        !root ||
+        document.activeElement !== root ||
+        !root.querySelector(".welcome-screen-center:hover")
+      )
+        return;
+      aimAtBoard();
+    },
+    true,
+  );
+
   // The sandbox blocks new windows. Keep drawing state and library callback parameters
   // inside the frame. The shell decides which destinations it can open externally.
   window.addEventListener("click", (event) => {
     if (!port || !event.isTrusted || event.defaultPrevented || !available()) return;
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
+    if (
+      target &&
+      (button?.matches('[data-testid="paste"]') ||
+        button
+          ?.querySelector(".context-menu-item__shortcut")
+          ?.textContent?.match(/^(Cmd|Ctrl)\+V$/i))
+    ) {
+      port.postMessage({ type: "paste", target });
+      return;
+    }
     const link = event.target instanceof Element ? event.target.closest("a[target]") : null;
     if (
       link instanceof HTMLAnchorElement &&

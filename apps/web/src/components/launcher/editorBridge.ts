@@ -89,6 +89,8 @@ export async function createVisibleContent(
   const id = activeEditorChat();
   const bridge = id && editors.get(id);
   if (!bridge || !bridge.canvas || !bridge.grant) return false;
+  if (id !== "excalidraw" && input.elements.some((element) => element.type === "arrow"))
+    return false;
   const { grant, canvas } = bridge;
   const live = () =>
     visible() &&
@@ -319,6 +321,26 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
       inFlight.finish(data.ok === true);
     if (drawing) {
+      if (data?.type === "paste") {
+        const focused = () =>
+          !!bridge.canvas &&
+          bridge.canvas === data.target &&
+          activeEditor() === id &&
+          editors.get(id) === bridge &&
+          document.activeElement instanceof HTMLIFrameElement &&
+          document.activeElement.contentWindow === guest;
+        // A guest can send arbitrary port messages. Require a fresh shell decision
+        // and keep the native Paste command targeted at that same focused frame.
+        if (
+          focused() &&
+          navigator.userActivation?.isActive &&
+          window.confirm(m(msg("Paste your clipboard into Excalidraw?"))) &&
+          focused()
+        ) {
+          void window.desktopBridge?.pasteAsText();
+        }
+        return;
+      }
       if (
         data?.type === "openLink" &&
         drawingLinks.has(data.url) &&

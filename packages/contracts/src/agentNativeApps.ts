@@ -387,18 +387,23 @@ export const EditorSelectionRequest = Schema.Struct({
 });
 
 const CanvasPosition = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4095 }));
-const CanvasSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4096 }));
+const CanvasSpan = Schema.Int.check(Schema.isBetween({ minimum: -4095, maximum: 4096 }));
 const CanvasElement = Schema.Struct({
-  type: Schema.Literals(["rectangle", "ellipse", "text"]),
+  type: Schema.Literals(["rectangle", "ellipse", "text", "arrow"]),
   x: CanvasPosition,
   y: CanvasPosition,
-  width: CanvasSize,
-  height: CanvasSize,
+  width: CanvasSpan,
+  height: CanvasSpan,
   color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
   text: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
 }).check(
   Schema.makeFilter(
     (item) =>
+      (item.type === "arrow"
+        ? (item.width !== 0 || item.height !== 0) &&
+          item.x + item.width >= 0 &&
+          item.y + item.height >= 0
+        : item.width > 0 && item.height > 0) &&
       item.x + item.width <= 4096 &&
       item.y + item.height <= 4096 &&
       (item.type === "text"
