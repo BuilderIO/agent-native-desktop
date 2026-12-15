@@ -8,15 +8,16 @@ endorsed or supported by AppFlowy.IO.
 - Pinned revision: `8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93` (0.15.3), the commit that built the signed release
 - Changes: `001-agent-bridge.patch` and `002-macos-deployment-target.patch` in this folder
 
-## Two ways to run it
+## How it runs
 
-1. **The official release.** Desktop downloads AppFlowy's own signed and notarized 0.15.3 DMG from the upstream
-   GitHub release, checks its SHA-256 and Apple Developer ID, and runs it unmodified. Its source is the pinned
-   revision above. Desktop does not redistribute it.
-2. **Your own edition.** Desktop checks out the pinned revision on your Mac, applies both patches and
-   builds it there with your Flutter, Rust and Xcode tools. The build never leaves your Mac. The patch and
-   every edit you keep are your corresponding source, available under the same license to anyone who receives
-   that build. The edition is renamed "AppFlowy (modified)" and uses its own bundle identifier.
+Desktop checks out the pinned revision on your Mac, applies both patches and builds it there with your Flutter,
+Rust and Xcode tools. The build never leaves your Mac. The patch and every edit you keep are your corresponding
+source, available under the same license to anyone who receives that build. The edition is renamed "AppFlowy
+(modified)" and uses its own bundle identifier.
+
+Desktop does not download, redistribute or open the official signed release: it shares one macOS preference list
+with every other copy of itself, and Desktop will not change that list. A copy an earlier version of Desktop
+downloaded can be removed from the AppFlowy page.
 
 ## What the patch changes
 
@@ -27,7 +28,7 @@ pages, list the workspace or edit a document. Insert below adds the reply only w
 app and the official release have none of this.
 
 `002-macos-deployment-target.patch` only raises the macOS deployment target from 10.14 to 12.0 and builds for
-Apple silicon (`arm64`), which current Xcode requires and the arm64 backend needs. No behavior changes. Roll back in Desktop returns to the official release.
+Apple silicon (`arm64`), which current Xcode requires and the arm64 backend needs. No behavior changes. Roll back in Desktop returns to the previous edition you kept, or removes the edition and returns the source to the reviewed starting point.
 
 ## Notion
 

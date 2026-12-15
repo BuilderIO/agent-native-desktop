@@ -41,6 +41,14 @@ export interface NodeRollupEditorSourceSpec extends Omit<
   readonly id: "squoosh";
 }
 
+export interface NodeAngularEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "yarnVersion"
+> {
+  readonly kind: "node-angular";
+  readonly id: "super-productivity";
+}
+
 export interface BunViteEditorSourceSpec {
   readonly kind: "bun-vite";
   readonly id: "hyperframes" | "opencode";
@@ -101,6 +109,7 @@ export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
+  | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
   | PnpmEsbuildEditorSourceSpec
   | NpmViteEditorSourceSpec
@@ -217,6 +226,33 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
   },
   {
+    kind: "node-angular",
+    id: "super-productivity",
+    name: "Super Productivity",
+    source: "https://github.com/super-productivity/super-productivity",
+    version: "20.3.2",
+    revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
+    reviewedPatchSha256: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+    additionalReviewedPatches: [
+      {
+        name: "All Tasks",
+        description:
+          "See every task across Inbox, projects and backlog in one filterable master list.",
+        sha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+      },
+      {
+        name: "Overdue Fresh Start",
+        description:
+          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        sha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      },
+    ],
+    webDir: ".",
+    nodeMajor: 22,
+    entryMarker: "app-root",
+    editableRoots: ["src/"],
+  },
+  {
     kind: "bun-vite",
     id: "hyperframes",
     name: "HyperFrames",
@@ -313,6 +349,8 @@ export const editorPatchIntents = {
     "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
   excalidraw:
     "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
+  "super-productivity":
+    "Add a Daily Focus 3 cap on the Today list. Let me pin up to 3 top tasks, show X / 3 done progress and collapse the remaining non-urgent queue without deleting anything. Keep urgent and due-today deadline tasks visible even when the queue is collapsed. Persist my picks for the day and verify completing, reopening and toggling Focus 3 off.",
   posthog:
     "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
 } as const;

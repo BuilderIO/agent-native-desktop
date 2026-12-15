@@ -40,6 +40,10 @@ async function fakeTools(dir: string, flutterVersion: string = APPFLOWY_SOURCE.f
     NodeFSP.writeFile(NodePath.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   await script("flutter", `echo "Flutter ${flutterVersion} • channel stable"`);
   for (const name of ["cargo", "cargo-make", "duck", "pod", "xcodebuild"]) await script(name, "");
+  await script(
+    "dart",
+    '/bin/mkdir -p "$PUB_CACHE/bin" && echo "$@" >> "$PUB_CACHE/dart.log" && : > "$PUB_CACHE/bin/protoc-gen-dart"',
+  );
 }
 
 /** A local repository standing in for upstream, with the reviewed patch for it. */
@@ -78,12 +82,16 @@ async function fixture() {
   const base = NodePath.join(await temp(), "source");
   const tools = NodePath.join(base, "..", "tools");
   await fakeTools(tools);
+  const xcode = NodePath.join(base, "..", "xcode-developer");
+  await NodeFSP.mkdir(xcode, { recursive: true });
   const builds: string[] = [];
+  const buildEnvs: NodeJS.ProcessEnv[] = [];
   const signed: string[] = [];
   const exec: AppFlowySourceExec = {
     run: async (file, args, options) => {
       if (NodePath.basename(file) === "cargo") {
         builds.push(args.join(" "));
+        buildEnvs.push(options.env);
         const app = NodePath.join(options.cwd, "..", APPFLOWY_SOURCE.productApp);
         await NodeFSP.mkdir(NodePath.join(app, "Contents", "MacOS"), { recursive: true });
         await NodeFSP.writeFile(
@@ -129,10 +137,11 @@ async function fixture() {
     upstream: { url: up.repo, commit: up.commit },
     reviewedPatchesSha256: up.digest,
     toolDirs: [tools],
+    xcodeDeveloperDirs: [xcode],
     exec,
   });
   const repo = NodePath.join(base, "src");
-  return { base, repo, source, builds, signed, up, tools };
+  return { base, repo, source, builds, buildEnvs, signed, up, tools, xcode };
 }
 
 async function prepared() {
@@ -231,14 +240,63 @@ describe("AppFlowySource setup", () => {
     await NodeFSP.rm(NodePath.join(f.tools, "xcodebuild"));
     await fakeTools(f.tools, "3.19.0");
     await NodeFSP.rm(NodePath.join(f.tools, "pod"));
-    expect((await f.source.status()).missingTools).toEqual([
-      `Flutter ${APPFLOWY_SOURCE.flutterVersion}`,
-      "CocoaPods",
-    ]);
+    expect((await f.source.status()).missingTools).toEqual(["flutter", "cocoapods"]);
     await expect(f.source.preview("")).rejects.toThrow(
       /Install Flutter 3\.27\.4, CocoaPods to build/,
     );
     expect(f.builds).toHaveLength(0);
+  });
+
+  it("reports the right missing tools before setup has made the data folder", async () => {
+    const f = await fixture();
+    await expect(NodeFSP.stat(f.base)).rejects.toThrow();
+    expect(await f.source.status()).toMatchObject({ prepared: false, missingTools: [] });
+
+    await NodeFSP.rm(NodePath.join(f.tools, "duck"));
+    await NodeFSP.rm(NodePath.join(f.tools, "cargo"));
+    expect((await f.source.status()).missingTools).toEqual(["rust", "duckscript"]);
+    await expect(NodeFSP.stat(f.base)).rejects.toThrow();
+  });
+});
+
+describe("AppFlowySource build prerequisites", () => {
+  async function xcodeFixture(body: (xcode: string) => string) {
+    const f = await prepared();
+    await NodeFSP.writeFile(NodePath.join(f.tools, "xcodebuild"), `#!/bin/sh\n${body(f.xcode)}\n`, {
+      mode: 0o755,
+    });
+    return f;
+  }
+
+  it("does not count the xcodebuild shim as Xcode when only the command line tools are selected", async () => {
+    const f = await xcodeFixture(() => "exit 1");
+    const { source } = f;
+    expect((await source.status()).missingTools).toEqual(["xcode"]);
+    await expect(source.preview("")).rejects.toThrow(/Install Xcode/);
+    expect(f.builds).toHaveLength(0);
+  });
+
+  it("builds with an installed Xcode for that build only when another directory is selected", async () => {
+    const f = await xcodeFixture((xcode) => `[ "$DEVELOPER_DIR" = "${xcode}" ] || exit 1`);
+    const { source } = f;
+    expect((await source.status()).missingTools).toEqual([]);
+    await source.preview("");
+    expect(f.buildEnvs.at(-1)?.DEVELOPER_DIR).toBe(f.xcode);
+  });
+
+  it("installs upstream's protobuf Dart plugin into the private pub cache and puts it on PATH once", async () => {
+    const f = await xcodeFixture(() => "");
+    const { source } = f;
+    await source.preview("");
+    await source.save();
+    await source.preview("");
+    const pubCache = NodePath.join(f.base, "pub-cache");
+    expect(await NodeFSP.readFile(NodePath.join(pubCache, "dart.log"), "utf8")).toBe(
+      `pub global activate protoc_plugin ${APPFLOWY_SOURCE.protocPluginVersion}\n`,
+    );
+    expect(f.buildEnvs.at(-1)?.PATH?.split(NodePath.delimiter)).toContain(
+      NodePath.join(pubCache, "bin"),
+    );
   });
 });
 
@@ -285,6 +343,8 @@ describe("AppFlowySource edit, rebuild, keep and roll back", () => {
 
     await source.rollback();
     expect(await source.edition()).toBeNull();
+    // Nothing is left to open, and the official release is not what comes back.
+    expect(await source.status()).toMatchObject({ hasSaved: false, canRollback: false });
     await expect(
       NodeFSP.stat(NodePath.join(base, "editions", editionId, "AppFlowy.app")),
     ).rejects.toThrow();

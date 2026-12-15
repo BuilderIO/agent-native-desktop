@@ -29,9 +29,17 @@ contact for a source request.
   `MS_GMAIL_CLIENT_SECRET` and `MS_O365_CLIENT_ID` can turn them on, and the Store sets none. IMAP and SMTP sign-in
   work without any.
 - Starts at the account chooser and skips the paid-plan upsell.
-- Turns off crash reporting and the in-app update feed.
+- Turns off crash reporting (the crash uploader and its dump folder) and the in-app update feed.
+- Adding an account checks IMAP and SMTP sign-in only. Upstream's default check also sends a real "Mailspring SMTP
+  Test Email" to the account's own address.
+- Never registers Mailspring as a login item or as the `mailspring:` link handler on macOS. Upstream does both on
+  first run, under the shared `Electron` identity.
+- Hides the "running in dev mode" notice. The Store runs the source build in dev mode on purpose because it compiles
+  from source on your Mac.
 
 ## Local agents
 
-Off by default. When you turn it on, the built-in local MCP server starts on a loopback port with a random token
-and read-only access. Only agents on this Mac can reach it, and it never gets write access from the Store.
+Off by default. When you turn it on, each launch starts the built-in local MCP server on a fresh loopback port with a
+new token and read-only access. Agent Native's server holds the token, sends it only to a listener owned by the Mailspring
+process it started, and allows only the read tools (accounts, folders, search, threads, messages). It never gets write
+access from the Store.

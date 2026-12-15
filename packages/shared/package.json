@@ -730,6 +730,10 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./mailspringLocalAgents": {
+      "types": "./src/mailspringLocalAgents.ts",
+      "import": "./src/mailspringLocalAgents.ts"
     }
   },
   "scripts": {

@@ -160,6 +160,17 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
+it("builds AppFlowy from the pinned source with no edits, but never without a reviewed patch", async () => {
+  await using app = await fixture();
+  await expect(app.handle({ action: "appflowySourcePreview" })).rejects.toThrow(
+    "Review the changes before building.",
+  );
+  // An empty reviewed patch is a build with no edits. It reaches the builder, which has no checkout here.
+  await expect(app.handle({ action: "appflowySourcePreview", reviewedPatch: "" })).rejects.toThrow(
+    "Set up AppFlowy source editing first.",
+  );
+});
+
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -294,6 +305,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "pdfcraft",
       "excalidraw",
       "squoosh",
+      "super-productivity",
       "hyperframes",
       "posthog",
       "opencode",

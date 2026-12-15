@@ -115,20 +115,14 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const byId = (id: string) => library.editors.find((app) => app.id === id)!;
-  for (const id of [
-    "drawdb",
-    "worldmonitor",
-    "super-productivity",
-    "markmap",
-    "fontcraft",
-    "skyline",
-  ]) {
+  for (const id of ["drawdb", "worldmonitor", "markmap", "fontcraft", "skyline"]) {
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }
   for (const id of [
     "excalidraw",
     "squoosh",
+    "super-productivity",
     "figcraft",
     "t3",
     "blender",
@@ -142,7 +136,7 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   expect(saved().installed ?? {}).toEqual({});
 });
 
-it.each(["excalidraw", "squoosh"])(
+it.each(["excalidraw", "squoosh", "super-productivity"])(
   "gets %s by preparing its editable source and opens it only once prepared",
   async (id) => {
     const { saved } = setup();
@@ -155,7 +149,14 @@ it.each(["excalidraw", "squoosh"])(
     const source = vi.fn(async ({ action }: { action: string }) =>
       action === "editorPrepare"
         ? replies.shift()!
-        : { prepared: true, version: "1.0.0", saved: false },
+        : {
+            prepared: true,
+            version: "1.0.0",
+            saved: false,
+            ...(id === "super-productivity"
+              ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
+              : {}),
+          },
     );
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");

@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
-import { saveModRepository } from "./ModRepository.ts";
+import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
@@ -265,7 +265,7 @@ export const sourceRequest = Schema.Struct({
     "localExport",
     "modProposal",
     "modSubmit",
-    "modRepository",
+    "modPublish",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -341,7 +341,6 @@ export const sourceRequest = Schema.Struct({
     "gitAction",
     "gitRemove",
     "appflowyStatus",
-    "appflowyInstall",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -1232,7 +1231,6 @@ export function createSourceLauncher(
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "appflowyInstall") return { appflowy: await appflowy.install() };
     if (action === "appflowyLaunch")
       return {
         appflowy: await appflowy.launch(
@@ -1265,7 +1263,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
     if (action === "appflowySourcePreview") {
-      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      // An empty reviewed patch is a build of the pinned source with no edits.
+      if (reviewedPatch === undefined) throw new Error("Review the changes before building.");
       await appflowySource.preview(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }
@@ -1364,7 +1363,7 @@ export function createSourceLauncher(
       action === "teamSubmit" ||
       action === "modProposal" ||
       action === "modSubmit" ||
-      action === "modRepository"
+      action === "modPublish"
     ) {
       if (!id || !expectedWorkspace || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
         throw new Error("Open the app's source chat.");
@@ -1394,10 +1393,12 @@ export function createSourceLauncher(
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
-      if (action === "modRepository") {
-        if ((await modReview.status(proposal))?.status !== "approved")
-          throw new Error("Only approved mods can be saved to GitHub.");
-        return { repository: await saveModRepository(proposal, reviewedDigest) };
+      if (action === "modPublish") {
+        return {
+          receipt: await modReview.publish(proposal, reviewedDigest, () =>
+            publishModRepository(proposal, reviewedDigest),
+          ),
+        };
       }
       return { receipt: await modReview.submit(proposal, reviewedDigest) };
     }
