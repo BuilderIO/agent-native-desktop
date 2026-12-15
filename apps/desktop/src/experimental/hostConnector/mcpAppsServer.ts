@@ -3,6 +3,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import { createBlenderApp } from "../../electron/BlenderApp.ts";
+import { createGitDesktopApp, isGitDesktopAction } from "../../electron/GitDesktopApp.ts";
 import { discoverInstalledApps, type RoutableApp } from "./appRegistry.ts";
 import { createConsentStore, type ConsentScope, type HostId } from "./consentStore.ts";
 import { createFigcraftMcpApp } from "./figcraftMcpApp.ts";
@@ -215,6 +216,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     NodePath.join(options.launcherRoot, "blender"),
     options.blenderSupported ?? true,
   );
+  const gitDesktop = createGitDesktopApp(NodePath.join(options.launcherRoot, "agent-native-git"));
   let clientSupportsUi = false;
 
   async function figcraftResource(signal: AbortSignal, uri?: string) {
@@ -425,6 +427,9 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           ? await blender.launch({ modEnabled: false })
           : await blender.status();
         launched = launchNative;
+      } else if (appId === "agent-native-git") {
+        status = launchNative ? await gitDesktop.launch() : await gitDesktop.status();
+        launched = launchNative;
       }
       const structured = {
         status: "ok",
@@ -449,6 +454,13 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     if (name === "app_get_context") {
       const denied = await requireConsent(appId, "read");
       if (denied) return denied;
+      if (appId === "agent-native-git") {
+        const structured = { status: "ok", appId, git: await gitDesktop.status() };
+        return {
+          structuredContent: structured,
+          content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+        };
+      }
       if (appId === "blender") {
         const st = await blender.status();
         const structured = { status: "ok", appId, blender: st };
@@ -499,10 +511,15 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
       const action = typeof args.action === "string" ? args.action : "";
       if (!app.capabilities.liveControl) return unsupportedLiveControl(app, name);
       const scope: ConsentScope =
-        action === "get_context" || action === "render_preview" ? "read" : "modify";
+        action === "get_context" || action === "render_preview" || action === "list_findings"
+          ? "read"
+          : "modify";
       const denied = await requireConsent(appId, scope);
       if (denied) return denied;
-      const result = await blender.action(
+      if (appId === "agent-native-git" && !isGitDesktopAction(action)) {
+        return unsupportedLiveControl(app, name);
+      }
+      const result = await (appId === "agent-native-git" ? gitDesktop : blender).action(
         action,
         typeof args.params === "object" && args.params !== null
           ? (args.params as Record<string, unknown>)
@@ -519,7 +536,8 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
     }
 
     if (name === "app_revert") {
-      if (!app.capabilities.liveControl) return unsupportedLiveControl(app, name);
+      if (!app.capabilities.liveControl || appId !== "blender")
+        return unsupportedLiveControl(app, name);
       const denied = await requireConsent(appId, "modify");
       if (denied) return denied;
       const result = await blender.action("revert_changes");
