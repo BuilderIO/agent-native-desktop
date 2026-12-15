@@ -364,6 +364,47 @@ describe("translateGatewayLines", () => {
     });
   });
 
+  it("dispatches a terminal edit once even when a late delta or repeated terminal follows it", async () => {
+    const edit = { type: "tool-call", id: "edit_1", name: "edit", input: { path: "a.ts" } };
+    const events = await collect([
+      edit,
+      { type: "tool-call-delta", id: edit.id, name: edit.name, argsTextDelta: '{"path":' },
+      edit,
+      { ...edit, id: "edit_2" },
+      { type: "tool-call-delta", id: "edit_2", name: edit.name, argsTextDelta: '{"path":' },
+      { type: "stop", reason: "tool_use" },
+    ]);
+    expect(foldAnthropicEvents(events).content).toEqual([
+      { type: "tool_use", id: edit.id, name: edit.name, input: edit.input },
+      { type: "tool_use", id: "edit_2", name: edit.name, input: edit.input },
+    ]);
+  });
+
+  it.each(["", "null", "[]", '"text"', '{"path":'])(
+    "rejects incomplete edit arguments %j before recovering sibling calls",
+    async (argsTextDelta) => {
+      const events = await collect([
+        { type: "tool-call-delta", id: "read_1", name: "read", argsTextDelta: '{"path":"a.ts"}' },
+        { type: "tool-call-delta", id: "edit_1", name: "edit", argsTextDelta },
+        { type: "stop", reason: "max_tokens" },
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        error: { code: "builder_gateway_incomplete_tool_call" },
+      });
+      expect(events.some((event) => event.type === "content_block_start")).toBe(false);
+    },
+  );
+
+  it("keeps an explicit empty object for a no-argument tool", async () => {
+    const events = await collect([
+      { type: "tool-call-delta", id: "list_1", name: "list", argsTextDelta: "{}" },
+      { type: "stop", reason: "tool_use" },
+    ]);
+    expect(foldAnthropicEvents(events).content).toEqual([
+      { type: "tool_use", id: "list_1", name: "list", input: {} },
+    ]);
+  });
+
   describe("tool calls whose terminal event never arrived", () => {
     it("recovers one from complete streamed arguments", async () => {
       const events = await collect([

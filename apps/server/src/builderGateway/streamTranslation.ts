@@ -95,7 +95,6 @@ type OpenBlock = { index: number; kind: "text" | "thinking" };
 interface PendingToolCall {
   readonly name: string;
   args: string;
-  delivered: boolean;
 }
 
 /** Splits a byte stream into non-empty JSONL lines. */
@@ -143,7 +142,7 @@ export async function* translateGatewayLines(
 
   let nextIndex = 0;
   let open: OpenBlock | undefined;
-  let toolUseBlocks = 0;
+  const deliveredTools = new Set<string>();
   let usage = emptyUsage();
   let gatewayInputTokens = 0;
   let credits: number | undefined;
@@ -177,7 +176,7 @@ export async function* translateGatewayLines(
   ): Generator<AnthropicStreamEvent> {
     yield* closeOpen();
     const index = nextIndex++;
-    toolUseBlocks += 1;
+    deliveredTools.add(id);
     yield {
       type: "content_block_start",
       index,
@@ -240,10 +239,10 @@ export async function* translateGatewayLines(
 
         case "tool-call-delta": {
           if (typeof event.id !== "string" || typeof event.name !== "string") break;
+          if (deliveredTools.has(event.id)) break;
           const pending = pendingTools.get(event.id) ?? {
             name: event.name,
             args: "",
-            delivered: false,
           };
           const delta =
             typeof event.argsTextDelta === "string"
@@ -266,8 +265,8 @@ export async function* translateGatewayLines(
             );
             return;
           }
-          const pending = pendingTools.get(event.id);
-          if (pending) pending.delivered = true;
+          if (deliveredTools.has(event.id)) break;
+          pendingTools.delete(event.id);
           yield* toolUse(event.id, event.name, event.input);
           break;
         }
@@ -324,14 +323,16 @@ export async function* translateGatewayLines(
             return;
           }
 
-          // A tool call whose terminal event never arrived is recovered from its
-          // streamed arguments, or reported, never emitted with invented input.
+          // Validate the whole recovery batch before exposing any of its calls to a streaming client.
+          const recovered: Array<{ id: string; name: string; input: object }> = [];
           for (const [id, pending] of pendingTools) {
-            if (pending.delivered) continue;
             let input: unknown;
             try {
-              input = pending.args.length === 0 ? {} : JSON.parse(pending.args);
+              input = JSON.parse(pending.args);
             } catch {
+              input = undefined;
+            }
+            if (input === null || typeof input !== "object" || Array.isArray(input)) {
               yield* closeOpen();
               yield protocolError(
                 `Builder gateway ended the stream with an incomplete tool call "${pending.name}".`,
@@ -339,9 +340,10 @@ export async function* translateGatewayLines(
               );
               return;
             }
-            yield* toolUse(id, pending.name, input);
+            recovered.push({ id, name: pending.name, input });
           }
-          if (reason === "tool_use" && toolUseBlocks === 0) {
+          for (const call of recovered) yield* toolUse(call.id, call.name, call.input);
+          if (reason === "tool_use" && deliveredTools.size === 0) {
             yield* closeOpen();
             yield protocolError(
               "Builder gateway stopped for tool use without sending a tool call.",
