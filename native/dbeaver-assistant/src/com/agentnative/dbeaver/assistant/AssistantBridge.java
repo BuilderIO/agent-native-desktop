@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 
 /**
@@ -32,7 +33,7 @@ import java.util.concurrent.Executors;
  */
 public final class AssistantBridge implements AutoCloseable {
     public static final String MOD_ID = "dbeaver-assistant";
-    public static final String MOD_VERSION = "1.0.0";
+    public static final String MOD_VERSION = "1.1.0";
     public static final String TOKEN_ENV = "AGENT_NATIVE_DBEAVER_TOKEN";
     public static final String DESCRIPTOR_ENV = "AGENT_NATIVE_DBEAVER_BRIDGE_FILE";
 
@@ -41,6 +42,10 @@ public final class AssistantBridge implements AutoCloseable {
     private static final int MAX_ASSISTANTS = 32;
     private static final int MAX_REPLY = 8000;
     private static final Gson GSON = new Gson();
+
+    /** Shown for every question that was waiting when the assistant was turned off, and for new ones. */
+    public static final String OFF_MESSAGE =
+        "The assistant is turned off in Agent Native. Turn it on there to ask again.";
 
     public record Assistant(String handle, String name) {}
 
@@ -56,7 +61,9 @@ public final class AssistantBridge implements AutoCloseable {
     private final Deque<Mention> pending = new ArrayDeque<>();
     private final Map<String, Mention> inFlight = new HashMap<>();
     private final Map<String, Reply> replies = new HashMap<>();
+    private final List<Runnable> enabledListeners = new CopyOnWriteArrayList<>();
     private List<Assistant> assistants = List.of();
+    private boolean enabled = true;
 
     private AssistantBridge(String token, String dbeaverVersion, Path descriptor) throws IOException {
         this.token = token;
@@ -97,9 +104,47 @@ public final class AssistantBridge implements AutoCloseable {
         }
     }
 
+    public boolean enabled() {
+        synchronized (lock) {
+            return enabled;
+        }
+    }
+
+    /** Runs after the assistant is turned on or off, on whichever thread changed it. */
+    public void onEnabledChange(Runnable listener) {
+        enabledListeners.add(listener);
+    }
+
+    /**
+     * The desktop's opt-out switch. Turning it off takes effect at once: nothing waiting is handed out,
+     * every unanswered question ends with {@link #OFF_MESSAGE}, and new questions are refused. The
+     * server stays up so turning it back on needs no restart.
+     */
+    public void setEnabled(boolean on) {
+        boolean changed;
+        synchronized (lock) {
+            changed = enabled != on;
+            enabled = on;
+            if (!on) {
+                assistants = List.of();
+                pending.clear();
+                for (String id : inFlight.keySet()) replies.putIfAbsent(id, new Reply(OFF_MESSAGE, true));
+            }
+        }
+        if (changed) for (Runnable listener : enabledListeners) listener.run();
+    }
+
+    /** True once the desktop has taken the question; false while it still waits in the queue. */
+    public boolean claimed(String deliveryId) {
+        synchronized (lock) {
+            return inFlight.containsKey(deliveryId) && pending.stream().noneMatch(m -> m.deliveryId().equals(deliveryId));
+        }
+    }
+
     /** Queues one explicit question. The caller has already shown the user exactly what is sent. */
     public String submit(Assistant assistant, Payload payload) {
         synchronized (lock) {
+            if (!enabled) throw new IllegalArgumentException(OFF_MESSAGE);
             if (!assistants.contains(assistant)) {
                 throw new IllegalArgumentException("That assistant is not connected.");
             }
@@ -205,6 +250,7 @@ public final class AssistantBridge implements AutoCloseable {
         json.addProperty("modVersion", MOD_VERSION);
         json.addProperty("dbeaverVersion", dbeaverVersion);
         synchronized (lock) {
+            json.addProperty("enabled", enabled);
             json.addProperty("pendingMentionCount", pending.size());
             JsonArray list = new JsonArray();
             for (Assistant assistant : assistants) list.add(assistantJson(assistant));
@@ -216,11 +262,24 @@ public final class AssistantBridge implements AutoCloseable {
     private JsonObject dispatch(JsonObject body) {
         String action = string(body, "action", 64);
         return switch (action) {
+            case "set_enabled" -> setEnabledAction(body);
             case "sync_assistants" -> syncAssistants(body);
             case "claim_pending_mentions" -> claim();
             case "post_thread_reply" -> postReply(body);
             default -> throw new IllegalArgumentException("Unknown action.");
         };
+    }
+
+    private JsonObject setEnabledAction(JsonObject body) {
+        JsonElement raw = body.get("enabled");
+        if (raw == null || !raw.isJsonPrimitive() || !raw.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException("enabled must be a boolean.");
+        }
+        setEnabled(raw.getAsBoolean());
+        JsonObject out = new JsonObject();
+        out.addProperty("ok", true);
+        out.addProperty("enabled", raw.getAsBoolean());
+        return out;
     }
 
     private JsonObject syncAssistants(JsonObject body) {
@@ -236,7 +295,8 @@ public final class AssistantBridge implements AutoCloseable {
             if (!handle.isEmpty() && !name.isEmpty()) next.add(new Assistant(handle, name));
         }
         synchronized (lock) {
-            assistants = List.copyOf(next);
+            if (enabled) assistants = List.copyOf(next);
+            else next.clear();
         }
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
@@ -271,6 +331,7 @@ public final class AssistantBridge implements AutoCloseable {
         String text = string(body, "text", MAX_REPLY);
         boolean failed = body.has("error") && body.get("error").isJsonPrimitive() && body.get("error").getAsBoolean();
         synchronized (lock) {
+            if (!enabled) throw new IllegalArgumentException(OFF_MESSAGE);
             if (!inFlight.containsKey(id)) throw new IllegalArgumentException("Unknown question.");
             Reply previous = replies.get(id);
             // An assistant can answer in several messages; show them in order.

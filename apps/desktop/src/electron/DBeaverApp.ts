@@ -27,8 +27,8 @@ export const DBEAVER_RELEASE = {
 /** The reviewed Agent Native bundle built from native/dbeaver-assistant (`build.ts --check` proves it). */
 export const DBEAVER_ASSISTANT = {
   id: "com.agentnative.dbeaver.assistant",
-  version: "1.0.0",
-  jarSha256: "48460071b6a64b15ed8ee292c6599cf0614d916f1609f6a6b756325e12bcd94f",
+  version: "1.1.0",
+  jarSha256: "76863771ecb70935fa2050383df86749b10585624d8fdd72853746893219477f",
 } as const;
 
 /** The only actions the desktop forwards to the plugin. */
@@ -41,6 +41,7 @@ interface DBeaverBridgeContext {
   readonly ok: boolean;
   readonly modId?: string;
   readonly modVersion?: string;
+  readonly enabled?: boolean;
   readonly dbeaverVersion?: string;
   readonly pendingMentionCount?: number;
   readonly assistants?: ReadonlyArray<{ readonly handle: string; readonly name: string }>;
@@ -332,15 +333,26 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     }
   }
 
+  /** Switches the running plugin on or off. False when no current DBeaver answers. */
+  async function setBridgeEnabled(enabled: boolean) {
+    const reply = await queryBridge("POST", "/action", { action: "set_enabled", enabled });
+    return reply?.ok === true;
+  }
+
   async function statusImpl(): Promise<DBeaverStatus> {
     const state = await readState();
-    const [detected, health] = await Promise.all([
+    const [detected, found] = await Promise.all([
       supported ? detectInstall() : Promise.resolve(null),
-      supported && state.assistantEnabled
-        ? queryBridge("GET", "/health", undefined, 2_000)
-        : Promise.resolve(null),
+      supported ? queryBridge("GET", "/health", undefined, 2_000) : Promise.resolve(null),
     ]);
-    const running = Boolean(health?.ok);
+    // The saved choice wins: a plugin that disagrees with it is brought back in line.
+    const health =
+      found?.ok && (found.enabled !== false) !== state.assistantEnabled
+        ? (await setBridgeEnabled(state.assistantEnabled))
+          ? { ...found, enabled: state.assistantEnabled }
+          : null
+        : found;
+    const running = state.assistantEnabled && Boolean(health?.ok) && health?.enabled !== false;
     return {
       supported,
       installed: Boolean(detected),
@@ -482,7 +494,9 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     return serialize(async () => {
       const state = await readState();
       await writeState({ ...state, assistantEnabled: enabled });
-      if (!enabled) await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      if (!enabled && (await readBridgeDescriptor()) && !(await setBridgeEnabled(false))) {
+        throw new Error("Could not turn the assistant off in DBeaver. Quit DBeaver to be sure.");
+      }
       return statusImpl();
     });
   }
@@ -586,6 +600,8 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   ): Promise<Record<string, unknown>> {
     if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
     if (!BRIDGE_ACTIONS.has(name)) throw new Error("That DBeaver action is not available.");
+    if (!(await readState()).assistantEnabled)
+      throw new Error("The DBeaver assistant is turned off.");
     const reply = await queryBridge("POST", "/action", { ...params, action: name }, 10_000);
     if (!reply) throw new Error("DBeaver is not connected. Launch DBeaver from Agent Native.");
     if (reply.ok === false) {
@@ -597,6 +613,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   async function remove(): Promise<DBeaverStatus> {
     return serialize(async () => {
       // The workspace holds the user's own connections and scripts; only the app and its wiring go.
+      await setBridgeEnabled(false);
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});

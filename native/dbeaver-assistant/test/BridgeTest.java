@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Plain-JVM checks for the payload limits and the loopback bridge. Run by build.ts --test. */
 public final class BridgeTest {
@@ -23,6 +24,7 @@ public final class BridgeTest {
         System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
         payloadRules();
         bridgeRules();
+        optOutRules();
         if (failures > 0) {
             System.err.println(failures + " failed");
             System.exit(1);
@@ -135,5 +137,46 @@ public final class BridgeTest {
             check(bridge.reply(id) == null, "forget drops the reply");
         }
         check(!Files.exists(descriptor), "closing removes the descriptor");
+    }
+
+    private static void optOutRules() throws Exception {
+        Path descriptor = Files.createTempDirectory("dbeaver-optout-test").resolve("bridge.json");
+        HttpClient client = HttpClient.newHttpClient();
+        Assistant claude = new Assistant("claude", "Claude");
+        AtomicInteger changes = new AtomicInteger();
+        try (AssistantBridge bridge = AssistantBridge.start(TOKEN, "26.3.0", descriptor)) {
+            int port = bridge.port();
+            bridge.onEnabledChange(changes::incrementAndGet);
+            action(client, port, "{\"action\":\"sync_assistants\",\"assistants\":[{\"handle\":\"claude\",\"name\":\"Claude\"}]}");
+            check(call(client, port, "GET", "/health", TOKEN, null, null, null).body().contains("\"enabled\":true"), "health says the assistant is on");
+
+            String taken = bridge.submit(claude, Payload.of("select 1", "", ""));
+            check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").size() == 1, "a question is taken before opt-out");
+            String waiting = bridge.submit(claude, Payload.of("select 2", "", ""));
+            check(bridge.claimed(taken) && !bridge.claimed(waiting), "claimed tells a taken question from a queued one");
+
+            check(action(client, port, "{\"action\":\"set_enabled\",\"enabled\":\"no\"}").get("_status").getAsInt() == 400, "set_enabled needs a boolean");
+            check(action(client, port, "{\"action\":\"set_enabled\",\"enabled\":false}").get("_status").getAsInt() == 200, "opt-out is accepted");
+            check(!bridge.enabled() && changes.get() == 1, "opt-out is visible at once and notifies listeners once");
+            action(client, port, "{\"action\":\"set_enabled\",\"enabled\":false}");
+            check(changes.get() == 1, "repeating opt-out notifies nobody");
+
+            String off = call(client, port, "GET", "/health", TOKEN, null, null, null).body();
+            check(off.contains("\"enabled\":false") && off.contains("\"pendingMentionCount\":0") && off.contains("\"assistants\":[]"), "health shows off, nothing waiting, no roster");
+            check(bridge.reply(taken).error() && bridge.reply(taken).text().equals(AssistantBridge.OFF_MESSAGE), "a question already taken ends with the off message");
+            check(bridge.reply(waiting).error() && bridge.reply(waiting).text().equals(AssistantBridge.OFF_MESSAGE), "a queued question ends with the off message");
+            check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").isEmpty(), "nothing is handed out after opt-out");
+            check(rejects(() -> bridge.submit(claude, Payload.of("select 3", "", ""))), "new questions are refused after opt-out");
+            check(action(client, port, "{\"action\":\"sync_assistants\",\"assistants\":[{\"handle\":\"claude\",\"name\":\"Claude\"}]}").get("count").getAsInt() == 0 && bridge.assistants().isEmpty(), "the roster stays empty while off");
+            check(action(client, port, "{\"action\":\"post_thread_reply\",\"deliveryId\":\"" + taken + "\",\"text\":\"late\"}").get("_status").getAsInt() == 400, "late replies are refused while off");
+            check(bridge.reply(taken).text().equals(AssistantBridge.OFF_MESSAGE), "a late reply cannot replace the off message");
+
+            check(action(client, port, "{\"action\":\"set_enabled\",\"enabled\":true}").get("_status").getAsInt() == 200 && bridge.enabled() && changes.get() == 2, "turning back on needs no restart");
+            check(rejects(() -> bridge.submit(claude, Payload.of("select 4", "", ""))), "the roster is empty until the desktop syncs it again");
+            action(client, port, "{\"action\":\"sync_assistants\",\"assistants\":[{\"handle\":\"claude\",\"name\":\"Claude\"}]}");
+            String again = bridge.submit(claude, Payload.of("select 5", "", ""));
+            check(action(client, port, "{\"action\":\"claim_pending_mentions\"}").getAsJsonArray("mentions").size() == 1, "questions flow again after turning back on");
+            check(action(client, port, "{\"action\":\"post_thread_reply\",\"deliveryId\":\"" + again + "\",\"text\":\"ok\"}").get("_status").getAsInt() == 200 && !bridge.reply(again).error(), "replies flow again after turning back on");
+        }
     }
 }

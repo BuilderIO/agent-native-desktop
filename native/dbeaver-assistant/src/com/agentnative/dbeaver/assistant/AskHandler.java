@@ -5,6 +5,7 @@ import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.text.ITextSelection;
 import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.handlers.HandlerUtil;
@@ -18,9 +19,20 @@ import org.jkiss.dbeaver.ui.editors.sql.SQLEditorBase;
 public final class AskHandler extends AbstractHandler {
     private static final String TITLE = "Ask assistant about selection";
 
+    public AskHandler() {
+        AssistantBridge bridge = Startup.bridge();
+        if (bridge != null) {
+            bridge.onEnabledChange(() -> {
+                Display display = Display.getDefault();
+                if (display != null && !display.isDisposed()) display.asyncExec(() -> setBaseEnabled(bridge.enabled()));
+            });
+        }
+    }
+
     @Override
     public boolean isEnabled() {
-        return Startup.bridge() != null;
+        AssistantBridge bridge = Startup.bridge();
+        return bridge != null && bridge.enabled();
     }
 
     @Override
@@ -30,6 +42,10 @@ public final class AskHandler extends AbstractHandler {
         if (bridge == null) {
             MessageDialog.openInformation(shell, TITLE,
                 "Open DBeaver from Agent Native to ask an assistant about SQL.");
+            return null;
+        }
+        if (!bridge.enabled()) {
+            MessageDialog.openInformation(shell, TITLE, AssistantBridge.OFF_MESSAGE);
             return null;
         }
         IEditorPart part = HandlerUtil.getActiveEditor(event);

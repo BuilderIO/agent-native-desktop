@@ -15,7 +15,7 @@ import {
 
 export const DBEAVER_SELECTION_KEY = "editor:dbeaver";
 const DBEAVER_APP_LABEL = msg("DBeaver");
-const DBEAVER_SUPPORTED_ASSISTANT_VERSION = "1.0.0";
+const DBEAVER_SUPPORTED_ASSISTANT_VERSION = "1.1.0";
 const MAX_SQL = 6000;
 const MAX_QUESTION = 500;
 const DBEAVER_DELIVERY_FAILED = msg(
@@ -145,6 +145,7 @@ export async function deliverDBeaverMention(
       label: `${m(DBEAVER_APP_LABEL)} · ${assistant.name}`,
     },
   });
+  if (options.signal.aborted) return false;
   const ok = await target.deliver("dbeaver", DBEAVER_SELECTION_KEY, {
     ...decoded,
     prompt: buildDBeaverPrompt(mention),
