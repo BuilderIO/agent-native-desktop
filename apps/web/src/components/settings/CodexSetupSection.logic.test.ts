@@ -2,6 +2,7 @@ import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  formatDesktopCallbackError,
   settleAuthorizationPage,
   settleHandoffAuthorizationPage,
   settleProviderInstall,
@@ -117,5 +118,33 @@ describe("settleAuthorizationPage", () => {
       }),
     ).toBe("https://a");
     expect(settleHandoffAuthorizationPage({ phase: "finished", profile: {} as never })).toBeNull();
+  });
+});
+
+describe("formatDesktopCallbackError", () => {
+  const fallback = "Could not finish sign-in on this computer. Try again.";
+
+  it("strips the Electron IPC prefix from known callback errors such as port busy", () => {
+    const portBusy =
+      "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Agent-Native.";
+    expect(
+      formatDesktopCallbackError(
+        new Error(
+          `Error invoking remote method 'desktop:receive-provider-auth-callback': CodexAuthCallbackError: ${portBusy}`,
+        ),
+        fallback,
+      ),
+    ).toBe(portBusy);
+    expect(formatDesktopCallbackError(new Error(portBusy), fallback)).toBe(portBusy);
+  });
+
+  it("falls back for unknown or unexpected errors", () => {
+    expect(
+      formatDesktopCallbackError(
+        new Error("Error invoking remote method 'desktop:receive-provider-auth-callback': EACCES"),
+        fallback,
+      ),
+    ).toBe(fallback);
+    expect(formatDesktopCallbackError("boom", fallback)).toBe(fallback);
   });
 });

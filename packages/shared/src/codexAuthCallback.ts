@@ -12,11 +12,41 @@ export class CodexAuthCallbackError extends Schema.TaggedError<CodexAuthCallback
   }
 }
 
-const listeners = new Map<string, AbortController>();
+interface ActiveListener {
+  readonly state: string;
+  readonly authorizationUrl: string;
+  readonly port: number;
+  readonly abort: AbortController;
+  readonly closed: Promise<void>;
+}
 
-export function cancelCodexAuthCallback(authorizationUrl: string) {
+const listeners = new Map<string, ActiveListener>();
+
+export function hasActiveCodexAuthCallback(authorizationUrl: string): boolean {
+  const request = codexAuthorizationRequest(authorizationUrl);
+  const listener = listeners.get(request.state);
+  return (
+    listener !== undefined &&
+    listener.authorizationUrl === request.authorizationUrl &&
+    !listener.abort.signal.aborted
+  );
+}
+
+export function cancelCodexAuthCallback(authorizationUrl: string): Promise<void> {
   const { state } = codexAuthorizationRequest(authorizationUrl);
-  listeners.get(state)?.abort();
+  const listener = listeners.get(state);
+  if (!listener) return Promise.resolve();
+  listener.abort.abort();
+  return listener.closed;
+}
+
+function findAbortingListener(state: string, port: number): ActiveListener | undefined {
+  const sameState = listeners.get(state);
+  if (sameState?.abort.signal.aborted) return sameState;
+  for (const listener of listeners.values()) {
+    if (listener.port === port && listener.abort.signal.aborted) return listener;
+  }
+  return undefined;
 }
 
 /** Receive an authorization code locally. Credentials and PKCE stay on the target environment. */
@@ -27,12 +57,36 @@ export async function receiveCodexAuthCallback(
   signal?: AbortSignal,
 ) {
   const request = codexAuthorizationRequest(authorizationUrl);
+  const port = Number(new URL(request.redirectUri).port);
+  for (
+    let closing = findAbortingListener(request.state, port);
+    closing;
+    closing = findAbortingListener(request.state, port)
+  ) {
+    if (signal?.aborted) {
+      throw new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." });
+    }
+    await closing.closed;
+  }
+  if (signal?.aborted) {
+    throw new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." });
+  }
   if (listeners.has(request.state))
-    throw new Error("This sign-in is already open on this computer.");
+    throw new CodexAuthCallbackError({
+      detail: "This sign-in is already open on this computer.",
+    });
   const abort = new AbortController();
+  const closed = Promise.withResolvers<void>();
+  const entry: ActiveListener = {
+    state: request.state,
+    authorizationUrl: request.authorizationUrl,
+    port,
+    abort,
+    closed: closed.promise,
+  };
   const interrupted = () => abort.abort();
   signal?.addEventListener("abort", interrupted, { once: true });
-  listeners.set(request.state, abort);
+  listeners.set(request.state, entry);
   const callback = Promise.withResolvers<string>();
   // Keep early open/bind failures from leaving an unobserved rejection behind.
   void callback.promise.catch(() => undefined);
@@ -66,35 +120,41 @@ export async function receiveCodexAuthCallback(
       response.writeHead(400).end("This response does not belong to the active sign-in.");
     }
   });
-  const cancelled = () => callback.reject(new Error("Sign-in cancelled on this computer."));
+  const cancelled = () =>
+    callback.reject(new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." }));
   abort.signal.addEventListener("abort", cancelled, { once: true });
   const timer = setTimeout(
-    () => callback.reject(new Error("Sign-in expired. Try again.")),
+    () => callback.reject(new CodexAuthCallbackError({ detail: "Sign-in expired. Try again." })),
     300_000,
   );
   timer.unref();
   try {
-    if (signal?.aborted) throw new Error("Sign-in cancelled on this computer.");
+    if (signal?.aborted)
+      throw new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." });
     await new Promise<void>((resolve, reject) => {
       server.once("error", () =>
         reject(
-          new Error(
-            "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Agent-Native.",
-          ),
+          new CodexAuthCallbackError({
+            detail:
+              "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Agent-Native.",
+          }),
         ),
       );
-      server.listen(Number(new URL(request.redirectUri).port), "127.0.0.1", resolve);
+      server.listen(port, "127.0.0.1", resolve);
     });
-    if (abort.signal.aborted) throw new Error("Sign-in cancelled on this computer.");
+    if (abort.signal.aborted)
+      throw new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." });
     const opened = await Promise.race([openBrowser(request.authorizationUrl), callback.promise]);
-    if (!opened) throw new Error("Could not open your sign-in browser.");
+    if (!opened)
+      throw new CodexAuthCallbackError({ detail: "Could not open your sign-in browser." });
     return await callback.promise;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", interrupted);
     abort.signal.removeEventListener("abort", cancelled);
-    listeners.delete(request.state);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (listeners.get(request.state) === entry) listeners.delete(request.state);
+    closed.resolve();
   }
 }

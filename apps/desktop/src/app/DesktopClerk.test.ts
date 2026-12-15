@@ -485,6 +485,94 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
     }),
 );
 
+it.effect(
+  "reopens the browser for a repeated hosted ChatGPT handoff after the tab is closed without losing the listener",
+  () =>
+    Effect.gen(function* () {
+      storageMock.mockReturnValue(storageAdapter);
+      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+      const probe = NodeHttp.createServer();
+      yield* Effect.promise(
+        () => new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve)),
+      );
+      const port = (probe.address() as { port: number }).port;
+      yield* Effect.promise(() => new Promise<void>((resolve) => probe.close(() => resolve())));
+      const authorize = new URL("https://auth.openai.com/api/accounts/authorize");
+      authorize.search = new URLSearchParams({
+        client_id: "dynamic_agent_client",
+        response_type: "code",
+        redirect_uri: `http://127.0.0.1:${port}/auth/callback`,
+        state: "h".repeat(43),
+        code_challenge_method: "S256",
+        code_challenge: "b".repeat(43),
+      }).toString();
+      const request = {
+        authorizationUrl: authorize.toString(),
+        returnUrl: "https://labs.agent-native.com/welcome#agents:remote-one",
+        environmentId: EnvironmentId.make("remote-one"),
+        instanceId: ProviderInstanceId.make("work"),
+        flowId: "flow-reopen",
+      };
+      const link = codexAuthHandoffUrl(request, true);
+      const firstOpened = Promise.withResolvers<void>();
+      const delivered = Promise.withResolvers<string>();
+      let opens = 0;
+      const shell = ElectronShell.ElectronShell.of({
+        openExternal: (value) =>
+          Effect.promise(async () => {
+            opens += 1;
+            if (opens === 1) {
+              // Simulate the user closing the first browser tab before completing sign-in.
+              firstOpened.resolve();
+              return true;
+            }
+            const url = new URL(String(value));
+            const callback = new URL(url.searchParams.get("redirect_uri")!);
+            callback.search = new URLSearchParams({
+              state: url.searchParams.get("state")!,
+              code: "reopened-code",
+              client_id: "oaiapp_test",
+            }).toString();
+            const response = await fetch(callback, { redirect: "manual" });
+            delivered.resolve(response.headers.get("location")!);
+            return true;
+          }),
+        openSystemSettings: () => Effect.succeed(false),
+        copyText: () => Effect.void,
+      });
+      const listeners = new Map<string, (...args: unknown[]) => void>();
+      const electronApp = {
+        wasOpenedAtLogin: Effect.succeed(false),
+        whenReady: Effect.void,
+        on: (name: string, listener: (...args: unknown[]) => void) =>
+          Effect.sync(() => {
+            listeners.set(name, listener);
+          }),
+      } as unknown as ElectronApp.ElectronApp["Service"];
+      yield* Effect.gen(function* () {
+        const clerk = yield* DesktopClerk.DesktopClerk;
+        yield* clerk.configure;
+        listeners.get("open-url")!({ preventDefault: vi.fn() }, link);
+        yield* Effect.promise(() => firstOpened.promise);
+        // Clicking the handoff link again reopens the browser while the existing loopback listener stays active.
+        listeners.get("open-url")!({ preventDefault: vi.fn() }, link);
+        const delivery = readCodexAuthDelivery(yield* Effect.promise(() => delivered.promise));
+        assert.strictEqual(opens, 2);
+        assert.strictEqual(delivery?.flowId, request.flowId);
+        assert.include(delivery?.callbackUrl ?? "", "code=reopened-code");
+      }).pipe(
+        Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, shell, listeners)),
+        Effect.provideService(HostProcess.Arguments, ["t3"]),
+        Effect.provideService(ElectronApp.ElectronApp, electronApp),
+        Effect.provideService(
+          ElectronWindow.ElectronWindow,
+          {} as ElectronWindow.ElectronWindow["Service"],
+        ),
+        Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+      );
+    }),
+);
+
 it.effect("hands web and app links to the renderer and leaves other links alone", () =>
   Effect.gen(function* () {
     storageMock.mockReturnValue(storageAdapter);

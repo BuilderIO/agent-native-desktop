@@ -1,8 +1,10 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ModelSelection,
 } from "@t3tools/contracts";
@@ -24,8 +26,14 @@ import {
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
+  assistantItem,
+  emitThreadEvent,
   installFakeEnvironment,
+  isThreadSubscribed,
+  launchFakeThread,
+  runningRun,
   setFakeProviders,
+  userItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
@@ -200,4 +208,89 @@ it("Connect AI keeps the unsent message and sends it once to the AI connected me
     text: "Keep me",
     modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
   });
+});
+
+it("renders the first assistant answer exactly once after ChatGPT connects with stubbed auth", async () => {
+  const providers = [signedOutPi];
+  using _environment = installFakeEnvironment([], { providers });
+  setFakeProviders(providers, instances);
+  const runId = RunId.make("first-answer-run-1");
+  const launched: Array<{
+    readonly threadId: ThreadId;
+    readonly modelSelection: ModelSelection;
+    readonly text: string;
+  }> = [];
+  using _launches = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    (input: {
+      readonly threadId: ThreadId;
+      readonly modelSelection: ModelSelection;
+      readonly initialMessage?: { readonly messageId: MessageId; readonly text: string };
+    }) => {
+      const text = input.initialMessage?.text ?? "";
+      const userMessageId = input.initialMessage?.messageId ?? MessageId.make("first-user-1");
+      launched.push({ threadId: input.threadId, modelSelection: input.modelSelection, text });
+      return Effect.succeed(
+        launchFakeThread({
+          id: input.threadId,
+          title: text,
+          modelSelection: input.modelSelection,
+          runs: [
+            {
+              ...runningRun(input.threadId, runId, 1, userMessageId),
+              providerInstanceId: input.modelSelection.instanceId,
+              modelSelection: input.modelSelection,
+            },
+          ],
+          items: [userItem(input.threadId, runId, userMessageId, 0, text)],
+        }),
+      );
+    },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("connect-ai-first-answer");
+  const threadId = ThreadId.make("connect-ai-thread-first-answer");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId,
+  });
+  drafts.setModelSelection(draftId, SEEDED_PI.modelSelection, {});
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+
+  setFakeProviders([signedOutPi, CODEX_PROVIDER], instances);
+  await vi.waitFor(() => expect(pickerLabel()).toBe("6.2 Sol"));
+  await userEvent.click(editor);
+  await userEvent.keyboard("Say hello once{Enter}");
+
+  await vi.waitFor(() => expect(launched).toHaveLength(1));
+  expect(launched[0]).toMatchObject({
+    threadId,
+    text: "Say hello once",
+    modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
+  });
+  await vi.waitFor(() => expect(isThreadSubscribed(threadId)).toBe(true));
+  await emitThreadEvent(threadId, {
+    type: "turn-item.updated",
+    payload: assistantItem(
+      threadId,
+      runId,
+      "first-assistant-1",
+      1,
+      "Stubbed ChatGPT first answer.",
+    ),
+  });
+  await expect.element(page.getByText("Stubbed ChatGPT first answer.")).toBeVisible();
+  // A subsequent provider refresh must not re-send or duplicate the first answer.
+  setFakeProviders([signedOutPi, CODEX_PROVIDER], instances);
+  expect(launched).toHaveLength(1);
+  expect(document.body.textContent?.split("Stubbed ChatGPT first answer.").length).toBe(2);
 });

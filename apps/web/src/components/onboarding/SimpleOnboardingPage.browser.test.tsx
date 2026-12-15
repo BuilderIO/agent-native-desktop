@@ -24,6 +24,7 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -244,6 +245,174 @@ it("reopens a failed ChatGPT handoff and ignores a late callback after cancellat
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   expect(mocks.complete).not.toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
+});
+
+it("keeps the ChatGPT loopback listener alive when reopening a closed sign-in tab fails", async () => {
+  const bridge = setup();
+  const openExternal = vi
+    .fn<() => Promise<boolean>>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  const reopen = screen.getByRole("button", { name: "Open sign-in page" });
+  await expect.element(reopen).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledTimes(1);
+
+  await reopen.click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+
+  await reopen.click();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(openExternal).toHaveBeenCalledTimes(2);
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledTimes(1);
+
+  await act(() => bridge.callback.resolve(callbackUrl));
+  expect(mocks.complete).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: codexId, flowId: codexId, callbackUrl },
+  });
+});
+
+it("ignores a stale ChatGPT return after a fresh retry and keeps manual paste open on an invalid code", async () => {
+  const bridge = setup();
+  const firstCallback = Promise.withResolvers<string>();
+  const secondCallback = Promise.withResolvers<string>();
+  const firstUrl = "https://auth.openai.com/api/accounts/authorize?state=first";
+  const secondUrl = "https://auth.openai.com/api/accounts/authorize?state=second";
+  bridge.receiveProviderAuthCallback
+    .mockReset()
+    .mockReturnValueOnce(firstCallback.promise)
+    .mockReturnValueOnce(secondCallback.promise);
+  mocks.start
+    .mockReset()
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        instanceId: codexId,
+        flowId: "flow-1",
+        phase: "waiting",
+        authorizationUrl: firstUrl,
+        expiresAt: null,
+        message: null,
+        interaction: null,
+        credentialOwner: "provider",
+      } satisfies ProviderAuthState,
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        instanceId: codexId,
+        flowId: "flow-2",
+        phase: "waiting",
+        authorizationUrl: secondUrl,
+        expiresAt: null,
+        message: null,
+        interaction: null,
+        credentialOwner: "provider",
+      } satisfies ProviderAuthState,
+    });
+  // Return a Failure AtomCommandResult on bad manual paste, then succeed on the fresh callback.
+  mocks.complete
+    .mockReset()
+    .mockResolvedValueOnce(
+      Exit.fail(
+        new ProviderSetupError({
+          instanceId: codexId,
+          operation: "validate",
+          detail: "This redirect URL does not belong to the active ChatGPT sign-in.",
+        }),
+      ),
+    )
+    .mockImplementationOnce(async () => {
+      appAtomRegistry.set(bridge.providers, [
+        { ...provider(codexId, "codex"), status: "ready", auth: { status: "authenticated" } },
+        provider(claudeId, "claudeAgent"),
+      ]);
+      return { _tag: "Success", value: {} };
+    });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(firstUrl);
+
+  // Pasting an invented bad redirect URL keeps the sign-in screen open with an inline alert.
+  await screen.getByRole("button", { name: "Having trouble signing in?" }).click();
+  await screen
+    .getByPlaceholder("Paste the browser address")
+    .fill("http://127.0.0.1:1/auth/callback?state=wrong&code=bad");
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+
+  // Cancel attempt 1, start fresh retry attempt 2, then deliver stale return from attempt 1.
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(firstUrl);
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenNthCalledWith(2, secondUrl);
+
+  await act(() =>
+    firstCallback.resolve("http://127.0.0.1:50001/auth/callback?state=first&code=stale"),
+  );
+  expect(mocks.complete).toHaveBeenCalledTimes(1);
+
+  const freshCallback = "http://127.0.0.1:50002/auth/callback?state=second&code=fresh";
+  await act(() => secondCallback.resolve(freshCallback));
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
+  expect(mocks.complete).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { instanceId: codexId, flowId: "flow-2", callbackUrl: freshCallback },
+  });
+});
+
+it("keeps the ChatGPT paste box open after a rejected paste, then retires the live listener on a good paste", async () => {
+  const bridge = setup();
+  mocks.complete.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  mocks.complete.mockResolvedValueOnce(
+    Exit.fail(
+      new ProviderSetupError({
+        instanceId: codexId,
+        operation: "validate",
+        detail: "This redirect URL does not belong to the active ChatGPT sign-in.",
+      }),
+    ),
+  );
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await screen.getByRole("button", { name: "Having trouble signing in?" }).click();
+  const paste = screen.getByPlaceholder("Paste the browser address");
+  await paste.fill("http://127.0.0.1:1/auth/callback?state=wrong&code=bad");
+  await screen.getByRole("button", { name: "Continue" }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+
+  await paste.fill(callbackUrl);
+  await screen.getByRole("button", { name: "Continue" }).click();
+  expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
+
+  await act(() => bridge.callback.resolve(callbackUrl));
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
 });
 
 it("keeps the Claude code box open after a partial code and accepts the full one", async () => {

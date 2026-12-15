@@ -1938,3 +1938,52 @@ it.live("the private broker refuses another environment, instance, or sign-in pr
     }),
   ),
 );
+
+it.effect(
+  "client callback rejects stale returns after a fresh retry and exchanges only the fresh invented code once",
+  () =>
+    provision(
+      Effect.gen(function* () {
+        const h = yield* makeHarness;
+        const first = yield* h.startRemote();
+        yield* h.auth.controller.cancel("owner", first.waiting.flowId!);
+        yield* h.phase("cancelled");
+
+        const second = yield* h.startRemote();
+        const staleFlowError = yield* h.auth.controller
+          .complete("owner", {
+            flowId: first.waiting.flowId!,
+            callbackUrl: first.callbackUrl,
+          })
+          .pipe(Effect.flip);
+        assert.include(staleFlowError.detail, "no longer active");
+
+        const staleCallbackError = yield* h.auth.controller
+          .complete("owner", {
+            flowId: second.waiting.flowId!,
+            callbackUrl: first.callbackUrl,
+          })
+          .pipe(Effect.flip);
+        assert.include(staleCallbackError.detail, "does not belong");
+
+        const inventedMissingCode = new URL(second.callbackUrl);
+        inventedMissingCode.searchParams.delete("code");
+        const missingCodeError = yield* h.auth.controller
+          .complete("owner", {
+            flowId: second.waiting.flowId!,
+            callbackUrl: inventedMissingCode.toString(),
+          })
+          .pipe(Effect.flip);
+        assert.include(missingCodeError.detail, "does not belong");
+
+        yield* h.auth.controller.complete("owner", {
+          flowId: second.waiting.flowId!,
+          callbackUrl: second.callbackUrl,
+        });
+        yield* h.phase("succeeded");
+        const credentials = yield* h.auth.access;
+        assert.strictEqual(credentials.accessToken, "initial-access");
+        assert.strictEqual(h.exchanges.length, 1);
+      }),
+    ),
+);
