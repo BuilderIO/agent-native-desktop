@@ -18,13 +18,13 @@ function installDrawing(origin: string, url: string) {
     port?.postMessage({ type: "canvas", target });
   };
 
-  function enableHostedUndo(root: HTMLElement) {
-    if (url !== "https://excalidraw.com/") return;
-
-    // The hosted page doesn't expose the editor API. Only use the component directly
-    // owning this board, and leave other React layouts and store versions alone.
+  function connectBoard(root: HTMLElement) {
+    // Both editors lack a public integration API. Only adapt the component owning this board.
     type Position = { x: number; y: number };
+    type Shortcut = { keyTest?: (event: KeyboardEvent, ...args: unknown[]) => boolean };
     type Editor = {
+      actionManager?: { actions?: Record<string, Shortcut> };
+      setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
       state: unknown;
       scene: { getSelectedElements(state: unknown): Position[] };
@@ -35,6 +35,36 @@ function installDrawing(origin: string, url: string) {
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    // On Mac both bracket actions match Cmd+Option and the editor cancels
+    // ambiguous shortcuts. Keep the editor's own selection, lock and undo logic.
+    const actions = editor.actionManager?.actions;
+    if (actions && !Object.isFrozen(actions)) {
+      for (const [one, all] of [
+        ["sendBackward", "sendToBack"],
+        ["bringForward", "bringToFront"],
+      ] as const) {
+        const action = actions[one];
+        const step = action?.keyTest;
+        const stack = actions[all]?.keyTest;
+        if (typeof step !== "function" || typeof stack !== "function") continue;
+        actions[one] = {
+          ...action,
+          keyTest: (event, ...args) =>
+            step(event, ...args) && !(event.metaKey && event.altKey && stack(event, ...args)),
+        };
+      }
+    }
+
+    window.addEventListener("agentNative.imageExport", (event) => {
+      const { format, state } = (event as CustomEvent).detail ?? {};
+      if ((format !== "PNG" && format !== "SVG") || board() !== root || !available()) return;
+      if (state === "completed") editor.setToast?.({ message: format + " saved." });
+      if (state === "cancelled") editor.setToast?.({ message: format + " export canceled." });
+      if (state === "interrupted")
+        editor.setToast?.({ message: "Couldn't save " + format + ". Try again." });
+    });
+
+    if (url !== "https://excalidraw.com/") return;
     const capture = editor.store?.scheduleCapture ?? editor.store?.shouldCaptureIncrement;
     if (typeof capture !== "function" || typeof editor.scene?.getSelectedElements !== "function")
       return;
@@ -240,13 +270,13 @@ function installDrawing(origin: string, url: string) {
   });
   const root = board();
   if (root?.querySelector("canvas")) {
-    enableHostedUndo(root);
+    connectBoard(root);
   } else {
     const mounted = new MutationObserver(() => {
       const current = board();
       if (!current?.querySelector("canvas")) return;
       mounted.disconnect();
-      enableHostedUndo(current);
+      connectBoard(current);
       refresh();
     });
     mounted.observe(document.body, { subtree: true, childList: true });

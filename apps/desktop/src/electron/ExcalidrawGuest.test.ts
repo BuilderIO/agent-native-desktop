@@ -275,3 +275,64 @@ it.each(["scheduleCapture", "shouldCaptureIncrement"])(
     expect(capture).toHaveBeenCalledTimes(2);
   },
 );
+
+it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
+  "keeps one-step and whole-stack shortcuts exclusive and shows export results on %s",
+  (href) => {
+    const win = Object.assign(new EventTarget(), { parent: { postMessage: vi.fn() } });
+    const root = { querySelector: () => ({}), addEventListener: vi.fn() };
+    const single = { keyTest: (event: Partial<KeyboardEvent>) => event.metaKey && !event.shiftKey };
+    const all = { keyTest: (event: Partial<KeyboardEvent>) => event.metaKey && event.altKey };
+    const actions = {
+      sendBackward: single,
+      bringForward: single,
+      sendToBack: all,
+      bringToFront: all,
+    };
+    const setToast = vi.fn();
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      actionManager: { actions },
+      setToast,
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, href)!, {
+      window: win,
+      document: { querySelector: () => root, hidden: false },
+      location: { href },
+      crypto,
+      IntersectionObserver: class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+      },
+    });
+    for (const [one, stack] of [
+      [actions.sendBackward, actions.sendToBack],
+      [actions.bringForward, actions.bringToFront],
+    ] as const) {
+      for (const altKey of [true, false]) {
+        const event = { metaKey: true, altKey };
+        expect([one, stack].filter((action) => action.keyTest(event))).toEqual([
+          altKey ? stack : one,
+        ]);
+      }
+      expect(one.keyTest({ metaKey: true, shiftKey: true })).toBe(false);
+    }
+    expect(single.keyTest({ metaKey: true, altKey: true })).toBe(true);
+    const result = (state: string, format: string) =>
+      win.dispatchEvent(new CustomEvent("agentNative.imageExport", { detail: { state, format } }));
+    result("pending", "PNG");
+    result("completed", "unknown");
+    expect(setToast).not.toHaveBeenCalled();
+    result("completed", "PNG");
+    result("cancelled", "SVG");
+    result("interrupted", "SVG");
+    expect(setToast.mock.calls.map(([toast]) => toast.message)).toEqual([
+      "PNG saved.",
+      "SVG export canceled.",
+      "Couldn't save SVG. Try again.",
+    ]);
+  },
+);
