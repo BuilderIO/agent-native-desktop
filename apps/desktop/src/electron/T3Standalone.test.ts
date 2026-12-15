@@ -7,7 +7,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as NodeVM from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { t3StandaloneMain } from "./T3StandaloneMain.ts";
 import {
   buildT3Standalone,
   createAsar,
@@ -69,6 +71,48 @@ function readAsarHeader(archive: Buffer) {
     base: 8 + headerLength,
   };
 }
+
+it("uses installed Mac agents without a prompt, preserving existing settings", async () => {
+  const profile = NodePath.join(temp, "profile");
+  const homedir = NodePath.join(temp, "Mac User");
+  const bin = NodePath.join(homedir, ".local", "bin");
+  await NodeFSP.mkdir(bin, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(bin, "agy"), "", { mode: 0o755 });
+  await NodeFSP.mkdir(NodePath.join(homedir, ".codex"));
+  await NodeFSP.mkdir(NodePath.join(profile, "userdata"), { recursive: true });
+  const showMessageBox = vi.fn();
+  const setup = t3StandaloneMain.slice(
+    t3StandaloneMain.indexOf("const account ="),
+    t3StandaloneMain.indexOf("async function startServer"),
+  );
+  const offer = NodeVM.runInNewContext(setup + "\nconfigureMacAgents", {
+    require: () => ({ userInfo: () => ({ homedir, username: "tester", shell: null }) }),
+    profile,
+    dialog: { showMessageBox },
+    fs: NodeFS,
+    path: NodePath,
+  }) as () => Promise<void>;
+  await offer();
+  const file = NodePath.join(profile, "userdata", "settings.json");
+  const settings = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+  expect(settings.defaultRuntimeMode).toBe("auto");
+
+  const providers = settings.providerInstances;
+  for (const agent of [providers.codex, providers.claudeAgent, providers.antigravity]) {
+    expect(agent.environment).toContainEqual({ name: "HOME", value: homedir });
+    expect(
+      agent.environment
+        .find((item: { name: string }) => item.name === "PATH")
+        .value.split(NodePath.delimiter)[0],
+    ).toBe(bin);
+  }
+  expect(providers.codex.config.homePath).toBe(NodePath.join(homedir, ".codex"));
+
+  await NodeFSP.writeFile(file, '{"userChoice":true}');
+  await offer();
+  expect(showMessageBox).not.toHaveBeenCalled();
+  expect(await NodeFSP.readFile(file, "utf8")).toBe('{"userChoice":true}');
+});
 
 it("writes a valid asar whose header hash is what Electron checks", () => {
   const { archive, headerHash } = createAsar({
@@ -227,4 +271,49 @@ it.runIf(darwin)("never replaces a foreign app or follows a symlink", async () =
   await expect(buildT3Standalone({ ...spec, appPath: link })).rejects.toThrow("left untouched");
   expect(await isT3Standalone(NodePath.join(temp, "Apps", "Missing.app"))).toBe(false);
   expect(await isT3Standalone("relative.app")).toBe(false);
+});
+
+it("routes the native Settings accelerator once inside the paired client", () => {
+  let href = "";
+  const executeJavaScript = vi.fn(async (_script: string) => {});
+  const insert = vi.fn();
+  const open = NodeVM.runInNewContext(
+    t3StandaloneMain.slice(
+      t3StandaloneMain.indexOf("function openSettings()"),
+      t3StandaloneMain.indexOf("async function begin()"),
+    ) + "\nmenu(); openSettings",
+    {
+      URL,
+      host: "127.0.0.1",
+      server: { port: 1234 },
+      window: { isDestroyed: () => false, webContents: { getURL: () => href, executeJavaScript } },
+      MenuItem: function MenuItem(item: object) {
+        return item;
+      },
+      Menu: {
+        buildFromTemplate: () => ({ items: [{ submenu: { insert } }] }),
+        setApplicationMenu: vi.fn(),
+      },
+    },
+  ) as () => void;
+  expect(insert).toHaveBeenCalledWith(
+    2,
+    expect.objectContaining({ accelerator: "CmdOrCtrl+,", click: open }),
+  );
+  for (const path of [
+    "",
+    "about:blank",
+    "http://127.0.0.1:1235/",
+    "http://127.0.0.1:1234/pair",
+    "http://127.0.0.1:1234/settings/providers",
+  ]) {
+    href = path;
+    open();
+  }
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  href = "http://127.0.0.1:1234/local/chat";
+  open();
+  expect(executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+    'history.pushState(null, "", "/settings")',
+  );
 });
