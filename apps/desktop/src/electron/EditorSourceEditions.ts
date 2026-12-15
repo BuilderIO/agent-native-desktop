@@ -634,8 +634,7 @@ export function createEditorSourceEditions(
     const refresh = (workspace: string) =>
       syncModAgentFiles(workspace, history, workspaceGuide(spec)).catch(() => undefined);
     // The newest saved change is kept so a later chat can isolate it. History never blocks a save.
-    const remember = async (edition: Edition, active: Checkout, forced?: "reviewed") => {
-      const kind = forced ?? (await history.take().catch(() => "edit" as const));
+    const remember = async (edition: Edition, active: Checkout, kind: "edit" | "reviewed") => {
       const patch = await NodeFSP.readFile(paths.delta(edition), "utf8").catch(() => "");
       await history
         .record({
@@ -2002,6 +2001,9 @@ export function createEditorSourceEditions(
     }
     async function keep(state: State, shown: Edition) {
       const active = checkout(state.active);
+      // Recorded before the version is committed: a kept change is never missing from history.
+      const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+      await remember(shown, state.active, kind);
       await publish(state, {
         active: state.active,
         ...(state.stock ? { stock: state.stock } : {}),
@@ -2009,7 +2011,7 @@ export function createEditorSourceEditions(
         previous: state.saved,
         skipAutomatic: state.skipAutomatic,
       });
-      await remember(shown, state.active);
+      await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }
 
