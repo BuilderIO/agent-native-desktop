@@ -19,28 +19,25 @@ it("only connects the stock root and this desktop's local edition", () => {
   }
 });
 
-it("rejects stale and hidden boards, and only acknowledges a handled native paste", () => {
+function drawingGuest() {
+  const ui = { hover: false, welcome: false, blocked: false, modal: false };
   const win = new EventTarget();
   const parent = { postMessage: vi.fn() };
   const port = { postMessage: vi.fn(), onmessage: (_event: { data: unknown }) => {} };
   const canvas = new EventTarget();
-  let hover = false;
   const root = {
     focus: vi.fn(),
-    querySelector: (selector: string) => (selector === "canvas" || hover ? canvas : null),
+    querySelector: (selector: string) => (selector === "canvas" || ui.hover ? canvas : null),
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
   const setData = vi.fn();
-  let welcome = false;
-  let blocked = false;
-  let modal = false;
   const page = {
     activeElement: root,
     hidden: false,
     elementFromPoint: (x: number) =>
-      blocked || (welcome && x === 400) ? { closest: () => welcome } : canvas,
-    querySelector: (selector: string) => (selector === ".excalidraw" ? root : modal ? {} : null),
+      ui.blocked || (ui.welcome && x === 400) ? { closest: () => ui.welcome } : canvas,
+    querySelector: (selector: string) => (selector === ".excalidraw" ? root : ui.modal ? {} : null),
   };
   NodeVM.runInNewContext(excalidrawGuestScript(origin, url)!, {
     window: Object.assign(win, { parent }),
@@ -78,19 +75,24 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   connect(origin);
   const target = () =>
     port.postMessage.mock.calls.findLast(([data]) => data.type === "canvas")?.[0].target;
-  const send = (token: string, expires = Number.MAX_SAFE_INTEGER) =>
+  const send = (token: string, expires = Number.MAX_SAFE_INTEGER, elements?: object[]) =>
     port.onmessage({
       data: {
         id: "request",
         type: "createContent",
         target: token,
         expires,
-        elements: [
+        elements: elements ?? [
           { type: "arrow", x: 150, y: 35, width: -125, height: 0, color: "#1900af" },
           { type: "text", x: 5, y: 10, width: 100, height: 25, color: "#000011", text: "<script>" },
         ],
       },
     });
+  return { win, port, canvas, root, page, setData, target, send, ui };
+}
+
+it("rejects stale and hidden boards, and only acknowledges a handled native paste", () => {
+  const { win, port, canvas, root, page, setData, target, send, ui } = drawingGuest();
   const initial = target();
   send(initial, 0);
   page.hidden = true;
@@ -105,26 +107,26 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
   canvas.addEventListener("paste", (event) => event.preventDefault());
   send(target());
   expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
-  welcome = true;
+  ui.welcome = true;
   root.focus.mockClear();
   win.dispatchEvent(new Event("paste"));
   expect(root.focus).not.toHaveBeenCalled();
-  hover = true;
+  ui.hover = true;
   win.dispatchEvent(new Event("paste"));
   expect(root.focus).toHaveBeenCalledOnce();
-  modal = true;
+  ui.modal = true;
   win.dispatchEvent(new Event("paste"));
   expect(root.focus).toHaveBeenCalledOnce();
-  modal = false;
+  ui.modal = false;
   send(target());
   expect(port.postMessage.mock.calls.at(-2)?.[0]).toMatchObject({ type: "editResult", ok: true });
   expect(setData).toHaveBeenCalledTimes(3);
-  modal = true;
+  ui.modal = true;
   send(target());
-  modal = false;
-  blocked = true;
+  ui.modal = false;
+  ui.blocked = true;
   send(target());
-  welcome = false;
+  ui.welcome = false;
   send(target());
   expect(setData).toHaveBeenCalledTimes(3);
   expect(JSON.parse(setData.mock.calls.at(-1)?.[1])).toEqual({
@@ -144,6 +146,75 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
       { type: "text", x: 5, y: 10, fontSize: 20, strokeColor: "#000011", text: "<script>" },
     ],
   });
+});
+
+it("binds only unambiguous in-batch diagram nodes and their labels in one native paste", () => {
+  const { send, target, setData } = drawingGuest();
+  const left = { type: "rectangle", x: 0, y: 0, width: 100, height: 60, color: "#abcdee" };
+  const right = { ...left, type: "ellipse", x: 200 };
+  const arrow = { ...left, type: "arrow", x: 195, y: 30, width: -90, height: 0 };
+  const label = {
+    ...left,
+    type: "text",
+    text: "Start",
+    x: 20,
+    y: 18,
+    width: 60,
+    height: 25,
+    color: "#111111",
+  };
+  const paste = (...items: object[]) => {
+    send(target(), Number.MAX_SAFE_INTEGER, items);
+    return JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  };
+  const down = { ...arrow, x: 50, y: 60, width: 0, height: 60 };
+  const result = paste(label, arrow, left, right, { ...label, y: 100, x: 400 }, down, {
+    ...left,
+    y: 120,
+  });
+  expect(result).toHaveLength(6);
+  const [link, box, oval, caption, branch, lower] = result;
+  expect(setData).toHaveBeenCalledOnce();
+  expect(box.id).toBeTruthy();
+  expect(oval.id).toBeTruthy();
+  expect(box.id).not.toBe(oval.id);
+  expect(link).toMatchObject({
+    type: "arrow",
+    start: { id: oval.id },
+    end: { id: box.id },
+    points: [
+      [0, 0],
+      [-90, 0],
+    ],
+  });
+  expect(branch).toMatchObject({ start: { id: box.id }, end: { id: lower.id } });
+  expect(box.label).toEqual({ text: "Start", fontSize: 20, strokeColor: label.color });
+  expect(caption).toMatchObject({ type: "text", y: 100 });
+  for (const batch of [
+    [arrow, left, label],
+    [arrow, left, label, right, { ...left }],
+    [{ ...arrow, y: 100 }, left, label, right],
+    [{ ...arrow, x: 200, y: 0, width: -100 }, left, label, right],
+    [{ ...arrow, x: 0, width: 100 }, left, label],
+  ]) {
+    const [free, shape, text] = paste(...batch);
+    expect(free.start).toBeUndefined();
+    expect(free.end).toBeUndefined();
+    expect(shape.label).toBeUndefined();
+    expect(text.type).toBe("text");
+  }
+  const [, ovalWithNote, , note] = paste(left, right, arrow, {
+    ...label,
+    x: 201,
+    y: 1,
+    width: 12,
+    height: 10,
+    text: "1",
+  });
+  expect(ovalWithNote.label).toBeUndefined();
+  expect(note).toMatchObject({ type: "text", x: 201, y: 1 });
+  const [node] = paste(left, right, arrow, label, { ...label, text: "Also" });
+  expect(node.label).toBeUndefined();
 });
 
 it("requires the direct focused drawing and fresh shell input throughout clipboard authorization", async () => {
@@ -397,6 +468,24 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     expect(insert).toHaveBeenCalledTimes(2);
     const manual = { ...box, customData: { drawingBatch: "outside" } };
     expect(paste([manual])).toEqual({ elements: [manual], position: "cursor" });
+    // Managed conversion insets the points after calculating each link's gap.
+    const inset = [
+      [-0.5, 0],
+      [-99.5, 0],
+    ];
+    const linked = {
+      ...arrow,
+      points: inset,
+      startBinding: { elementId: "right" },
+      endBinding: { elementId: "left" },
+    };
+    expect(paste([linked]).elements).toEqual([linked]);
+    expect(paste([{ ...linked, customData: marker }]).elements[0].points).toEqual(
+      href === url ? inset : arrow.points,
+    );
+    expect(paste([{ ...arrow, points: inset, customData: marker }]).elements[0].points).toEqual(
+      inset,
+    );
     windows.length = 0;
     expect(paste([{ ...box, customData: marker }])).toEqual({
       elements: [box],
