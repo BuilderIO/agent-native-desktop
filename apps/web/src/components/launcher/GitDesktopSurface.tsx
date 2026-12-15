@@ -194,7 +194,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
             ) : state.outdated ? (
               <Button
                 size="sm"
-                disabled={!!busy}
+                disabled={!!busy || state.running}
                 onClick={() =>
                   void run("install", async () => {
                     setState(await gitInstall());
@@ -244,6 +244,11 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
               This copy was built before the question box was added. Update it to ask agents about a
               line or hunk.
             </T>
+          </p>
+        ) : null}
+        {state?.outdated && state.running ? (
+          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
+            <T>Quit Agent Native Git, then update.</T>
           </p>
         ) : null}
         {state?.unavailable ? (

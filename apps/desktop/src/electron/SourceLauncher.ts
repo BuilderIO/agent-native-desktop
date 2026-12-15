@@ -982,6 +982,7 @@ export function createSourceLauncher(
       case "modDirectory":
       case "blenderStatus":
       case "gitStatus":
+      case "gitAction":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":

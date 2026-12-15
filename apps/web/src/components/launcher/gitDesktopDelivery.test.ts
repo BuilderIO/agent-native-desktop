@@ -14,8 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createGitDesktopHost, type GitMentionTarget } from "./gitDesktopBridge";
 import type { GitDesktopStatus } from "./gitDesktopClient";
 
-// Set to the `Agent Native Git.app` built from the pinned source with the shipped patches
-// (see docs/user/agent-native-git.md). Without it this file is skipped, so CI never needs the app.
+// Set to an `Agent Native Git.app` built from the pinned upstream source with both shipped patches
+// applied. Without it this file is skipped, so CI never needs the app.
 const appBundle = process.env.AGENT_NATIVE_GIT_E2E_APP;
 
 const launcherModule = NodePath.resolve(
