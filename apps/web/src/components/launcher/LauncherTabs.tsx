@@ -61,6 +61,7 @@ import {
 import { hasSource } from "./sourceClient";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
+import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -452,6 +453,7 @@ export function LauncherTabs() {
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       {current && <AppWindowMenu appId={current.id} />}
+      {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
         <Tooltip>
           <TooltipTrigger

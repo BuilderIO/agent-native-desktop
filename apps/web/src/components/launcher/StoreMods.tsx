@@ -451,7 +451,7 @@ export function BuiltInMods({
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
-  readonly onManage: () => void;
+  readonly onManage?: () => void;
   readonly query: string;
 }) {
   const m = useMessages();
@@ -499,14 +499,14 @@ export function BuiltInMods({
   const showSource =
     (hasT3 && (active === "all" || active === "t3")) ||
     (active === "all" ? sourceApps.size > 0 : sourceApps.has(active));
-  const manage = (
+  const manage = onManage && (
     <Button variant="outline" size="sm" onClick={onManage}>
       <T>Manage installed mods</T>
     </Button>
   );
   const workspace = (
     <section className="space-y-4">
-      {!store ? (
+      {!store && onManage ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold tracking-tight">
             <T>Workspace options</T>
