@@ -5,7 +5,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
-import type { SourceMod } from "./SourceModStore.ts";
+import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
+import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
+import { validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const desktop = vi.hoisted(() => ({
@@ -33,7 +35,7 @@ const desktop = vi.hoisted(() => ({
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
   applyReviewed: vi.fn(async () => {}),
-  reviewedUndo: vi.fn(async () => undefined),
+  reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
   upgrade: vi.fn(async () => {}),
@@ -707,6 +709,35 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   expect(desktop.buildMac).toHaveBeenCalledOnce();
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
+
+it.each([
+  { cached: [previousSidebar], installed: false, undo: false },
+  { cached: [sidebar], installed: true, undo: false },
+  { cached: [previousSidebar, sidebar], installed: false, undo: true },
+])(
+  "keeps a single reviewed sidebar through catalog updates (installed=$installed, undo=$undo)",
+  async ({ cached, installed, undo }) => {
+    const oldId = "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
+    const newId = "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e";
+    desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
+    await using app = await fixture();
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const saved = (patches: readonly string[]) =>
+      Promise.resolve(patches.filter((p) => installed && p === previousSidebar.patch));
+    desktop.installedPatches.mockImplementationOnce(saved).mockImplementationOnce(saved);
+    desktop.reviewedUndo.mockResolvedValueOnce(undo ? [oldId] : undefined);
+    const catalog = await app.handle({ action: "catalog" });
+    if (!("mods" in catalog)) throw Error("Expected catalog");
+    expect(
+      catalog.mods.filter((item) => item.name === sidebar.name).map((item) => item.patch),
+    ).toEqual([installed ? previousSidebar.patch : sidebar.patch]);
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw Error("Expected reviewed mods");
+    expect(result.reviewedStatus.items.filter((item) => item.name === sidebar.name)).toMatchObject([
+      { id: installed ? oldId : newId, installed, canUndo: undo },
+    ]);
+  },
+);
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   await using app = await fixture();
