@@ -3,9 +3,14 @@ import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
 import {
+  LABS_ORIGIN,
   applyWorkspaceDispatchCatalog,
+  clearSignedOutLabsCatalog,
   currentWorkspaceCatalogInput,
+  forgetWorkspaceAccount,
   getConnectedWorkspaces,
+  reportWorkspaceAccount,
+  subscribeWorkspaceAccountChanges,
   subscribeWorkspacePreferences,
   approveWorkspaceAppDevicePane,
   cancelWorkspaceAppRouting,
@@ -18,6 +23,7 @@ import {
   mintWorkspaceAppPaneTurnGrant,
   onWorkspaceAppGuestReady,
   readDispatchCatalog,
+  readWorkspaceAccount,
   readWorkspaceAppPane,
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
@@ -195,8 +201,20 @@ export function WorkspaceAppAutomation({
       );
     };
     void pushCatalog();
+    let reportingAccountOrigin: string | null = null;
     const sync = createWorkspaceAppSync({
       readCatalog: readDispatchCatalog,
+      readAccount: readWorkspaceAccount,
+      onAccountChange: async (origin, account) => {
+        reportingAccountOrigin = origin;
+        try {
+          reportWorkspaceAccount(origin, account);
+          if (origin === LABS_ORIGIN && account === null) clearSignedOutLabsCatalog();
+        } finally {
+          reportingAccountOrigin = null;
+        }
+        await pushCatalog();
+      },
       applyCatalog: (value, entry) =>
         applyWorkspaceDispatchCatalog(value, entry) ? currentCatalogRows() : null,
       pushCatalog,
@@ -214,6 +232,12 @@ export function WorkspaceAppAutomation({
       approve: (entry, url) => authorizeWorkspaceAppDevice(entry, url, environmentId),
       now: () => Date.now(),
     });
+    const stopAccountChanges = subscribeWorkspaceAccountChanges(({ origin, account, changed }) => {
+      if (reportingAccountOrigin === origin) return;
+      if (changed) sync.forgetWorkspace(origin);
+      if (origin === LABS_ORIGIN && account === null) clearSignedOutLabsCatalog();
+      void pushCatalog();
+    });
     let lastConnectedWorkspaces = getConnectedWorkspaces();
     const stopPreferences = subscribeWorkspacePreferences(() => {
       const connected = getConnectedWorkspaces();
@@ -221,7 +245,8 @@ export function WorkspaceAppAutomation({
       const nextOrigins = new Set(connected.map((workspace) => workspace.origin));
       for (const workspace of lastConnectedWorkspaces) {
         if (!nextOrigins.has(workspace.origin)) {
-          sync.forgetWorkspace(workspace.origin);
+          forgetWorkspaceAccount(workspace.origin);
+          sync.forgetWorkspace(workspace.origin, true);
         }
       }
       lastConnectedWorkspaces = connected;
@@ -233,6 +258,7 @@ export function WorkspaceAppAutomation({
       unsubscribe();
       stopSync();
       sync.dispose();
+      stopAccountChanges();
       stopPreferences();
     };
   }, [registry, environmentId]);
