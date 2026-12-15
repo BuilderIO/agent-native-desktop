@@ -1,9 +1,33 @@
 # Workspace apps and the agent
 
-Your workspace apps, such as Mail, Calendar, Tasks and Meeting Notes, open inside the desktop
+Your workspace apps, such as Mail, Calendar, Tasks and Docs, open inside the desktop
 app. The agent in any thread can read them and act in them for you, so you can ask for "archive
 the newsletters from this week" or "turn the action items in today's notes into tasks" from the
 chat.
+
+## Navigate between apps
+
+Use the sidebar button next to the window controls to hide or show navigation. Recent lists
+apps alongside conversations. Use the tabs above the app to switch apps within a conversation.
+Choose **+** there to open another app. Closing the app pane keeps its tabs available.
+
+**Store → Mods** shows mods for your apps first. Choose **All apps** to see the full catalog or
+select a single app from the dropdown.
+
+## Open T3 from the Desktop or Dock
+
+On an Apple silicon Mac, install Agent Native in Applications and open T3. Choose **Install as
+Mac app** in the app toolbar, then **Open Mac app**. The standalone app appears as **T3 Code
+(Custom)** in your home folder’s Applications folder. It has its own profile, so sign in on
+first launch. Your original T3 installation stays in place.
+
+Drag **T3 (Custom)** to the Dock or choose **… → Add to Desktop**. **Remove from Desktop**
+removes only the shortcut. To work in a second window with your existing Agent Native session,
+choose **Open in separate window**.
+
+Kept changes take effect the next time you launch the standalone app. While Agent Native is
+running, launching T3 also checks whether a scheduled update is due. Go to **Store → Installed →
+Recent activity** and choose **Open chat** for details or help with a failed install.
 
 ## Work beside an app
 
@@ -11,6 +35,9 @@ With a workspace Mail or Calendar app, Codex and Claude chats use it instead of 
 Gmail or Google Calendar connector. This is on by default. Change **Use my workspace Mail and
 Calendar instead of the model’s own connectors** under **Settings → Providers → Workspace apps**;
 the change applies when a chat next starts or resumes. Other connectors stay available.
+
+Drag the right edge of the chat pane to resize it. Close chat with the **×** in its upper
+right corner to give the app the full window.
 
 With an app open, press `mod+.` to dock the chat beside it, and again to give the app the full
 width. The shortcut works from the app page too. Change it under **Settings → Keybindings**

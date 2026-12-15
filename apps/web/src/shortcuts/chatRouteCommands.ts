@@ -25,7 +25,11 @@ import {
   startNewChatFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
-import { revealPlainChat, toggleChatBesideApp } from "../lib/revealChatPane";
+import {
+  revealChatPaneForNewThread,
+  revealPlainChat,
+  toggleChatBesideApp,
+} from "../lib/revealChatPane";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { getClientSettings } from "../hooks/useSettings";
@@ -130,7 +134,9 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     dispatchCommandPalette({ _tag: "SetOpen", open: false });
     const originApp = besideApp && !IS_AGENT_NATIVE ? selectedWorkspaceAppKey() : null;
     const startScratch = async () => {
-      if (!originApp) revealPlainChat();
+      // Beside an app, the right pane keeps its tabs and the open app; only the chat is revealed.
+      if (besideApp) revealChatPaneForNewThread();
+      else if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
         await scratch.startScratchThread(environmentId, { fresh: true, originApp });

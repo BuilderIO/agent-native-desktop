@@ -88,3 +88,52 @@ it("offers no beside-app New chat in plain chat", async () => {
   await using screen = await render(<PanelLayoutControls {...props()} />);
   expect(screen.container.querySelector('button[aria-label="New chat"]')).toBeNull();
 });
+
+it("disables New chat beside an app while the column already shows a blank chat", async () => {
+  let started = 0;
+  await using screen = await render(
+    <PanelLayoutControls
+      {...props()}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
+      showRightPanelControl={false}
+      newChatBesideAppDisabled
+      onNewChatBesideApp={() => {
+        started += 1;
+      }}
+      onCloseChatBesideApp={() => {}}
+    />,
+  );
+  const compose = screen.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="New chat"]',
+  )!;
+  expect(compose.disabled).toBe(true);
+  compose.click();
+  expect(started).toBe(0);
+  expect(
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="Close chat sidebar"]')!
+      .disabled,
+  ).toBe(false);
+});
+
+it("reopens a hidden app pane from the chat header without offering a second close", async () => {
+  let opened = 0;
+  await using screen = await render(
+    <PanelLayoutControls
+      {...props()}
+      showThreadPanelControl={false}
+      showTerminalControl={false}
+      showRightPanelControl={false}
+      onNewChatBesideApp={() => {}}
+      onOpenAppPane={() => {
+        opened += 1;
+      }}
+    />,
+  );
+  const controls = screen.container.querySelector("[data-panel-layout-controls]")!;
+  expect([...controls.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(
+    ["New chat", "Open app pane"],
+  );
+  controls.querySelector<HTMLButtonElement>("[data-open-app-pane]")!.click();
+  expect(opened).toBe(1);
+});

@@ -385,6 +385,32 @@ it("strips known launcher IPC and package wrappers while preserving details and 
   expect(formatLauncherError("unexpected", fallback)).toBe(fallback);
 });
 
+it("shows host detail only for T3's own scrubbed start failures", async () => {
+  setup();
+  const { formatLauncherError, splitLauncherError } = await import("./launcherError");
+  const wrapped = (message: string) =>
+    formatLauncherError(
+      new Error(`Error invoking remote method 'desktop:launcher-ensure': Error: ${message}`),
+      "fallback",
+    );
+
+  expect(
+    splitLauncherError(
+      wrapped("T3 stopped before it finished starting.\n\nDetails:\nexit code 78\nlock held"),
+    ),
+  ).toEqual({
+    summary: "T3 stopped before it finished starting.",
+    detail: "exit code 78\nlock held",
+  });
+  expect(splitLauncherError("T3 took too long to start.")).toEqual({
+    summary: "T3 took too long to start.",
+    detail: "",
+  });
+  // Any other native error keeps its whole text as the summary and never grows a detail block.
+  const other = "Could not open this app.\n\nDetails:\n/Users/someone/secret.log";
+  expect(splitLauncherError(other)).toEqual({ summary: other, detail: "" });
+});
+
 it.each([
   ["excalidraw", "0.18.1"],
   ["squoosh", "2.0.0-e8d35e0"],
@@ -504,6 +530,26 @@ it.each([true, false])(
     );
   },
 );
+
+it("keeps one pane visible: hiding the app pane shows the chat and locks chat close until it returns", async () => {
+  setup();
+  const library = await import("./library");
+  library.setEditor("figcraft", true);
+  library.toggleEditorChat();
+  expect(library.activeEditorChat()).toBeNull();
+  library.setAppPaneHidden(true);
+  expect(library.activeEditorChat()).toBe("figcraft");
+  library.toggleEditorChat();
+  expect(library.activeEditorChat()).toBe("figcraft");
+  library.setAppPaneHidden(false);
+  library.toggleEditorChat();
+  expect(library.activeEditorChat()).toBeNull();
+  library.setAppPaneHidden(true);
+  library.setEditor("gridcraft", true);
+  library.toggleEditorChat();
+  expect(library.activeEditorChat()).toBeNull();
+});
+
 it("binds an external theme edit and its undo to the exact visible launcher tab and edition", async () => {
   const { saved } = setup();
   vi.stubGlobal("window", { location: { protocol: "t3code:" } });

@@ -6,3 +6,22 @@ export function formatLauncherError(error: unknown, fallback: string): string {
   const cleaned = error.message.trim().replace(launcherErrorPrefix, "").trim();
   return cleaned || fallback;
 }
+
+const detailMarker = "\n\nDetails:\n";
+// Only the T3 host's own failures carry a sanitized detail block; any other native error stays summary-only.
+const t3LaunchSummary =
+  /^(?:A T3 session from earlier|T3 stopped before|T3 took too long|Another T3 server)/;
+
+export function isT3StartFailure(summary: string): boolean {
+  return t3LaunchSummary.test(summary);
+}
+
+/** Splits a launcher error into its short summary and the host's already-scrubbed detail, if any. */
+export function splitLauncherError(message: string): { summary: string; detail: string } {
+  const at = message.indexOf(detailMarker);
+  if (at < 0) return { summary: message, detail: "" };
+  const summary = message.slice(0, at).trim();
+  return isT3StartFailure(summary)
+    ? { summary, detail: message.slice(at + detailMarker.length).trim() }
+    : { summary: message, detail: "" };
+}

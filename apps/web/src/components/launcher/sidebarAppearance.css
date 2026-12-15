@@ -60,7 +60,7 @@
   --contrast-toolbar-border: transparent;
   --shell-app-hairline: transparent;
   --border: transparent;
-  padding-inline: 16px 12px;
+  padding-inline-end: 12px;
   gap: 12px;
   background: var(--background);
 }

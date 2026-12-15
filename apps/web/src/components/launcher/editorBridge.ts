@@ -31,6 +31,7 @@ type Editor = {
         threadId: string;
         capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
         expires: number;
+        confirming?: boolean;
       }
     | undefined;
 };
@@ -88,8 +89,9 @@ export async function createVisibleContent(
     grant.expires > Date.now() &&
     grant.capture === currentAppCaptureTarget(grant.capture.key) &&
     !!grant.capture.getElement?.()?.getClientRects().length;
-  if (!live()) return false;
+  if (grant.confirming || !live()) return false;
   if (input.confirm) {
+    grant.confirming = true;
     const expires = Date.now() + 50000;
     const message =
       id === "excalidraw"
@@ -285,6 +287,17 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       data.file.size <= 24000000
     ) {
       void openPhotoCopy(data.file).catch(() => port.postMessage({ type: "importFailed" }, []));
+    }
+    // The guest's Edit > Paste cannot read the system clipboard itself (no clipboard-read
+    // permission is granted). Re-issue the user's click as a native paste so the focused editor
+    // frame receives a trusted DOM paste event with the clipboard text or image.
+    if (
+      data?.type === "paste" &&
+      id === "figcraft" &&
+      activeEditor() === id &&
+      navigator.userActivation?.isActive
+    ) {
+      void window.desktopBridge?.pasteAsText();
     }
     if (data?.type === "selection") {
       const doc = app === "photocraft" ? data.documentId : undefined;

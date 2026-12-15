@@ -4,9 +4,14 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, Suspense, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { isLauncherHome, isLauncherIndex, useLauncherPreview } from "../lib/appLauncher";
+import {
+  isLauncherHome,
+  isLauncherIndex,
+  LauncherSideChatContext,
+  useLauncherPreview,
+} from "../lib/appLauncher";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -33,6 +38,8 @@ function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const search = Route.useSearch();
   const launcherPreview = useLauncherPreview();
+  // Beside an editor this column is only ever a chat, never the launcher home or My Apps.
+  const besideEditor = use(LauncherSideChatContext);
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
@@ -40,16 +47,16 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return launcherPreview && isLauncherIndex({ pathname: "/", search }) ? (
+  return launcherPreview && !besideEditor && isLauncherIndex({ pathname: "/", search }) ? (
     <Suspense fallback={null}>
       <LauncherLanding />
     </Suspense>
   ) : (
-    <IndexDraftLanding />
+    <IndexDraftLanding besideEditor={besideEditor} />
   );
 }
 
-function IndexDraftLanding() {
+function IndexDraftLanding({ besideEditor }: { readonly besideEditor: boolean }) {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
@@ -57,7 +64,9 @@ function IndexDraftLanding() {
   const router = useRouter();
   // Read at effect time; this page can stay mounted while the router is already navigating away.
   const isStillOnIndex = useEffectEvent(
-    () => router.state.location.pathname === "/" && !isLauncherHome(router.state.location),
+    () =>
+      router.state.location.pathname === "/" &&
+      (besideEditor || !isLauncherHome(router.state.location)),
   );
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });

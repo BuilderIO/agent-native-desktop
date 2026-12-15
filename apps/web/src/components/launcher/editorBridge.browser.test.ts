@@ -198,6 +198,48 @@ it.each(["figcraft", "photocraft"])(
   },
 );
 
+it.each([
+  ["figcraft", "figcraft", true, true, 1],
+  ["a click that is no longer fresh", "figcraft", false, true, 0],
+  ["another editor", "photocraft", true, true, 0],
+  ["a desktop without the bridge", "figcraft", true, false, 0],
+] as const)(
+  "pastes natively for the guest's click: %s",
+  async (_name, id, active, bridge, calls) => {
+    const pasteAsText = vi.fn(async () => {});
+    vi.stubGlobal("desktopBridge", bridge ? { pasteAsText } : undefined);
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { isActive: active },
+    });
+    let port!: MessagePort;
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+      },
+    } as unknown as Window;
+    const origin = location.protocol + "//" + id + ".artcraft.invalid/";
+    const detach = attachEditorBridge(guest, id, id, origin)!;
+    try {
+      setEditor(id, true);
+      port.postMessage({ type: "paste" });
+      // Port messages arrive in order: once the selection after it is seen, the paste was handled.
+      port.postMessage({
+        type: "selection",
+        item: { id: "2", documentId: "a", kind: "layer", title: "Cover", metadata: { count: 1 } },
+      });
+      await vi.waitFor(() => expect(currentAppSelection("editor:" + id)).not.toBeNull());
+      expect(pasteAsText).toHaveBeenCalledTimes(calls);
+    } finally {
+      detach();
+      port.close();
+      setEditor(null);
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, "userActivation");
+    }
+  },
+);
+
 it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
   "creates once in the bound %s frame without a selection",
   async (id) => {
@@ -271,8 +313,9 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(await apply(token, false, "other")).toBe(false);
       expect(await apply(token, false, "thread", "remote")).toBe(false);
       expect(await apply(target)).toBe(false);
-      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(false);
-      expect(await apply(token, true)).toBe(false);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(false);
+      expect(await Promise.all([apply(token, true), apply(token, true)])).toEqual([false, false]);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
       expect(await apply(token)).toBe(false);
       const stale = payload()?.createTarget;
       vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
@@ -309,8 +352,13 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         appViewContextForSend("Older send", null, "test", new Set(), { editor: earlier })?.record
           .payload,
       ).not.toHaveProperty("createTarget");
-      vi.mocked(requestConfirmDialog).mockResolvedValueOnce(true);
-      expect(await apply(fresh, true)).toBe(true);
+      vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(true);
+      expect(await Promise.all([apply(fresh, true), apply(fresh, true), apply(fresh)])).toEqual([
+        true,
+        false,
+        false,
+      ]);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
       expect(await apply(fresh)).toBe(false);
       expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
     } finally {

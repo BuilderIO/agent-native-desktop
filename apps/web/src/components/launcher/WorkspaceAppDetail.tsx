@@ -56,7 +56,12 @@ export function WorkspaceAppDetail({
       <div className="flex flex-wrap items-center gap-4">
         <AppTile app={detail} />
         <h1 className="flex-1 text-2xl font-bold tracking-tight">{detail.displayName}</h1>
-        <Button onClick={open} aria-label={gt("Open {name}", { name: detail.displayName })}>
+        <Button
+          variant="secondary"
+          size="sm-pill"
+          onClick={open}
+          aria-label={gt("Open {name}", { name: detail.displayName })}
+        >
           <T>Open</T>
         </Button>
       </div>

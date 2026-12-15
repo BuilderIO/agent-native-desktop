@@ -2,9 +2,11 @@ import { StoreHighlights } from "./StoreHighlights";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
 import { useState } from "react";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import tiles from "./store-tiles.module.css";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -34,7 +36,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
     <>
       {images ? <Gallery key={id} name={name} images={images} /> : null}
       {description ? (
-        <section className={images ? "space-y-2 border-t pt-5" : "space-y-2"}>
+        <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">{gt("About {name}", { name })}</h2>
           <p className="max-w-4xl text-base leading-relaxed text-foreground/85">{description}</p>
           <StoreHighlights id={id} />
@@ -94,7 +96,11 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
               render={
                 <button
                   type="button"
-                  className="group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start items-center justify-center overflow-hidden rounded-xl border bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring @2xl:w-[46%] only:mx-auto only:w-full"
+                  className={cn(
+                    tiles.tile,
+                    tiles[`tint${i % 3}`],
+                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start items-end justify-center overflow-hidden rounded-2xl px-5 pt-5 focus-visible:inset-ring-2 focus-visible:inset-ring-ring @2xl:w-[46%] only:mx-auto only:w-full",
+                  )}
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -116,7 +122,7 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
               <img
                 src={src}
                 alt={label(i)}
-                className="aspect-[16/10] max-h-[48vh] w-full object-contain"
+                className="aspect-[16/10] max-h-[48vh] w-full rounded-t-lg object-cover object-top shadow-md"
               />
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />

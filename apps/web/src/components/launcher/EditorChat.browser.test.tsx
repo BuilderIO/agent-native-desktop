@@ -16,7 +16,15 @@ import { SidebarProvider } from "../ui/sidebar";
 import { TooltipProvider } from "../ui/tooltip";
 import { forgetEditorChats } from "./useEditorChat";
 import { LauncherTabs } from "./LauncherTabs";
-import { acquire, closeEditor, editors, setEditor, t3App, toggleDrawer } from "./library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  setEditor,
+  t3App,
+  toggleDrawer,
+  toggleEditorChat,
+} from "./library";
 
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -70,10 +78,23 @@ it("returns each editor document to its own draft or promoted conversation", asy
     void router.navigate({ to: "/draft/$draftId", params: { draftId } });
   };
   const unregister = registerMenuAction("chat.new", start);
-  const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+  const click = async (name: string) => {
+    const button = screen.getByRole("button", { name, exact: true });
+    await expect.element(button).toBeVisible();
+    await act(() => (button.element() as HTMLButtonElement).click());
+  };
+  // The chat pane header owns Hide chat; the tab strip only reopens it.
+  const hideChat = () => act(() => toggleEditorChat());
   const switchSeparately = async (name: string) => {
-    if (screen.container.querySelector('button[aria-label="Hide chat"]')) await click("Hide chat");
+    if (!screen.container.querySelector('button[aria-label="Chat"]')) await hideChat();
     await click(name);
+  };
+  // The + opens My Apps inside the pane: the route and the open conversation stay put.
+  const opensPicker = async () => {
+    await click("New tab");
+    await expect
+      .element(screen.getByRole("button", { name: "New tab", exact: true }))
+      .toHaveAttribute("aria-expanded", "true");
   };
   const at = (path: string) => vi.waitFor(() => expect(router.state.location.pathname).toBe(path));
   const select = (id: string, documentId: string, layer = "1") =>
@@ -105,7 +126,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await click("Chat");
     await at("/draft/chat-1");
     expect(drafts.getComposerDraft(created[0]!)?.prompt).toBe("photo follow-up");
-    await click("Hide chat");
+    await hideChat();
     await click("Chat");
     await at("/draft/chat-1");
     await switchSeparately(fig.name);
@@ -186,21 +207,20 @@ it("returns each editor document to its own draft or promoted conversation", asy
 
     await click(fig.name);
     await at("/draft/chat-10");
-    await expect.element(screen.getByRole("button", { name: "Hide chat" })).toBeVisible();
+    expect(screen.container.querySelector('button[aria-label="Chat"]')).toBeNull();
     await click(photo.name);
     await at("/draft/chat-10");
     expect(created).toHaveLength(10);
     drafts.setPrompt(created[9]!, "photo draft before opening T3");
 
-    await click("New tab");
-    await at("/");
+    await opensPicker();
     await act(() => acquire(t3App, "open"));
     await click("Chat");
     await at("/draft/chat-11");
-    await click("Hide chat");
+    await hideChat();
     await click("Chat");
     await at("/draft/chat-11");
-    await expect.element(screen.getByRole("button", { name: "Hide chat" })).toBeVisible();
+    expect(screen.container.querySelector('button[aria-label="Chat"]')).toBeNull();
     await click(photo.name);
     await at("/draft/chat-11");
 
@@ -221,8 +241,12 @@ it("returns each editor document to its own draft or promoted conversation", asy
 
     // Focused guest webviews forward the new-tab shortcut as a menu action.
     await act(() => dispatchMenuAction("workspaceApp.newTab"));
-    await at("/");
-    await click("Toggle main sidebar");
+    await expect
+      .element(screen.getByRole("button", { name: "New tab", exact: true }))
+      .toHaveAttribute("aria-expanded", "true");
+    await at("/draft/chat-11");
+    // Reopening the chat on the same tab keeps the conversation; another canvas returns to its own.
+    await switchSeparately(fig.name);
     await switchSeparately(photo.name);
     await click("Chat");
     await at("/draft/chat-10");
@@ -257,8 +281,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await at("/draft/chat-12");
     expect(drafts.getComposerDraft(created[11]!)?.prompt).toBe("start screen");
     expect(currentAppSelection("editor:" + photo.id)).toBeNull();
-    await click("New tab");
-    await at("/");
+    await opensPicker();
   } finally {
     unregister();
     await act(() => {

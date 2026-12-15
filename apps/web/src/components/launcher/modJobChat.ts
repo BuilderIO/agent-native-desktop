@@ -1,0 +1,93 @@
+import { jobPrompt, jobSummary, type ModJob, type ModJobStore, type ModJobThread } from "./modJobs";
+
+/**
+ * What a job's conversation needs from the chat APIs. Injected so the effects stay testable
+ * and the web app supplies the real commands (see modJobGateway.ts). None of these navigates.
+ */
+export type ModJobGateway = {
+  /** Creates an empty thread: no message, no model turn. Null when no project or model is ready. */
+  createThread(title: string): Promise<ModJobThread | null>;
+  /** A model turn. Only called after the user asked. */
+  sendTurn(thread: ModJobThread, text: string): Promise<void>;
+  /** Answers a question the agent asked in the job's thread. */
+  answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;
+  /** Approves or declines a tool request the agent made in the job's thread. */
+  decide(thread: ModJobThread, requestId: string, approve: boolean): Promise<void>;
+};
+
+const inFlight = new Map<string, Promise<ModJobThread | null>>();
+
+function titleOf(job: ModJob) {
+  return jobSummary({ ...job, status: "running" }).slice(0, 80);
+}
+
+/** Creates the job's conversation once, silently. A failure leaves the job working without chat. */
+export function attachModJobChat(
+  store: ModJobStore,
+  jobId: string,
+  gateway: ModJobGateway,
+): Promise<ModJobThread | null> {
+  const job = store.get(jobId);
+  if (!job) return Promise.resolve(null);
+  if (job.thread) return Promise.resolve(job.thread);
+  if (job.chat === "unavailable") return Promise.resolve(null);
+  const pending = inFlight.get(jobId);
+  if (pending) return pending;
+  const attach = gateway
+    .createThread(titleOf(job))
+    .catch(() => null)
+    .then((thread) => {
+      store.patch(jobId, (current) => ({
+        ...current,
+        chat: thread ? "ready" : "unavailable",
+        ...(thread ? { thread } : {}),
+      }));
+      return thread;
+    })
+    .finally(() => void inFlight.delete(jobId));
+  inFlight.set(jobId, attach);
+  return attach;
+}
+
+/** Jobs left pending by a reload get their conversation now. */
+export function resumeModJobChats(store: ModJobStore, gateway: ModJobGateway) {
+  for (const job of store.list()) {
+    if (job.chat === "pending" && !job.thread) void attachModJobChat(store, job.id, gateway);
+  }
+}
+
+/** The one place a model turn starts: the user's question about a job, with its sanitized summary. */
+export async function askModJobAgent(
+  store: ModJobStore,
+  jobId: string,
+  question: string,
+  gateway: ModJobGateway,
+): Promise<void> {
+  const job = store.get(jobId);
+  if (!job) throw new Error("This update is no longer listed.");
+  if (!question.trim()) throw new Error("Write a message first.");
+  const thread = await attachModJobChat(store, jobId, gateway);
+  if (!thread) throw new Error("Chat is not ready yet.");
+  await gateway.sendTurn(thread, jobPrompt(store.get(jobId) ?? job, question));
+  store.patch(jobId, (current) => (current.asked ? current : { ...current, asked: true }));
+}
+
+function threadOf(store: ModJobStore, jobId: string) {
+  const thread = store.get(jobId)?.thread;
+  if (!thread) throw new Error("This update has no conversation yet.");
+  return thread;
+}
+export const answerModJob = (
+  store: ModJobStore,
+  jobId: string,
+  requestId: string,
+  answers: Record<string, unknown>,
+  gateway: ModJobGateway,
+) => gateway.answer(threadOf(store, jobId), requestId, answers);
+export const decideModJob = (
+  store: ModJobStore,
+  jobId: string,
+  requestId: string,
+  approve: boolean,
+  gateway: ModJobGateway,
+) => gateway.decide(threadOf(store, jobId), requestId, approve);

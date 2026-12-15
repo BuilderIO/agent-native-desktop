@@ -12,7 +12,12 @@ const { source, refresh } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
   return { source: vi.fn(), refresh: vi.fn() };
 });
-vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("../mods/useStarterModInstaller", () => ({
   useStarterModInstaller: () => ({
@@ -86,6 +91,10 @@ it.each(["slow", "failed"])(
     );
     await using screen = await render(view("mods"));
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    const filter = async (name: string) => {
+      await screen.getByRole("combobox", { name: "Filter by app" }).click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
     const login = screen.getByText(/Sign in to a built-in app/);
     try {
       await expect.element(login).not.toBeInTheDocument();
@@ -100,12 +109,12 @@ it.each(["slow", "failed"])(
       await expect.element(login).not.toBeInTheDocument();
       await expect.element(button("Add Inbox")).not.toBeInTheDocument();
       await expect.element(button("Get Old patch")).not.toBeInTheDocument();
-      await button("Squoosh").click();
+      await filter("Squoosh");
       await expect.element(button("Add Batch compression")).toBeEnabled();
       await expect.element(login).not.toBeInTheDocument();
-      await button("Mail").click();
+      await filter("Mail");
       await expect.element(login).toBeVisible();
-      await button("T3").click();
+      await filter("T3");
       await expect.element(login).not.toBeInTheDocument();
       await expect.element(button("Cancel")).toBeVisible();
       if (mode === "failed") {

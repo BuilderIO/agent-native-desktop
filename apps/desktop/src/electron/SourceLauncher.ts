@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { saveModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -28,8 +29,14 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
+import {
+  buildT3Standalone,
+  hostElectronApp,
+  isT3Standalone,
+  writeT3StandaloneConfig,
+} from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
-import { createT3Host, version } from "./T3Host.ts";
+import { createT3Host, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
@@ -49,7 +56,16 @@ import {
 } from "./SourceModPackage.ts";
 import { createEditorModFile } from "./EditorModFile.ts";
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
-import { installT3Shortcut, listenForT3Shortcut, setT3ShortcutPreference } from "./T3Shortcut.ts";
+import {
+  standaloneAppPath,
+  standaloneDataRoot,
+  addT3DesktopShortcut,
+  hasT3DesktopShortcut,
+  installT3Shortcut,
+  listenForT3Shortcut,
+  removeT3DesktopShortcut,
+  setT3ShortcutPreference,
+} from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
@@ -255,6 +271,10 @@ export const sourceRequest = Schema.Struct({
     "dock",
     "shortcut",
     "shortcutPreference",
+    "desktopShortcut",
+    "standaloneStatus",
+    "standaloneInstall",
+    "standaloneOpen",
     "catalog",
     "bounds",
     "studioRemove",
@@ -274,6 +294,7 @@ export const sourceRequest = Schema.Struct({
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   page: Schema.optional(Schema.Literals(["next", "previous"])),
   workspace: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
+  retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
@@ -378,6 +399,24 @@ export function createSourceLauncher(
   const host = createT3Host(NodePath.join(root, "t3-host"));
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
+  const standaloneRoot = standaloneDataRoot();
+  const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
+  const syncStandalone = async () => {
+    if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
+    await writeT3StandaloneConfig(standaloneRoot, { clientDir: await editions.current() });
+  };
+  const refreshStandalone = async () => {
+    if (!standaloneRoot || !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json")))
+      return;
+    await syncStandalone().catch(() => {
+      updateError = "Could not sync your Mac app. Open it again from Agent Native.";
+      reportReplay("failed");
+    });
+  };
+  const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
+    if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
+      void updates.onOpen(() => upgrade(true));
+  };
   const store = createSourceModStore();
   const editorFiles = createEditorModFile();
   const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
@@ -391,6 +430,11 @@ export function createSourceLauncher(
   const base = store.list()[0]!.base;
   let reviewed: SourceMod[] | undefined;
   let installing: { item: SourceMod; patch: string } | undefined;
+  let shellWindow: Electron.WebContents | undefined;
+  function reportReplay(phase: "running" | "succeeded" | "failed") {
+    if (!shellWindow || shellWindow.isDestroyed()) return;
+    shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
+  }
   let updating = false;
   let updateError: string | undefined;
   let disposed = false;
@@ -408,12 +452,12 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
-  async function load(path?: string, deferMacAgents = false) {
+  async function load(path?: string, options: T3OpenOptions = {}) {
     if (closeRequested) return;
     view ??= createT3View(appearance);
     loaded = false;
     try {
-      const url = await host.open(path, deferMacAgents);
+      const url = await host.open(path, options);
       if (closeRequested) return;
       await view.load(url);
       loaded = true;
@@ -422,16 +466,20 @@ export function createSourceLauncher(
       throw error;
     }
   }
-  async function production(deferMacAgents = false) {
+  async function production(options: T3OpenOptions = {}) {
     const path = await editions.current();
     previewing = false;
     try {
-      await load(path, deferMacAgents);
+      await load(path, options);
     } catch (error) {
+      // A profile lock is independent of the saved client. Never roll it back.
+      if (error instanceof Error && "code" in error && error.code === "already-running")
+        throw error;
       if (!path || closeRequested || disposed) throw error;
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
-      await load(previous, deferMacAgents);
+      await refreshStandalone();
+      await load(previous, { deferMacAgents: options.deferMacAgents === true });
       updateError = "Could not open the saved edition.";
     }
   }
@@ -585,6 +633,7 @@ export function createSourceLauncher(
     async apply(appId, change) {
       if (appId === "t3") {
         await editions.applyReviewed(change);
+        await refreshStandalone();
         installing = undefined;
       } else await editorEditions.applyReviewed(appId, change);
     },
@@ -708,7 +757,15 @@ export function createSourceLauncher(
     updateError = undefined;
     try {
       if (!automatic || (await editions.status()).updatePending) {
-        await editions.upgrade(automatic);
+        if (automatic) reportReplay("running");
+        try {
+          await editions.upgrade(automatic);
+          await refreshStandalone();
+        } catch (error) {
+          if (automatic) reportReplay("failed");
+          throw error;
+        }
+        if (automatic) reportReplay("succeeded");
         // The running guest may have a live agent turn. Only an explicit request may restart it.
         if (!automatic && loaded && !disposed) await production();
       }
@@ -755,6 +812,7 @@ export function createSourceLauncher(
       theme,
       mod,
       page,
+      retryStartup,
       reviewedPatch,
       reviewedUrl,
       frequency,
@@ -923,8 +981,23 @@ export function createSourceLauncher(
     )
       throw new Error("A mod is being installed for this app.");
     if (action === "shortcutPreference") {
-      if (owner && t3Supported) setT3ShortcutPreference(owner, enabled === true);
+      if (owner && t3Supported) {
+        shellWindow = enabled ? owner : undefined;
+        setT3ShortcutPreference(owner, enabled === true);
+        if (signalPath) NodeFS.unwatchFile(signalPath, launched);
+        if (signalPath && enabled)
+          NodeFS.watchFile(signalPath, { persistent: false, interval: 5000 }, launched);
+      }
       return {};
+    }
+    if (action === "standaloneStatus") {
+      return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
+    }
+    if (action === "desktopShortcut") {
+      const standalone = t3Supported && (await isT3Standalone(standaloneAppPath()));
+      if (enabled === true) await addT3DesktopShortcut(standalone);
+      else if (enabled === false) await removeT3DesktopShortcut(standalone);
+      return { enabled: await hasT3DesktopShortcut(standalone) };
     }
     if (action === "blenderStatus") return { blender: await blender.status() };
     if (action === "blenderInstall") return { blender: await blender.install() };
@@ -1309,6 +1382,28 @@ export function createSourceLauncher(
     }
     try {
       switch (action) {
+        case "standaloneInstall":
+        case "standaloneOpen": {
+          if (!standaloneRoot || !t3Supported || previewing || installer.active("t3"))
+            throw new Error("Finish setting up T3 first.");
+          const appPath = standaloneAppPath();
+          if (!(await isT3Standalone(appPath))) {
+            if (action !== "standaloneInstall") throw new Error("Install the Mac app first.");
+            await buildT3Standalone({
+              appPath,
+              root: standaloneRoot,
+              electronApp: hostElectronApp(),
+              runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
+              editionsRoot: NodePath.join(root, "t3-source"),
+            });
+          }
+          await syncStandalone();
+          if (action === "standaloneOpen") {
+            const { shell } = await import("electron");
+            if (await shell.openPath(appPath)) throw new Error("Could not open the Mac app.");
+          }
+          return { enabled: true };
+        }
         case "upgrade": {
           if (previewing) throw new Error("Keep or discard the preview before updating.");
           if (!(await editions.status()).updatePending) break;
@@ -1318,7 +1413,11 @@ export function createSourceLauncher(
           break;
         }
         case "open":
-          await production(deferMacAgents);
+          if (owner) shellWindow = owner;
+          await production({
+            retryStartup: retryStartup === true,
+            deferMacAgents: deferMacAgents === true,
+          });
           void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
           return { version: host.activeVersion?.() ?? version };
         case "close":
@@ -1368,6 +1467,7 @@ export function createSourceLauncher(
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
           await editions.save();
+          await refreshStandalone();
           if (installing) await team.installed(installing.item);
           installing = undefined;
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
@@ -1375,6 +1475,7 @@ export function createSourceLauncher(
           break;
         case "rollback":
           await editions.rollback();
+          await refreshStandalone();
           installing = undefined;
           await production();
           break;
@@ -1537,6 +1638,7 @@ export function createSourceLauncher(
       disposed = true;
       clearInterval(appUpdates);
       installer.close();
+      if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>
           NodeFS.promises.rm(copy.workspace, { recursive: true, force: true }),

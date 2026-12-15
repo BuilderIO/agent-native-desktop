@@ -31,7 +31,7 @@ describe("ArtCraft catalog", () => {
         .filter((app) => app.url)
         .map((app) => app.url)
         .sort(),
-    ).toEqual(["https://app.getartcraft.com/", "https://app.solidcraft.io/"]);
+    ).toEqual(["https://app.solidcraft.io/"]);
     for (const id of ["figcraft", "photocraft"]) {
       expect(artcraftCatalog.find((app) => app.id === id)).toMatchObject({
         url: "",
