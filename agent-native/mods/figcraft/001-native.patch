@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..9cfd327
+index 0000000..0bad2df
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,351 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -45,10 +45,29 @@ index 0000000..9cfd327
 +    if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 ||
 +        width < 1 || height < 1 || x + width > 4096 || y + height > 4096 ||
 +        typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color)) return false;
++    if (type === "frame") {
++      return Object.keys(item).length === 7 && typeof item.name === "string" &&
++        !!item.name.trim() && item.name.length <= 96 && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.name);
++    }
 +    return type === "text"
 +      ? Object.keys(item).length === 7 && typeof text === "string" && text.length <= 512 &&
 +        !!text.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text.replaceAll("\n", ""))
 +      : Object.keys(item).length === 6 && (type === "rectangle" || type === "ellipse");
++  }
++  function validBatch(items) {
++    if (!Array.isArray(items) || !items.length || items.length > 64) return false;
++    let frame;
++    for (const item of items) {
++      if (!validElement(item)) return false;
++      if (item.type === "frame") {
++        // Only a visible, open page can receive frames. Never edit a document behind Home.
++        if (!canvas.startsWith("false:") || items[0].type !== "frame") return false;
++        frame = item;
++      } else if (frame && (item.x + item.width > frame.width || item.y + item.height > frame.height)) {
++        return false;
++      }
++    }
++    return true;
 +  }
 +  function prepare(item) {
 +    if (item.type !== "text") return item;
@@ -211,8 +230,7 @@ index 0000000..9cfd327
 +      if (data?.type === "createContent") {
 +        const reply = (ok) => port.postMessage({ type: "editResult", id: data.id, ok });
 +        const { elements } = data;
-+        if (creation || !current(data) || !Array.isArray(elements) || !elements.length ||
-+            elements.length > 64 || !Array.from(elements).every(validElement)) return reply(false);
++        if (creation || !current(data) || !validBatch(elements)) return reply(false);
 +        creation = { target: data.target, expires: data.expires, elements, reply };
 +        wake?.();
 +        return;
@@ -351,10 +369,10 @@ index 9d55537..955e388 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
    <title>FigCraft</title>
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index b741a54..d790686 100644
+index b741a54..21664f1 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -5,6 +5,160 @@ use figcraft_engine::cmd::file::FileSnapshot;
+@@ -5,6 +5,183 @@ use figcraft_engine::cmd::file::FileSnapshot;
  use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, TextFuture};
  use wasm_bindgen::JsCast as _;
 
@@ -454,16 +472,39 @@ index b741a54..d790686 100644
 +    use serde_json::{Value, json};
 +    let items = serde_json::from_str::<Vec<Value>>(raw).ok()?;
 +    if !(1..=64).contains(&items.len()) { return None; }
++    // A frame starts a screen. Its following layers use local coordinates and
++    // can only reference a parent created by this transaction.
++    let screens = items.first()?["type"] == "frame";
++    let mut parent = None;
++    let mut offset = (0.0, 0.0);
++    if screens {
++        let ds = s.ds().ok()?;
++        if let Some(bounds) = ds.doc.page_content_bounds(ds.page) {
++            offset = (bounds.x1 + 64.0, bounds.y0);
++        }
++    }
 +    let mut steps = Vec::with_capacity(items.len());
 +    for item in &items {
 +        let kind = item["type"].as_str()?;
-+        if !matches!(kind, "rectangle" | "ellipse" | "text") { return None; }
++        if !matches!(kind, "rectangle" | "ellipse" | "text" | "frame") { return None; }
 +        let mut node = json!({"type":kind, "props":{"x":item["x"], "y":item["y"], "width":item["width"], "height":item["height"], "fill":item["color"]}});
++        if kind == "frame" {
++            if !screens { return None; }
++            parent = Some(steps.len());
++            node["name"] = json!(item["name"].as_str()?);
++            node["props"]["x"] = json!(item["x"].as_f64()? + offset.0);
++            node["props"]["y"] = json!(item["y"].as_f64()? + offset.1);
++        } else if let Some(index) = parent {
++            node["parent"] = json!({"$step": index});
++        }
 +        if kind == "text" {
 +            node["characters"] = item["text"].clone();
 +            node["props"]["fontSize"] = item["fontSize"].clone();
 +        }
 +        steps.push(BatchStep::new("node.create", node));
++    }
++    if screens {
++        return s.batch("Add frames", &steps).ok().map(|_| ());
 +    }
 +    let previous = s.active;
 +    let next = s.docs.len();
@@ -515,7 +556,7 @@ index b741a54..d790686 100644
  const CANVAS_ID: &str = "figcraft_canvas";
  const LOADING_ID: &str = "figcraft_loading";
  /// What the page shows once it stopped on an internal error (styled in `index.html`).
-@@ -69,6 +223,9 @@ pub fn start() {
+@@ -69,6 +246,9 @@ pub fn start() {
                  options,
                  Box::new(move |cc| {
                      // The UI runtime FigCraft's egui UI is hosted by; the page owns the canvas, so it has no window system.
@@ -525,7 +566,7 @@ index b741a54..d790686 100644
                      figcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
                      if let Some(rs) = &cc.wgpu_render_state {
                          log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
-@@ -275,6 +432,7 @@ impl eframe::App for WebShell {
+@@ -275,6 +455,7 @@ impl eframe::App for WebShell {
      /// so hidden tabs still advance autosave, live and control deadlines without painting, and
      /// report unsaved changes to the host. `FigApp::ui` does not repeat it.
      fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -533,7 +574,7 @@ index b741a54..d790686 100644
          // Every frame, hidden or not, starts here: what the last one left is what a panic keeps.
          UNSAVED.with(|u| u.try_borrow_mut().map(|mut u| u.follow(&self.fig.session))).ok();
          // Files the host sent join the app's own open queue (a dropped file's), and its answers to
-@@ -317,6 +475,8 @@ impl eframe::App for WebShell {
+@@ -317,6 +498,8 @@ impl eframe::App for WebShell {
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
          self.fig.control_queue.extend(crate::api::take_requests());
          self.fig.ui(ui);
@@ -542,7 +583,7 @@ index b741a54..d790686 100644
          // The fonts on this computer that text asked for this frame are read; once one is in,
          // auto-sizing text measured in a fallback fits it.
          crate::local_fonts::load_wanted(ui.ctx());
-@@ -380,11 +540,36 @@ impl Services for WebServices {
+@@ -380,11 +563,36 @@ impl Services for WebServices {
          if let Some(bridge) = &self.host {
              return bridge.post_document(name, bytes, file, now_ms(), &self.ctx);
          }

@@ -70,7 +70,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { createModelSelection } from "@t3tools/shared/model";
-import { type SetStateAction, useLayoutEffect, useRef } from "react";
+import { createElement, type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
@@ -1794,14 +1794,11 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure !== null) {
       // The agent may never have seen the pane state, so the next send carries it again.
       undoPaneDelivery?.();
+      let recoveryThreadId = threadIdForSend;
       if (isLocalDraftThread && draftId && draftThread) {
-        restoreFailedDraftThread(
-          draftId,
-          draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
-            ? newThreadId()
-            : threadIdForSend,
-        );
+        if (wasBootstrapThreadDeleted(squashAtomCommandFailure(failure)))
+          recoveryThreadId = newThreadId();
+        restoreFailedDraftThread(draftId, draftThread, recoveryThreadId);
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
       // Only an acknowledged send replaces its optimistic row, so a failed one leaves here.
@@ -1819,19 +1816,29 @@ export function useComposerSend(input: ComposerSendInput) {
         // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
         const failedText = sendSnapshot.draftText;
         const hasText = failedText.trim().length > 0;
-        // An image-only message has nothing to copy, but its failure still needs a notice.
-        toastManager.add(
+        const description = hasText
+          ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
+          : m(msg("Your new draft was kept."));
+        const recoveryToastId = toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: hasText
-              ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
-              : m(msg("Your new draft was kept.")),
+            description,
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
-            data: { hideCopyButton: true },
+            data: {
+              threadRef: scopeThreadRef(environmentId, recoveryThreadId),
+              hideCopyButton: true,
+              expandableContent: hasText
+                ? createElement(
+                    "div",
+                    { className: "whitespace-pre-wrap wrap-anywhere" },
+                    failedText,
+                  )
+                : null,
+            },
             ...(hasText
               ? {
                   actionProps: {
@@ -1843,7 +1850,13 @@ export function useComposerSend(input: ComposerSendInput) {
                           "Clipboard API is unavailable while copying failed message.",
                         ),
                         failureMessage: msg("Failed to copy failed message to the clipboard."),
-                      }).catch(() => undefined);
+                      }).then(
+                        () => toastManager.update(recoveryToastId, { description }),
+                        () =>
+                          toastManager.update(recoveryToastId, {
+                            description: m(msg("Could not copy the request")),
+                          }),
+                      );
                     },
                   },
                 }
