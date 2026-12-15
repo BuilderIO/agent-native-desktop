@@ -1022,7 +1022,7 @@ export function createLauncherPackages(
         const target = posthogTarget(url.pathname);
         const posthogHeaders = {
           ...headers,
-          "Content-Security-Policy": posthogContentSecurityPolicy(policy),
+          "Content-Security-Policy": posthogContentSecurityPolicy(policyFor(id)),
         };
         if (target.kind === "missing") return new Response(null, { status: 404 });
         if (target.kind === "config" || target.kind === "preflight") {
