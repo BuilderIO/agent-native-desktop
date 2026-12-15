@@ -3282,7 +3282,6 @@ export default function ChatView(props: ChatViewProps) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    hasHeldQueuedRuns,
     canResume,
     isSendBusy,
     isRevertingCheckpoint,

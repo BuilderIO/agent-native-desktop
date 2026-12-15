@@ -742,6 +742,11 @@ describe("V2 environment commands", () => {
         }),
     },
     {
+      name: "held queue resumed",
+      method: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      send: (commandId: CommandId) => resumeThreadQueue({ commandId, threadId: v2ThreadId }),
+    },
+    {
       name: "queued message sent now",
       method: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
       send: (commandId: CommandId) =>
@@ -759,6 +764,34 @@ describe("V2 environment commands", () => {
         }),
     },
   ] as const;
+
+  it.effect.each(turnSends)("times out without resending on a live socket ($name)", (turnSend) =>
+    Effect.gen(function* () {
+      const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches: [] });
+      const healthy = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
+      const attempts: string[] = [];
+      const client = {
+        ...healthy.client,
+        [turnSend.method]: (input: { readonly commandId: CommandId }) =>
+          Effect.sync(() => attempts.push(input.commandId)).pipe(Effect.andThen(Effect.never)),
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(supervisor.session, Option.some({ ...healthy, client }));
+
+      const send = yield* turnSend
+        .send(CommandId.make("unconfirmed"))
+        .pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.flip,
+          Effect.forkChild,
+        );
+      yield* TestClock.adjust("59 seconds");
+      expect(send.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("1 second");
+      expect(send.pollUnsafe()).toBeDefined();
+      expect((yield* Fiber.join(send))._tag).toBe("EnvironmentRpcUnavailableError");
+      expect(attempts).toEqual(["unconfirmed"]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
 
   const sendFailingFirstAttempt = Effect.fn("TestEnvironmentCommands.sendFailingFirstAttempt")(
     function* (turnSend: (typeof turnSends)[number], failure: Effect.Effect<never, Refused>) {
