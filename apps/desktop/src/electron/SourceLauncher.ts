@@ -386,6 +386,7 @@ export function createSourceLauncher(
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
+  const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", id),
     ...editorEditionsOptions,
@@ -1640,7 +1641,14 @@ export function createSourceLauncher(
           if (packageVersion && active.version && active.version !== packageVersion) {
             return undefined;
           }
-          return { dir: active.dir, id: active.id };
+          return {
+            dir: active.dir,
+            id: active.id,
+            bundledFonts:
+              id === "photocraft" && photoDefault
+                ? NodePath.join(photoDefault, "fonts")
+                : undefined,
+          };
         }
       }
       const spec = editorSourceById(id);
