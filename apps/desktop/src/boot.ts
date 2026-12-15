@@ -310,9 +310,25 @@ if (isolated) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
+  const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
+  if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY", "AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
+  // Two proof profiles may share synthetic listings only inside their dedicated proof root.
+  const teamDir = process.env.AGENT_NATIVE_TEAM_MODS_DIR;
+  const actor = process.env.AGENT_NATIVE_TEAM_MODS_AS;
+  if (
+    !desktopSmoke &&
+    !proofUpdate &&
+    !process.argv.includes("--agent-native-verify") &&
+    profileOption &&
+    proofRoot &&
+    teamDir === path.join(proofRoot, "team-mods") &&
+    actor &&
+    /^[a-z0-9._+-]+@example\.test(?:\|[^|\r\n]{1,80})?$/i.test(actor) &&
+    fs.lstatSync(teamDir, { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    allowed.push("AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TEAM_MODS_AS");
+  }
   for (const key of Object.keys(process.env)) {
-    const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
-    if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY", "AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
     if (!allowed.includes(key)) delete process.env[key];
   }
   Object.assign(process.env, {
