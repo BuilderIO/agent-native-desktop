@@ -23,26 +23,28 @@ The actual labs `BrowserControlLoopbackBridge` was separately exercised over loo
 
 An isolated Playwright headless-shell launch was attempted without ordinary Chrome, a GUI, credentials, or an existing profile. The host sandbox denied macOS Mach service registration (`bootstrap_check_in ... MachPortRendezvousServer: Permission denied (1100)`), and the shell exited with SIGTRAP before a page opened. A real isolated browser is needed to verify DOM, input, frame, redirect and rendered effects for both policies; launching it requires an execution environment that permits this service. This sandbox forbids requesting an escalation. The fake host does not implement the DOM or input and cannot substitute for that evidence. Consequently the requested full head-to-head run and winner remain blocked. The fake host's unsupported page methods intentionally throw rather than manufacture success.
 
-## Source pins and exact reproduction
+## Reproducing the comparison
 
-Reviewed sources and bridge: labs commit `c11def21ec6f59c3e5a0d5c226e428d9782f7a7e`; Nanobrowser: `19dc8e8a9be6ed06c0ef9ec7de8d84bf6a88c458`. The Nanobrowser browser-control tree was clean when checked. The fixture uses existing local `tsx` and `zod`; no dependency was installed. Stage in an empty directory at the fixed fixture path (the commands do not change either checkout):
+This historical experiment depends on a separate reviewed implementation and a pinned Nanobrowser checkout. The [current control checks](../control-comparison/README.md) cover the maintained implementation.
 
-```sh
-mkdir -p /private/tmp/t3-c2-fixture/reviewed /private/tmp/t3-c2-fixture/nano /private/tmp/t3-c2-fixture/node_modules
-for f in browser-control.ts chrome-debugger.ts cursor-overlay.ts policy.ts protocol.ts; do
-  git -C /Users/steve/Projects/re/labs-wt/packaging-integrator show c11def21ec6f59c3e5a0d5c226e428d9782f7a7e:packages/browser-control-extension-core/src/$f > /private/tmp/t3-c2-fixture/reviewed/$f || exit 1
-done
-git -C /Users/steve/Projects/re/labs-wt/packaging-integrator show c11def21ec6f59c3e5a0d5c226e428d9782f7a7e:packages/desktop-app/src/main/browser-control/bridge.ts > /private/tmp/t3-c2-fixture/reviewed/bridge.ts
-cp -R /Users/steve/Projects/builder/agent-native/framework/.tmp/replica-home/nanobrowser-upstream/src/browser-control/{core,protocol,probe} /private/tmp/t3-c2-fixture/nano/
-ln -s /Users/steve/Projects/builder/agent-native/framework/node_modules/.pnpm/zod@4.6.7/node_modules/zod /private/tmp/t3-c2-fixture/node_modules/zod
-printf '{"type":"module"}\n' > /private/tmp/t3-c2-fixture/package.json
-/Users/steve/Projects/builder/agent-native/framework/node_modules/.bin/tsx agent-native/chrome/control-parity/fixture.ts
-```
-
-First verify the Nanobrowser checkout is at the pin and its `src/browser-control` tree is clean. The bridge's protocol import is type-only, so no runtime copy is needed. Use a fresh fixture directory or remove only this fixture's own previous staging files before restaging. The executable asserts the policy and bridge results it claims. It does not assert the missing task rows.
-
-Headless launch probe (failed as described above):
+For the historical fixture, set `REVIEWED_CHECKOUT` to the reviewed source checkout and `NANOBROWSER_CHECKOUT` to a clean Nanobrowser checkout at `19dc8e8a9be6ed06c0ef9ec7de8d84bf6a88c458`. Install the workspace dependencies and put `tsx` on your path. Start from the repository root with a fresh fixture directory.
 
 ```sh
-node --input-type=module -e 'import { chromium } from "/Users/steve/Projects/builder/agent-native/framework/node_modules/.pnpm/playwright-core@1.61.1/node_modules/playwright-core/index.mjs"; const b=await chromium.launch({headless:true,executablePath:"/Users/steve/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell"}); console.log(await b.version()); await b.close()'
+(
+  set -eu
+  fixture=/private/tmp/t3-c2-fixture
+  mkdir -m 700 "$fixture"
+  mkdir "$fixture/reviewed" "$fixture/nano" "$fixture/node_modules"
+  reviewed=c11def21ec6f59c3e5a0d5c226e428d9782f7a7e
+  for f in browser-control.ts chrome-debugger.ts cursor-overlay.ts policy.ts protocol.ts; do
+    git -C "$REVIEWED_CHECKOUT" show "$reviewed:packages/browser-control-extension-core/src/$f" > "$fixture/reviewed/$f"
+  done
+  git -C "$REVIEWED_CHECKOUT" show "$reviewed:packages/desktop-app/src/main/browser-control/bridge.ts" > "$fixture/reviewed/bridge.ts"
+  cp -R "$NANOBROWSER_CHECKOUT"/src/browser-control/{core,protocol,probe} "$fixture/nano/"
+  ln -s "$PWD/apps/server/node_modules/zod" "$fixture/node_modules/zod"
+  printf '{"type":"module"}\n' > "$fixture/package.json"
+  tsx agent-native/chrome/control-parity/fixture.ts
+)
 ```
+
+The bridge uses a type-only protocol import. This fixture checks the policy and bridge results described above. The browser comparison remains incomplete.

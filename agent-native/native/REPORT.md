@@ -70,7 +70,7 @@ Changes in this follow-on:
 
 Checks and failures:
 
-1. `pnpm install --lockfile-only --ignore-scripts --offline` failed immediately: Corepack could not create a directory under `/Users/steve/.cache/node/corepack` (EPERM).
+1. `pnpm install --lockfile-only --ignore-scripts --offline` failed immediately: Corepack could not create a directory under `~/.cache/node/corepack` (EPERM).
 2. `./node_modules/.bin/vp install --offline --ignore-scripts` started, warned that the shared pnpm store could not be hard linked, and did not complete during the tool call. A subsequent inspection showed the root `node_modules/.pnpm` and `.bin` absent, and existing app links point into that missing store. The command was not deliberately terminated; its final exit status is unknown. This can disrupt other work in this checkout. Restore dependencies with the normal workspace setup after checking for any still-running install and coordinating with peers. Do not run competing installs.
 3. Web and desktop typechecks, behavioral IPC tests, route generation and runtime verification were not run. No claim is made that the changes build or work.
 

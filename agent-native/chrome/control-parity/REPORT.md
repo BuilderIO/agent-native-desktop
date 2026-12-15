@@ -16,10 +16,10 @@ The connection probe closed its context and connection explicitly. Both failed c
 - `fixture.ts`, `result.json`, `exploratory-result.json` and `README.md`: earlier fake-host and bridge evidence, retained as historical results. Their limitations remain as documented there.
 - `../control-comparison.json`: remains incomplete, with no winner and updated blocker.
 
-Run the experimental harness only with a private synthetic Playwright endpoint in the supplied endpoint file, the staged sources and existing workspace dependencies. It reads the endpoint without printing it:
+Run the experimental harness only with a private synthetic Playwright endpoint in a local JSON file with an `endpoint` field. Set `ENDPOINT_FILE` to its path. Use the staged sources and workspace dependencies. The harness reads the endpoint without printing it.
 
 ```sh
-/Users/steve/Projects/builder/agent-native/framework/node_modules/.bin/tsx agent-native/chrome/control-parity/real-browser.ts
+tsx agent-native/chrome/control-parity/real-browser.ts "$ENDPOINT_FILE"
 ```
 
 Before another comparison attempt, diagnose the probe-install exception, make per-row evidence durable and bound handler execution while ensuring context and connection cleanup even on failure. Then exercise and verify the common observe, click, type, navigate, background-tab, scroll and stop effects, exact-origin veto including redirects, bounded observations, rejection of agent JavaScript, lease authentication and revocation for each candidate. Report unsupported capabilities and measure comparable commands and latency. The current run does not establish any of those criteria for either candidate, and therefore does not support selecting one or deciding which Nanobrowser pieces remain.
