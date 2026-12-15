@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -224,6 +225,120 @@ describe("DBeaverApp", () => {
         ),
       ),
     ).rejects.toThrow();
+  });
+
+  describe("profile isolation", () => {
+    const dataKeys = ["DBEAVER_DATA", "DBEAVER_WORKSPACE"] as const;
+    const savedEnv = dataKeys.map((key) => [key, process.env[key]] as const);
+    afterEach(() => {
+      for (const [key, value] of savedEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    async function launchWith(kind: "managed" | "system" | "edition", seed?: string) {
+      const root = await makeTempDir();
+      const data = NodePath.join(root, "data");
+      const secureFile = NodePath.join(
+        data,
+        "profile",
+        "data",
+        "DBeaverData",
+        "secure",
+        "secure_storage",
+      );
+      const bundle = NodePath.join(
+        kind === "managed" ? data : NodePath.join(root, kind),
+        "DBeaver.app",
+      );
+      await createFakeBundle(bundle);
+      if (seed !== undefined) {
+        await NodeFSP.mkdir(NodePath.dirname(secureFile), { recursive: true });
+        await NodeFSP.writeFile(secureFile, seed);
+      }
+      const spawned: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv; existed: boolean }> =
+        [];
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({
+          systemSearchPaths: kind === "system" ? [bundle] : [],
+          edition:
+            kind === "edition"
+              ? async () => ({ appPath: bundle, vm: "/tools/jdk/lib/libjli.dylib" })
+              : undefined,
+          spawn: (_file, args, env) => {
+            spawned.push({ args, env, existed: NodeFS.existsSync(secureFile) });
+            return { pid: 1 };
+          },
+        }),
+      );
+      await app.launch();
+      return { root, data, secureFile, launch: spawned[0]! };
+    }
+
+    it.each(["managed", "system", "edition"] as const)(
+      "gives the %s build its own data root and an existing, empty secure storage",
+      async (kind) => {
+        process.env.DBEAVER_DATA = "/Users/someone/elsewhere";
+        process.env.DBEAVER_WORKSPACE = "/Users/someone/workspace";
+        const { data, secureFile, launch } = await launchWith(kind);
+        expect(launch.env.DBEAVER_DATA).toBe(NodePath.join(data, "profile", "data"));
+        expect(NodePath.isAbsolute(launch.env.DBEAVER_DATA!)).toBe(true);
+        expect(launch.env.DBEAVER_WORKSPACE).toBeUndefined();
+        expect(launch.existed).toBe(true);
+        expect((await NodeFSP.stat(secureFile)).size).toBe(0);
+        expect((await NodeFSP.stat(secureFile)).mode & 0o777).toBe(0o600);
+        expect((await NodeFSP.stat(NodePath.dirname(secureFile))).mode & 0o777).toBe(0o700);
+        const joined = launch.args.join(" ");
+        expect(joined).not.toContain("-eclipse.keyring");
+        expect(joined).not.toContain("-vmargs");
+        expect(joined).not.toContain("user.home");
+        expect(launch.args.includes("-vm")).toBe(kind === "edition");
+        expect(
+          launch.args.slice(launch.args.indexOf("-data"), launch.args.indexOf("-data") + 2),
+        ).toEqual(["-data", NodePath.join(data, "profile", "workspace")]);
+      },
+    );
+
+    it("keeps passwords the profile already saved when it launches again", async () => {
+      const { secureFile, launch } = await launchWith("system", "saved-by-this-profile");
+      expect(launch.existed).toBe(true);
+      expect(await NodeFSP.readFile(secureFile, "utf8")).toBe("saved-by-this-profile");
+    });
+
+    it("refuses a secure storage that is a link", async () => {
+      const root = await makeTempDir();
+      const data = NodePath.join(root, "data");
+      const systemApp = NodePath.join(root, "System", "DBeaver.app");
+      await createFakeBundle(systemApp);
+      const secureDir = NodePath.join(data, "profile", "data", "DBeaverData", "secure");
+      const target = NodePath.join(root, "elsewhere");
+      await NodeFSP.mkdir(secureDir, { recursive: true });
+      await NodeFSP.writeFile(target, "outside");
+      await NodeFSP.symlink(target, NodePath.join(secureDir, "secure_storage"));
+      const spawned: unknown[] = [];
+      const app = createDBeaverApp(
+        data,
+        true,
+        makeRunner({
+          systemSearchPaths: [systemApp],
+          spawn: () => (spawned.push(1), { pid: 1 }),
+        }),
+      );
+      await expect(app.launch()).rejects.toThrow();
+      expect(spawned).toHaveLength(0);
+      expect(await NodeFSP.readFile(target, "utf8")).toBe("outside");
+    });
+
+    it("remove keeps the data root with the workspace", async () => {
+      const { data, secureFile } = await launchWith("system", "kept");
+      const systemApp = NodePath.join(data, "..", "system", "DBeaver.app");
+      const app = createDBeaverApp(data, true, makeRunner({ systemSearchPaths: [systemApp] }));
+      await app.remove();
+      expect(await NodeFSP.readFile(secureFile, "utf8")).toBe("kept");
+    });
   });
 
   it("does not start a second DBeaver on the private workspace while one is running", async () => {
