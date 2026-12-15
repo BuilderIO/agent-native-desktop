@@ -41,6 +41,8 @@ async function makeRuntimeTarball(
               "  exit 78",
               "fi",
               `trap 'rmdir "$LOCK"; exit 0' TERM INT`,
+              // The detached fixture closes the parent's pipe only after taking the lock.
+              'if [ "$T3_TEST_DETACHED" = 1 ]; then exec >/dev/null; fi',
             ]
           : []),
         'PORT=""',
@@ -103,6 +105,60 @@ it("rejects unbuilt replacements and never publishes a corrupt runtime", async (
   test.download.mockResolvedValueOnce(new Response("not a release"));
   await expect(test.host.open()).rejects.toThrow("SHA-256");
   expect(await NodeFSP.readdir(NodePath.join(test.root, "runtime"))).toEqual([]);
+});
+
+it("checks the extracted client before publishing the runtime", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.30");
+  const host = createT3Host(test.root, { ...spec, clientHash: "0".repeat(64) });
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  try {
+    await expect(host.open()).rejects.toThrow("SHA-256");
+    expect(await NodeFSP.readdir(NodePath.join(test.root, "runtime"))).toEqual([]);
+  } finally {
+    await host.stop();
+  }
+});
+
+it("repairs a damaged install on retry without replacing it on failed download or losing a draft", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.31");
+  const runtime = NodePath.join(test.root, "runtime", spec.version);
+  const client = NodePath.join(runtime, "client", "index.html");
+  const draft = NodePath.join(test.root, "Workspace", "draft.txt");
+  const host = createT3Host(test.root, spec);
+  try {
+    test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+    await host.open();
+    await host.stop();
+    await NodeFSP.writeFile(draft, "unsent");
+    const original = await NodeFSP.readFile(client, "utf8");
+    await NodeFSP.writeFile(client, "damaged");
+    test.download.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(host.open()).rejects.toThrow("503");
+    expect(await NodeFSP.readFile(client, "utf8")).toBe("damaged");
+    test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+    await host.open();
+    expect(host.activeVersion()).toBe(spec.version);
+    expect(await NodeFSP.readFile(client, "utf8")).toBe(original);
+    expect(await NodeFSP.readFile(draft, "utf8")).toBe("unsent");
+    expect(test.download).toHaveBeenCalledTimes(3);
+  } finally {
+    await host.stop();
+  }
+});
+
+it("reclaims only interrupted staging directories whose owner has exited before retry", async () => {
+  await using test = await fixture();
+  const base = NodePath.join(test.root, "runtime");
+  const keep = [`.install-${process.pid}-sF003b`, ".install-xY4389", ".install-2147483647-notes"];
+  for (const name of [".install-2147483647-Ab123C", ...keep]) {
+    await NodeFSP.mkdir(NodePath.join(base, name), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(base, name, "release.tar.gz"), "partial");
+  }
+  test.download.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(test.host.open()).rejects.toThrow("503");
+  expect((await NodeFSP.readdir(base)).sort()).toEqual(keep.sort());
 });
 
 it("aborts installation and all queued opens on stop, then allows a fresh open", async () => {
@@ -376,7 +432,7 @@ it("offers Retry for its own orphaned server, closes it gracefully then, and nev
       "/bin/sh",
       [
         "-c",
-        `T3CODE_HOME='${root}/profile' '${executable}' serve --no-browser --host 127.0.0.1 --port 1 >/dev/null 2>&1 </dev/null & echo $!`,
+        `T3_TEST_DETACHED=1 T3CODE_HOME='${root}/profile' '${executable}' serve --no-browser --host 127.0.0.1 --port 1 2>/dev/null </dev/null & echo $!`,
       ],
       { cwd: NodePath.join(root, "Workspace") },
     );
