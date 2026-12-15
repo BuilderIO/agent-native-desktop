@@ -562,6 +562,11 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
+export function didReloadT3() {
+  const tab = session.tabs.find((item) => item.app.id === t3App.id);
+  if (tab?.pendingMods?.size) setTabEdition(t3App.id, tab.url);
+}
+
 export function setTabEdition(id: string, url: string, version?: string) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;

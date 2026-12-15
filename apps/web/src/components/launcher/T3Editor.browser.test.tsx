@@ -35,7 +35,6 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Window: mocks.onWindowChange,
   source: mocks.call,
 }));
-vi.mock("./SourceUpdate", () => ({ SourceUpdate: () => null }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 
@@ -165,6 +164,9 @@ function edition() {
       case "discard":
         state.patch = "";
         state.previewing = false;
+        break;
+      case "upgrade":
+        state.updatePending = false;
         break;
       case "rollback":
         state.savedPatch = "";
@@ -573,3 +575,31 @@ it("shows pending Store changes in the open guest drawer without closing the gue
     closeEditor(t3App.id);
   }
 });
+
+it.each(["rollback", "upgrade"] as const)(
+  "clears the T3 reopen notice only after a successful %s",
+  async (action) => {
+    vi.clearAllMocks();
+    const state = edition();
+    state.savedPatch = starter.patch;
+    state.updatePending = action === "upgrade";
+    state.fail = action;
+    await acquire(t3App, "open");
+    try {
+      await using screen = await render(<Surface />);
+      await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
+      const notice = screen.getByText(/Save your work, then close and reopen T3/);
+      await expect.element(notice).toBeVisible();
+      const change = button(action === "rollback" ? "Roll back" : "Update with mods");
+      await change.click();
+      await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action }));
+      await expect.element(change).toBeEnabled();
+      await expect.element(notice).toBeVisible();
+      state.fail = "";
+      await change.click();
+      await expect.element(notice).not.toBeInTheDocument();
+    } finally {
+      closeEditor(t3App.id);
+    }
+  },
+);
