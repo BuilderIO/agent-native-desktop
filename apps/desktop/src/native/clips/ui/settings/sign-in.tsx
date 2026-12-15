@@ -1,6 +1,7 @@
+import { IconBrandGoogleFilled, IconBrandOpenai } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
+import type { SignInProvider } from "../../SettingsBackend.ts";
 import { Input } from "./input.tsx";
-import { GoogleIcon } from "./google-icon.tsx";
 import { PillLogo } from "./pill-logo.tsx";
 const desktopAuthCopy = {
   verificationTitle: "Two-step verification",
@@ -14,7 +15,7 @@ interface SignInFormProps {
   onPasswordSignIn: (email: string, password: string) => Promise<"signed-in" | "two-factor">;
   onVerifyCode: (email: string, password: string, code: string) => Promise<void>;
   onSignedIn: () => Promise<void> | void;
-  onUseBrowser: () => void | Promise<void>;
+  onUseBrowser: (provider: SignInProvider) => void | Promise<void>;
   onMagicLink: (email: string) => Promise<void>;
   magicLinkSentEmail: string | null;
   onMagicLinkBack: () => void;
@@ -143,15 +144,26 @@ function SignInForm({
           <div className="signin-subtitle">
             Record your screen, camera, and mic. Share a link the moment you stop.
           </div>
-          <button
-            type="button"
-            className="signin-google"
-            onClick={onUseBrowser}
-            aria-description="Comes back to Clips to finish sign-in"
-          >
-            <GoogleIcon />
-            Sign in with Google
-          </button>
+          <div className="signin-providers">
+            <button
+              type="button"
+              className="signin-provider"
+              onClick={() => void onUseBrowser("google")}
+              aria-description="Comes back to Clips to finish sign-in"
+            >
+              <IconBrandGoogleFilled size={16} aria-hidden />
+              Continue with Google
+            </button>
+            <button
+              type="button"
+              className="signin-provider"
+              onClick={() => void onUseBrowser("chatgpt")}
+              aria-description="Comes back to Clips to finish sign-in"
+            >
+              <IconBrandOpenai size={16} aria-hidden />
+              Continue with ChatGPT
+            </button>
+          </div>
           <div className="signin-divider">
             <span>or</span>
           </div>

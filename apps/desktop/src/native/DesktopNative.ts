@@ -23,6 +23,7 @@ import {
 } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
+import { clipsSignInTarget } from "./clips/signInTarget.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
 import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
@@ -1109,9 +1110,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
       settings: {
         services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
-        openSignIn: async (_session, { assertCurrent }) => {
+        openSignIn: async (_session, { assertCurrent, provider }) => {
           assertCurrent();
-          openApp("clips", new URL(clipsOrigin));
+          openApp("clips", clipsSignInTarget(clipsOrigin, provider));
         },
       },
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),

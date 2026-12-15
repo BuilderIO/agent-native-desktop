@@ -80,7 +80,7 @@ export function SignInRoot({
         const message =
           pending.kind === "magic-link"
             ? "That sign-in link expired. Request a new one."
-            : "Google sign-in timed out. Try again.";
+            : "Sign-in timed out. Try again.";
         void invoke(bridge, { operation: "auth.magic.cancel" }).then(
           () => {
             if (!current(id)) return;
@@ -250,9 +250,9 @@ export function SignInRoot({
                 expiresAt: window.performance.now() + 5 * 60 * 1000,
               });
           }}
-          onUseBrowser={() => {
+          onUseBrowser={(provider) => {
             const id = begin();
-            void invoke(bridge, { operation: "auth.browser" }).then(
+            void invoke(bridge, { operation: "auth.browser", provider }).then(
               () => {
                 if (current(id))
                   setPending({
