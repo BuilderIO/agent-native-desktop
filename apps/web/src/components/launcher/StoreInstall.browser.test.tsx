@@ -166,7 +166,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("features Agent Native Git third, with its own icon, original art and an accurate badge", async () => {
+it("features GitHub Desktop third, with its own icon, original art and an accurate badge", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -182,22 +182,22 @@ it("features Agent Native Git third, with its own icon, original art and an accu
   expect(art.naturalWidth).toBeGreaterThan(0);
   // The illustration is not a screenshot, so the detail page must not caption it as one.
   expect(galleryImages("agent-native-git")).toBeUndefined();
-  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe("Local review");
+  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe(
+    "Unofficial fork",
+  );
   expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
-    "Ask an agent about any diff line, then review only what changed.",
+    "Review changes, switch branches and commit on your Mac.",
   );
 
   await screen
-    .getByRole("button", { name: /^Agent Native Git/ })
+    .getByRole("button", { name: /^GitHub Desktop/ })
     .first()
     .click();
-  await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Git" }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "About GitHub Desktop" })).toBeVisible();
   await expect.element(screen.getByRole("group", { name: "Screenshots" })).not.toBeInTheDocument();
   const about = screen.container.querySelector("main section")!;
   expect([...about.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
-    "Ask about any change",
+    "Ask Agent",
     "Review since last pass",
     "Built and kept on this Mac",
   ]);
@@ -245,7 +245,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
       "Reviewed mods",
       "Reviewed mods",
-      "Local review",
+      "Unofficial fork",
       "Mods in Preview",
       "Preview",
       "Mods in Preview",

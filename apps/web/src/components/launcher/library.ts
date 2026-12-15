@@ -140,9 +140,9 @@ const blenderApp: ArtcraftApp = {
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
-  name: "Agent Native Git",
+  name: "GitHub Desktop",
   get summary() {
-    return m(msg("Ask an agent about any diff hunk or line, then review only what changed."));
+    return m(msg("Review changes, switch branches and commit on your Mac."));
   },
   get category() {
     return m(msg("Developer tools"));

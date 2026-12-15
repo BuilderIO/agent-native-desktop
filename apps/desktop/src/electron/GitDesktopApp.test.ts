@@ -538,6 +538,24 @@ describe("launching an edition", () => {
     };
   };
 
+  it("starts the base app without an agent bridge and protects a running install across restarts", async () => {
+    const root = await tempDir();
+    const file = await installed(root);
+    const log = spawnLog();
+    const runtime = runner({
+      spawn: log.spawn,
+      patchesDir: () => undefined,
+      run: async () => ({ stdout: file }),
+    });
+    const app = appleSiliconApp(root, runtime);
+    await app.launch();
+    expect(log.calls[0]?.bridge).toBeUndefined();
+    const reopened = appleSiliconApp(root, runtime);
+    expect(await reopened.status()).toMatchObject({ running: true, bridge: null });
+    await expect(reopened.remove()).rejects.toThrow(/Quit/);
+    await expect(reopened.install()).rejects.toThrow(/Quit/);
+  });
+
   it("opens the kept edition with your settings instead of the Store build", async () => {
     const root = await tempDir();
     await installed(root);

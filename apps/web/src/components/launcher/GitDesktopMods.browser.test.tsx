@@ -93,3 +93,39 @@ it("stays put when the person declines the setup prompt", async () => {
     "gitSourcePrepare",
   ]);
 });
+
+it.each([
+  ["Ask Agent", "ask-agent"],
+  ["Review since last pass", "review-since"],
+])("only opts in to %s when requested", async (title, id) => {
+  source.mockReset();
+  let enabled = false;
+  source.mockImplementation(async (req: { action: string; gitMod?: string; enabled?: boolean }) => {
+    if (req.action === "gitSourceMod") {
+      expect(req.gitMod).toBe(id);
+      enabled = !!req.enabled;
+    } else if (req.action === "gitSourceReview") return { patch: enabled ? "new diff" : "" };
+    else expect(req.action).toBe("gitSourceStatus");
+    return {
+      gitSource: {
+        ...unprepared,
+        prepared: true,
+        changed: enabled,
+        mods: [{ id, title, applied: enabled }],
+      },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <GitDesktopDetailMods />
+    </GTProvider>,
+  );
+  const toggle = screen.getByRole("switch", { name: title });
+  await expect.element(toggle).toBeEnabled();
+  for (const name of ["Ask Agent", "Review since last pass", "Review progress"])
+    await expect.element(screen.getByRole("switch", { name })).not.toBeChecked();
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  await toggle.click();
+  await expect.element(toggle).not.toBeChecked();
+});
