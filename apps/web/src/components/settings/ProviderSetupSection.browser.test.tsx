@@ -80,6 +80,7 @@ vi.mock(import("../../localApi"), async (original) => ({
     ({ dialogs: { confirm: setup.confirm }, shell: { openExternal: setup.openExternal } }) as never,
 }));
 
+import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { ProviderSetupSection } from "./ProviderSetupSection";
 
 const environmentId = EnvironmentId.make("remote-google");
@@ -325,3 +326,75 @@ it.each(["claudeAgent", "antigravity"])(
     expect(setup.completeAuth).not.toHaveBeenCalled();
   },
 );
+
+describe("Claude sign-in", () => {
+  const claudeId = ProviderInstanceId.make("claudeAgent");
+  const url = "https://example.invalid/sign-in";
+  const waiting = (flowId: string) =>
+    authState({
+      instanceId: claudeId,
+      flowId,
+      authorizationUrl: url,
+      interaction: {
+        type: "browser",
+        id: flowId,
+        url,
+        requiresConsent: false,
+        acceptsCallback: true,
+      },
+    });
+  function renderClaude() {
+    return render(
+      <ProviderAuthenticationSection
+        environmentId={environmentId}
+        environmentLabel="Desktop"
+        instanceId={claudeId}
+        provider={{
+          ...provider,
+          instanceId: claudeId,
+          driver: ProviderDriverKind.make("claudeAgent"),
+        }}
+        readOnly={false}
+      />,
+    );
+  }
+
+  it("submits a pasted code once and stops offering it during verification", async () => {
+    resetSetup();
+    setup.auth = waiting("flow-1");
+    await using screen = await renderClaude();
+    const input = screen.container.querySelector("input")!;
+    await userEvent.fill(input, "  test-sign-in-code  ");
+    const submit = screen.getByRole("button", { name: "Continue" });
+    await submit.click();
+    expect(setup.completeAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: claudeId, flowId: "flow-1", callbackUrl: "test-sign-in-code" },
+    });
+    expect(input.type).toBe("password");
+    await expect.element(input).toHaveValue("");
+    setup.auth = { ...setup.auth, phase: "verifying" };
+    await publish();
+    await expect.element(submit).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Cancel sign-in" })).toBeEnabled();
+  });
+
+  it("drops the expired link and sends the next code only to the retry", async () => {
+    resetSetup();
+    setup.auth = { ...waiting("expired"), phase: "failed", interaction: null };
+    await using screen = await renderClaude();
+    for (const name of ["Open browser", "Copy sign-in link", "Continue"]) {
+      expect(screen.getByRole("button", { name }).query()).toBeNull();
+    }
+    await screen.getByRole("button", { name: "Retry sign-in" }).click();
+    expect(setup.startAuth).toHaveBeenCalledTimes(1);
+    setup.auth = waiting("flow-2");
+    await publish();
+    await screen.getByLabelText("Paste sign-in code").fill("retry-code");
+    await screen.getByRole("button", { name: "Continue" }).click();
+    expect(setup.completeAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: claudeId, flowId: "flow-2", callbackUrl: "retry-code" },
+    });
+  });
+});

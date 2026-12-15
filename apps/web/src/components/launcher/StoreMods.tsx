@@ -17,6 +17,7 @@ import {
   acquire,
   canLaunch,
   editors,
+  hasMacTools,
   openEditorMods,
   selectSourceMod,
   t3App,
@@ -41,9 +42,9 @@ function useSourceCatalog(enabled: boolean) {
   const [previous] = useState(() => lastMods);
   const [current, setCatalog] = useState<LocalCatalog | "error" | null>(null);
   const installer = useReviewedMods(
-    enabled && !!(previous || (current && current !== "error" && current.base)),
+    enabled && (!hasT3 || !!(previous || (current && current !== "error" && current.base))),
   );
-  const loading = current === null;
+  const loading = hasT3 && current === null;
   const failed = current === "error";
   // An idle snapshot from a previous visit cannot authorize actions during a read.
   const reviewed = (loading || failed) && !installer.busy ? { ...installer, items: [] } : installer;
@@ -81,7 +82,7 @@ function useSourceCatalog(enabled: boolean) {
   // Keep mounted cards in place while rereading local state behind the editor.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Local catalog reads never sync over the network.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !hasT3) return;
     function read() {
       const request = ++latest.current;
       void source({ action: "catalog" }).then(
@@ -250,10 +251,10 @@ function SourceList({
   const noMatches = !!query && !results.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
-  const t3Installed = !!library.installed[t3App.id];
+  const t3Installed = hasT3 && !!library.installed[t3App.id];
   const grouped = active === "all" && !query;
   const t3 =
-    active === "all" || active === "t3" ? (
+    hasT3 && (active === "all" || active === "t3") ? (
       <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
         <div className="flex items-center gap-2">
           <AppTile app={t3App} small />
@@ -430,7 +431,7 @@ function SourceList({
           {workspace}
         </section>
       ) : null}
-      {more.length || !t3Installed ? (
+      {more.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
           {!t3Installed ? t3 : null}
@@ -464,10 +465,10 @@ export function BuiltInMods({
       (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
   );
   const apps = new Map(available.map((item) => [item.appCatalogId, m(item.appName)]));
-  const sourceState = useSourceCatalog(store && hasT3);
+  const sourceState = useSourceCatalog(store && hasMacTools);
   const sourceApps = new Map<string, (typeof editors)[number]>();
-  if (hasT3) {
-    apps.set("t3", t3App.name);
+  if (hasMacTools) {
+    if (hasT3) apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
     for (const app of editors) {
       if (app.id === t3App.id) continue;
@@ -493,7 +494,9 @@ export function BuiltInMods({
     if (editor) return <AppTile app={editor} small />;
     return <img alt="" src={workspaceAppArtwork(id) ?? brandArt} className={className} />;
   }
-  const showSource = hasT3 && (active === "all" || active === "t3" || sourceApps.has(active));
+  const showSource =
+    (hasT3 && (active === "all" || active === "t3")) ||
+    (active === "all" ? sourceApps.size > 0 : sourceApps.has(active));
   const manage = (
     <Button variant="outline" size="sm" onClick={onManage}>
       <T>Manage installed mods</T>

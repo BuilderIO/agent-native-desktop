@@ -19,7 +19,7 @@ import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamBrowse, TeamSourceLine } from "./TeamMods";
-import { formatLauncherError } from "./launcherError";
+import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { setEditor } from "./library";
 import { modDetails } from "./modDetails";
 import { source, type SourceStatus, type TeamEntry } from "./sourceClient";
@@ -150,32 +150,31 @@ function SourceSession({
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    void source({ action: "editorStatus", id: appId })
-      .then((reply) => {
-        if (!active) return;
-        const current = readSession(appId);
-        const remoteBuilding = reply.building === true;
+    let timer: number | undefined;
+    async function refresh() {
+      // A local operation owns its completion, even across an unmount. A late
+      // status reply must not put a finished or rejected build back in progress.
+      const session = readSession(appId);
+      if (session.busy) return;
+      try {
+        const status = await source({ action: "editorStatus", id: appId });
+        if (!active || readSession(appId) !== session) return;
+        updateSession(appId, { status });
+        // A build started in another renderer has no local completion callback.
+        if (status.building) timer = window.setTimeout(refresh, 2000);
+      } catch {
+        if (!active || readSession(appId) !== session) return;
         updateSession(appId, {
-          status: reply,
-          ...(remoteBuilding && !current.busy
-            ? {
-                busy:
-                  reply.buildAction === "upgrade"
-                    ? gt("Updating {name}…", { name })
-                    : gt("Building {name} preview…", { name }),
-                busyKind: reply.buildAction === "upgrade" ? "upgrade" : "build",
-                busyStartedAt: reply.buildStartedAt ?? Date.now(),
-              }
-            : {}),
+          error: gt("Could not read source status. Try again."),
         });
-      })
-      .catch(() => {
-        if (active) updateSession(appId, { error: gt("Could not read source status. Try again.") });
-      });
+      }
+    }
+    void refresh();
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [appId, name, visible, gt]);
+  }, [appId, visible, gt]);
 
   const isRunningBuild = Boolean(state.busy || state.status?.building);
   const startedAt = state.busyStartedAt ?? state.status?.buildStartedAt ?? null;
@@ -248,6 +247,7 @@ function SourceSession({
           ? detail
           : "";
       const message =
+        unsupportedSourceChange(detail, gt) ||
         actionableDetail ||
         failure ||
         gt("Couldn’t finish this step. Try again or review your changes.");
@@ -524,7 +524,10 @@ function SourceSession({
           <p className="flex items-center gap-2 font-medium">
             <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
             <span className="min-w-0 flex-1">
-              {busy || gt("Building {name} preview…", { name })}
+              {busy ||
+                (status?.buildAction === "upgrade"
+                  ? gt("Updating {name}…", { name })
+                  : gt("Building {name} preview…", { name }))}
             </span>
             {elapsed ? <span className="tabular-nums text-muted-foreground">{elapsed}</span> : null}
           </p>
@@ -573,7 +576,7 @@ function SourceSession({
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="wrap-anywhere text-xs text-destructive">
           {error}
         </p>
       ) : null}
@@ -664,13 +667,6 @@ function SourceSession({
                 </Button>
               </div>
             ) : null}
-
-            {error ? (
-              <Button size="compact" variant="outline" className="w-full" onClick={() => edit()}>
-                <MessageSquareIcon />
-                {gt("Edit with agent")}
-              </Button>
-            ) : null}
           </>
         ) : status?.previewing ? (
           <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
@@ -742,6 +738,12 @@ function SourceSession({
             ) : null}
           </div>
         )}
+        {error && (reviewPatch || status?.previewing) ? (
+          <Button size="compact" variant="outline" className="w-full" onClick={() => edit()}>
+            <MessageSquareIcon />
+            {gt("Edit with agent")}
+          </Button>
+        ) : null}
         {status && !status.previewing && !reviewPatch && !isRunningBuild ? (
           <div className="border-t pt-3">
             <TeamBrowse

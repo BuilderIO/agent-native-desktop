@@ -504,6 +504,30 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   expect(ensure).not.toHaveBeenCalled();
 });
 
+it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
+  setup();
+  vi.stubGlobal("launcherPackages", {
+    source: vi.fn(),
+    t3Supported: false,
+    macToolsSupported: true,
+  });
+  const { editors, canGet, canLaunch } = await import("./library");
+  for (const id of [
+    "hyperframes",
+    "plannotator",
+    "opencode",
+    "t3",
+    "blender",
+    "appflowy",
+    "dbeaver",
+  ]) {
+    const app = editors.find((entry) => entry.id === id)!;
+    const supported = ["hyperframes", "plannotator", "opencode"].includes(id);
+    expect(canGet(app), id).toBe(supported);
+    expect(canLaunch(app), id).toBe(supported);
+  }
+});
+
 it("does not leave Studio running if the user leaves during setup", async () => {
   setup();
   const pending = Promise.withResolvers<{ version: string }>();

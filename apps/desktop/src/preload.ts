@@ -71,6 +71,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     t3ShortcutSupported,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
+    macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
     source: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
     onControl: (listener: (request: unknown) => unknown) => {
       const handler = (event: Electron.IpcRendererEvent, request: unknown) => {

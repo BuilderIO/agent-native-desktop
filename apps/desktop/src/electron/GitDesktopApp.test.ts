@@ -146,6 +146,39 @@ describe("status and gating", () => {
   });
 });
 
+describe("a build older than the shipped patches", () => {
+  async function installedWith(root: string, digest: string) {
+    const macos = NodePath.join(root, "app", "Agent Native Git.app", "Contents", "MacOS");
+    await NodeFSP.mkdir(macos, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(macos, "Agent Native Git"), "");
+    await NodeFSP.writeFile(
+      NodePath.join(root, "state.json"),
+      JSON.stringify({
+        revision: githubDesktopSource.revision,
+        patchDigest: digest,
+        version: "4.0.0",
+      }),
+    );
+  }
+
+  it("is reported as outdated and is not launched, so the old menu never meets the new protocol", async () => {
+    const root = await tempDir();
+    await installedWith(root, "0123456789abcdef");
+    const spawned: string[] = [];
+    const app = appleSiliconApp(root, runner({ spawn: (file) => (spawned.push(file), {}) }));
+    expect(await app.status()).toMatchObject({ installed: true, outdated: true });
+    await expect(app.launch()).rejects.toThrow(/built before this update/);
+    expect(spawned).toEqual([]);
+  });
+
+  it("is current when it was built from exactly the shipped patches", async () => {
+    const root = await tempDir();
+    const digest = patchDigest(await readVerifiedPatches(patchesDir));
+    await installedWith(root, digest);
+    expect((await appleSiliconApp(root, runner()).status()).outdated).toBe(false);
+  });
+});
+
 describe("actions", () => {
   it("map to the bridge routes and reject bad input before any request", async () => {
     const root = await tempDir();
@@ -188,6 +221,50 @@ describe("actions", () => {
     await expect(app.action("post_review_comment", {})).rejects.toThrow(/Unknown/);
     expect(isGitDesktopAction("post_review_comment")).toBe(false);
     expect(calls).toHaveLength(before);
+  });
+
+  it("lets only the launcher publish the roster and report where a question stands", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const calls: { path: string; body: unknown }[] = [];
+    const app = appleSiliconApp(
+      root,
+      runner({
+        fetchImpl: async (input, init) => {
+          calls.push({
+            path: new URL(String(input)).pathname,
+            body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+          });
+          return Response.json({ ok: true });
+        },
+      }),
+    );
+    await app.action("set_agents", {
+      agents: [{ handle: "claude", name: "Claude" }, ...Array.from({ length: 30 }, () => ({}))],
+    });
+    await app.action("report_request", { id: "req-1", status: "failed", reason: "Gone." });
+    await app.action("add_findings", {
+      findings: [{ filePath: "a.ts", line: 2 }],
+      repoPath: "/repo",
+      requestId: "req-1",
+    });
+    expect(calls[0]).toMatchObject({ path: "/v1/agents" });
+    expect((calls[0]!.body as { agents: unknown[] }).agents).toHaveLength(16);
+    expect(calls[1]).toEqual({
+      path: "/v1/requests/status",
+      body: { id: "req-1", status: "failed", reason: "Gone." },
+    });
+    expect(calls[2]!.body).toMatchObject({ requestId: "req-1" });
+
+    const before = calls.length;
+    await expect(
+      app.action("report_request", { id: "req-1", status: "cancelled" }),
+    ).rejects.toThrow();
+    await expect(app.action("report_request", { status: "answered" })).rejects.toThrow();
+    expect(calls).toHaveLength(before);
+    // Agents reaching the app over MCP cannot speak for the launcher.
+    expect(isGitDesktopAction("set_agents")).toBe(false);
+    expect(isGitDesktopAction("report_request")).toBe(false);
   });
 
   it("asks for the app to be open when no bridge is running", async () => {

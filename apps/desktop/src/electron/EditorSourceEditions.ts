@@ -1897,11 +1897,19 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function preview(reviewedPatch: string) {
+    async function preview(reviewedPatch: string, applyWorkspace?: string) {
       await prepare();
       const state = await read();
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
+      if (
+        applyWorkspace !== undefined &&
+        (state.preview ||
+          state.pendingTree ||
+          active.workspace !== applyWorkspace ||
+          !reviewedPatch)
+      )
+        throw new Error("The workspace or preview changed. Review your changes again.");
       await verify(state.saved);
       const before = await active.snapshot();
       const latest = await active.patch(await active.savedTree(state.saved), before);
@@ -1911,8 +1919,15 @@ export function createEditorSourceEditions(
       if (!latest) throw new Error("No source changes found to preview.");
       const candidate = await trackJob("preview", () => active.build(before, latest));
       try {
-        await publish(state, { ...state, preview: candidate });
-        previewing.add(id);
+        if (applyWorkspace !== undefined) {
+          await verify(candidate);
+          if (before !== (await active.snapshot()))
+            throw new Error("The draft changed during the build.");
+          await keep(state, candidate);
+        } else {
+          await publish(state, { ...state, preview: candidate });
+          previewing.add(id);
+        }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
         await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
@@ -1958,6 +1973,12 @@ export function createEditorSourceEditions(
       ) {
         throw new Error("Draft or preview changed. Build preview again before keeping.");
       }
+      await keep(state, shown);
+      previewing.delete(id);
+      return status();
+    }
+    async function keep(state: State, shown: Edition) {
+      const active = checkout(state.active);
       await publish(state, {
         active: state.active,
         ...(state.stock ? { stock: state.stock } : {}),
@@ -1967,8 +1988,6 @@ export function createEditorSourceEditions(
       });
       await remember(shown, state.active);
       await refresh(active.workspace);
-      previewing.delete(id);
-      return status();
     }
 
     async function discard(reviewedPatch?: string) {
@@ -2452,6 +2471,8 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).stageImported(text, base, supersedesKey)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
+    applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
+      serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
     installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>

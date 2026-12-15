@@ -14,16 +14,18 @@ Choose **+** there to open another app. Closing the app pane keeps its tabs avai
 **Store → Mods** shows mods for your apps first. Choose **All apps** to see the full catalog or
 select a single app from the dropdown.
 
-## Open T3 from the Desktop or Dock
+## Open T3 in another window or as a Mac app
 
-On an Apple silicon Mac, install Agent Native in Applications and open T3. Choose **Install as
-Mac app** in the app toolbar, then **Open Mac app**. The standalone app appears as **T3 Code
-(Custom)** in your home folder’s Applications folder. It has its own profile, so sign in on
-first launch. Your original T3 installation stays in place.
+In the T3 toolbar, choose **… → Open in new window** to use your current Agent Native session
+in a separate window.
 
-Drag **T3 (Custom)** to the Dock or choose **… → Add to Desktop**. **Remove from Desktop**
-removes only the shortcut. To work in a second window with your existing Agent Native session,
-choose **Open in separate window**.
+On an Apple silicon Mac, install Agent Native in Applications and open T3. Choose **… → Install
+as Mac app**, then **… → Open Mac app**. The standalone app appears as **T3 Code (Custom)** in
+your home folder’s Applications folder. It has its own profile, so sign in on first launch.
+Your original T3 installation stays in place.
+
+Drag the app to the Dock for quick access. If you already have a Desktop shortcut, **… → Remove
+from Desktop** removes only the shortcut.
 
 Kept changes take effect the next time you launch the standalone app. While Agent Native is
 running, launching T3 also checks whether a scheduled update is due. Go to **Store → Installed →

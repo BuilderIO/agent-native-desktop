@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -36,6 +37,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  applyDraft: vi.fn(async () => {}),
   applyReviewed: vi.fn(async () => {}),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
@@ -578,6 +580,23 @@ it("allows projects on other desktop platforms but blocks T3 before starting a C
   }
 });
 
+it("allows Intel tab teardown without opening the unsupported T3 guest", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "intel-tabs-"));
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
+  try {
+    for (const id of ["hyperframes", "plannotator", "opencode"])
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+    for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
+      await expect(launcher.handle({ action })).resolves.toEqual({});
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    expect(desktop.open).not.toHaveBeenCalled();
+  } finally {
+    await launcher.dispose();
+  }
+});
+
 it("keeps style drafts separate and refuses to apply one to a newly installed release", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "launcher-style-"),
@@ -698,6 +717,26 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   expect(status).toMatchObject({
     hostCapabilities: expect.arrayContaining(["guest-preview-picker-v1"]),
   });
+});
+
+it("applies the authorized patch without reloading an open guest or swallowing a denied setup", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.load.mockClear();
+  const request = {
+    action: "applyDraft",
+    id: "t3",
+    workspace: "managed",
+    reviewedPatch: "exact diff",
+  } as const;
+  await expect(app.handle({ ...request, reviewedPatch: "" })).rejects.toThrow("Review");
+  desktop.ensureTools.mockRejectedValueOnce(new Error("denied"));
+  expect(await app.handle(request)).toEqual({ setupIssue: "failed" });
+  expect(desktop.applyDraft).not.toHaveBeenCalled();
+  expect(await app.handle(request)).toEqual({ applied: true });
+  expect(desktop.applyDraft).toHaveBeenCalledExactlyOnceWith("managed", "exact diff");
+  expect(desktop.load).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
 });
 
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {

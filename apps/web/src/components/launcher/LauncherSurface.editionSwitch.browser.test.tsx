@@ -1,4 +1,6 @@
 import "~/index.css";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import { attachEditorBridge, createVisibleContent, editorForSend } from "./editorBridge";
 import { GTProvider } from "gt-react";
 import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -15,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useLocation: () => true,
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
 }));
 vi.mock("~/confirmDialog", async (original) => ({
   ...(await original<typeof import("~/confirmDialog")>()),
@@ -52,24 +58,31 @@ vi.mock("./EditorModStore", async (original) => ({
     <aside data-style-controls={tab.app.id} />
   ),
 }));
-vi.mock("./FigcraftTabs", async (original) => ({
-  ...(await original<typeof import("./FigcraftTabs")>()),
-  EditorFrame: ({ editorId, url }: { editorId: string; url: string }) => {
-    const [draft, setDraft] = useState("");
-    useEffect(() => {
-      mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
-    }, [editorId]);
-    return (
-      <div data-testid={`frame-${editorId}`} data-url={url}>
-        <input
-          aria-label={`${editorId} unsaved board`}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-      </div>
-    );
-  },
-}));
+vi.mock("./FigcraftTabs", async (original) => {
+  const actual = await original<typeof import("./FigcraftTabs")>();
+  return {
+    ...actual,
+    EditorFrame: (props: React.ComponentProps<typeof actual.EditorFrame>) => {
+      const { editorId, url } = props;
+      const [draft, setDraft] = useState("");
+      useEffect(() => {
+        mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
+      }, [editorId]);
+      return (
+        <div data-testid={`frame-${editorId}`} data-url={url}>
+          <div className="relative">
+            <actual.EditorFrame {...props} url="about:blank" appearance={undefined} />
+          </div>
+          <input
+            aria-label={`${editorId} unsaved board`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </div>
+      );
+    },
+  };
+});
 
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import { rememberSourceDraft } from "./sourceTurn";
@@ -87,6 +100,91 @@ const samplePatch = [
   '+export const mode = "code-window";',
   "",
 ].join("\n");
+
+it("retires a pending drawing when New tab covers the board and accepts a fresh request after Escape", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockResolvedValue({});
+  const app = editors.find((item) => item.id === "excalidraw")!;
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const guest = screen.container.querySelector<HTMLIFrameElement>(
+    '[data-testid="frame-excalidraw"] iframe',
+  )!.contentWindow!;
+  const sent: unknown[] = [];
+  let port: MessagePort | undefined;
+  guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (!(ports?.[0] instanceof MessagePort)) return;
+    port = ports[0];
+    port.onmessage = ({ data }) => {
+      sent.push(data);
+      port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+    };
+  };
+  const origin = "https://excalidraw.com";
+  const detach = attachEditorBridge(guest, app.id, app.name, origin + "/")!;
+  const prepare = () => {
+    const context = appViewContextForSend("Draw a box", null, "test", new Set(), {
+      editor: editorForSend("thread", "local"),
+    });
+    context?.markDelivered();
+    return (context?.record.payload as { createTarget?: string } | undefined)?.createTarget;
+  };
+  const draw = (target: string, confirm = false) =>
+    createVisibleContent(
+      {
+        operation: "createContent",
+        target,
+        confirm,
+        elements: [{ type: "rectangle", x: 10, y: 10, width: 100, height: 80, color: "#123456" }],
+      },
+      "thread",
+      "local",
+      () => true,
+    );
+  const decision = Promise.withResolvers<boolean>();
+  try {
+    window.dispatchEvent(
+      new MessageEvent("message", { source: guest, origin, data: { channel: "excalidraw:ready" } }),
+    );
+    port!.postMessage({ type: "canvas", target: "12345678-abcd-4000-8012-123456789012" }, []);
+    const draft = screen.getByLabelText("excalidraw unsaved board");
+    await draft.fill("unsaved sketch");
+    await vi.waitFor(() => expect(prepare()).toBeTruthy());
+    const stale = prepare()!;
+    mocks.confirm.mockReturnValueOnce(decision.promise);
+    const pending = draw(stale, true);
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    await screen.getByRole("button", { name: "New tab", exact: true }).click();
+    const picker = screen.getByTestId("app-pane-picker");
+    await expect.element(picker).toBeVisible();
+    expect(prepare()).toBeUndefined();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).not.toBeInTheDocument();
+    decision.resolve(true);
+    expect(await pending).toBe(false);
+    expect(await draw(stale)).toBe(false);
+    expect(sent).toEqual([]);
+    await expect.element(draft).toHaveValue("unsaved sketch");
+    const fresh = prepare()!;
+    expect(await draw(fresh)).toBe(true);
+    expect(await draw(fresh)).toBe(false);
+    expect(sent).toHaveLength(1);
+  } finally {
+    decision.resolve(false);
+    detach();
+    port?.close();
+    closeEditor(app.id);
+  }
+});
 
 it("preserves the live Excalidraw board across status errors, declined origin switches, retry after export, and rollback without touching sibling tabs", async () => {
   vi.clearAllMocks();

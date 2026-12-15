@@ -1,3 +1,6 @@
+import type { OrchestrationMessageContext } from "@t3tools/contracts";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { modContext } from "~/lib/appViewContext";
 import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./modJobs";
 
 /**
@@ -8,7 +11,11 @@ export type ModJobGateway = {
   /** Creates an empty thread: no message, no model turn. Null when no project or model is ready. */
   createThread(title: string): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
-  sendTurn(thread: ModJobThread, text: string): Promise<void>;
+  sendTurn(
+    thread: ModJobThread,
+    text: string,
+    context?: OrchestrationMessageContext,
+  ): Promise<void>;
   /** Answers a question the agent asked in the job's thread. */
   answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;
   /** Approves or declines a tool request the agent made in the job's thread. */
@@ -65,7 +72,12 @@ export async function askModJobAgent(
   if (!question.trim()) throw new Error("Write a message first.");
   const thread = await attachModJobChat(store, jobId, gateway, "user");
   if (!thread) throw new Error("Chat is not ready yet.");
-  await gateway.sendTurn(thread, jobPrompt(store.get(jobId) ?? job, question));
+  const latest = store.get(jobId) ?? job;
+  const record = modContext(modJobTitle(latest), jobPrompt(latest));
+  await gateway.sendTurn(thread, question.trim() + " " + formatComposerContextReference(record), {
+    version: 1,
+    records: [record],
+  });
   store.patch(jobId, (current) => (current.asked ? current : { ...current, asked: true }));
 }
 

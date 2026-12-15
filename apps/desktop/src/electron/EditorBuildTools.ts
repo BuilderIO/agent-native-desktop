@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -20,42 +21,41 @@ export interface EditorSetupPlan {
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
-const gitRelease = {
-  title: "Git",
-  url: "https://github.com/desktop/dugite-native/releases/download/v2.56.1/dugite-native-v2.56.1-238326e-macOS-arm64.tar.gz",
-  bytes: 63_505_330,
-  hash: "a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79",
-  entries: ["./bin/git", "./libexec/git-core/git-remote-http"],
-  executable: "af6e97b53f239d948114493c8585788dd2a1e32ddcf4191c55962b3c7e66f11f",
-  helperHash: "3e9d306234422f98592c3ebde7e4e934f519b72e913c5220c1d920596508e0f3",
-} as const;
+const rustTarget = intelMac ? "x86_64-apple-darwin" : "aarch64-apple-darwin";
 
+const rustCompilerHash = intelMac
+  ? "d788934c1fdca7f59217bc4de90641b80cc20e4764b449aaa2dda96392378c63"
+  : "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c";
 const rustRelease = {
   title: "Rust 1.100.0 (wasm32)",
   version: "1.100.0",
-  hash: "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c",
+  hash: rustCompilerHash,
   components: [
     {
-      url: "https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-aarch64-apple-darwin.tar.xz",
-      bytes: 51_389_176,
-      hash: "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c",
+      url: `https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 62_154_312 : 51_389_176,
+      hash: rustCompilerHash,
       entries: [
-        "rustc-1.100.0-aarch64-apple-darwin/rustc/bin",
-        "rustc-1.100.0-aarch64-apple-darwin/rustc/lib",
-        "rustc-1.100.0-aarch64-apple-darwin/rustc/libexec",
+        `rustc-1.100.0-${rustTarget}/rustc/bin`,
+        `rustc-1.100.0-${rustTarget}/rustc/lib`,
+        `rustc-1.100.0-${rustTarget}/rustc/libexec`,
       ],
     },
     {
-      url: "https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-apple-darwin.tar.xz",
-      bytes: 8_911_696,
-      hash: "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb",
-      entries: ["cargo-1.100.0-aarch64-apple-darwin/cargo/bin"],
+      url: `https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 9_559_880 : 8_911_696,
+      hash: intelMac
+        ? "b597b59d15b19469b8ee19d2800217d8946511e4a8d930ff839bf7688b15a7c6"
+        : "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb",
+      entries: [`cargo-1.100.0-${rustTarget}/cargo/bin`],
     },
     {
-      url: "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-aarch64-apple-darwin.tar.xz",
-      bytes: 30_458_808,
-      hash: "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
-      entries: ["rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib"],
+      url: `https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 30_371_808 : 30_458_808,
+      hash: intelMac
+        ? "1cc179e8e58af18b6fcfc095065a75fb6ed9afb9e33dc7fd596551cf755efe9f"
+        : "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+      entries: [`rust-std-1.100.0-${rustTarget}/rust-std-${rustTarget}/lib`],
     },
     {
       url: "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-unknown-unknown.tar.xz",
@@ -70,38 +70,54 @@ const rustTotalBytes = rustRelease.components.reduce((sum, item) => sum + item.b
 
 const trunkRelease = {
   title: "Trunk",
-  url: "https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-aarch64-apple-darwin.tar.gz",
-  bytes: 8_272_810,
-  hash: "84238ecc7def5ece23c257a392789ead196121adf4e1e7c25302a3d9c475275a",
+  url: `https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-${rustTarget}.tar.gz`,
+  bytes: intelMac ? 9_206_909 : 8_272_810,
+  hash: intelMac
+    ? "2d8fadad6f9ef3fd363474f6eaeb0bb3b92a3e17f4e4c06fa1b786184189fa2e"
+    : "84238ecc7def5ece23c257a392789ead196121adf4e1e7c25302a3d9c475275a",
   entry: "trunk",
 } as const;
 
 const wasmBindgenReleases = {
   "0.2.129": {
     title: "wasm-bindgen 0.2.129",
-    url: "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-aarch64-apple-darwin.tar.gz",
-    bytes: 7_925_587,
-    hash: "81d4a23d56b3c3eb8187658329116d50e0b228a93b343825fb71f70179051cd1",
-    entry: "wasm-bindgen-0.2.129-aarch64-apple-darwin/wasm-bindgen",
+    url: `https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-${rustTarget}.tar.gz`,
+    bytes: intelMac ? 8_374_457 : 7_925_587,
+    hash: intelMac
+      ? "7e028879a68ec53dae14048b55cc5215f6df75b17a9c1426fac8fa086d3202fd"
+      : "81d4a23d56b3c3eb8187658329116d50e0b228a93b343825fb71f70179051cd1",
+    entry: `wasm-bindgen-0.2.129-${rustTarget}/wasm-bindgen`,
   },
   "0.2.130": {
     title: "wasm-bindgen 0.2.130",
-    url: "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-apple-darwin.tar.gz",
-    bytes: 8_034_630,
-    hash: "b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444",
-    entry: "wasm-bindgen-0.2.130-aarch64-apple-darwin/wasm-bindgen",
+    url: `https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-${rustTarget}.tar.gz`,
+    bytes: intelMac ? 8_509_490 : 8_034_630,
+    hash: intelMac
+      ? "eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10"
+      : "b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444",
+    entry: `wasm-bindgen-0.2.130-${rustTarget}/wasm-bindgen`,
   },
 } as const;
 
-const node22Release = {
-  title: "Node.js 22.24.0",
-  version: "22.24.0",
-  url: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
-  bytes: 50_034_294,
-  hash: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
-  entries: ["node-v22.24.0-darwin-arm64/bin/node", "node-v22.24.0-darwin-arm64/LICENSE"],
-  executable: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
-} as const;
+const node22Release = intelMac
+  ? ({
+      title: "Node.js 22.24.0",
+      version: "22.24.0",
+      url: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-x64.tar.gz",
+      bytes: 51_311_203,
+      hash: "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741",
+      entries: ["node-v22.24.0-darwin-x64/bin/node", "node-v22.24.0-darwin-x64/LICENSE"],
+      executable: "87ba859040228b40d4c9ed4d909a7eab498480c1eb731b4f2eb8f1576221469e",
+    } as const)
+  : ({
+      title: "Node.js 22.24.0",
+      version: "22.24.0",
+      url: "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+      bytes: 50_034_294,
+      hash: "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+      entries: ["node-v22.24.0-darwin-arm64/bin/node", "node-v22.24.0-darwin-arm64/LICENSE"],
+      executable: "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
+    } as const);
 
 const yarnRelease = {
   title: "Yarn 1.22.22",
@@ -138,15 +154,25 @@ const yarnRelease = {
   ],
 } as const;
 
-const bunRelease = {
-  title: "Bun 1.4.5",
-  version: "1.4.5",
-  url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip",
-  bytes: 39_827_261,
-  hash: "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
-  entry: "bun-darwin-aarch64/bun",
-  executable: "e2984124f1514e1e6bbda20adedbf07a02c443c6a5828853a15c7c7abf78e19f",
-} as const;
+const bunRelease = intelMac
+  ? ({
+      title: "Bun 1.4.5",
+      version: "1.4.5",
+      url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-x64-baseline.zip",
+      bytes: 43_473_877,
+      hash: "fb0121739a7e80e7511b6bfe4d2116422b48ba18a013acadef0c425348e95891",
+      entry: "bun-darwin-x64-baseline/bun",
+      executable: "88f97645b270aef20f9f9442f1658461cab3e7128e658af4615144e3396f084a",
+    } as const)
+  : ({
+      title: "Bun 1.4.5",
+      version: "1.4.5",
+      url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip",
+      bytes: 39_827_261,
+      hash: "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
+      entry: "bun-darwin-aarch64/bun",
+      executable: "e2984124f1514e1e6bbda20adedbf07a02c443c6a5828853a15c7c7abf78e19f",
+    } as const);
 
 async function exists(path: string) {
   return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -462,8 +488,9 @@ export function createEditorBuildTools(
 
   const canAutoInstall = () =>
     options.autoInstall ??
-    (HostProcess.Platform.defaultValue() === "darwin" &&
-      HostProcess.Architecture.defaultValue() === "arm64");
+    (intelMac ||
+      (HostProcess.Platform.defaultValue() === "darwin" &&
+        HostProcess.Architecture.defaultValue() === "arm64"));
 
   async function probeExec(file: string, args: string[]) {
     // Cold first-exec of freshly extracted macOS toolchains (e.g. rustc + librustc_driver)

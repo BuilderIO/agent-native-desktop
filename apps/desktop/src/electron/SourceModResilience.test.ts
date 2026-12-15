@@ -540,9 +540,11 @@ it("Scenario 4 (Local edits): composes non-overlapping shared mod with local edi
     expect(conflictWithLocal.preservedTree).toBe(localTree);
 
     // Pure non-mutating post-adaptation verifier rejects disallowed paths without mutating disk or .git/index.
+    const longPatch = conflictLocalPatch + "x".repeat(65_000) + "last hunk";
     const brief = buildModAdaptationBrief("t3", conflictWithLocal.resolution, [
-      { id: "clashes-local", patch: conflictLocalPatch },
+      { id: "clashes-local", patch: longPatch },
     ]);
+    expect(brief.prompt.includes("last hunk")).toBe(true);
     expect(brief.prompt).toContain("INCOMPATIBLE:");
     expect(brief.prompt).toContain("BEGIN_UNTRUSTED_DATA");
 

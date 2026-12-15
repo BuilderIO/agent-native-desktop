@@ -29,6 +29,7 @@ const selection = {
     headSha: "9d0aec90dd8f48d8523478e23987f69986db6bb3",
     branch: "main",
     commitSha: null,
+    blobSha: "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c",
   },
   filePath: "src/app.ts",
   hunkHeader: "@@ -7,7 +7,8 @@",
@@ -46,6 +47,7 @@ const installed = {
   revision: "0f104a1856ec3006c763802ce5cc4fb24d7628a0",
   appPath: "/tmp/agent-native-git/app/Agent Native Git.app",
   unavailable: null,
+  outdated: false,
 };
 
 const running = {
@@ -56,6 +58,8 @@ const running = {
     repository: { path: "/work/repo", name: "repo" },
     selection,
     pendingRequests: 0,
+    agents: [],
+    cancelled: [],
     findingCount: 1,
     lastPass: null,
   },
@@ -85,6 +89,7 @@ it("offers setup first, and says why when this Mac is unsupported", async () => 
       version: null,
       revision: null,
       appPath: null,
+      outdated: false,
       unavailable: "Agent Native Git is available on Apple silicon Macs for now.",
     },
   });
@@ -157,7 +162,11 @@ it("lists local findings, keeps selection sharing opt-in, and sends a delta revi
   );
 
   await expect.element(screen.getByText("repo", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Sends to Claude")).toBeVisible();
+  // The review goes to an agent the person picks, never one chosen for them.
+  await expect.element(screen.getByText("Choose an agent")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Review since last pass" }))
+    .toBeDisabled();
   await expect.element(screen.getByText("Unused export")).toBeVisible();
   await expect.element(screen.getByText("src/app.ts:11")).toBeVisible();
 
@@ -177,9 +186,11 @@ it("lists local findings, keeps selection sharing opt-in, and sends a delta revi
     expect.objectContaining({ kind: "line", title: "app.ts:11" }),
   );
 
+  await screen.getByRole("combobox", { name: "Agent for reviews" }).click();
+  await screen.getByRole("option", { name: "Claude" }).click();
   await screen.getByRole("button", { name: "Review since last pass" }).click();
   await expect
-    .element(screen.getByText("Sent only the changes since the last pass to the agent."))
+    .element(screen.getByText("Sent only the changes since the last pass to Claude."))
     .toBeVisible();
   expect(deliver).toHaveBeenCalledWith(
     "agent-native-git",

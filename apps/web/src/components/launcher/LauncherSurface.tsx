@@ -450,7 +450,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   <>
                     <EditorFrame
                       key={editions[app.id] ?? 0}
-                      visible={show && !listing && active === app.id}
+                      visible={show && !listing && !pickerOpen && active === app.id}
                       editorId={app.id}
                       photo={photo}
                       name={app.name}

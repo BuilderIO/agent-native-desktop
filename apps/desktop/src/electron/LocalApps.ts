@@ -292,10 +292,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         }
         await NodeFSP.writeFile(join(workspace, "AGENTS.md"), guide);
         await NodeFSP.writeFile(join(workspace, "CLAUDE.md"), "@AGENTS.md\n");
-        await NodeFSP.writeFile(
-          join(dir, "editions.json"),
-          JSON.stringify({ updatedAt: source ? now() : 0 }),
-        );
+        await NodeFSP.writeFile(join(dir, "editions.json"), JSON.stringify({ updatedAt: now() }));
         return { id, workspace };
       } catch (error) {
         await NodeFSP.rm(dir, { recursive: true, force: true });
@@ -341,7 +338,13 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         const preview = { id: version, ...(await snapshot(workspace, stage)) };
         if ((await snapshot(workspace)).digest !== preview.digest)
           throw new Error("App files changed. Preview again.");
-        await publish(dir, state, { ...state, preview });
+        // Unsaved apps have no save time. Keep them discoverable after a restart
+        // without reordering saved apps until the user actually saves.
+        await publish(dir, state, {
+          ...state,
+          preview,
+          updatedAt: state.saved ? state.updatedAt : now(),
+        });
         return url(id, version);
       } catch (error) {
         await NodeFSP.rm(stage, { recursive: true, force: true });

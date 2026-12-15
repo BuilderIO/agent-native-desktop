@@ -4,6 +4,13 @@ export interface GitDesktopRevision {
   readonly headSha: string;
   readonly branch: string | null;
   readonly commitSha: string | null;
+  /** The object id of the file text the person selected from. */
+  readonly blobSha: string | null;
+}
+
+export interface GitDesktopAgent {
+  readonly handle: string;
+  readonly name: string;
 }
 
 export interface GitDesktopSelection {
@@ -36,7 +43,13 @@ export interface GitDesktopRequest {
   readonly repoPath: string;
   readonly repoName: string;
   readonly review: GitDesktopReview | null;
+  /** The person's own question, for ask-hunk and ask-line. */
+  readonly question: string | null;
+  /** The one agent the person chose; the launcher never substitutes another. */
+  readonly agent: GitDesktopAgent | null;
 }
+
+export type GitDesktopRequestStatus = "delivered" | "answered" | "failed";
 
 export interface GitDesktopFinding {
   readonly id: string;
@@ -54,6 +67,8 @@ export interface GitDesktopContext {
   readonly repository: { readonly path: string; readonly name: string } | null;
   readonly selection: GitDesktopSelection | null;
   readonly pendingRequests: number;
+  /** Questions the person withdrew after the launcher claimed them. */
+  readonly cancelled?: readonly string[];
   readonly findingCount: number;
   readonly lastPass: {
     readonly headSha: string;
@@ -71,6 +86,8 @@ export interface GitDesktopStatus {
   readonly running: boolean;
   readonly bridge: GitDesktopContext | null;
   readonly unavailable: string | null;
+  /** The installed build predates this launcher's protocol and must be rebuilt. */
+  readonly outdated?: boolean;
 }
 
 export async function gitStatus(): Promise<GitDesktopStatus> {

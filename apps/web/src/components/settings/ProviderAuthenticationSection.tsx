@@ -106,10 +106,13 @@ export function ProviderAuthenticationSection({
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
+  const usesSignInCode = provider.driver === "claudeAgent";
   const url =
-    interaction?.type === "browser" || interaction?.type === "deviceCode"
-      ? interaction.url
-      : auth?.authorizationUrl;
+    usesSignInCode && auth?.phase !== "waiting"
+      ? null
+      : interaction?.type === "browser" || interaction?.type === "deviceCode"
+        ? interaction.url
+        : auth?.authorizationUrl;
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -474,11 +477,12 @@ export function ProviderAuthenticationSection({
               className="grid gap-2 py-2 text-sm leading-normal"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!auth?.flowId || !values.callback?.trim()) return;
+                const callbackUrl = values.callback?.trim();
+                if (!auth?.flowId || !callbackUrl) return;
                 void run(() =>
                   complete({
                     environmentId,
-                    input: { instanceId, flowId: auth.flowId!, callbackUrl: values.callback! },
+                    input: { instanceId, flowId: auth.flowId!, callbackUrl },
                   }),
                 ).then((sent) => {
                   if (sent) setDraft({ id: "", values: {} });
@@ -486,11 +490,15 @@ export function ProviderAuthenticationSection({
               }}
             >
               <label className="grid gap-1">
-                <T>If the final localhost page does not load, paste its full URL here.</T>
+                {usesSignInCode ? (
+                  gt("Paste sign-in code")
+                ) : (
+                  <T>If the final localhost page does not load, paste its full URL here.</T>
+                )}
                 <Input
                   size="sm"
                   id={`provider-callback-${instanceId}`}
-                  type="url"
+                  type={usesSignInCode ? "password" : "url"}
                   autoComplete="off"
                   value={values.callback ?? ""}
                   disabled={disabled}
