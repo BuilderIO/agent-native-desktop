@@ -125,14 +125,25 @@ index 01bea0e0..130f9e19 100644
          // Always mounted: the sidebar header hosts the changes-mode dropdown,
          // which must stay reachable when the current mode has zero diffs.
 diff --git a/packages/gui-plugins/src/review/parts.tsx b/packages/gui-plugins/src/review/parts.tsx
-index 94b7e04a..fe48167a 100644
+index 94b7e04a..f02ce75b 100644
 --- a/packages/gui-plugins/src/review/parts.tsx
 +++ b/packages/gui-plugins/src/review/parts.tsx
-@@ -102,6 +102,23 @@ export function ReviewPanelEmpty(props: { review: ReviewModel }) {
+@@ -2,6 +2,7 @@ import { Match, Show, Switch } from "solid-js"
+ import { SessionReviewEmptyChangesV2 } from "@opencode/session-ui/v2/session-review-empty-changes-v2"
+ import { SessionReviewEmptyNoGitV2 } from "@opencode/session-ui/v2/session-review-empty-no-git-v2"
+ import { Button } from "@opencode/ui/button"
++import { Icon } from "@opencode/ui/icon"
+ import { Select } from "@opencode/ui/select"
+ import { usePlugin } from "@opencode/plugin/gui"
+ import type Review from "./index"
+@@ -102,6 +103,31 @@ export function ReviewPanelEmpty(props: { review: ReviewModel }) {
    )
  }
  
-+/** Marks the previewed file reviewed, and shows how many of the changed files are. */
++/**
++ * Marks the previewed file reviewed, and shows how many of the changed files are. The label stays in the accessible
++ * name; a narrow toolbar shows the check and the count alone (see reviewed.css).
++ */
 +export function ReviewedToggle(props: { done: boolean; reviewed: number; total: number; onToggle: () => void }) {
 +  const ctx = usePlugin<typeof Review>()
 +
@@ -140,11 +151,16 @@ index 94b7e04a..fe48167a 100644
 +    <Button
 +      size="small"
 +      variant={props.done ? "ghost" : "outline"}
++      class="review-reviewed-toggle"
 +      aria-pressed={props.done}
 +      title={ctx.t("reviewed.progress", { reviewed: props.reviewed, total: props.total })}
 +      onClick={() => props.onToggle()}
 +    >
-+      {props.done ? ctx.t("reviewed.done") : ctx.t("reviewed.mark")} · {props.reviewed}/{props.total}
++      <span data-slot="review-reviewed-icon">
++        <Icon name="check" size="small" />
++      </span>
++      <span data-slot="review-reviewed-label">{props.done ? ctx.t("reviewed.done") : ctx.t("reviewed.mark")} ·</span>
++      {props.reviewed}/{props.total}
 +    </Button>
 +  )
 +}
@@ -152,6 +168,104 @@ index 94b7e04a..fe48167a 100644
  /** Why the changes cannot show: the server is unreachable, or their request failed and can be retried. */
  function ReviewUnavailable(props: { review: ReviewModel }) {
    const failure = () => {
+diff --git a/packages/gui-plugins/src/review/renderer.tsx b/packages/gui-plugins/src/review/renderer.tsx
+index e343dd5a..d0b706a7 100644
+--- a/packages/gui-plugins/src/review/renderer.tsx
++++ b/packages/gui-plugins/src/review/renderer.tsx
+@@ -18,6 +18,7 @@ import {
+   LinkHandler,
+   MenuItem,
+   SettingsPage,
++  Style,
+   usePanel,
+   type SessionScreen,
+   type SessionRef,
+@@ -28,6 +29,7 @@ import {
+ import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
+ import { Changes, type ChangeKind } from "@opencode/plugin/gui/review"
+ import type Review from "./index"
++import reviewedStyles from "./reviewed.css?inline"
+ import { ReviewDetails, type ReviewDetailsView } from "./contract"
+ import { createReviewModel, type Demand, type ReviewModel } from "./model"
+ import {
+@@ -201,6 +203,8 @@ const setup: Plugin.Setup<typeof Review> = (ctx) => {
+ 
+   onCleanup(onIdle(() => void (layout.narrow() ? MobileReview : ReviewPanel).preload()))
+ 
++  ctx.add(Style, reviewedStyles)
++
+   ctx.add(BuiltinPanel, {
+     id: "main",
+     region: "side",
+diff --git a/packages/gui-plugins/src/review/reviewed.css b/packages/gui-plugins/src/review/reviewed.css
+new file mode 100644
+index 00000000..998f918b
+--- /dev/null
++++ b/packages/gui-plugins/src/review/reviewed.css
+@@ -0,0 +1,63 @@
++/* With the file tree open the start group holds only the previous and next file buttons. Keep their room, so the
++   reviewed control shrinks instead of covering them. */
++[data-component="session-review-v2"]:not([data-sidebar-collapsed])
++  [data-slot="session-review-v2-toolbar"]
++  .session-review-v2-toolbar-group--start {
++  min-width: min-content;
++}
++
++/* A pane too narrow for the whole toolbar scrolls it, so the controls past the edge stay reachable. */
++[data-component="session-review-v2"] [data-slot="session-review-v2-toolbar"] {
++  container: review-toolbar / inline-size;
++  overflow-x: auto;
++  scrollbar-width: none;
++}
++
++.review-reviewed-toggle {
++  flex: none;
++  white-space: nowrap;
++}
++
++.review-reviewed-toggle [data-slot="review-reviewed-icon"] {
++  display: none;
++}
++
++/* Too narrow for the words: the check and the count remain, and the label stays in the accessible name. The closed
++   file tree leaves the title and stats in the toolbar, so it needs the room sooner. */
++@container review-toolbar (max-width: 440px) {
++  .review-reviewed-toggle {
++    position: relative;
++  }
++
++  .review-reviewed-toggle [data-slot="review-reviewed-icon"] {
++    display: inline-flex;
++  }
++
++  .review-reviewed-toggle [data-slot="review-reviewed-label"] {
++    position: absolute;
++    width: 1px;
++    height: 1px;
++    overflow: hidden;
++    clip-path: inset(50%);
++    white-space: nowrap;
++  }
++}
++
++@container review-toolbar (max-width: 680px) {
++  [data-component="session-review-v2"][data-sidebar-collapsed] .review-reviewed-toggle {
++    position: relative;
++  }
++
++  [data-component="session-review-v2"][data-sidebar-collapsed] .review-reviewed-toggle [data-slot="review-reviewed-icon"] {
++    display: inline-flex;
++  }
++
++  [data-component="session-review-v2"][data-sidebar-collapsed] .review-reviewed-toggle [data-slot="review-reviewed-label"] {
++    position: absolute;
++    width: 1px;
++    height: 1px;
++    overflow: hidden;
++    clip-path: inset(50%);
++    white-space: nowrap;
++  }
++}
 diff --git a/packages/gui-plugins/src/review/reviewed.test.ts b/packages/gui-plugins/src/review/reviewed.test.ts
 new file mode 100644
 index 00000000..90d14b63

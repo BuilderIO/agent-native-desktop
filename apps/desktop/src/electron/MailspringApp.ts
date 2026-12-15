@@ -13,6 +13,13 @@ import * as NodeUtil from "node:util";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
+// Electron's fs reads any *.asar as a directory, so a recursive rm cannot delete
+// Electron.app/Contents/Resources/default_app.asar and fails with ENOTEMPTY. original-fs sees
+// plain files. Only this module's owned deletes use it, so asar handling elsewhere is unchanged.
+// Plain Node (tests) has no original-fs and its fs already behaves this way.
+const treeFs =
+  (process.getBuiltinModule("node:original-fs") as typeof NodeFS | undefined) ?? NodeFS;
+
 /**
  * Mailspring is GPL-3.0 and so is its sync engine. This build clones the pinned upstream
  * tag, applies one reviewed patch that removes first-party services, and builds on device.
@@ -220,6 +227,25 @@ export function createMailspringApp(
     }
   }
 
+  /**
+   * Deletes one directory this module owns. The target must sit inside the managed folder, and a
+   * symlink at the target or in its tree is unlinked, never followed.
+   */
+  async function removeTree(target: string) {
+    const inside = NodePath.relative(base, target);
+    if (!inside || inside.startsWith("..") || NodePath.isAbsolute(inside)) {
+      throw new Error("Refusing to remove a folder outside the Mailspring folder.");
+    }
+    const realParent = await treeFs.promises.realpath(NodePath.dirname(target)).catch(() => null);
+    if (realParent === null) return;
+    const realBase = await treeFs.promises.realpath(base);
+    const within = NodePath.relative(realBase, realParent);
+    if (within.startsWith("..") || NodePath.isAbsolute(within)) {
+      throw new Error("Refusing to remove a folder that resolves outside the Mailspring folder.");
+    }
+    await treeFs.promises.rm(target, { recursive: true, force: true });
+  }
+
   async function readState(): Promise<StoredState> {
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
@@ -398,11 +424,11 @@ export function createMailspringApp(
       await run("/usr/bin/tar", ["-xzf", archive, "-C", stage, "--strip-components=1"], {
         timeoutMs: 300_000,
       });
-      await NodeFSP.rm(nodeDir, { recursive: true, force: true });
+      await removeTree(nodeDir);
       await NodeFSP.rename(stage, nodeDir);
     } finally {
       await NodeFSP.rm(archive, { force: true });
-      await NodeFSP.rm(stage, { recursive: true, force: true });
+      await removeTree(stage);
     }
     const bin = NodePath.join(nodeDir, "bin");
     if (!(await isNode22(bin, runner))) throw new Error("Node.js 22 setup did not finish.");
@@ -441,7 +467,7 @@ export function createMailspringApp(
       throw new Error("The Mailspring patch does not match its reviewed checksum.");
     }
     await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-    await NodeFSP.rm(stagingDir, { recursive: true, force: true });
+    await removeTree(stagingDir);
     try {
       await run(
         "git",
@@ -486,10 +512,12 @@ export function createMailspringApp(
       }
       await run("/usr/bin/codesign", ["--verify", engine]);
       await NodeFSP.rm(NodePath.join(stagingDir, "app", "mailsync.tar.gz"), { force: true });
-      await NodeFSP.rm(sourceDir, { recursive: true, force: true });
+      await removeTree(sourceDir);
       await NodeFSP.rename(stagingDir, sourceDir);
     } finally {
-      await NodeFSP.rm(stagingDir, { recursive: true, force: true });
+      // A leftover staging dir is retried when the next build starts. Never let this cleanup
+      // replace the error that ended the build.
+      await removeTree(stagingDir).catch(() => {});
     }
   }
 
@@ -505,14 +533,14 @@ export function createMailspringApp(
 
   async function writeMod(enabled: boolean) {
     if (!enabled) {
-      await NodeFSP.rm(modTarget, { recursive: true, force: true });
+      await removeTree(modTarget);
       return;
     }
     const dir = runner.modsDir();
     const from = dir ? NodePath.join(dir, MOD_PACKAGE) : undefined;
     if (!from || !(await exists(from)))
       throw new Error("The keyboard mod is missing from this build.");
-    await NodeFSP.rm(modTarget, { recursive: true, force: true });
+    await removeTree(modTarget);
     await NodeFSP.mkdir(NodePath.dirname(modTarget), { recursive: true, mode: 0o700 });
     await NodeFSP.cp(from, modTarget, { recursive: true });
   }
@@ -629,9 +657,9 @@ export function createMailspringApp(
     return serialize(async () => {
       const state = await readState();
       if (await isRunning(state)) throw new Error("Close Mailspring before removing it.");
-      await NodeFSP.rm(sourceDir, { recursive: true, force: true });
-      await NodeFSP.rm(stagingDir, { recursive: true, force: true });
-      if (options.deleteData) await NodeFSP.rm(profileDir, { recursive: true, force: true });
+      await removeTree(sourceDir);
+      await removeTree(stagingDir);
+      if (options.deleteData) await removeTree(profileDir);
       await writeState({ modEnabled: false });
       return status();
     });

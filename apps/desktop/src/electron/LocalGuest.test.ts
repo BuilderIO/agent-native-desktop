@@ -1,0 +1,141 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Fake Electron sessions record the handlers each guest registers.
+import * as NodeEvents from "node:events";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { createLocalTab } from "./LocalTab.ts";
+
+const electron = vi.hoisted(() => {
+  const sessions = new Map<string, unknown>();
+  return {
+    sessions,
+    fromPartition: vi.fn(),
+    fromPath: vi.fn(),
+  };
+});
+
+type FakeSession = ReturnType<typeof fakeSession>;
+function fakeSession() {
+  const downloads = new Set<unknown>();
+  return {
+    downloads,
+    clearCache: vi.fn(async () => {}),
+    setPermissionCheckHandler: vi.fn(),
+    setPermissionRequestHandler: vi.fn(),
+    on: vi.fn((_event: string, handler: unknown) => downloads.add(handler)),
+    off: vi.fn((_event: string, handler: unknown) => downloads.delete(handler)),
+    webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+  };
+}
+
+vi.mock("electron", () => ({
+  session: {
+    fromPartition: (name: string) => electron.fromPartition(name),
+    fromPath: (path: string) => electron.fromPath(path),
+  },
+  WebContentsView: class {
+    webContents = Object.assign(new NodeEvents.EventEmitter(), { setWindowOpenHandler: vi.fn() });
+  },
+}));
+
+const origin = "http://127.0.0.1:34567";
+const guest = { storage: "/profile/opencode/web", headers: { "x-launch": "token-1" } };
+
+beforeEach(() => {
+  electron.sessions.clear();
+  electron.fromPartition.mockReset().mockImplementation(() => fakeSession());
+  electron.fromPath.mockReset().mockImplementation((path: string) => {
+    const known = electron.sessions.get(path) ?? fakeSession();
+    electron.sessions.set(path, known);
+    return known;
+  });
+});
+
+async function headersFor(url: string, requestHeaders: Record<string, string> = {}) {
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const listener = session.webRequest.onBeforeSendHeaders.mock.calls.at(-1)![0] as (
+    details: { url: string; requestHeaders: Record<string, string> },
+    answer: (response: { requestHeaders: Record<string, string> }) => void,
+  ) => void;
+  return new Promise<Record<string, string>>((resolve) =>
+    listener({ url, requestHeaders }, (response) => resolve(response.requestHeaders)),
+  );
+}
+
+it("gives every other loopback guest a fresh in-memory session and no token", async () => {
+  const first = createLocalTab(origin);
+  const second = createLocalTab(origin);
+  expect(electron.fromPath).not.toHaveBeenCalled();
+  const names = electron.fromPartition.mock.calls.map(([name]) => name);
+  expect(new Set(names).size).toBe(2);
+  for (const name of names) expect(name).toMatch(/^local-tab-\d+$/);
+  for (const result of electron.fromPartition.mock.results)
+    expect(result.value.webRequest.onBeforeSendHeaders).not.toHaveBeenCalled();
+  await Promise.all([first.ready, second.ready]);
+  for (const result of electron.fromPartition.mock.results)
+    expect(result.value.clearCache).not.toHaveBeenCalled();
+});
+
+it("keeps a guest with storage in its own folder and never in a shared partition", async () => {
+  createLocalTab(origin, undefined, guest);
+  expect(electron.fromPartition).not.toHaveBeenCalled();
+  expect(electron.fromPath).toHaveBeenCalledExactlyOnceWith(guest.storage);
+  createLocalTab(origin, undefined, { ...guest, storage: "/other-profile/opencode/web" });
+  expect(electron.sessions.get("/other-profile/opencode/web")).not.toBe(
+    electron.sessions.get(guest.storage),
+  );
+});
+
+it("adds the host's headers to the guest's own origin and sockets, from outside the page", async () => {
+  createLocalTab(origin, undefined, guest);
+  expect(await headersFor(origin + "/api/session")).toEqual({ "x-launch": "token-1" });
+  expect(await headersFor("ws://127.0.0.1:34567/api/pty/p/connect", { accept: "*/*" })).toEqual({
+    accept: "*/*",
+    "x-launch": "token-1",
+  });
+  // The page cannot choose its own value.
+  expect(await headersFor(origin + "/", { "x-launch": "forged" })).toEqual({
+    "x-launch": "token-1",
+  });
+  for (const other of [
+    "http://127.0.0.1:34568/",
+    "ws://127.0.0.1:34568/",
+    "http://localhost:34567/",
+    "https://example.com/",
+    "data:text/plain,x",
+  ])
+    expect(await headersFor(other)).toEqual({});
+});
+
+it("replaces the last launch's handlers and cached files when the same storage opens again", async () => {
+  const first = createLocalTab(origin, undefined, guest);
+  await first.ready;
+  const second = createLocalTab("http://127.0.0.1:40000", undefined, {
+    ...guest,
+    headers: { "x-launch": "token-2" },
+  });
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  expect(session.clearCache).toHaveBeenCalledTimes(2);
+  await second.ready;
+  // One download handler, not one per launch, and the newest token on the newest origin only.
+  expect(session.downloads.size).toBe(1);
+  expect(await headersFor("http://127.0.0.1:40000/")).toEqual({ "x-launch": "token-2" });
+  expect(await headersFor(origin + "/")).toEqual({});
+});
+
+it("limits a guest with storage to its own origin", () => {
+  createLocalTab(origin, undefined, guest);
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const guard = session.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
+    details: { url: string; method: string; resourceType: string },
+    answer: (response: { cancel: boolean }) => void,
+  ) => void;
+  const cancelled = (url: string, resourceType = "xhr") => {
+    let cancel: boolean | undefined;
+    guard({ url, method: "GET", resourceType }, (response) => (cancel = response.cancel));
+    return cancel;
+  };
+  expect(cancelled(origin + "/api/session")).toBe(false);
+  expect(cancelled("ws://127.0.0.1:34567/api/pty/p/connect")).toBe(false);
+  expect(cancelled("http://127.0.0.1:34568/")).toBe(true);
+  expect(cancelled("https://example.com/")).toBe(true);
+  expect(cancelled("http://127.0.0.1:34568/", "mainFrame")).toBe(true);
+});
