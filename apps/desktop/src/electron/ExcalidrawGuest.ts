@@ -220,7 +220,116 @@ function installDrawing(origin: string, url: string) {
     return canvas;
   }
 
-  function create(elements: (typeof EditorContent.Type)["elements"]) {
+  type Batch = (typeof EditorContent.Type)["elements"];
+  type Item = Batch[number];
+
+  // Use only relationships within the requested batch. Excalidraw remaps these
+  // temporary ids and creates both sides of each binding in the same paste.
+  function drawingElements(elements: Batch) {
+    const nodes = elements.filter((e) => e.type === "rectangle" || e.type === "ellipse");
+    const connections = new Map<Item, { start: { id: string }; end: { id: string } }>();
+    const ids = new Map<Item, string>();
+    const reference = (node: Item) => {
+      const id = "node-" + nodes.indexOf(node);
+      ids.set(node, id);
+      return { id };
+    };
+    const endpoint = (x: number, y: number) => {
+      const nearby = nodes.filter((node) => {
+        const rx = node.width / 2;
+        const ry = node.height / 2;
+        const dx = Math.abs(x - node.x - rx);
+        const dy = Math.abs(y - node.y - ry);
+        // Allow a small gap for arrowheads, but don't snap through a shape.
+        const gap = 12;
+        if (node.type === "ellipse")
+          return (
+            Math.hypot(dx / rx, dy / ry) >= 1 && Math.hypot(dx / (rx + gap), dy / (ry + gap)) <= 1
+          );
+        return (
+          (dx >= rx || dy >= ry) && Math.hypot(Math.max(0, dx - rx), Math.max(0, dy - ry)) <= gap
+        );
+      });
+      return nearby.length === 1 ? nearby[0] : undefined;
+    };
+    for (const item of elements) {
+      if (item.type !== "arrow") continue;
+      const start = endpoint(item.x, item.y);
+      const end = endpoint(item.x + item.width, item.y + item.height);
+      if (!start || !end || start === end) continue;
+      connections.set(item, { start: reference(start), end: reference(end) });
+    }
+
+    const labels = new Map<Item, Item>();
+    const bound = new Set<Item>();
+    const contains = (node: Item, text: Item) =>
+      text.x >= node.x &&
+      text.y >= node.y &&
+      text.x + text.width <= node.x + node.width &&
+      text.y + text.height <= node.y + node.height;
+    for (const node of ids.keys()) {
+      const candidates = elements.filter((e) => e.type === "text" && contains(node, e));
+      const label = candidates[0];
+      if (
+        candidates.length !== 1 ||
+        !label ||
+        nodes.some((other) => other !== node && contains(other, label))
+      )
+        continue;
+      // Native labels are centered. Leave annotations away from the center in place.
+      const cx = node.x + node.width / 2;
+      const cy = node.y + node.height / 2;
+      if (cx < label.x || cx > label.x + label.width || cy < label.y || cy > label.y + label.height)
+        continue;
+      labels.set(node, label);
+      bound.add(label);
+    }
+
+    const textStyle = ({ text, height, color }: Item) => ({
+      text,
+      strokeColor: color,
+      fontSize: Math.max(
+        8,
+        Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
+      ),
+    });
+    return elements
+      .filter((element) => !bound.has(element))
+      .map((element, index) => {
+        const { type, x, y, color, width, height } = element;
+        const base = {
+          type,
+          x,
+          y,
+          strokeColor: color,
+          ...(index === 0 && batchTag ? { customData: { drawingBatch: batchTag } } : {}),
+        };
+        if (type === "arrow") {
+          return {
+            ...base,
+            ...connections.get(element),
+            endArrowhead: "arrow",
+            points: [
+              [0, 0],
+              [width, height],
+            ],
+          };
+        }
+        if (type === "text") return { ...base, ...textStyle(element) };
+        const label = labels.get(element);
+        return {
+          ...base,
+          id: ids.get(element),
+          width,
+          height,
+          backgroundColor: color,
+          fillStyle: "solid",
+          label: label && textStyle(label),
+        };
+      });
+  }
+
+  function create(elements: Batch) {
     const canvas = aimAtBoard();
     if (!canvas) return;
     const clipboardData = new DataTransfer();
@@ -228,42 +337,7 @@ function installDrawing(origin: string, url: string) {
       "text/plain",
       JSON.stringify({
         type: "excalidraw-api/clipboard",
-        elements: elements.map((element, index) => {
-          const { type, x, y, color, width, height, text } = element;
-          const base = {
-            type,
-            x,
-            y,
-            strokeColor: color,
-            ...(index === 0 && batchTag ? { customData: { drawingBatch: batchTag } } : {}),
-          };
-          if (type === "arrow") {
-            return {
-              ...base,
-              endArrowhead: "arrow",
-              points: [
-                [0, 0],
-                [width, height],
-              ],
-            };
-          }
-          return type === "text"
-            ? {
-                ...base,
-                text,
-                fontSize: Math.max(
-                  8,
-                  Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
-                ),
-              }
-            : {
-                ...base,
-                width,
-                height,
-                backgroundColor: color,
-                fillStyle: "solid",
-              };
-        }),
+        elements: drawingElements(elements),
       }),
     );
     const paste = new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });

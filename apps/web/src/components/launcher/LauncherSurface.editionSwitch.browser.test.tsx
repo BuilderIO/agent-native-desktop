@@ -1,4 +1,5 @@
 import "~/index.css";
+import { currentAppCaptureTarget } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -52,24 +53,31 @@ vi.mock("./EditorModStore", async (original) => ({
     <aside data-style-controls={tab.app.id} />
   ),
 }));
-vi.mock("./FigcraftTabs", async (original) => ({
-  ...(await original<typeof import("./FigcraftTabs")>()),
-  EditorFrame: ({ editorId, url }: { editorId: string; url: string }) => {
-    const [draft, setDraft] = useState("");
-    useEffect(() => {
-      mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
-    }, [editorId]);
-    return (
-      <div data-testid={`frame-${editorId}`} data-url={url}>
-        <input
-          aria-label={`${editorId} unsaved board`}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-      </div>
-    );
-  },
-}));
+vi.mock("./FigcraftTabs", async (original) => {
+  const actual = await original<typeof import("./FigcraftTabs")>();
+  return {
+    ...actual,
+    EditorFrame: (props: React.ComponentProps<typeof actual.EditorFrame>) => {
+      const { editorId, url } = props;
+      const [draft, setDraft] = useState("");
+      useEffect(() => {
+        mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
+      }, [editorId]);
+      return (
+        <div data-testid={`frame-${editorId}`} data-url={url}>
+          <div className="relative">
+            <actual.EditorFrame {...props} url="about:blank" appearance={undefined} />
+          </div>
+          <input
+            aria-label={`${editorId} unsaved board`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </div>
+      );
+    },
+  };
+});
 
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import { rememberSourceDraft } from "./sourceTurn";
@@ -201,6 +209,20 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     const boardInput = page.getByLabelText("excalidraw unsaved board");
     await boardInput.fill("unsaved hosted sketch");
     await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+
+    // A covered board must release its edit target without losing the document.
+    const target = () => currentAppCaptureTarget("editor:excalidraw");
+    const original = target();
+    expect(original?.kind).toBe("editor-frame");
+    await button("New tab").click();
+    await expect.element(screen.getByTestId("app-pane-picker")).toBeVisible();
+    expect(target()).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.getByTestId("app-pane-picker")).not.toBeInTheDocument();
+    expect(target()).not.toBe(original);
+    expect(target()?.getElement?.()).toBe(original?.getElement?.());
+    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+    expect(mocks.mountCount.excalidraw).toBe(1);
 
     // 1. Build preview succeeds, but reloadEdition's editorStatus fails transiently.
     // The live board MUST NOT unmount or lose unsaved text, and Retry switch must appear.
