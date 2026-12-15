@@ -261,6 +261,31 @@ it("allows retry when the team service becomes unavailable after preview", async
   await expect.element(screen.getByText("Shared with the team")).toBeVisible();
 });
 
+it("scopes TeamShare checks and submissions to a managed editor appId", async () => {
+  mocks.source
+    .mockReset()
+    .mockResolvedValueOnce({ team: { available: true, preview: false, items: [] } })
+    .mockResolvedValueOnce({
+      team: { available: true, preview: false, submitted: { revision: 1 } },
+    });
+  const digest = "c".repeat(64);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare appId="squoosh" workspace="/local/squoosh" digest={digest} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Share with team" }).click();
+  expect(mocks.source).toHaveBeenCalledWith({ action: "teamList", id: "squoosh" });
+  await screen.getByRole("button", { name: "Confirm team sharing" }).click();
+  await expect.element(screen.getByText("Shared with the team")).toBeVisible();
+  expect(mocks.source).toHaveBeenLastCalledWith({
+    action: "teamSubmit",
+    id: "squoosh",
+    workspace: "/local/squoosh",
+    reviewedDigest: digest,
+  });
+});
+
 it("makes no team request when the share control mounts, only when the author clicks it", async () => {
   using _source = freshSource();
   mocks.source.mockResolvedValue({ team: { available: true, preview: true, items: [] } });

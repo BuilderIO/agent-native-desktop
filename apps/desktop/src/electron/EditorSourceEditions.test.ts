@@ -10,6 +10,8 @@ import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions, validEditorPatch } from "./EditorSourceEditions.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import { localModWorkActive } from "./LocalModActivity.ts";
+import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -1672,4 +1674,461 @@ it("retains both reviewed editor listings over saved changes and protects an uns
   } finally {
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
+});
+
+it("reports exact base on clean, kept, and stale editions and preserves drafts across Squoosh author-to-recipient lifecycle", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-team-base-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const npmDir = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(npmDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "node"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+-v) echo v22.24.0 ;;
+*/npm-cli.js) echo installed > installed ;;
+node_modules/rollup/dist/bin/rollup)
+  mkdir -p .tmp/build/static/c
+  cp src/client/lazy-app/Compress/index.tsx .tmp/build/static/squoosh.js
+  echo '<title>Squoosh</title><script src="squoosh.js"></script>' > .tmp/build/static/index.html ;;
+*) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const rev1 = await makeFixtureRepo(upstreamDir, {
+    "package.json": '{"name":"squoosh"}\n',
+    "rollup.config.js": "export default {};\n",
+    ".gitignore": ".tmp/\nnode_modules/\n",
+    "src/client/lazy-app/Compress/index.tsx": 'export const LABEL = "Stock Squoosh";\n',
+    "src/shared/prerendered-app/Intro/index.tsx": 'export const INTRO = "Stock";\n',
+  });
+
+  let currentRev = rev1;
+  let currentVersion = "2.0.0-test1";
+  const resolveSpec = (id: string): EditorSourceSpec | undefined =>
+    id === "squoosh"
+      ? {
+          kind: "node-rollup",
+          id: "squoosh",
+          name: "Squoosh",
+          source: upstreamDir,
+          version: currentVersion,
+          revision: currentRev,
+          webDir: ".",
+          nodeMajor: 22,
+          entryMarker: "squoosh",
+          editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
+        }
+      : undefined;
+
+  const makeStore = (storeDir: string) =>
+    createEditorSourceEditions(storeDir, {
+      resolveSpec,
+      basePatchesDir: () => patchesDir,
+      env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+    });
+
+  // Author A: clean -> kept edition -> exact base + shareDiff (ignoring unsaved drafts).
+  const authorStore = NodePath.join(tmp.path, "author");
+  const author = makeStore(authorStore);
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+
+  await author.ensureTools("squoosh", async () => true);
+  const authorCwd = await author.prepare("squoosh");
+  const authorFile = NodePath.join(authorCwd, "src/client/lazy-app/Compress/index.tsx");
+  await NodeFSP.writeFile(authorFile, 'export const LABEL = "Team Compact Squoosh";\n');
+  const reviewed = await author.diff("squoosh");
+  expect(reviewed).toContain("Team Compact Squoosh");
+  await author.preview("squoosh", reviewed);
+  await author.save("squoosh");
+
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: true,
+  });
+  const shared = await author.shareDiff("squoosh");
+  expect(shared).toBeDefined();
+  expect(shared?.base).toBe(rev1);
+  expect(shared?.patch).toContain("Team Compact Squoosh");
+
+  // Unsaved draft after keeping does NOT change shareDiff (only the kept edition is shared).
+  await NodeFSP.writeFile(authorFile, 'export const LABEL = "Unsaved Author Draft";\n');
+  const sharedWhileDirty = await author.shareDiff("squoosh");
+  expect(sharedWhileDirty).toEqual(shared);
+
+  // If upstream advances while author still has the kept rev1 edition, base() reports rev1 with matchesSpec: false.
+  currentRev = "b".repeat(40);
+  currentVersion = "2.0.0-test2";
+  expect(await author.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: "b".repeat(40),
+    matchesSpec: false,
+    hasSavedEdition: true,
+  });
+  expect(await author.shareDiff("squoosh")).toBeUndefined();
+
+  // Restore rev1 for Recipient B flow.
+  currentRev = rev1;
+  currentVersion = "2.0.0-test1";
+
+  // Recipient B: dirty unsaved draft is preserved fail-closed with the specific draft error.
+  const recipientStore = NodePath.join(tmp.path, "recipient");
+  const recipient = makeStore(recipientStore);
+  expect(await recipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+
+  await recipient.ensureTools("squoosh", async () => true);
+  const recipientCwd = await recipient.prepare("squoosh");
+  const recipientFile = NodePath.join(recipientCwd, "src/client/lazy-app/Compress/index.tsx");
+  const stockContent = await NodeFSP.readFile(recipientFile, "utf8");
+  const draftContent = 'export const LABEL = "Recipient Local Work";\n';
+  await NodeFSP.writeFile(recipientFile, draftContent);
+
+  await expect(recipient.stageImported("squoosh", shared!.patch, shared!.base)).rejects.toThrow(
+    "Discard or keep your Squoosh draft",
+  );
+  expect(await NodeFSP.readFile(recipientFile, "utf8")).toBe(draftContent);
+
+  // Wrong target base is refused.
+  await NodeFSP.writeFile(recipientFile, stockContent);
+  await expect(recipient.stageImported("squoosh", shared!.patch, "f".repeat(40))).rejects.toThrow(
+    "targets another version of Squoosh",
+  );
+
+  // Clean Recipient B stages team mod, previews, keeps, survives cold restart, and rolls back cleanly.
+  const staged = await recipient.stageImported("squoosh", shared!.patch, shared!.base);
+  expect(staged).toContain("Team Compact Squoosh");
+  await recipient.preview("squoosh", staged);
+  await recipient.save("squoosh");
+
+  // Cold restart on recipient store preserves the kept edition and exact base.
+  const coldRecipient = makeStore(recipientStore);
+  expect(await coldRecipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: true,
+  });
+  const activeDist = (await coldRecipient.activeDist("squoosh"))!;
+  expect(await NodeFSP.readFile(NodePath.join(activeDist.dir, "squoosh.js"), "utf8")).toContain(
+    "Team Compact Squoosh",
+  );
+
+  // Remove / rollback restores stock cleanly.
+  const rolledBack = await coldRecipient.rollback("squoosh");
+  expect(rolledBack.saved).toBe(false);
+  expect(await coldRecipient.activeDist("squoosh")).toBeUndefined();
+  expect(await NodeFSP.readFile(recipientFile, "utf8")).toBe(stockContent);
+  expect(await coldRecipient.base("squoosh")).toEqual({
+    base: rev1,
+    specRevision: rev1,
+    matchesSpec: true,
+    hasSavedEdition: false,
+  });
+});
+
+it("recovers an exact interrupted pendingTree on cold restart and preserves modified user drafts", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-pending-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "upstream-ex");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const profileDir = NodePath.join(tmp.path, "profile-ex");
+  const binDir = NodePath.join(tmp.path, "bin");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(NodePath.join(binDir, "yarn"), `#!/bin/sh\necho "1.22.22"\n`, {
+    mode: 0o755,
+  });
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
+    "excalidraw-app/app.ts": "export const title = 'Stock';\n",
+  });
+  const patchA = [
+    "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
+    "--- a/excalidraw-app/app.ts",
+    "+++ b/excalidraw-app/app.ts",
+    "@@ -1 +1 @@",
+    "-export const title = 'Stock';",
+    "+export const title = 'CodeWindow';",
+    "",
+  ].join("\n");
+
+  const spec: EditorSourceSpec = {
+    kind: "node-vite",
+    id: "excalidraw",
+    name: "Excalidraw",
+    version: "0.18.1",
+    source: upstreamDir,
+    revision: rev,
+    webDir: "excalidraw-app",
+    nodeMajor: 22,
+    yarnVersion: "1.22.22",
+    editableRoots: ["excalidraw-app/"],
+    entryMarker: "Excalidraw",
+  };
+
+  const makeMgr = () =>
+    createEditorSourceEditions(profileDir, {
+      resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        const html = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/index.html"),
+          "utf8",
+        );
+        const app = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/app.ts"),
+          "utf8",
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "index.html"),
+          `${html}<!-- ${app.trim()} -->`,
+        );
+      },
+    });
+
+  const mgr1 = makeMgr();
+  await mgr1.ensureTools("excalidraw", async () => true);
+  const wsDir = await mgr1.prepare("excalidraw");
+  const appFile = NodePath.join(wsDir, "excalidraw-app/app.ts");
+  const stateFile = NodePath.join(profileDir, "excalidraw/editions.json");
+
+  async function simulateInterruptedPendingTree() {
+    await NodeFSP.writeFile(appFile, "export const title = 'CodeWindow';\n");
+    const draftIdx = NodePath.join(wsDir, ".git/draft.index");
+    const indexEnv = { ...process.env, GIT_INDEX_FILE: draftIdx };
+    await execFile("git", ["read-tree", rev], { cwd: wsDir, env: indexEnv });
+    await execFile("git", ["add", "--all", "--", "excalidraw-app/"], {
+      cwd: wsDir,
+      env: indexEnv,
+    });
+    const pendingTree = (
+      await execFile("git", ["write-tree"], { cwd: wsDir, env: indexEnv })
+    ).stdout.trim();
+    const preState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    await NodeFSP.writeFile(stateFile, JSON.stringify({ ...preState, pendingTree }));
+    return pendingTree;
+  }
+
+  // Case 1: Exact interrupted pendingTree -> cold restart recovers automatically without leaking phantom draft.
+  await simulateInterruptedPendingTree();
+  const mgr2 = makeMgr();
+  expect(await mgr2.diff("excalidraw")).toBe("");
+  expect(JSON.parse(await NodeFSP.readFile(stateFile, "utf8")).pendingTree).toBeUndefined();
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Stock';\n");
+
+  // stageImported and adapt both work after an exact interrupted pendingTree (even if called before diff()).
+  await simulateInterruptedPendingTree();
+  const mgr3 = makeMgr();
+  const staged = await mgr3.stageImported("excalidraw", patchA, rev);
+  expect(staged).toContain("CodeWindow");
+  await mgr3.discard("excalidraw");
+
+  await simulateInterruptedPendingTree();
+  const mgr4 = makeMgr();
+  const adapted = await mgr4.adapt("excalidraw", {
+    action: "reviewedAdapt",
+    mods: [
+      {
+        version: 1,
+        app: "excalidraw",
+        base: rev,
+        name: "Code window",
+        instructions: "Add code window",
+        patch: patchA,
+      },
+    ],
+  });
+  expect(adapted.candidate?.workspace).toBeTruthy();
+
+  // Case 2: User edited files AFTER the interrupted crash -> NEVER discard modified user edits!
+  await simulateInterruptedPendingTree();
+  const userDraft = "export const title = 'User Custom Draft';\n";
+  await NodeFSP.writeFile(appFile, userDraft);
+  const mgr5 = makeMgr();
+  expect(await mgr5.diff("excalidraw")).toContain("User Custom Draft");
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe(userDraft);
+  await expect(mgr5.stageImported("excalidraw", patchA, rev)).rejects.toThrow(
+    "Discard or keep your Excalidraw draft",
+  );
+  await expect(
+    mgr5.adapt("excalidraw", {
+      action: "reviewedAdapt",
+      mods: [
+        {
+          version: 1,
+          app: "excalidraw",
+          base: rev,
+          name: "Code window",
+          instructions: "Add code window",
+          patch: patchA,
+        },
+      ],
+    }),
+  ).rejects.toThrow("Finish the current source change first.");
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe(userDraft);
+
+  // Explicit discard() restores stock AND clears stale pendingTree so adapt() is unblocked.
+  await mgr5.discard("excalidraw");
+  expect(JSON.parse(await NodeFSP.readFile(stateFile, "utf8")).pendingTree).toBeUndefined();
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Stock';\n");
+  const adaptedAfterDiscard = await mgr5.adapt("excalidraw", {
+    action: "reviewedAdapt",
+    mods: [
+      {
+        version: 1,
+        app: "excalidraw",
+        base: rev,
+        name: "Code window",
+        instructions: "Add code window",
+        patch: patchA,
+      },
+    ],
+  });
+  expect(adaptedAfterDiscard.candidate?.workspace).toBeTruthy();
+});
+
+it("registers direct editor preview builds, upgrades, and failures with LocalModActivity so automatic updates defer", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-mod-activity-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  let buildStarted = Promise.withResolvers<void>();
+  let releaseBuild = Promise.withResolvers<void>();
+  let holdBuild = false;
+  let failBuild = false;
+
+  const mgr = harness.makeManager(async ({ workspace, distDir }) => {
+    if (holdBuild) {
+      buildStarted.resolve();
+      await releaseBuild.promise;
+    }
+    if (failBuild) throw new Error("simulated build failure");
+    await NodeFSP.mkdir(distDir, { recursive: true });
+    const html = await NodeFSP.readFile(
+      NodePath.join(workspace, "apps/figcraft-web/index.html"),
+      "utf8",
+    );
+    const menus = await NodeFSP.readFile(
+      NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+      "utf8",
+    );
+    await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web.js"), menus);
+    await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+  });
+
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  expect(localModWorkActive()).toBe(false);
+
+  const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.writeFile(
+    menusPath,
+    'pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Busy Build";\n',
+  );
+  const patch = await mgr.diff("figcraft");
+
+  // Hold a direct preview build and verify a 1-minute auto-apply timer defers for 5 minutes, then fires once done.
+  holdBuild = true;
+  const previewTask = mgr.preview("figcraft", patch);
+  await buildStarted.promise;
+  expect(localModWorkActive()).toBe(true);
+
+  let autoInstalls = 0;
+  const autoApplyTick = () => {
+    if (shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 })) {
+      autoInstalls += 1;
+    }
+  };
+  for (let tick = 0; tick < 5; tick += 1) autoApplyTick();
+  expect(autoInstalls).toBe(0);
+
+  holdBuild = false;
+  releaseBuild.resolve();
+  await previewTask;
+  expect(localModWorkActive()).toBe(false);
+
+  autoApplyTick();
+  expect(autoInstalls).toBe(1);
+
+  // Save the edition, then verify a failed preview build still clears LocalModActivity.
+  await mgr.save("figcraft");
+  await NodeFSP.writeFile(
+    menusPath,
+    'pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "Broken Build";\n',
+  );
+  failBuild = true;
+  await expect(mgr.preview("figcraft", await mgr.diff("figcraft"))).rejects.toThrow(
+    "simulated build failure",
+  );
+  expect(localModWorkActive()).toBe(false);
+  failBuild = false;
+  await mgr.discard("figcraft");
+
+  // Verify a direct upgrade build also marks LocalModActivity active until completion.
+  await NodeFSP.writeFile(
+    NodePath.join(harness.upstreamDir, "apps/figcraft-web/src/web.rs"),
+    'pub const TITLE: &str = "Release 2";\n',
+  );
+  await git(harness.upstreamDir, ["add", "."]);
+  await git(harness.upstreamDir, ["commit", "--quiet", "-m", "release 2"]);
+  const rev2 = await git(harness.upstreamDir, ["rev-parse", "HEAD"]);
+  harness.setRelease(rev2, "0.21.0");
+
+  buildStarted = Promise.withResolvers<void>();
+  releaseBuild = Promise.withResolvers<void>();
+  holdBuild = true;
+  const upgradeTask = mgr.upgrade("figcraft", false);
+  await buildStarted.promise;
+  expect(localModWorkActive()).toBe(true);
+  expect(
+    shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 }),
+  ).toBe(false);
+  holdBuild = false;
+  releaseBuild.resolve();
+  await upgradeTask;
+  expect(localModWorkActive()).toBe(false);
+  expect(
+    shouldAutoApplyUpdate({ enabled: true, busy: localModWorkActive(), idleSeconds: 600 }),
+  ).toBe(true);
 });

@@ -337,16 +337,25 @@ export function TeamBrowse({
   );
 }
 
-export function TeamShare({ workspace, digest }: { workspace: string; digest: string }) {
+export function TeamShare({
+  appId = "t3",
+  workspace,
+  digest,
+}: {
+  appId?: string;
+  workspace: string;
+  digest: string;
+}) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const [target, setTarget] = useState<{ env: typeof environmentId; preview: boolean }>();
+  const scope = `${appId}:${environmentId ?? ""}`;
+  const [target, setTarget] = useState<{ scope: string; preview: boolean }>();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const env = environmentId ? { teamEnv: environmentId } : {};
-  const ready = target?.env === environmentId ? target : undefined;
+  const ready = target?.scope === scope ? target : undefined;
   if (sent)
     return (
       <p role="status">
@@ -361,9 +370,9 @@ export function TeamShare({ workspace, digest }: { workspace: string; digest: st
     setBusy(true);
     setError("");
     try {
-      const { team } = await source({ action: "teamList", id: "t3", ...env });
+      const { team } = await source({ action: "teamList", id: appId, ...env });
       if (team?.available) {
-        setTarget({ env: environmentId, preview: team.preview });
+        setTarget({ scope, preview: team.preview });
         setConfirm(true);
       } else {
         setError(gt("The team service is not reachable right now."));
@@ -379,7 +388,7 @@ export function TeamShare({ workspace, digest }: { workspace: string; digest: st
     try {
       const { team } = await source({
         action: "teamSubmit",
-        id: "t3",
+        id: appId,
         workspace,
         reviewedDigest: digest,
         ...env,

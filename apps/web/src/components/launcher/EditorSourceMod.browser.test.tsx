@@ -421,5 +421,108 @@ it("imports a mod file into review and shows why a refused file failed", async (
   await expect.element(page.getByText("Make the menu easier to hit on a tablet.")).toBeVisible();
   await expect.element(page.getByText("Menu rows are at least 44px tall.")).toBeVisible();
   await expect.element(button("Build preview")).toBeVisible();
+  await button("Discard").click();
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  void screen;
+});
+
+it("keeps team mods lazy until opened and stages a Squoosh team mod with author, version, intent, and checks", async () => {
+  vi.clearAllMocks();
+  const squooshPatch = [
+    "diff --git a/src/client/lazy-app/Compress/index.tsx b/src/client/lazy-app/Compress/index.tsx",
+    "--- a/src/client/lazy-app/Compress/index.tsx",
+    "+++ b/src/client/lazy-app/Compress/index.tsx",
+    "@@ -1 +1 @@",
+    '-export const LABEL = "Stock";',
+    '+export const LABEL = "Compact";',
+    "",
+  ].join("\n");
+  const entryKey = "a".repeat(64);
+  const sharedEntry = {
+    key: entryKey,
+    id: "compact-squoosh",
+    revision: 2,
+    app: "squoosh",
+    base: "b".repeat(40),
+    author: { email: "alice@builder.io", name: "Alice" },
+    isAuthor: true,
+    listing: {
+      title: "Compact Squoosh",
+      summary: "Shorter compress label.",
+      tags: ["squoosh"],
+    },
+    packageSummary: { name: "Compact Squoosh", intent: "Shorter compress label." },
+    visibleAt: "2026-12-14T22:00:00.000Z",
+  };
+  let stageRefuse = false;
+
+  mocks.source.mockImplementation(async (request) => {
+    switch (request.action) {
+      case "editorStatus":
+        return { prepared: true, saved: false, canRollback: false, coldBuild: false };
+      case "teamList":
+        return {
+          team: {
+            available: true,
+            preview: false,
+            items: [sharedEntry],
+          },
+        };
+      case "editorStageTeam":
+        if (stageRefuse) {
+          throw new Error(
+            "Discard or keep your Squoosh draft and clear staged changes before continuing.",
+          );
+        }
+        return {
+          item: {
+            name: "Compact Squoosh",
+            app: "squoosh",
+            intent: "Shorter compress label.",
+            goal: "Fit the compress controls cleanly in narrow panes.",
+            acceptanceChecks: ["Compress header shows Compact"],
+          },
+          patch: squooshPatch,
+          source: "team",
+        };
+      case "editorReview":
+        return { patch: squooshPatch };
+      default:
+        return { prepared: true, saved: false, canRollback: false, coldBuild: false };
+    }
+  });
+
+  await using screen = await render(
+    <Surface appId="squoosh" name="Squoosh" visible onEditionChange={vi.fn()} />,
+  );
+
+  // Opening managed-editor Mods must not contact Team until the user expands Team mods.
+  await expect.element(button("Team mods")).toBeVisible();
+  expect(
+    mocks.source.mock.calls.filter(([req]) => String(req.action ?? "").startsWith("team")),
+  ).toEqual([]);
+
+  await button("Team mods").click();
+  await expect.element(page.getByText("Alice - version 2")).toBeVisible();
+  expect(mocks.source).toHaveBeenCalledWith({ action: "teamList", id: "squoosh" });
+
+  // A dirty recipient draft fails closed with inline alert.
+  stageRefuse = true;
+  await page.getByRole("button", { name: "Open Compact Squoosh" }).click();
+  await expect.element(page.getByText(/Discard or keep your Squoosh draft/)).toBeVisible();
+
+  // Clean stage enters review with TeamSourceLine (unreviewed), intent, goal, and acceptance checks.
+  stageRefuse = false;
+  await page.getByRole("button", { name: "Open Compact Squoosh" }).click();
+  await expect
+    .element(page.getByText("Shared by Alice, version 2. Not reviewed for the public Mod Store."))
+    .toBeVisible();
+  await expect.element(page.getByText("Shorter compress label.")).toBeVisible();
+  await page.getByText("Notes for an agent").click();
+  await expect
+    .element(page.getByText("Fit the compress controls cleanly in narrow panes."))
+    .toBeVisible();
+  await expect.element(page.getByText("Compress header shows Compact")).toBeVisible();
+  await expect.element(button("Build preview")).toBeVisible();
   void screen;
 });
