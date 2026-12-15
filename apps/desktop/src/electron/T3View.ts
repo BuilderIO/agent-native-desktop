@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
+import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { configureGuestWrites } from "./T3GuestLinks.ts";
 import { createLocalTab, webPreferences } from "./LocalTab.ts";
@@ -95,7 +96,6 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   async function closeGuest() {
     const previous = guest;
     if (!previous) return true;
-    preview.unbind();
     previous.tab.detach();
     const contents = previous.tab.view.webContents;
     // T3 commits its debounced composer in beforeunload. Keep its binding
@@ -104,12 +104,16 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       if (!disposed && guest === previous) layout();
       return false;
     }
-    if (guest === previous) guest = undefined;
+    if (guest === previous) {
+      preview.unbind();
+      guest = undefined;
+    }
     return true;
   }
 
   return {
-    async load(url: string): Promise<void> {
+    closeForReopen: closeGuest,
+    async load(url: string, expectedClient?: string): Promise<void> {
       if (disposed) throw new Error("T3 view is closed.");
       const origin = localAppOrigin(url);
       const parsed = URL.parse(url);
@@ -134,9 +138,25 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       view.webContents.on("did-finish-load", loaded);
       const ready = appearance
         .bind(view.webContents, origin)
-        .then(() => {
+        .then(async () => {
           if (guest?.tab.view !== view || view.webContents.isDestroyed()) return;
-          return pair(view.webContents, origin, credential);
+          await pair(view.webContents, origin, credential);
+          if (expectedClient) {
+            // A successful navigation alone can still be the stock client.
+            // Compare Vite's content-hashed entry in the live document with
+            // the verified edition before acknowledging a mod change.
+            const html = await NodeFSP.readFile(
+              NodePath.join(expectedClient, "index.html"),
+              "utf8",
+            );
+            const entry = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/.exec(
+              html,
+            )?.[1];
+            const active: unknown = await view.webContents.executeJavaScript(
+              `document.querySelector('script[type="module"][src]')?.getAttribute('src')`,
+            );
+            if (!entry || active !== entry) throw new Error("Unexpected T3 client.");
+          }
         })
         .catch(async () => {
           if (guest?.tab.view === view) await closeGuest();

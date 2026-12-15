@@ -185,6 +185,7 @@ type Request = {
     | "upgrade"
     | "create"
     | "open"
+    | "reopenT3"
     | "close"
     | "prepare"
     | "status"
@@ -382,6 +383,8 @@ type Reply = Partial<SourceStatus> & {
   draftDigest?: string;
   styleDraft?: boolean;
   enabled?: boolean;
+  reopened?: boolean;
+  reopenBlocked?: boolean;
   needsReview?: boolean;
   patch?: string;
   matchesMod?: boolean;

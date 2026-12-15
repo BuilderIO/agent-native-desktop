@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Disposable built guest for activation checks.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { expect, it, vi } from "vite-plus/test";
 import { createT3View } from "./T3View.ts";
@@ -6,6 +10,7 @@ import { hostAppearance } from "./T3Appearance.ts";
 const mocks = await vi.hoisted(async () => {
   const { EventEmitter } = await import("node:events");
   const report = vi.fn();
+  const entry = vi.fn();
   class Window {
     static fromWebContents = () => owner;
     static popup: Window;
@@ -49,6 +54,7 @@ const mocks = await vi.hoisted(async () => {
       session: { fetch, setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn() },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(),
+      executeJavaScript: entry,
       reload: vi.fn(),
       focus: vi.fn(),
       close: vi.fn((): void => {
@@ -76,7 +82,7 @@ const mocks = await vi.hoisted(async () => {
     },
     shell: { openExternal: vi.fn(async () => {}) },
   };
-  return { electron, owner, fetch, report };
+  return { electron, owner, fetch, report, entry };
 });
 
 vi.mock("electron", () => mocks.electron);
@@ -96,6 +102,25 @@ function setup() {
   const t3 = createT3View({ bind: async () => {} });
   return { ...t3, [Symbol.dispose]: t3.dispose };
 }
+
+it("rejects a stale document after a successful navigation and accepts the matching entry on retry", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "guest-entry-"),
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "index.html"),
+    '<script type="module" crossorigin src="/assets/index-picker.js"></script>',
+  );
+  using t3 = setup();
+  t3.bounds(owner, rect);
+  mocks.entry
+    .mockResolvedValueOnce("/assets/index-stock.js")
+    .mockResolvedValueOnce("/assets/index-picker.js");
+  await expect(t3.load(url, root.path)).rejects.toThrow("Unable to open local T3");
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  await t3.load(url, root.path);
+  expect(mocks.owner.contentView.children.size).toBe(1);
+});
 
 it("brings the same standalone guest back from the launcher after switching tabs", async () => {
   using t3 = setup();

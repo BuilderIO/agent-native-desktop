@@ -1,26 +1,70 @@
 import { useGT } from "gt-react";
-import { useLibrary } from "./library";
+import { useState } from "react";
+import { Button } from "../ui/button";
+import { didReloadT3, t3App, useLibrary } from "./library";
+import { source } from "./sourceClient";
+import type { ReviewedMod } from "./useReviewedMods";
 
 export function ModReopenNotice({
   appId,
+  items,
   reopenRequired,
 }: {
   appId: string;
+  items?: readonly ReviewedMod[];
   reopenRequired?: boolean | undefined;
 }) {
   const gt = useGT();
   const { tabs } = useLibrary();
+  const isT3 = appId === t3App.id;
+  const pending =
+    reopenRequired || items?.some((item) => item.appId === appId && item.reopenRequired);
   const stale = tabs.find(
     (tab) =>
       (tab.app.id === appId || (appId === "photocraft" && tab.photo)) &&
-      (reopenRequired || tab.pendingMods?.size),
+      (pending || tab.pendingMods?.size),
   );
   if (!stale) return null;
+  if (isT3) return <ReopenT3 />;
   return (
     <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       {gt("Save your work, then close and reopen {app} to apply mod changes.", {
         app: stale.photo ? "PhotoCraft" : stale.app.name,
       })}
     </p>
+  );
+}
+
+function ReopenT3() {
+  const gt = useGT();
+  const [state, setState] = useState<"idle" | "opening" | "busy" | "failed">("idle");
+  async function reopen() {
+    setState("opening");
+    try {
+      const reply = await source({ action: "reopenT3" });
+      if (!reply.reopened) {
+        setState(reply.reopenBlocked ? "busy" : "failed");
+        return;
+      }
+      didReloadT3();
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
+      <p role="status" className="min-w-32 flex-1">
+        {state === "busy"
+          ? gt("Finish active work in T3 before reopening.")
+          : state === "failed"
+            ? gt("Could not reopen this app. Try again from My Apps.")
+            : gt("Changes saved. Reopen T3 to apply them.")}
+      </p>
+      <Button size="sm" disabled={state === "opening"} onClick={() => void reopen()}>
+        {state === "opening" ? gt("Reopening...") : gt("Reopen")}
+      </Button>
+    </div>
   );
 }

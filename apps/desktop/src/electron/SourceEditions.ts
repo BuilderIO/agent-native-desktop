@@ -838,6 +838,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await remember(installed, state.active.revision, "reviewed");
         await refresh(repo.workspace);
       }
+      return installed && dist(installed);
     }),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {

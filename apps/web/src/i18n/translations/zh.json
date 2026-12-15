@@ -6820,6 +6820,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "要将 {name} 恢复到上一版本吗？",
+  "79af5e143e9b363b": "请先完成 T3 中正在进行的任务，再重新打开。",
+  "95d7ddb12a60ae81": "更改已保存。重新打开 T3 即可生效。",
   "7dc4cf41c1d5d5c5": "已保存的版本",
   "03d4b849932ce91f": "无法保留此预览。请检查更改后重新构建。",
   "3b597411abe427ec": "无法使用已保存的修改更新 {name}。你当前的版本仍处于启用状态；请在 Mods 中更新或回滚修改后再试。",

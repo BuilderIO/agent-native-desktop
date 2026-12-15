@@ -491,7 +491,13 @@ it("recovers an idle detached guest in one open and protects active and foreign 
   try {
     download.mockResolvedValueOnce(new Response(new Uint8Array(locked.tarball)));
     await host.open();
+    expect(host.workActive()).toBe(true); // Cannot yet verify the guest is idle.
     using db = await guestDatabase(root);
+    expect(host.workActive()).toBe(false);
+    db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('running')");
+    expect(host.workActive()).toBe(true);
+    db.exec("DELETE FROM orchestration_v2_projection_runs");
+    expect(host.workActive()).toBe(false);
     const neighbor = createT3Host(root, locked.spec, []);
     try {
       await expect(neighbor.open(undefined, { retryStartup: true })).rejects.toMatchObject({

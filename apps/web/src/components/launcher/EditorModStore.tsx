@@ -183,7 +183,11 @@ export function EditorModStore(props: Props) {
         )}
       </header>
       <div className="px-4 not-empty:pt-3">
-        <ModReopenNotice appId={app.id} reopenRequired={t3?.reopenRequired} />
+        <ModReopenNotice
+          appId={app.id}
+          items={reviewed.items}
+          reopenRequired={t3?.reopenRequired}
+        />
       </div>
       {available && reviewed.error && !custom && (
         <div
