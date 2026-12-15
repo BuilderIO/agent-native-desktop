@@ -118,7 +118,7 @@ it("imports a public URL with the selected connected agent after checking the ho
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
-          runtimeMode: "approval-required",
+          runtimeMode: "auto",
           message: expect.objectContaining({ text: "Build the local app." }),
         }),
       }),
