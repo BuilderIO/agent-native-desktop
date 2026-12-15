@@ -1880,6 +1880,9 @@ export function useComposerSend(input: ComposerSendInput) {
           }),
         );
       } else {
+        if (recoveryThreadId !== threadIdForSend) {
+          editor?.restoreCreateTarget?.(recoveryThreadId, composerAppViewContextsSnapshot);
+        }
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
