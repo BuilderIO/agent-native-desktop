@@ -1,9 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Tests exercise the real native loopback listener without an OpenAI account.
+import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
-import { describe, expect, it } from "vite-plus/test";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { receiveProviderAuthCallback } from "../ipc/methods/providerAuth.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { receiveCodexAuthCallback, cancelCodexAuthCallback } from "./CodexAuthCallback.ts";
+
+vi.mock("electron", () => ({}));
 
 // Holds every probe socket until all ports are read, so one call never returns the same port twice.
 async function freePorts(count: number) {
@@ -46,6 +56,11 @@ function callback(authorizationUrl: string) {
     client_id: "oaiapp_test",
   }).toString();
   return url.toString();
+}
+
+async function returnFromBrowser(authorizationUrl: string) {
+  const response = await fetch(callback(authorizationUrl));
+  return response.ok;
 }
 
 describe("desktop Codex callback helper", () => {
@@ -123,10 +138,7 @@ describe("desktop Codex callback helper", () => {
       ).rejects.toThrow("cancelled");
       if (signal.aborted) return;
       expect(
-        await receiveCodexAuthCallback(authorizationUrl, async () => {
-          await fetch(callback(authorizationUrl));
-          return true;
-        }),
+        await receiveCodexAuthCallback(authorizationUrl, () => returnFromBrowser(authorizationUrl)),
       ).toBe(callback(authorizationUrl));
     }
   });
@@ -151,3 +163,45 @@ describe("desktop Codex callback helper", () => {
     expect(await Promise.all([receiveA, receiveB])).toEqual([callback(a), callback(b)]);
   });
 });
+
+effectIt.effect.each(["did-navigate", "render-process-gone", "destroyed", "did-navigate-in-page"])(
+  "keeps the ChatGPT listener only while its document survives %s",
+  (event) =>
+    Effect.gen(function* () {
+      const authorizationUrl = request(yield* Effect.promise(freePort));
+      const opened = yield* Deferred.make<void>();
+      const sender = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 1,
+        isDestroyed: () => false,
+      });
+      const reveal = vi.fn(() => Effect.void);
+      const pending = yield* receiveProviderAuthCallback.handler(authorizationUrl, { sender }).pipe(
+        Effect.provideService(ElectronShell.ElectronShell, {
+          openExternal: () => Deferred.succeed(opened, undefined).pipe(Effect.as(true)),
+        } as unknown as ElectronShell.ElectronShell["Service"]),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedSome({}),
+          reveal,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(opened);
+      sender.emit(event);
+      // A late browser return must not finish the abandoned request or focus a new window.
+      yield* Effect.promise(() => returnFromBrowser(authorizationUrl).catch(() => false));
+      const result = yield* Fiber.join(pending);
+      expect(sender.eventNames()).toEqual([]);
+      if (event === "did-navigate-in-page") {
+        expect(result._tag).toBe("Success");
+        expect(reveal).toHaveBeenCalledTimes(1);
+        return;
+      }
+      expect(result._tag).toBe("Failure");
+      expect(reveal).not.toHaveBeenCalled();
+      const retry = yield* Effect.promise(() =>
+        receiveCodexAuthCallback(authorizationUrl, () => returnFromBrowser(authorizationUrl)),
+      );
+      expect(retry).toBe(callback(authorizationUrl));
+    }),
+);
