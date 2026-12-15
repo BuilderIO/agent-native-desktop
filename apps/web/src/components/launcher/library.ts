@@ -262,6 +262,8 @@ export function localPackage(app: ArtcraftApp) {
 // Get must put something on this device: a package, a native or guest app, or a managed
 // source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
+  // Keep existing installations openable and removable while Mailspring is off the Store.
+  if (app.id === mailspringApp.id) return false;
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||

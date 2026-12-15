@@ -328,7 +328,7 @@ it.each([
   }
 });
 
-it("keeps unsupported websites and source-only projects out of the Store", async () => {
+it("keeps unlisted apps, unsupported websites and source-only projects out of the Store", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -344,6 +344,7 @@ it("keeps unsupported websites and source-only projects out of the Store", async
     "markmap",
     "worldmonitor",
     "fontcraft",
+    "mailspring",
     "orca",
   ]) {
     const name = editors.find((entry) => entry.id === id)?.name ?? "Orca";
@@ -355,6 +356,18 @@ it("keeps unsupported websites and source-only projects out of the Store", async
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
+});
+
+it("omits Mailspring from Store search", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search" }).fill("Mailspring");
+  await expect.element(screen.getByText("No apps found.")).toBeVisible();
 });
 
 it.each(["pixelorama", "readest", "marimo"])(

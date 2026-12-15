@@ -29,6 +29,7 @@ function receipt(value: unknown) {
     id.length > 128 ||
     !(
       status === "pending" ||
+      status === "withdrawn" ||
       status === "approved" ||
       status === "blocked" ||
       status === "rejected"
@@ -45,17 +46,28 @@ function receipt(value: unknown) {
 export const proposalHash = (proposal: Proposal) =>
   NodeCrypto.hash("sha256", JSON.stringify(proposal));
 export function createModReview(root: string, transport?: CommunityTransport) {
+  async function readReceipt(hash: string) {
+    try {
+      return await NodeFSP.readFile(NodePath.join(root, hash), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return undefined;
+    }
+  }
   async function request(
+    method: "GET" | "POST" | "DELETE",
     body?: Proposal | { id: string; repo: string; revision: string },
     id?: string,
   ) {
     if (!transport) throw new Error("Open the Desktop App Store to continue.");
     const result = await transport({
-      method: body ? "POST" : "GET",
+      method,
       path: id ? path + "?id=" + encodeURIComponent(id) : path,
       ...(body
         ? { body, headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" } }
-        : {}),
+        : method === "DELETE"
+          ? { headers: { "X-Agent-Native-CSRF": "1" } }
+          : {}),
     });
     if (result.status === 401 || result.status === 403)
       throw new Error("Sign in to Agent Native before submitting a mod.");
@@ -73,17 +85,24 @@ export function createModReview(root: string, transport?: CommunityTransport) {
     async submit(proposal: Proposal, expected: string) {
       const hash = proposalHash(proposal);
       if (expected !== hash) throw new Error("The mod changed. Review it again before submitting.");
-      const result = receipt(await request(proposal));
+      const result = receipt(await request("POST", proposal));
+      if (result.status === "withdrawn") throw new Error("The submission was withdrawn.");
       await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       await NodeFSP.writeFile(NodePath.join(root, hash), result.id, { mode: 0o600 });
       return result;
     },
+    async withdraw(expected: string, id: string) {
+      if (!/^[a-f0-9]{64}$/.test(expected) || !id || (await readReceipt(expected)) !== id)
+        throw new Error("Review the current submission before withdrawing.");
+      const result = receipt(await request("DELETE", undefined, id));
+      if (result.id !== id || result.status !== "withdrawn")
+        throw new Error("The Store could not confirm withdrawal.");
+      return result;
+    },
     async status(proposal: Proposal) {
-      const id = await NodeFSP.readFile(NodePath.join(root, proposalHash(proposal)), "utf8").catch(
-        () => undefined,
-      );
+      const id = await readReceipt(proposalHash(proposal));
       if (!id) return;
-      const result = receipt(await request(undefined, id));
+      const result = receipt(await request("GET", undefined, id));
       if (result.id !== id) throw new Error("The review receipt changed.");
       return result;
     },
@@ -99,7 +118,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
       if (review.repo) return review;
       const source = githubSource(await push());
       if (!source) throw new Error("Could not verify GitHub source.");
-      const result = receipt(await request({ id: review.id, ...source }));
+      const result = receipt(await request("POST", { id: review.id, ...source }));
       if (
         result.id !== review.id ||
         result.repo !== source.repo ||
@@ -109,7 +128,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
       return result;
     },
     async list() {
-      const { mods } = ((await request()) ?? {}) as { mods?: unknown };
+      const { mods } = ((await request("GET")) ?? {}) as { mods?: unknown };
       if (!Array.isArray(mods)) throw new Error("Could not read the Community mod list.");
       return mods.flatMap((entry: unknown) => {
         try {

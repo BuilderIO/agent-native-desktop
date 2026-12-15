@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
@@ -25,7 +26,8 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [linked, setLinked] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"submit" | "withdraw">();
+  const busy = !!operation;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch the reviewed snapshot on mount and manual refresh, ignoring closed panes.
   useEffect(() => {
@@ -52,9 +54,37 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved";
   const publishMod = draft?.kind === "mod" && receipt?.status === "approved" && !receipt.repo;
+  async function withdraw(button: HTMLButtonElement) {
+    if (busy || draft?.kind !== "mod" || !receipt) return;
+    setOperation("withdraw");
+    try {
+      const confirmed = await requestConfirmDialog(
+        receipt.repo
+          ? gt(
+              "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
+            )
+          : gt("Withdraw this mod from review? You can submit it again later."),
+        { variant: "destructive" },
+      );
+      if (confirmed && button.isConnected) {
+        setError("");
+        const result = await source({
+          action: "modWithdraw",
+          reviewedDigest: draft.digest,
+          receiptId: receipt.id,
+        });
+        if (result.receipt?.status === "withdrawn" && result.receipt.id === receipt.id)
+          setReceipt(result.receipt);
+        else setError(gt("Could not confirm withdrawal. Try again."));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : gt("Could not withdraw this mod."));
+    }
+    setOperation(undefined);
+  }
   async function submit() {
     if (!draft || busy) return;
-    setBusy(true);
+    setOperation("submit");
     setError("");
     try {
       const reviewedDigest = draft.digest;
@@ -79,7 +109,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
     } catch (e) {
       setError(e instanceof Error ? e.message : gt("Submission failed. Try again."));
     }
-    setBusy(false);
+    setOperation(undefined);
   }
   const listing = draft?.kind === "mod" ? draft.entry.listing : undefined;
   const app = draft?.kind === "app" ? draft.app : undefined;
@@ -139,20 +169,35 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           ) : null}
           {state && (
             <div role="status" className="space-y-2 rounded-xl border p-4 text-sm">
-              <p className="flex items-center gap-2 font-medium">
+              <div className="flex items-center gap-2 font-medium">
                 {(state === "pending" || state === "approved") && (
                   <CircleCheckIcon className="size-4" />
                 )}
-                {state === "pending"
-                  ? gt("Submitted for review")
-                  : state === "approved"
-                    ? receipt.repo
-                      ? gt("Published")
-                      : gt("Approved")
-                    : state === "blocked"
-                      ? gt("Blocked by scan")
-                      : gt("Rejected")}
-              </p>
+                <span>
+                  {state === "pending"
+                    ? gt("Submitted for review")
+                    : state === "approved"
+                      ? receipt.repo
+                        ? gt("Published")
+                        : gt("Approved")
+                      : state === "withdrawn"
+                        ? gt("Withdrawn")
+                        : state === "blocked"
+                          ? gt("Blocked by scan")
+                          : gt("Rejected")}
+                </span>
+                {draft?.kind === "mod" && (state === "pending" || state === "approved") && (
+                  <Button
+                    className="ml-auto"
+                    size="sm"
+                    variant="ghost-destructive"
+                    disabled={busy}
+                    onClick={(event) => void withdraw(event.currentTarget)}
+                  >
+                    {gt("Withdraw")}
+                  </Button>
+                )}
+              </div>
               <p>
                 {receipt?.reason ??
                   (state === "pending"
@@ -224,9 +269,9 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             {gt("Refresh")}
           </Button>
         )}
-        {draft && (!state || publishMod || createRepo || checkLocal) && (
+        {draft && (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
           <Button disabled={busy} onClick={() => void submit()}>
-            {busy
+            {operation === "submit"
               ? gt("Submitting…")
               : publishMod
                 ? gt("Publish on GitHub")

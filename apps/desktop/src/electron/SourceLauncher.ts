@@ -256,6 +256,7 @@ export const sourceRequest = Schema.Struct({
     "modProposal",
     "modSubmit",
     "modPublish",
+    "modWithdraw",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -383,6 +384,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -1014,6 +1016,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      receiptId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1344,6 +1347,11 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "modWithdraw") {
+      if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)
+        throw new Error("Review the current submission before withdrawing.");
+      return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
     if (action === "modDirectory")
       return {
