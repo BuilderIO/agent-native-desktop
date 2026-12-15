@@ -21,7 +21,7 @@ export function AppDetailAgents({ name, diff = false }: { name: string; diff?: b
       <p className="text-sm text-muted-foreground">
         {diff
           ? gt(
-              "Right-click a hunk or line in {name} and ask an agent about it. The chat can read only that diff, and loses it when you change repository, selection or revision, or close the review. It cannot read the rest of the repository or post anywhere.",
+              "Enable Ask Agent in Mods, then right-click a hunk or line in {name}. The chat can read only that diff, and loses it when you change repository, selection or revision, or close the review. It cannot read the rest of the repository or post anywhere.",
               { name },
             )
           : gt(

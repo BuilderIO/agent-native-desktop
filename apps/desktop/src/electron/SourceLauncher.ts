@@ -509,7 +509,7 @@ export function createSourceLauncher(
     t3Supported,
   );
   const gitSource = (gitEditions.source = createGitDesktopSource({
-    root: NodePath.join(gitRoot, "source"),
+    root: NodePath.join(gitRoot, "source-v2"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
     unavailable: gitDesktopUnavailable(t3Supported),

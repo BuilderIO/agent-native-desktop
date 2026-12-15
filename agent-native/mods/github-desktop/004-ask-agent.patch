@@ -1,0 +1,13 @@
+diff --git a/app/src/lib/agent-native/bridge.ts b/app/src/lib/agent-native/bridge.ts
+index 671c047..cbf2f69 100644
+--- a/app/src/lib/agent-native/bridge.ts
++++ b/app/src/lib/agent-native/bridge.ts
+@@ -83,7 +83,7 @@ function sameToken(header: string | undefined, token: string) {
+  * writes local review state only: nothing here talks to GitHub or any remote.
+  */
+ export class AgentNativeBridge {
+-  public readonly askEnabled: boolean = false
++  public readonly askEnabled: boolean = true
+
+   public readonly store: AgentNativeStore
+   private readonly server: Http.Server

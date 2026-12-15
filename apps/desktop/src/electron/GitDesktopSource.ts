@@ -180,6 +180,12 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
     return spec.optionalPatches.map((mod, index) => ({ mod, text: verified[index]!.text }));
   }
 
+  async function bridgePatch() {
+    const dir = options.patchesDir();
+    if (!dir || !spec.agentBridge) throw new Error("Missing Git review support.");
+    return (await readVerifiedPatches(dir, [spec.agentBridge]))[0]!.text;
+  }
+
   async function plan(): Promise<GitDesktopSetupPlan> {
     const checkout = await checkoutReady();
     return {
@@ -253,7 +259,10 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
     if (spec.editableRoots.some((root) => path.startsWith(root))) return true;
     // A reviewed optional patch may reach its own files, and nothing else outside the roots.
     const mods = await optionalPatches().catch(() => []);
-    return mods.some(({ text }) => patchPaths(text).includes(path));
+    if (mods.some(({ text }) => patchPaths(text).includes(path))) return true;
+    return (
+      mods.some(({ mod }) => mod.needsBridge) && patchPaths(await bridgePatch()).includes(path)
+    );
   }
 
   async function applied(text: string) {
@@ -306,25 +315,43 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
   async function setMod(id: string, enabled: boolean): Promise<void> {
     return serialize(async () => {
       if (!(await checkoutReady())) throw new Error("Set up source editing first.");
-      const known = (await optionalPatches()).find(({ mod }) => mod.id === id);
+      const patches = await optionalPatches();
+      const known = patches.find(({ mod }) => mod.id === id);
       if (!known) throw new Error("Choose one of the reviewed mods.");
       if ((await applied(known.text)) === enabled) return;
       const dir = await NodeFSP.mkdtemp(NodePath.join(base, ".mod-"));
       try {
         const file = NodePath.join(dir, "mod.patch");
-        await NodeFSP.writeFile(file, known.text, { mode: 0o600 });
-        const direction = enabled ? [] : ["--reverse"];
+        // Both review mods use the same bridge. Include its source in the reviewed
+        // diff exactly once, and remove it when the last dependent mod is removed.
+        const sibling = patches.find(({ mod }) => mod.needsBridge && mod.id !== id);
+        const shared =
+          known.mod.needsBridge && !(sibling && (await applied(sibling.text)))
+            ? await bridgePatch()
+            : "";
+        await NodeFSP.writeFile(file, (enabled ? shared : "") + known.text, { mode: 0o600 });
         try {
-          await git(repoDir, ["apply", "--check", ...direction, file]);
+          if (enabled) {
+            await git(repoDir, ["apply", file]);
+          } else {
+            await git(repoDir, ["apply", "--reverse", file]);
+            if (shared) {
+              try {
+                const support = NodePath.join(dir, "bridge.patch");
+                await NodeFSP.writeFile(support, shared, { mode: 0o600 });
+                await git(repoDir, ["apply", "--reverse", support]);
+              } catch (error) {
+                // Preserve the original switch if local edits prevented removal.
+                await git(repoDir, ["apply", file]);
+                throw error;
+              }
+            }
+          }
         } catch (cause) {
-          throw new Error(
-            enabled
-              ? "Your edits overlap this mod. Discard them first, or apply the mod after you keep them."
-              : "Your edits overlap this mod, so it cannot be removed cleanly. Discard them first.",
-            { cause },
-          );
+          throw new Error("Your edits overlap this mod. Review your changes before switching it.", {
+            cause,
+          });
         }
-        await git(repoDir, ["apply", ...direction, file]);
       } finally {
         await NodeFSP.rm(dir, { recursive: true, force: true });
       }

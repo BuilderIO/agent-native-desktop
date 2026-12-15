@@ -54,6 +54,8 @@ const running = {
   ...installed,
   running: true,
   bridge: {
+    askEnabled: true,
+    reviewEnabled: true,
     app: { name: "Agent Native Git", version: "4.0.0" },
     repository: { path: "/work/repo", name: "repo" },
     selection,
@@ -205,3 +207,39 @@ it("lists local findings, keeps selection sharing opt-in, and sends a delta revi
     }),
   );
 });
+
+it.each([
+  { ask: false, review: false },
+  { ask: true, review: false },
+  { ask: false, review: true },
+])(
+  "shows controls only for the active build (ask=$ask, review=$review)",
+  async ({ ask, review }) => {
+    resetMocks();
+    source.mockImplementation(async (req: { action: string }) =>
+      req.action === "gitStatus"
+        ? {
+            git: {
+              ...running,
+              bridge:
+                ask || review
+                  ? { ...running.bridge, askEnabled: ask, reviewEnabled: review, findingCount: 0 }
+                  : null,
+            },
+          }
+        : { gitResult: { findings: [] } },
+    );
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <GitDesktopSurface />
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+    const share = screen.getByRole("switch", { name: "Share selection with chat" });
+    const delta = screen.getByRole("button", { name: "Review since last pass" });
+    if (ask) await expect.element(share).toBeVisible();
+    else await expect.element(share).not.toBeInTheDocument();
+    if (review) await expect.element(delta).toBeVisible();
+    else await expect.element(delta).not.toBeInTheDocument();
+  },
+);

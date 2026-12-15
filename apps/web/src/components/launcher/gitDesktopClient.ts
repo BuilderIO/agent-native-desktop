@@ -63,6 +63,8 @@ export interface GitDesktopFinding {
 }
 
 export interface GitDesktopContext {
+  readonly askEnabled?: boolean;
+  readonly reviewEnabled?: boolean;
   readonly app: { readonly name: string; readonly version: string };
   readonly repository: { readonly path: string; readonly name: string } | null;
   readonly selection: GitDesktopSelection | null;

@@ -372,6 +372,31 @@ export function createGitDesktopApp(
     return shippedDigest;
   }
 
+  // An unmodified UI has no review bridge. Remember its main process across
+  // launcher restarts, checking the executable as well as the PID before use.
+  const launchRecord = NodePath.join(base, "launch.json");
+  async function runningBuild() {
+    try {
+      const { pid, target } = JSON.parse(await NodeFSP.readFile(launchRecord, "utf8"));
+      if (
+        !Number.isSafeInteger(pid) ||
+        pid <= 0 ||
+        typeof target !== "string" ||
+        !target.startsWith(base + NodePath.sep) ||
+        !isProcessAlive(pid)
+      )
+        return null;
+      const result = await runner.run("/bin/ps", ["-ww", "-p", String(pid), "-o", "comm="], {
+        cwd: base,
+        env: cleanEnv({}),
+        timeoutMs: 5000,
+      });
+      return result.stdout.trim() === target ? target : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function status(): Promise<GitDesktopStatus> {
     const state = await readState();
     const installed = state !== null && NodeFS.existsSync(executable);
@@ -386,7 +411,7 @@ export function createGitDesktopApp(
       revision: installed ? state.revision : null,
       appPath: installed ? NodePath.dirname(NodePath.dirname(NodePath.dirname(executable))) : null,
       edition: (await runner.edition?.()) != null,
-      running: bridgeContext !== null,
+      running: bridgeContext !== null || (installed && (await runningBuild()) !== null),
       bridge: bridgeContext,
       unavailable: unsupported,
     };
@@ -446,6 +471,8 @@ export function createGitDesktopApp(
         progress = phase;
         onProgress?.(phase);
       };
+      if ((await readDescriptor()) || (await runningBuild()))
+        throw new Error("Quit Agent Native Git before updating it.");
       step("Checking reviewed patches");
       const dir = runner.patchesDir();
       if (!dir) throw new Error("The Agent Native Git patches are missing from this install.");
@@ -556,6 +583,9 @@ export function createGitDesktopApp(
     const profilePath = trial ? previewProfileDir : profileDir;
     // A second launch of the same profile hands off to the running window, so a different build would
     // silently open the old one. Say so instead.
+    const activeBuild = trial ? null : await runningBuild();
+    if (activeBuild && activeBuild !== target)
+      throw new Error("Quit Agent Native Git first so it opens this edition.");
     const running = await readDescriptor(NodePath.join(bridgePath, "bridge.json"));
     if (running) {
       const command = await runner
@@ -576,23 +606,26 @@ export function createGitDesktopApp(
     }
     await NodeFSP.mkdir(bridgePath, { recursive: true, mode: 0o700 });
     await NodeFSP.mkdir(profilePath, { recursive: true, mode: 0o700 });
-    runner.spawn(
+    const child = runner.spawn(
       target,
       [`--user-data-dir=${profilePath}`, ...(repo === undefined ? [] : ["--cli-open", repo])],
-      cleanEnv({ [githubDesktopSource.bridgeEnv]: bridgePath }),
+      cleanEnv(edition ? { [githubDesktopSource.bridgeEnv]: bridgePath } : {}),
     );
     if (trial) return status();
-    // A second launch hands the folder to the running window and exits; the first needs a moment to listen.
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      if (await context()) break;
-      await new Promise((resolve) => setTimeout(resolve, 250));
+    if (child.pid && !activeBuild && !running) {
+      await NodeFSP.writeFile(launchRecord, JSON.stringify({ pid: child.pid, target }), {
+        mode: 0o600,
+      });
     }
+    // The window-wide host discovers an optional agent bridge on its next tick.
     return status();
   }
 
   async function remove() {
     return serialize(async () => {
-      if (await readDescriptor()) throw new Error("Quit Agent Native Git before removing it.");
+      if ((await readDescriptor()) || (await runningBuild()))
+        throw new Error("Quit Agent Native Git before removing it.");
+      await NodeFSP.rm(launchRecord, { force: true });
       await removeTree(appDir);
       await NodeFSP.rm(statePath, { force: true });
       return status();
