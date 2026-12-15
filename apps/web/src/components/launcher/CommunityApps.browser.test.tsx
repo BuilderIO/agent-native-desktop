@@ -204,6 +204,44 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
 });
 
+it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
+  const draft = {
+    modDraft: {
+      mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+      listing: {
+        title: "Focus mode",
+        summary: "Keep the current panel in view.",
+        screenshots: listing.tiles,
+        extras: { icon: "🎯" },
+      },
+    },
+    proposalDigest: "a".repeat(64),
+  };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ ...draft, receiptError: "Could not reach mod review." })
+    .mockResolvedValueOnce({ ...draft, receipt: { id: "one", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
+  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
+  // The disclosure stays readable: what is private, and what would be shared.
+  await expect
+    .element(page.getByText("Review is private. Publishing requires a public GitHub repository."))
+    .toBeVisible();
+  await page.getByText("What will be shared").click();
+  expect(document.querySelector("details[open] pre")?.textContent).toContain(
+    "+ Show selected panel",
+  );
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
+});
+
 it("requires review of the selected change and shows a blocked submission", async () => {
   const modDraft = {
     mod: {

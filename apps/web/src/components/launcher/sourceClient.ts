@@ -339,6 +339,8 @@ type Reply = Partial<SourceStatus> & {
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
+  /** A submitted draft whose review status could not be read. */
+  receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
   github?: {
