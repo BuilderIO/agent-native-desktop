@@ -152,6 +152,7 @@ it("lists saved apps by most recent save even when a neighboring project is dama
   const apps = createLocalApps(join(root.path, "projects"), origin, () => time++);
   const first = await apps.create();
   const second = await apps.create();
+  const draft = await apps.create();
   const broken = await apps.create();
   await NodeFSP.writeFile(join(broken.workspace, "..", "editions.json"), "incomplete");
   for (const app of [first, second]) {
@@ -162,6 +163,14 @@ it("lists saved apps by most recent save even when a neighboring project is dama
   await NodeFSP.writeFile(join(first.workspace, "public/index.html"), "updated");
   await apps.save(first.id, await apps.preview(first.id));
   expect((await apps.list()).map((item) => item.id)).toEqual([first.id, second.id]);
+  await NodeFSP.writeFile(join(draft.workspace, "public/index.html"), "unfinished");
+  await apps.preview(draft.id);
+  await apps.preview(second.id);
+  expect(await launcher(root.path).list()).toMatchObject([
+    { id: draft.id, draft: true },
+    { id: first.id },
+    { id: second.id },
+  ]);
   const url = await apps.open(second.id);
   expect(await (await apps.serve(new Request(url))).text()).toBe(second.id);
 });

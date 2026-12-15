@@ -103,6 +103,23 @@ it("distinguishes a failed turn with partial edits from a failed check and an un
   await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
 });
 
+it("names a rejected file in the chat and clears the warning after repair", async () => {
+  using _editor = open("excalidraw");
+  const file = "packages/excalidraw/tests/__snapshots__/MobileMenu.test.tsx.snap";
+  source
+    .mockRejectedValueOnce(
+      new Error(
+        `Error invoking remote method 'desktop:launcher-source': LauncherPackageError: Only regular source files in excalidraw-app/ and packages/excalidraw/ can be edited (${file} is not allowed).`,
+      ),
+    )
+    .mockResolvedValueOnce({ draftDigest: "repaired" });
+  await using screen = await render(view("unsupported"));
+  await expect.element(screen.getByText(/MobileMenu\.test\.tsx\.snap/)).toBeVisible();
+  await screen.rerender(view("repaired"));
+  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+  expect(screen.getByRole("status").element().textContent).not.toContain(file);
+});
+
 it("ignores a late read after switching threads", async () => {
   using _editor = open();
   const old = Promise.withResolvers<{ draftDigest: string }>();

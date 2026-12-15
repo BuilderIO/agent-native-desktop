@@ -1,9 +1,9 @@
 diff --git a/app/src/lib/agent-native/bridge.ts b/app/src/lib/agent-native/bridge.ts
 new file mode 100644
-index 0000000..5804d9e
+index 0000000..ab314bf
 --- /dev/null
 +++ b/app/src/lib/agent-native/bridge.ts
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,619 @@
 +import * as Fs from 'fs'
 +import * as Http from 'http'
 +import * as Path from 'path'
@@ -11,10 +11,17 @@ index 0000000..5804d9e
 +import { AgentNativeStore, parseFinding } from './store'
 +import { captureSnapshot, IReviewSnapshot, reviewDelta } from './review-since'
 +import {
++  AgentRequestStatus,
 +  IAgentFinding,
++  IAgentRecipient,
 +  IAgentRequest,
++  IAgentRequestState,
 +  IAgentSelection,
++  maxAgents,
++  maxQuestionChars,
 +  maxRequestBytes,
++  queuedTtlMs,
++  rosterTtlMs,
 +} from './types'
 +
 +/** The folder the launcher owns. Without it the bridge stays off. */
@@ -35,6 +42,41 @@ index 0000000..5804d9e
 +  return host === `127.0.0.1:${port}` || host === `localhost:${port}`
 +}
 +
++const handlePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/
++
++/** Keeps only well-formed handles and short single-line names from the launcher. */
++function parseAgents(raw: unknown): IAgentRecipient[] {
++  if (!Array.isArray(raw)) {
++    return []
++  }
++  const seen = new Set<string>()
++  const agents: IAgentRecipient[] = []
++  for (const item of raw.slice(0, maxAgents)) {
++    const entry = (item ?? {}) as Record<string, unknown>
++    const name =
++      typeof entry.name === 'string'
++        ? // eslint-disable-next-line no-control-regex
++          entry.name.replace(/[\u0000-\u001f\u007f@]/g, '').trim().slice(0, 48)
++        : ''
++    if (
++      typeof entry.handle === 'string' &&
++      handlePattern.test(entry.handle) &&
++      name !== '' &&
++      !seen.has(entry.handle)
++    ) {
++      seen.add(entry.handle)
++      agents.push({ handle: entry.handle, name })
++    }
++  }
++  return agents
++}
++
++const terminal: ReadonlyArray<AgentRequestStatus> = [
++  'answered',
++  'failed',
++  'cancelled',
++]
++
 +function sameToken(header: string | undefined, token: string) {
 +  const given = Buffer.from(header ?? '')
 +  const want = Buffer.from(`Bearer ${token}`)
@@ -54,6 +96,11 @@ index 0000000..5804d9e
 +  private selection: IAgentSelection | null = null
 +  private repo: IRepoRef | null = null
 +  private outbox: IAgentRequest[] = []
++  private roster: ReadonlyArray<IAgentRecipient> = []
++  private rosterAt = 0
++  private readonly states = new Map<string, IAgentRequestState>()
++  private readonly requests = new Map<string, IAgentRequest>()
++  private readonly listeners = new Set<() => void>()
 +  private readonly pending = new Map<
 +    string,
 +    { readonly repoPath: string; readonly snapshot: IReviewSnapshot }
@@ -121,10 +168,65 @@ index 0000000..5804d9e
 +    }
 +  }
 +
-+  /** Queues a question about a hunk or line for the launcher to claim. */
-+  public ask(kind: 'ask-hunk' | 'ask-line', selection: IAgentSelection) {
++  /** Calls back when the roster or any question changes. */
++  public subscribe(listener: () => void) {
++    this.listeners.add(listener)
++    return () => {
++      this.listeners.delete(listener)
++    }
++  }
++
++  private changed() {
++    this.listeners.forEach(l => l())
++  }
++
++  /**
++   * The agents the launcher reached recently. An empty list means nothing can
++   * receive a question: the composer says so instead of choosing for the person.
++   */
++  public agents(): ReadonlyArray<IAgentRecipient> {
++    return Date.now() - this.rosterAt <= rosterTtlMs ? this.roster : []
++  }
++
++  public launcherSeenAt() {
++    return this.rosterAt
++  }
++
++  public setAgents(agents: ReadonlyArray<IAgentRecipient>) {
++    const same =
++      agents.length === this.roster.length &&
++      agents.every(
++        (a, i) =>
++          a.handle === this.roster[i].handle && a.name === this.roster[i].name
++      )
++    const wasStale = this.agents().length === 0
++    this.roster = agents
++    this.rosterAt = Date.now()
++    if (!same || wasStale) {
++      this.changed()
++    }
++  }
++
++  /**
++   * Queues the person's own question for exactly one agent. A handle that is
++   * not in the live roster is refused: nothing picks another agent instead.
++   */
++  public ask(
++    kind: 'ask-hunk' | 'ask-line',
++    selection: IAgentSelection,
++    question: string,
++    handle: string
++  ): IAgentRequest {
++    const agent = this.agents().find(a => a.handle === handle)
++    const text = question.trim()
++    if (agent === undefined) {
++      throw new Error('agent-unavailable')
++    }
++    if (text === '' || text.length > maxQuestionChars) {
++      throw new Error('bad-question')
++    }
 +    this.publishSelection(selection)
-+    return this.enqueue({
++    const request = this.enqueue({
 +      id: randomUUID(),
 +      kind,
 +      createdAt: Date.now(),
@@ -132,7 +234,75 @@ index 0000000..5804d9e
 +      repoPath: selection.repoPath,
 +      repoName: selection.repoName,
 +      review: null,
++      question: text,
++      agent,
 +    })
++    this.setState(request.id, 'queued', null)
++    return request
++  }
++
++  public requestState(id: string): IAgentRequestState | null {
++    const state = this.states.get(id)
++    if (
++      state !== undefined &&
++      state.status === 'queued' &&
++      Date.now() - (this.requests.get(id)?.createdAt ?? 0) > queuedTtlMs
++    ) {
++      this.outbox = this.outbox.filter(r => r.id !== id)
++      return this.setState(
++        id,
++        'failed',
++        'Agent Native did not pick this up. Open the Agent Native window and ask again.'
++      )
++    }
++    return state ?? null
++  }
++
++  /**
++   * Withdraws a question. Whatever the agent answers afterwards is ignored; a
++   * question that already reached the agent cannot be unsent.
++   */
++  public cancel(id: string): boolean {
++    const state = this.requestState(id)
++    if (state === undefined || state === null || terminal.includes(state.status)) {
++      return false
++    }
++    this.outbox = this.outbox.filter(r => r.id !== id)
++    this.setState(
++      id,
++      'cancelled',
++      state.status === 'delivered' || state.status === 'claimed'
++        ? 'Cancelled. The agent may already have the question; its reply will not be saved.'
++        : 'Cancelled before anything was sent.'
++    )
++    return true
++  }
++
++  private setState(
++    id: string,
++    status: AgentRequestStatus,
++    reason: string | null,
++    findingCount = this.states.get(id)?.findingCount ?? 0
++  ) {
++    const state: IAgentRequestState = {
++      id,
++      status,
++      reason,
++      findingCount,
++      updatedAt: Date.now(),
++    }
++    this.states.set(id, state)
++    // Keep a bounded history so a long session does not grow without limit.
++    while (this.states.size > 64) {
++      const oldest = this.states.keys().next().value
++      if (oldest === undefined) {
++        break
++      }
++      this.states.delete(oldest)
++      this.requests.delete(oldest)
++    }
++    this.changed()
++    return state
 +  }
 +
 +  /** Captures the tree and compares it with the previous pass before queueing. */
@@ -155,6 +325,8 @@ index 0000000..5804d9e
 +      repoPath: repo.path,
 +      repoName: repo.name,
 +      review,
++      question: null,
++      agent: null,
 +    }
 +    this.pending.set(request.id, { repoPath: repo.path, snapshot })
 +    return this.enqueue(request)
@@ -162,7 +334,16 @@ index 0000000..5804d9e
 +
 +  private enqueue(request: IAgentRequest) {
 +    this.outbox = [...this.outbox, request].slice(-16)
++    this.requests.set(request.id, request)
 +    return request
++  }
++
++  /** The questions the person withdrew after the launcher took them. */
++  private cancelledIds() {
++    return [...this.states.values()]
++      .filter(s => s.status === 'cancelled')
++      .slice(-16)
++      .map(s => s.id)
 +  }
 +
 +  private resolveRepo(repoPath: string | undefined): IRepoRef | null {
@@ -258,14 +439,50 @@ index 0000000..5804d9e
 +          repository: this.repo,
 +          selection: this.selection,
 +          pendingRequests: this.outbox.length,
++          agents: this.agents(),
++          cancelled: this.cancelledIds(),
 +          findingCount: repoPath ? this.store.findings(repoPath).length : 0,
 +          lastPass: repoPath ? this.store.lastPass(repoPath) : null,
 +        })
 +      }
 +      case 'POST /v1/outbox/claim': {
-+        const requests = this.outbox
++        const requests = this.outbox.filter(
++          r => this.requestState(r.id)?.status !== 'failed'
++        )
 +        this.outbox = []
++        for (const request of requests) {
++          if (this.states.has(request.id)) {
++            this.setState(request.id, 'claimed', null)
++          }
++        }
 +        return this.reply(res, 200, { requests })
++      }
++      case 'POST /v1/agents': {
++        this.setAgents(parseAgents(body.agents))
++        return this.reply(res, 200, { ok: true, count: this.roster.length })
++      }
++      case 'POST /v1/requests/status': {
++        const id = typeof body.id === 'string' ? body.id : ''
++        const state = this.requestState(id)
++        const next = body.status
++        if (state === null) {
++          return this.reply(res, 404, { error: 'unknown-request' })
++        }
++        if (state.status === 'cancelled') {
++          return this.reply(res, 409, { error: 'cancelled' })
++        }
++        if (next !== 'delivered' && next !== 'answered' && next !== 'failed') {
++          return this.reply(res, 400, { error: 'bad-status' })
++        }
++        if (terminal.includes(state.status)) {
++          return this.reply(res, 409, { error: state.status })
++        }
++        const reason =
++          typeof body.reason === 'string'
++            ? body.reason.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 240)
++            : null
++        this.setState(id, next, next === 'failed' ? reason : null)
++        return this.reply(res, 200, { ok: true })
 +      }
 +      case 'POST /v1/review/request': {
 +        const repoPath =
@@ -301,12 +518,28 @@ index 0000000..5804d9e
 +        if (repo === null) {
 +          return this.reply(res, 409, { error: 'no-repository' })
 +        }
++        const requestId =
++          typeof body.requestId === 'string' ? body.requestId : undefined
++        const asked =
++          requestId === undefined ? undefined : this.requests.get(requestId)
++        if (requestId !== undefined) {
++          const state = this.requestState(requestId)
++          if (asked === undefined || state === null) {
++            return this.reply(res, 404, { error: 'unknown-request' })
++          }
++          // A withdrawn question never writes onto the diff.
++          if (state.status === 'cancelled' || state.status === 'failed') {
++            return this.reply(res, 409, { error: state.status })
++          }
++        }
 +        const revisionKey =
-+          typeof body.revisionKey === 'string'
++          asked?.selection !== null && asked?.selection !== undefined
++            ? revisionKeyOf(asked.selection)
++            : typeof body.revisionKey === 'string'
 +            ? body.revisionKey
-+            : this.selection?.revision.commitSha ??
-+              this.selection?.revision.headSha ??
-+              'working-tree'
++            : this.selection
++            ? revisionKeyOf(this.selection)
++            : 'working-tree'
 +        const raw = Array.isArray(body.findings)
 +          ? body.findings.slice(0, 100)
 +          : [body]
@@ -315,9 +548,23 @@ index 0000000..5804d9e
 +          const finding = parseFinding(item, {
 +            repoPath: repo.path,
 +            revisionKey,
++            lockRevision: asked?.selection != null,
++            agent: asked?.agent?.name,
++            question: asked?.question ?? undefined,
 +          })
 +          if (finding !== null) {
 +            accepted.push(this.store.addFinding(finding))
++          }
++        }
++        if (requestId !== undefined) {
++          const state = this.states.get(requestId)
++          if (state !== undefined) {
++            this.setState(
++              requestId,
++              state.status,
++              state.reason,
++              state.findingCount + accepted.length
++            )
 +          }
 +        }
 +        return this.reply(res, 200, {
@@ -341,6 +588,12 @@ index 0000000..5804d9e
 +    }
 +    return this.reply(res, 404, { error: 'not-found' })
 +  }
++}
++
++/** Names the exact text a finding was written against. */
++export function revisionKeyOf(selection: IAgentSelection) {
++  const { commitSha, headSha, blobSha } = selection.revision
++  return commitSha ?? `${headSha}:${blobSha ?? 'no-file'}`
 +}
 +
 +let bridge: AgentNativeBridge | null = null
@@ -479,6 +732,92 @@ index 0000000..e24b4aa
 +  }
 +
 +  return { ...base, side: lineSide(line), startLine: number, endLine: number }
++}
+diff --git a/app/src/lib/agent-native/mention.ts b/app/src/lib/agent-native/mention.ts
+new file mode 100644
+index 0000000..a61fc73
+--- /dev/null
++++ b/app/src/lib/agent-native/mention.ts
+@@ -0,0 +1,80 @@
++import { IAgentRecipient } from './types'
++
++export interface IAgentMention {
++  /** The agent the typed name resolves to. */
++  readonly agent: IAgentRecipient
++  readonly start: number
++  readonly end: number
++}
++
++export type MentionResult =
++  | { readonly kind: 'none' }
++  | { readonly kind: 'agent'; readonly mention: IAgentMention }
++  /** A leading `@name` that no connected agent answers to. */
++  | { readonly kind: 'unknown'; readonly name: string }
++
++const nameBoundary = /[\s.,;:!?)\]}'"]/
++
++/**
++ * Finds the agent a question is typed to. A match must start a word, end on a
++ * word boundary and name exactly one connected agent, so `@Claude,` routes but
++ * `@Claudette` and an ambiguous name do not. The longest name wins, so
++ * `@Claude Code` is not read as `@Claude`.
++ */
++export function findAgentMention(
++  question: string,
++  agents: ReadonlyArray<IAgentRecipient>
++): MentionResult {
++  const byLength = [...agents].sort((a, b) => b.name.length - a.name.length)
++  const leading = /^\s*@([^\s@]{1,48})/.exec(question)
++  const unknown = (): MentionResult => ({
++    kind: 'unknown',
++    name: (leading?.[1] ?? '').replace(/[.,;:!?)\]}'"]+$/, ''),
++  })
++  for (let at = question.indexOf('@'); at !== -1; at = question.indexOf('@', at + 1)) {
++    if (at > 0 && !/\s/.test(question[at - 1])) {
++      continue
++    }
++    const rest = question.slice(at + 1).toLowerCase()
++    const matches = byLength.filter(a => {
++      const name = a.name.toLowerCase()
++      return (
++        rest.startsWith(name) &&
++        (rest.length === name.length || nameBoundary.test(rest[name.length]))
++      )
++    })
++    if (matches.length === 0) {
++      continue
++    }
++    const longest = matches[0].name.length
++    const best = matches.filter(a => a.name.length === longest)
++    // Two agents with the same name are told apart in the picker, never guessed.
++    if (best.length !== 1) {
++      continue
++    }
++    // A leading name nobody answers to is a mistake to show, not a cue to route
++    // by a later mention.
++    if (leading !== null && question.indexOf('@') !== at) {
++      return unknown()
++    }
++    return {
++      kind: 'agent',
++      mention: { agent: best[0], start: at, end: at + 1 + longest },
++    }
++  }
++  return leading === null ? { kind: 'none' } : unknown()
++}
++
++/** Points the question's own `@name` at another agent, or leaves it as typed. */
++export function retargetMention(
++  question: string,
++  agents: ReadonlyArray<IAgentRecipient>,
++  next: IAgentRecipient
++): string {
++  const found = findAgentMention(question, agents)
++  return found.kind === 'agent'
++    ? `${question.slice(0, found.mention.start)}@${next.name}${question.slice(
++        found.mention.end
++      )}`
++    : question
 +}
 diff --git a/app/src/lib/agent-native/review-since.ts b/app/src/lib/agent-native/review-since.ts
 new file mode 100644
@@ -665,10 +1004,10 @@ index 0000000..a88492c
 +}
 diff --git a/app/src/lib/agent-native/store.ts b/app/src/lib/agent-native/store.ts
 new file mode 100644
-index 0000000..cb434c9
+index 0000000..594f979
 --- /dev/null
 +++ b/app/src/lib/agent-native/store.ts
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,172 @@
 +import * as Fs from 'fs'
 +import * as Path from 'path'
 +import { randomUUID } from 'crypto'
@@ -706,7 +1045,14 @@ index 0000000..cb434c9
 + */
 +export function parseFinding(
 +  raw: unknown,
-+  defaults: { readonly repoPath: string; readonly revisionKey: string }
++  defaults: {
++    readonly repoPath: string
++    readonly revisionKey: string
++    readonly agent?: string
++    readonly question?: string
++    /** Set when the bridge knows the exact revision; a finding cannot override it. */
++    readonly lockRevision?: boolean
++  }
 +): IAgentFinding | null {
 +  if (typeof raw !== 'object' || raw === null) {
 +    return null
@@ -741,8 +1087,12 @@ index 0000000..cb434c9
 +    severity,
 +    title,
 +    body,
-+    revisionKey: cleanText(r.revisionKey, 128) || defaults.revisionKey,
++    revisionKey: defaults.lockRevision
++      ? defaults.revisionKey
++      : cleanText(r.revisionKey, 128) || defaults.revisionKey,
 +    createdAt: Date.now(),
++    ...(defaults.agent ? { agent: cleanText(defaults.agent, 48) } : {}),
++    ...(defaults.question ? { question: cleanText(defaults.question, 240) } : {}),
 +  }
 +}
 +
@@ -832,10 +1182,10 @@ index 0000000..cb434c9
 +}
 diff --git a/app/src/lib/agent-native/types.ts b/app/src/lib/agent-native/types.ts
 new file mode 100644
-index 0000000..6b5a81e
+index 0000000..668b6c3
 --- /dev/null
 +++ b/app/src/lib/agent-native/types.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,140 @@
 +/**
 + * Shared shapes for the Agent Native bridge. Everything crossing the loopback
 + * socket is validated against these limits; nothing here is ever sent to a
@@ -856,6 +1206,17 @@ index 0000000..6b5a81e
 +  readonly branch: string | null
 +  /** Set when the diff belongs to a commit shown in History. */
 +  readonly commitSha: string | null
++  /**
++   * The object id of the file as the person saw it: the working tree copy, or
++   * the copy inside `commitSha`. Null when the file has no such copy.
++   */
++  readonly blobSha: string | null
++}
++
++/** An agent the launcher says it can reach right now. */
++export interface IAgentRecipient {
++  readonly handle: string
++  readonly name: string
 +}
 +
 +export interface IAgentSelection {
@@ -885,6 +1246,9 @@ index 0000000..6b5a81e
 +  /** The commit or HEAD+tree the finding was written against. */
 +  readonly revisionKey: string
 +  readonly createdAt: number
++  /** The agent that wrote it and the question it answered, when known. */
++  readonly agent?: string
++  readonly question?: string
 +}
 +
 +export interface IReviewDelta {
@@ -906,6 +1270,18 @@ index 0000000..6b5a81e
 +  | 'ask-line'
 +  | 'review-since-last-pass'
 +
++/**
++ * Where a question stands. `queued` waits for the launcher, `claimed` is with
++ * the launcher, `delivered` reached the agent and `answered` returned its reply.
++ */
++export type AgentRequestStatus =
++  | 'queued'
++  | 'claimed'
++  | 'delivered'
++  | 'answered'
++  | 'failed'
++  | 'cancelled'
++
 +/** A request raised inside the app, claimed once by the launcher. */
 +export interface IAgentRequest {
 +  readonly id: string
@@ -916,6 +1292,19 @@ index 0000000..6b5a81e
 +  readonly repoName: string
 +  /** Set for `review-since-last-pass`: what changed since the previous pass. */
 +  readonly review: IReviewDelta | null
++  /** The person's own words for `ask-hunk` and `ask-line`. */
++  readonly question: string | null
++  /** The one agent the person chose. The launcher never substitutes another. */
++  readonly agent: IAgentRecipient | null
++}
++
++export interface IAgentRequestState {
++  readonly id: string
++  readonly status: AgentRequestStatus
++  /** Words for the person when the request failed or was cancelled. */
++  readonly reason: string | null
++  readonly findingCount: number
++  readonly updatedAt: number
 +}
 +
 +export interface IAgentPass {
@@ -931,12 +1320,456 @@ index 0000000..6b5a81e
 +export const maxBodyChars = 4000
 +export const maxTitleChars = 200
 +export const maxRequestBytes = 256 * 1024
++export const maxQuestionChars = 2000
++export const maxAgents = 16
++/** The launcher refreshes its roster more often than this. */
++export const rosterTtlMs = 12_000
++/** A queued question the launcher never claims is given up on. */
++export const queuedTtlMs = 120_000
+diff --git a/app/src/ui/agent-native/agent-composer.tsx b/app/src/ui/agent-native/agent-composer.tsx
+new file mode 100644
+index 0000000..13e562b
+--- /dev/null
++++ b/app/src/ui/agent-native/agent-composer.tsx
+@@ -0,0 +1,432 @@
++import * as React from 'react'
++import { Dialog, DialogContent, DialogFooter, OkCancelButtonGroup } from '../dialog'
++import { DialogStackContext } from '../dialog/dialog'
++import { Select } from '../lib/select'
++import { TextArea } from '../lib/text-area'
++import { AgentNativeBridge } from '../../lib/agent-native/bridge'
++import { findAgentMention, retargetMention } from '../../lib/agent-native/mention'
++import {
++  IAgentRecipient,
++  IAgentRequestState,
++  IAgentSelection,
++  maxQuestionChars,
++  rosterTtlMs,
++} from '../../lib/agent-native/types'
++import {
++  composerTargetIsCurrent,
++  IAgentComposerTarget,
++  sendComposerQuestion,
++} from './ask-agent'
++
++const lastAgentKey = 'agent-native-last-agent'
++const previewLines = 12
++
++interface IAgentComposerProps {
++  readonly bridge: AgentNativeBridge
++  readonly target: IAgentComposerTarget
++  readonly onDismissed: () => void
++}
++
++interface IAgentComposerState {
++  readonly question: string
++  /** The agent the person chose. Empty until they choose one. */
++  readonly handle: string
++  readonly requestId: string | null
++  /** The name of the agent the question was handed to. */
++  readonly sentTo: string
++  readonly checking: boolean
++  readonly error: string | null
++}
++
++/** Words for where the selection sits, ending in the exact revision. */
++export function describeSelection(selection: IAgentSelection) {
++  const lines =
++    selection.startLine === selection.endLine
++      ? `line ${selection.startLine}`
++      : `lines ${selection.startLine}-${selection.endLine}`
++  const subject =
++    selection.kind === 'line'
++      ? `${lines} (${selection.side === 'old' ? 'before' : 'after'})`
++      : `hunk ${selection.hunkHeader}`
++  const { revision } = selection
++  const head = revision.headSha.slice(0, 7) || 'no commits yet'
++  const where =
++    revision.commitSha !== null
++      ? `Commit ${revision.commitSha.slice(0, 7)}`
++      : `Working tree on ${revision.branch ?? 'a detached HEAD'} at ${head}`
++  const file = revision.blobSha ? `, file ${revision.blobSha.slice(0, 7)}` : ''
++  return { subject, where: `${where}${file}` }
++}
++
++function remembered() {
++  try {
++    return localStorage.getItem(lastAgentKey) ?? ''
++  } catch {
++    return ''
++  }
++}
++
++/**
++ * A private question about the selected lines. It only ever goes to the agent
++ * chosen here, over loopback to Agent Native on this Mac; nothing is posted to
++ * GitHub, and with no agent connected it says so instead of picking another.
++ */
++export class AgentComposer extends React.Component<
++  IAgentComposerProps,
++  IAgentComposerState
++> {
++  private unsubscribe: (() => void) | null = null
++  private refresher: number | null = null
++  private mounted = false
++
++  public constructor(props: IAgentComposerProps) {
++    super(props)
++    const agents = props.bridge.agents()
++    const last = remembered()
++    this.state = {
++      question: '',
++      handle:
++        agents.length === 1
++          ? agents[0].handle
++          : agents.some(a => a.handle === last)
++          ? last
++          : '',
++      requestId: null,
++      sentTo: '',
++      checking: false,
++      error: null,
++    }
++  }
++
++  public componentDidMount() {
++    this.mounted = true
++    this.unsubscribe = this.props.bridge.subscribe(this.refresh)
++    // The roster goes stale by itself when Agent Native is closed.
++    this.refresher = window.setInterval(this.refresh, rosterTtlMs / 4)
++  }
++
++  public componentWillUnmount() {
++    this.mounted = false
++    this.unsubscribe?.()
++    if (this.refresher !== null) {
++      window.clearInterval(this.refresher)
++    }
++  }
++
++  private refresh = () => {
++    if (this.mounted) {
++      this.forceUpdate()
++    }
++  }
++
++  private agents(): ReadonlyArray<IAgentRecipient> {
++    return this.props.bridge.agents()
++  }
++
++  private requestState(): IAgentRequestState | null {
++    const { requestId } = this.state
++    return requestId === null ? null : this.props.bridge.requestState(requestId)
++  }
++
++  private chosen() {
++    return this.agents().find(a => a.handle === this.state.handle) ?? null
++  }
++
++  private onQuestionChanged = (question: string) => {
++    const found = findAgentMention(question, this.agents())
++    this.setState(({ handle }) => ({
++      question: question.slice(0, maxQuestionChars + 200),
++      error: null,
++      // A typed @name chooses that agent; the picker follows it.
++      handle: found.kind === 'agent' ? found.mention.agent.handle : handle,
++    }))
++  }
++
++  private onAgentChanged = (event: React.FormEvent<HTMLSelectElement>) => {
++    const handle = event.currentTarget.value
++    const next = this.agents().find(a => a.handle === handle)
++    this.setState(({ question }) => ({
++      handle,
++      error: null,
++      question: next ? retargetMention(question, this.agents(), next) : question,
++    }))
++  }
++
++  private problem(): string | null {
++    const agents = this.agents()
++    const mention = findAgentMention(this.state.question, agents)
++    if (mention.kind === 'unknown') {
++      return agents.length === 0
++        ? null
++        : `@${mention.name} is not a connected agent. Pick one below or remove the @name.`
++    }
++    return null
++  }
++
++  /** True from the moment a question is queued until it fails or is withdrawn. */
++  private isLive() {
++    const status = this.requestState()?.status
++    return status !== undefined && status !== 'failed' && status !== 'cancelled'
++  }
++
++  private canSend() {
++    const text = this.state.question.trim()
++    return (
++      !this.isLive() &&
++      !this.state.checking &&
++      this.chosen() !== null &&
++      text.length > 0 &&
++      text.length <= maxQuestionChars &&
++      this.problem() === null
++    )
++  }
++
++  private onSubmit = async () => {
++    const state = this.requestState()
++    // After the question has been handed over, Enter only closes the dialog.
++    if (this.isLive()) {
++      if (state?.status === 'delivered' || state?.status === 'answered') {
++        this.props.onDismissed()
++      }
++      return
++    }
++    const agent = this.chosen()
++    if (!this.canSend() || agent === null) {
++      return
++    }
++    this.setState({ checking: true, error: null })
++    try {
++      if (!(await composerTargetIsCurrent(this.props.target))) {
++        this.setState({
++          checking: false,
++          error:
++            'This file changed after you selected these lines. Close this and ask again on the updated diff.',
++        })
++        return
++      }
++      const request = sendComposerQuestion(
++        this.props.bridge,
++        this.props.target,
++        this.state.question,
++        agent.handle
++      )
++      try {
++        localStorage.setItem(lastAgentKey, agent.handle)
++      } catch {
++        // Remembering the last agent is a convenience only.
++      }
++      this.setState({
++        checking: false,
++        requestId: request.id,
++        sentTo: agent.name,
++      })
++    } catch (e) {
++      this.setState({
++        checking: false,
++        error:
++          e instanceof Error && e.message === 'agent-unavailable'
++            ? `${agent.name} is no longer connected. Nothing was sent.`
++            : 'Could not queue the question. Nothing was sent.',
++      })
++    }
++  }
++
++  private withdraw() {
++    const { requestId } = this.state
++    if (requestId !== null) {
++      this.props.bridge.cancel(requestId)
++    }
++  }
++
++  /** Escape and the close button withdraw only a question still on its way. */
++  private onDismissed = () => {
++    const status = this.requestState()?.status
++    if (status === 'queued' || status === 'claimed') {
++      this.withdraw()
++    }
++    this.props.onDismissed()
++  }
++
++  /** The Cancel button also discards a reply the agent has yet to give. */
++  private onCancelClick = (event: React.MouseEvent<HTMLButtonElement>) => {
++    event.preventDefault()
++    this.withdraw()
++    this.props.onDismissed()
++  }
++
++  private renderAgentNotice(agents: ReadonlyArray<IAgentRecipient>) {
++    if (agents.length > 0) {
++      return null
++    }
++    const seen = this.props.bridge.launcherSeenAt()
++    const open = seen > 0 && Date.now() - seen <= rosterTtlMs * 2
++    return (
++      <p className="agent-composer-notice" role="status">
++        {open
++          ? 'No local agent is connected. Connect one in the Agents tab of Agent Native, then ask again.'
++          : 'Agent Native is not connected. Keep its window open, then ask again.'}
++      </p>
++    )
++  }
++
++  private renderStatus(state: IAgentRequestState | null) {
++    if (state === null) {
++      return null
++    }
++    const name = this.state.sentTo || 'the agent'
++    switch (state.status) {
++      case 'queued':
++      case 'claimed':
++        return (
++          <p className="agent-composer-status" role="status">
++            {state.status === 'queued'
++              ? 'Waiting for Agent Native to pick this up. Cancel withdraws it.'
++              : `Handing this to ${name}. Cancel stops its reply from being saved.`}
++          </p>
++        )
++      case 'delivered':
++        return (
++          <p className="agent-composer-status success" role="status">
++            {`Sent to ${name}. Its answer appears in Agent Native, and any line findings land on this diff.`}
++          </p>
++        )
++      case 'answered':
++        return (
++          <p className="agent-composer-status success" role="status">
++            {state.findingCount > 0
++              ? `${name} replied with ${state.findingCount} line ${
++                  state.findingCount === 1 ? 'finding' : 'findings'
++                }, now on this diff.`
++              : `${name} replied. It had no line findings; read its answer in Agent Native.`}
++          </p>
++        )
++      case 'failed':
++        return (
++          <p className="agent-composer-error" role="alert">
++            {state.reason ?? 'The question was not delivered.'} Nothing was sent
++            to any other agent.
++          </p>
++        )
++      case 'cancelled':
++        return null
++    }
++  }
++
++  public render() {
++    const { selection } = this.props.target
++    const agents = this.agents()
++    const state = this.requestState()
++    const sent = this.isLive()
++    const done = state?.status === 'delivered' || state?.status === 'answered'
++    const { subject, where } = describeSelection(selection)
++    const problem = this.problem()
++    const preview = selection.hunkText.split('\n').slice(0, previewLines)
++    const chosen = this.chosen()
++
++    return (
++      <DialogStackContext.Provider value={{ isTopMost: true }}>
++        <Dialog
++          id="agent-native-composer"
++          className="agent-composer"
++          title="Ask an agent about this diff"
++          onSubmit={this.onSubmit}
++          onDismissed={this.onDismissed}
++          backdropDismissable={false}
++        >
++          <DialogContent>
++            <div className="agent-composer-context">
++              <div className="agent-composer-file">
++                <span className="agent-composer-path">{selection.filePath}</span>
++                <span className="agent-composer-subject">{subject}</span>
++              </div>
++              <div className="agent-composer-revision">{where}</div>
++              <pre
++                className="agent-composer-hunk"
++                aria-label="Text the agent receives"
++                tabIndex={0}
++              >
++                {preview.join('\n')}
++                {selection.hunkText.split('\n').length > previewLines
++                  ? '\n...'
++                  : ''}
++              </pre>
++            </div>
++
++            <TextArea
++              label="Your question"
++              placeholder="Ask about these lines. Type @Claude to address an agent."
++              rows={4}
++              autoFocus={true}
++              value={this.state.question}
++              disabled={sent}
++              onValueChanged={this.onQuestionChanged}
++              ariaDescribedBy="agent-composer-help"
++            />
++            <div className="agent-composer-meta" id="agent-composer-help">
++              <span>
++                {this.state.question.trim().length}/{maxQuestionChars}
++              </span>
++              {problem ? (
++                <span className="agent-composer-error" role="alert">
++                  {problem}
++                </span>
++              ) : null}
++            </div>
++
++            <Select
++              label="Ask"
++              className="agent-composer-agent"
++              value={this.state.handle}
++              disabled={sent || agents.length === 0}
++              onChange={this.onAgentChanged}
++            >
++              <option value="">Choose an agent</option>
++              {agents.map(a => (
++                <option key={a.handle} value={a.handle}>
++                  {a.name}
++                </option>
++              ))}
++            </Select>
++            {this.renderAgentNotice(agents)}
++            {this.state.error ? (
++              <p className="agent-composer-error" role="alert">
++                {this.state.error}
++              </p>
++            ) : null}
++            {this.renderStatus(state)}
++
++            <p className="agent-composer-privacy">
++              Stays on this Mac. The selected lines go only to the agent you
++              chose, and nothing is posted to GitHub.
++            </p>
++          </DialogContent>
++          <DialogFooter>
++            <OkCancelButtonGroup
++              okButtonText={
++                done
++                  ? 'Done'
++                  : state?.status === 'failed'
++                  ? 'Try again'
++                  : chosen
++                  ? `Send to ${chosen.name}`
++                  : 'Send'
++              }
++              okButtonDisabled={
++                done || state?.status === 'failed' ? false : !this.canSend()
++              }
++              cancelButtonText={
++                state?.status === 'delivered'
++                  ? 'Discard reply'
++                  : sent
++                  ? 'Cancel request'
++                  : 'Cancel'
++              }
++              cancelButtonVisible={state?.status !== 'answered'}
++              onCancelButtonClick={this.onCancelClick}
++            />
++          </DialogFooter>
++        </Dialog>
++      </DialogStackContext.Provider>
++    )
++  }
++}
 diff --git a/app/src/ui/agent-native/ask-agent.ts b/app/src/ui/agent-native/ask-agent.ts
 new file mode 100644
-index 0000000..b135c58
+index 0000000..1a3b08b
 --- /dev/null
 +++ b/app/src/ui/agent-native/ask-agent.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,102 @@
 +import { git } from '../../lib/git/core'
 +import { AgentNativeBridge } from '../../lib/agent-native/bridge'
 +import { IAgentDiffContext } from '../../lib/agent-native/diff-context'
@@ -947,56 +1780,104 @@ index 0000000..b135c58
 +  WorkingDirectoryFileChange,
 +} from '../../models/status'
 +
-+async function revision(repository: Repository) {
-+  const opts = { successExitCodes: new Set([0, 1, 128]) }
-+  const [head, branch] = await Promise.all([
-+    git(['rev-parse', '--verify', 'HEAD'], repository.path, 'agentHead', opts),
++type DiffFile = WorkingDirectoryFileChange | CommittedFileChange
++
++/** What the composer is asking about: the selection and where it came from. */
++export interface IAgentComposerTarget {
++  readonly kind: 'ask-hunk' | 'ask-line'
++  readonly repository: Repository
++  readonly file: DiffFile
++  readonly selection: IAgentSelection
++}
++
++const lenient = { successExitCodes: new Set([0, 1, 128]) }
++
++async function revision(repository: Repository, file: DiffFile) {
++  const [head, branch, blob] = await Promise.all([
++    git(['rev-parse', '--verify', 'HEAD'], repository.path, 'agentHead', lenient),
 +    git(
 +      ['symbolic-ref', '--short', '-q', 'HEAD'],
 +      repository.path,
 +      'agentBranch',
-+      opts
++      lenient
 +    ),
++    // The object id of the file text the person is looking at. A change to
++    // the file after this point is a different revision.
++    file instanceof CommittedFileChange
++      ? git(
++          ['rev-parse', '--verify', '-q', `${file.commitish}:${file.path}`],
++          repository.path,
++          'agentBlob',
++          lenient
++        )
++      : git(['hash-object', '--', file.path], repository.path, 'agentBlob', lenient),
 +  ])
 +  return {
 +    headSha: head.exitCode === 0 ? head.stdout.trim() : '',
 +    branch: branch.exitCode === 0 ? branch.stdout.trim() : null,
++    commitSha: file instanceof CommittedFileChange ? file.commitish : null,
++    blobSha: blob.exitCode === 0 ? blob.stdout.trim() || null : null,
++  }
++}
++
++/** Reads the exact revision under the diff and describes the selection in it. */
++export async function captureComposerTarget(
++  kind: 'ask-hunk' | 'ask-line',
++  repository: Repository,
++  file: DiffFile,
++  context: IAgentDiffContext
++): Promise<IAgentComposerTarget> {
++  return {
++    kind,
++    repository,
++    file,
++    selection: {
++      kind: kind === 'ask-hunk' ? 'hunk' : 'line',
++      repoPath: repository.path,
++      repoName: repository.name,
++      revision: await revision(repository, file),
++      filePath: file.path,
++      ...context,
++    },
 +  }
 +}
 +
 +/**
-+ * Records what the person pointed at, and queues one question for the agent.
-+ * The hunk text travels to the launcher over loopback; nothing is posted.
++ * True while HEAD and the file are still what the person selected from. A
++ * question about stale text is refused rather than sent about the wrong lines.
 + */
-+export async function askAgent(
++export async function composerTargetIsCurrent(target: IAgentComposerTarget) {
++  const now = await revision(target.repository, target.file)
++  const was = target.selection.revision
++  return (
++    now.headSha === was.headSha &&
++    now.blobSha === was.blobSha &&
++    now.commitSha === was.commitSha
++  )
++}
++
++/**
++ * Queues the question for the chosen agent. The hunk text travels to the
++ * launcher over loopback; nothing is posted anywhere else.
++ */
++export function sendComposerQuestion(
 +  bridge: AgentNativeBridge,
-+  kind: 'ask-hunk' | 'ask-line',
-+  repository: Repository,
-+  file: WorkingDirectoryFileChange | CommittedFileChange,
-+  context: IAgentDiffContext
++  target: IAgentComposerTarget,
++  question: string,
++  handle: string
 +) {
-+  const { headSha, branch } = await revision(repository)
-+  const selection: IAgentSelection = {
-+    kind: kind === 'ask-hunk' ? 'hunk' : 'line',
-+    repoPath: repository.path,
-+    repoName: repository.name,
-+    revision: {
-+      headSha,
-+      branch,
-+      commitSha: file instanceof CommittedFileChange ? file.commitish : null,
-+    },
-+    filePath: file.path,
-+    ...context,
-+  }
-+  bridge.setRepository({ path: repository.path, name: repository.name })
-+  bridge.ask(kind, selection)
++  bridge.setRepository({
++    path: target.repository.path,
++    name: target.repository.name,
++  })
++  return bridge.ask(target.kind, target.selection, question, handle)
 +}
 diff --git a/app/src/ui/agent-native/finding-badge.tsx b/app/src/ui/agent-native/finding-badge.tsx
 new file mode 100644
-index 0000000..1357fe1
+index 0000000..7b6a91b
 --- /dev/null
 +++ b/app/src/ui/agent-native/finding-badge.tsx
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,69 @@
 +import * as React from 'react'
 +import classNames from 'classnames'
 +import { Octicon } from '../octicons'
@@ -1007,6 +1888,14 @@ index 0000000..1357fe1
 +
 +interface IAgentFindingBadgeProps {
 +  readonly findings: ReadonlyArray<IAgentFinding>
++}
++
++/** A commit or HEAD:file pair, shortened to what a person can compare. */
++function shortRevision(key: string) {
++  return key
++    .split(':')
++    .map(part => (/^[0-9a-f]{40}$/.test(part) ? part.slice(0, 7) : part))
++    .join(':')
 +}
 +
 +const severityRank = { info: 0, suggestion: 1, warning: 2, error: 3 } as const
@@ -1022,7 +1911,13 @@ index 0000000..1357fe1
 +      severityRank[b.severity] > severityRank[a.severity] ? b : a
 +    )
 +    const tooltip = findings
-+      .map(f => `${f.severity}: ${f.title}\n${f.body}`)
++      .map(f => {
++        const from = f.agent ? `From ${f.agent}` : 'From an agent'
++        const asked = f.question ? `\nAsked: ${f.question}` : ''
++        return `${f.severity}: ${f.title}\n${f.body}\n${from} on ${shortRevision(
++          f.revisionKey
++        )}${asked}`
++      })
 +      .join('\n\n')
 +    const label =
 +      findings.length > 1 ? `${findings.length} agent findings` : top.title
@@ -1237,22 +2132,30 @@ index a7c8cb0..7152a89 100644
      )
    }
 diff --git a/app/src/ui/diff/side-by-side-diff.tsx b/app/src/ui/diff/side-by-side-diff.tsx
-index 71810da..2767026 100644
+index 71810da..63d9eef 100644
 --- a/app/src/ui/diff/side-by-side-diff.tsx
 +++ b/app/src/ui/diff/side-by-side-diff.tsx
-@@ -72,6 +72,11 @@ import { findDOMNode } from 'react-dom'
+@@ -72,6 +72,19 @@ import { findDOMNode } from 'react-dom'
  import escapeRegExp from 'lodash/escapeRegExp'
  import ReactDOM from 'react-dom'
  import { AriaLiveContainer } from '../accessibility/aria-live-container'
 +import { Repository } from '../../models/repository'
 +import { agentBridge } from '../../lib/agent-native/bridge'
-+import { describeHunk, describeLine } from '../../lib/agent-native/diff-context'
++import {
++  describeHunk,
++  describeLine,
++  IAgentDiffContext,
++} from '../../lib/agent-native/diff-context'
 +import { IAgentFinding } from '../../lib/agent-native/types'
-+import { askAgent } from '../agent-native/ask-agent'
++import {
++  captureComposerTarget,
++  IAgentComposerTarget,
++} from '../agent-native/ask-agent'
++import { AgentComposer } from '../agent-native/agent-composer'
  
  const DefaultRowHeight = 20
  
-@@ -105,6 +110,9 @@ const closestRow = (n: Node, container: Element) => {
+@@ -105,6 +118,9 @@ const closestRow = (n: Node, container: Element) => {
  }
  
  interface ISideBySideDiffProps {
@@ -1262,25 +2165,29 @@ index 71810da..2767026 100644
    /** The file whose diff should be displayed. */
    readonly file: ChangedFile
  
-@@ -156,6 +164,9 @@ interface ISideBySideDiffState {
+@@ -156,6 +172,12 @@ interface ISideBySideDiffState {
    /** The diff that should be rendered */
    readonly diff: ITextDiff
  
 +  /** Local agent review findings for this file. */
 +  readonly agentFindings: ReadonlyArray<IAgentFinding>
 +
++  /** The question being composed about a hunk or line, if any. */
++  readonly agentComposer: IAgentComposerTarget | null
++
    /**
     * The list of syntax highlighting tokens corresponding to
     * the previous contents of the file.
-@@ -265,6 +276,7 @@ export class SideBySideDiff extends React.Component<
+@@ -265,6 +287,8 @@ export class SideBySideDiff extends React.Component<
  
      this.state = {
        diff: props.diff,
 +      agentFindings: this.readAgentFindings(props),
++      agentComposer: null,
        isSearching: false,
        selectedSearchResult: undefined,
        selectingTextInRow: 'before',
-@@ -288,6 +300,18 @@ export class SideBySideDiff extends React.Component<
+@@ -288,6 +312,18 @@ export class SideBySideDiff extends React.Component<
      document.addEventListener('selectionchange', this.onDocumentSelectionChange)
  
      this.addContextMenuListenerToDiff()
@@ -1299,7 +2206,7 @@ index 71810da..2767026 100644
    }
  
    private addContextMenuListenerToDiff = () => {
-@@ -422,6 +446,7 @@ export class SideBySideDiff extends React.Component<
+@@ -422,6 +458,7 @@ export class SideBySideDiff extends React.Component<
      )
      document.removeEventListener('mousemove', this.onUpdateSelection)
      this.removeContextMenuListenerFromDiff()
@@ -1307,7 +2214,7 @@ index 71810da..2767026 100644
    }
  
    public componentDidUpdate(
-@@ -435,6 +460,13 @@ export class SideBySideDiff extends React.Component<
+@@ -435,6 +472,13 @@ export class SideBySideDiff extends React.Component<
        this.clearListRowsHeightCache()
      }
  
@@ -1321,7 +2228,16 @@ index 71810da..2767026 100644
      if (!textDiffEquals(this.props.diff, prevProps.diff)) {
        this.diffToRestore = null
        this.setState({ diff: this.props.diff, lastExpandedHunk: null })
-@@ -654,6 +686,7 @@ export class SideBySideDiff extends React.Component<
+@@ -601,7 +645,7 @@ export class SideBySideDiff extends React.Component<
+       editable: canSelect(this.props.file),
+     })
+ 
+-    return (
++    const container = (
+       /**
+        * This a11y linter is a false-positive as the mousedown facilitates our
+        * drag selection functionality and the keydown facilitates our select all
+@@ -654,6 +698,7 @@ export class SideBySideDiff extends React.Component<
                  showDiffCheckMarks={this.props.showDiffCheckMarks}
                  isSelectable={canSelect(this.props.file)}
                  fileSelection={this.getSelection()}
@@ -1329,7 +2245,23 @@ index 71810da..2767026 100644
                  // rows are memoized and include things like the
                  // noNewlineIndicator
                  rows={rows}
-@@ -926,6 +959,7 @@ export class SideBySideDiff extends React.Component<
+@@ -663,6 +708,15 @@ export class SideBySideDiff extends React.Component<
+         </div>
+       </div>
+     )
++
++    // The composer sits beside the diff so its typing never reaches the diff's
++    // select-all and drag handlers.
++    return (
++      <>
++        {container}
++        {this.renderAgentComposer()}
++      </>
++    )
+   }
+ 
+   private overscanIndicesGetter = (params: OverscanIndicesGetterParams) => {
+@@ -926,6 +980,7 @@ export class SideBySideDiff extends React.Component<
              afterClassNames={afterClassNames}
              onHunkExpansionRef={this.onHunkExpansionRef}
              onLineNumberCheckedChanged={this.onLineNumberCheckedChanged}
@@ -1337,11 +2269,15 @@ index 71810da..2767026 100644
            />
          </div>
        </CellMeasurer>
-@@ -1447,29 +1481,57 @@ export class SideBySideDiff extends React.Component<
+@@ -1447,29 +1502,77 @@ export class SideBySideDiff extends React.Component<
      const { file, hideWhitespaceInDiff } = this.props
      const { diff } = this.state
  
 -    if (!canSelect(file)) {
+-      return
+-    }
+-
+-    if (hideWhitespaceInDiff) {
 -      return
 +    const items: IMenuItem[] = []
 +    if (
@@ -1358,10 +2294,6 @@ index 71810da..2767026 100644
 +      }
      }
  
--    if (hideWhitespaceInDiff) {
--      return
--    }
--
 -    if (this.props.onDiscardChanges === undefined) {
 -      return
 +    items.push(...this.getAgentMenuItems('ask-line', diffLineNumber))
@@ -1396,21 +2328,41 @@ index 71810da..2767026 100644
 +        label: __DARWIN__
 +          ? `Ask Agent About This ${subject === 'hunk' ? 'Hunk' : 'Line'}`
 +          : `Ask agent about this ${subject}`,
-+        action: () =>
-+          void askAgent(
-+            bridge,
-+            kind,
-+            this.props.repository,
-+            this.props.file,
-+            context
-+          ),
++        action: () => void this.openAgentComposer(kind, context),
        },
 -    ])
 +    ]
++  }
++
++  private openAgentComposer = async (
++    kind: 'ask-hunk' | 'ask-line',
++    context: IAgentDiffContext
++  ) => {
++    const target = await captureComposerTarget(
++      kind,
++      this.props.repository,
++      this.props.file,
++      context
++    )
++    this.setState({ agentComposer: target })
++  }
++
++  private closeAgentComposer = () => this.setState({ agentComposer: null })
++
++  private renderAgentComposer() {
++    const bridge = agentBridge()
++    const { agentComposer } = this.state
++    return bridge !== null && agentComposer !== null ? (
++      <AgentComposer
++        bridge={bridge}
++        target={agentComposer}
++        onDismissed={this.closeAgentComposer}
++      />
++    ) : null
    }
  
    private buildExpandMenuItem(): IMenuItem | null {
-@@ -1534,28 +1596,27 @@ export class SideBySideDiff extends React.Component<
+@@ -1534,28 +1637,27 @@ export class SideBySideDiff extends React.Component<
     * @param hunkStartLine The start line of the hunk where the user clicked.
     */
    private onContextMenuHunk = (hunkStartLine: number) => {
@@ -1492,10 +2444,10 @@ index 47e6c68..51975a5 100644
  @import 'ui/popover';
 diff --git a/app/styles/ui/_agent-native.scss b/app/styles/ui/_agent-native.scss
 new file mode 100644
-index 0000000..04ba58b
+index 0000000..f2d15fe
 --- /dev/null
 +++ b/app/styles/ui/_agent-native.scss
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,142 @@
 +.agent-finding-wrapper {
 +  flex: none;
 +  margin-left: auto;
@@ -1543,6 +2495,301 @@ index 0000000..04ba58b
 +    color: var(--text-color);
 +  }
 +}
++
++#agent-native-composer {
++  width: 560px;
++
++  .agent-composer-context {
++    margin-bottom: var(--spacing);
++    border: var(--base-border);
++    border-radius: var(--border-radius);
++    background: var(--box-background-color);
++    overflow: hidden;
++  }
++
++  .agent-composer-file {
++    display: flex;
++    align-items: baseline;
++    justify-content: space-between;
++    gap: var(--spacing);
++    padding: var(--spacing-half) var(--spacing);
++    font-weight: var(--font-weight-semibold);
++  }
++
++  .agent-composer-path {
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++    direction: rtl;
++    text-align: left;
++  }
++
++  .agent-composer-subject {
++    flex: none;
++    color: var(--text-secondary-color);
++    font-weight: var(--font-weight-normal);
++  }
++
++  .agent-composer-revision {
++    padding: 0 var(--spacing) var(--spacing-half);
++    color: var(--text-secondary-color);
++    font-size: var(--font-size-sm);
++  }
++
++  .agent-composer-hunk {
++    margin: 0;
++    padding: var(--spacing-half) var(--spacing);
++    max-height: 132px;
++    overflow: auto;
++    border-top: var(--base-border);
++    background: var(--background-color);
++    font-family: var(--font-family-monospace);
++    font-size: var(--font-size-sm);
++    line-height: 1.5;
++    white-space: pre;
++  }
++
++  .text-area-component textarea {
++    resize: vertical;
++    min-height: 88px;
++  }
++
++  .agent-composer-meta {
++    display: flex;
++    justify-content: space-between;
++    gap: var(--spacing);
++    margin: var(--spacing-third) 0 var(--spacing);
++    color: var(--text-secondary-color);
++    font-size: var(--font-size-sm);
++  }
++
++  .agent-composer-error {
++    color: var(--error-color);
++  }
++
++  .agent-composer-notice,
++  .agent-composer-status {
++    margin: var(--spacing) 0 0;
++    padding: var(--spacing-half) var(--spacing);
++    border: var(--base-border);
++    border-radius: var(--border-radius);
++    background: var(--box-background-color);
++  }
++
++  .agent-composer-status.success {
++    border-color: var(--status-success-color);
++  }
++
++  p.agent-composer-error {
++    margin: var(--spacing) 0 0;
++  }
++
++  .agent-composer-privacy {
++    margin: var(--spacing) 0 0;
++    color: var(--text-secondary-color);
++    font-size: var(--font-size-sm);
++  }
++}
+diff --git a/app/test/unit/agent-native/bridge-test.ts b/app/test/unit/agent-native/bridge-test.ts
+new file mode 100644
+index 0000000..b5830af
+--- /dev/null
++++ b/app/test/unit/agent-native/bridge-test.ts
+@@ -0,0 +1,194 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import { mkdtemp, readFile, rm } from 'fs/promises'
++import { tmpdir } from 'os'
++import { join } from 'path'
++import {
++  AgentNativeBridge,
++  revisionKeyOf,
++} from '../../../src/lib/agent-native/bridge'
++import { IAgentSelection } from '../../../src/lib/agent-native/types'
++
++const selection: IAgentSelection = {
++  kind: 'line',
++  repoPath: '/repo',
++  repoName: 'repo',
++  revision: {
++    headSha: 'a'.repeat(40),
++    branch: 'main',
++    commitSha: null,
++    blobSha: 'b'.repeat(40),
++  },
++  filePath: 'src/a.ts',
++  hunkHeader: '@@ -1,2 +1,3 @@',
++  side: 'new',
++  startLine: 2,
++  endLine: 2,
++  hunkText: ' one\n+two',
++  truncated: false,
++}
++
++const claude = { handle: 'editor-claude', name: 'Claude' }
++
++async function start(t: { after: (fn: () => Promise<void> | void) => void }) {
++  const dir = await mkdtemp(join(tmpdir(), 'agent-native-bridge-'))
++  const bridge = new AgentNativeBridge({
++    dir,
++    appVersion: '0.0.0',
++    upstream: { repository: 'x', revision: 'y' },
++  })
++  await bridge.start()
++  t.after(async () => {
++    bridge.stop()
++    await rm(dir, { recursive: true })
++  })
++  const { port, token } = JSON.parse(await readFile(join(dir, 'bridge.json'), 'utf8'))
++  const call = async (method: string, path: string, body?: unknown) => {
++    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
++      method,
++      headers: {
++        authorization: `Bearer ${token}`,
++        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
++      },
++      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
++    })
++    return { status: response.status, body: (await response.json()) as any }
++  }
++  return { bridge, call }
++}
++
++describe('agent native question lifecycle', () => {
++  it('refuses a question when no agent is connected or the handle is unknown', async t => {
++    const { bridge, call } = await start(t)
++    assert.throws(() => bridge.ask('ask-line', selection, 'why?', claude.handle), /agent-unavailable/)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    assert.throws(() => bridge.ask('ask-line', selection, 'why?', 'editor-other'), /agent-unavailable/)
++    assert.throws(() => bridge.ask('ask-line', selection, '   ', claude.handle), /bad-question/)
++    assert.equal((await call('GET', '/v1/context')).body.pendingRequests, 0)
++  })
++
++  it('publishes a cleaned roster and drops it when the launcher goes quiet', async t => {
++    const { bridge, call } = await start(t)
++    const reply = await call('POST', '/v1/agents', {
++      agents: [
++        claude,
++        { handle: 'bad handle', name: 'Nope' },
++        { handle: 'x', name: '@@' },
++        { handle: 'editor-claude', name: 'Dup' },
++      ],
++    })
++    assert.equal(reply.body.count, 1)
++    assert.deepEqual(bridge.agents(), [claude])
++    const realNow = Date.now
++    t.after(() => {
++      Date.now = realNow
++    })
++    Date.now = () => realNow() + 60_000
++    assert.deepEqual(bridge.agents(), [])
++    assert.throws(() => bridge.ask('ask-line', selection, 'why?', claude.handle), /agent-unavailable/)
++  })
++
++  it('carries the question and chosen agent through claim, delivery and findings', async t => {
++    const { bridge, call } = await start(t)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    const request = bridge.ask('ask-line', selection, ' why is two added? ', claude.handle)
++    assert.equal(request.question, 'why is two added?')
++    assert.deepEqual(request.agent, claude)
++    assert.equal(bridge.requestState(request.id)?.status, 'queued')
++
++    const claimed = await call('POST', '/v1/outbox/claim')
++    assert.equal(claimed.body.requests[0].question, 'why is two added?')
++    assert.equal(bridge.requestState(request.id)?.status, 'claimed')
++
++    assert.equal((await call('POST', '/v1/requests/status', { id: request.id, status: 'delivered' })).status, 200)
++    const added = await call('POST', '/v1/findings', {
++      requestId: request.id,
++      repoPath: '/repo',
++      revisionKey: 'forged',
++      findings: [{ filePath: 'src/a.ts', line: 2, severity: 'warning', body: 'Looks wrong.' }],
++    })
++    assert.equal(added.body.accepted.length, 1)
++    const [finding] = bridge.store.findings('/repo', 'src/a.ts')
++    assert.equal(finding.agent, 'Claude')
++    assert.equal(finding.question, 'why is two added?')
++    // The bridge, not the reply, decides which revision a finding belongs to.
++    assert.equal(finding.revisionKey, revisionKeyOf(selection))
++    assert.equal(finding.revisionKey, `${'a'.repeat(40)}:${'b'.repeat(40)}`)
++    assert.equal(bridge.requestState(request.id)?.findingCount, 1)
++    await call('POST', '/v1/requests/status', { id: request.id, status: 'answered' })
++    assert.equal(bridge.requestState(request.id)?.status, 'answered')
++  })
++
++  it('uses the commit as the revision for History diffs', () => {
++    const committed = { ...selection, revision: { ...selection.revision, commitSha: 'c'.repeat(40) } }
++    assert.equal(revisionKeyOf(committed), 'c'.repeat(40))
++  })
++
++  it('cancels a queued question so the launcher never sees it', async t => {
++    const { bridge, call } = await start(t)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    const request = bridge.ask('ask-hunk', selection, 'review', claude.handle)
++    assert.equal(bridge.cancel(request.id), true)
++    assert.equal(bridge.cancel(request.id), false)
++    assert.deepEqual((await call('POST', '/v1/outbox/claim')).body.requests, [])
++    assert.equal(bridge.requestState(request.id)?.status, 'cancelled')
++  })
++
++  it('ignores everything an agent returns after a question is cancelled', async t => {
++    const { bridge, call } = await start(t)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    const request = bridge.ask('ask-line', selection, 'why?', claude.handle)
++    await call('POST', '/v1/outbox/claim')
++    await call('POST', '/v1/requests/status', { id: request.id, status: 'delivered' })
++    assert.equal(bridge.cancel(request.id), true)
++    assert.deepEqual((await call('GET', '/v1/context')).body.cancelled, [request.id])
++
++    const late = await call('POST', '/v1/findings', {
++      requestId: request.id,
++      repoPath: '/repo',
++      findings: [{ filePath: 'src/a.ts', line: 2, body: 'Late.' }],
++    })
++    assert.equal(late.status, 409)
++    assert.equal(bridge.store.findings('/repo').length, 0)
++    const status = await call('POST', '/v1/requests/status', { id: request.id, status: 'answered' })
++    assert.equal(status.status, 409)
++    assert.equal(bridge.requestState(request.id)?.status, 'cancelled')
++  })
++
++  it('records a failed delivery and keeps its reason for the person', async t => {
++    const { bridge, call } = await start(t)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    const request = bridge.ask('ask-line', selection, 'why?', claude.handle)
++    await call('POST', '/v1/outbox/claim')
++    await call('POST', '/v1/requests/status', {
++      id: request.id,
++      status: 'failed',
++      reason: 'Claude is not connected.',
++    })
++    const state = bridge.requestState(request.id)
++    assert.equal(state?.status, 'failed')
++    assert.equal(state?.reason, 'Claude is not connected.')
++    assert.equal((await call('POST', '/v1/requests/status', { id: 'nope', status: 'failed' })).status, 404)
++  })
++
++  it('gives up on a question the launcher never claims', async t => {
++    const { bridge, call } = await start(t)
++    await call('POST', '/v1/agents', { agents: [claude] })
++    const request = bridge.ask('ask-line', selection, 'why?', claude.handle)
++    const realNow = Date.now
++    t.after(() => {
++      Date.now = realNow
++    })
++    Date.now = () => realNow() + 130_000
++    assert.equal(bridge.requestState(request.id)?.status, 'failed')
++    assert.deepEqual((await call('POST', '/v1/outbox/claim')).body.requests, [])
++  })
++
++  it('rejects requests without the token or from a browser origin', async t => {
++    const { bridge } = await start(t)
++    const dir = (bridge as unknown as { options: { dir: string } }).options.dir
++    const { port } = JSON.parse(await readFile(join(dir, 'bridge.json'), 'utf8'))
++    const noToken = await fetch(`http://127.0.0.1:${port}/v1/context`)
++    assert.equal(noToken.status, 401)
++  })
++})
 diff --git a/app/test/unit/agent-native/diff-context-test.ts b/app/test/unit/agent-native/diff-context-test.ts
 new file mode 100644
 index 0000000..c9c0a67
@@ -1604,6 +2851,74 @@ index 0000000..c9c0a67
 +  it('returns null outside any hunk and on the hunk header', () => {
 +    assert.equal(describeHunk(hunks, 999), null)
 +    assert.equal(describeLine(hunks, hunks[0].unifiedDiffStart), null)
++  })
++})
+diff --git a/app/test/unit/agent-native/mention-test.ts b/app/test/unit/agent-native/mention-test.ts
+new file mode 100644
+index 0000000..ae5e039
+--- /dev/null
++++ b/app/test/unit/agent-native/mention-test.ts
+@@ -0,0 +1,62 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import {
++  findAgentMention,
++  retargetMention,
++} from '../../../src/lib/agent-native/mention'
++
++const claude = { handle: 'editor-claude', name: 'Claude' }
++const code = { handle: 'bot-code', name: 'Claude Code' }
++const codex = { handle: 'editor-codex', name: 'Codex' }
++
++describe('agent native typed mentions', () => {
++  it('routes a typed @name to the connected agent, ignoring case', () => {
++    const found = findAgentMention('@claude why is this null?', [claude, codex])
++    assert.equal(found.kind, 'agent')
++    if (found.kind === 'agent') {
++      assert.equal(found.mention.agent.handle, 'editor-claude')
++      assert.equal(found.mention.start, 0)
++      assert.equal(found.mention.end, 7)
++    }
++  })
++
++  it('accepts a mention after text and before punctuation', () => {
++    const found = findAgentMention('Is this safe, @Codex?', [claude, codex])
++    assert.equal(found.kind === 'agent' && found.mention.agent.handle, 'editor-codex')
++  })
++
++  it('prefers the longest name and never matches half a word', () => {
++    const both = [claude, code]
++    const long = findAgentMention('@Claude Code look', both)
++    assert.equal(long.kind === 'agent' && long.mention.agent.handle, 'bot-code')
++    assert.equal(findAgentMention('@Claudette hi', [claude]).kind, 'unknown')
++  })
++
++  it('does not guess between agents that share a name', () => {
++    const twin = { handle: 'editor-claude-2', name: 'claude' }
++    assert.equal(findAgentMention('@Claude hi', [claude, twin]).kind, 'unknown')
++  })
++
++  it('reports a leading @name nobody answers to instead of using another agent', () => {
++    const found = findAgentMention('@Cursor and @Claude, please', [claude])
++    assert.deepEqual(found, { kind: 'unknown', name: 'Cursor' })
++    assert.deepEqual(findAgentMention('@Cursor', []), { kind: 'unknown', name: 'Cursor' })
++  })
++
++  it('leaves code that merely contains @ alone', () => {
++    assert.deepEqual(findAgentMention('why is user@host used here', [claude]), {
++      kind: 'none',
++    })
++    assert.deepEqual(findAgentMention('Is @Override needed?', [claude]), {
++      kind: 'none',
++    })
++  })
++
++  it('rewrites only the typed mention when the picker changes', () => {
++    assert.equal(
++      retargetMention('@Claude why?', [claude, codex], codex),
++      '@Codex why?'
++    )
++    assert.equal(retargetMention('why?', [claude, codex], codex), 'why?')
 +  })
 +})
 diff --git a/app/test/unit/agent-native/review-since-test.ts b/app/test/unit/agent-native/review-since-test.ts

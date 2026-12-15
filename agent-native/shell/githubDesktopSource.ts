@@ -41,7 +41,7 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
   patches: [
     {
       name: "001-agent-bridge.patch",
-      sha256: "9ebb417ab0629d8890af1bc19fb51051fa1540b68292cb82addfc672a5f5a301",
+      sha256: "a43521cb325b725cfe6fca580163e6549ad5ed5bc3d887e3a544021e2b057448",
     },
     {
       name: "002-rebrand-and-gates.patch",

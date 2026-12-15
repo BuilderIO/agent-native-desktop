@@ -59,6 +59,25 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   );
 });
 
+it("plans only Intel host tools and the portable wasm target for Intel editor builds", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "intel-editor-"),
+  );
+  vi.resetModules();
+  const HostProcess = await import("@t3tools/shared/HostProcess");
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
+  const tools = create(root.path, { PATH: "" });
+  const confirm = vi.fn(async () => false);
+  try {
+    await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ downloadBytes: 210_160_618 }));
+  } finally {
+    vi.resetModules();
+  }
+});
+
 it("rejects tampered tool downloads and leaves the managed folder clean", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-bad-"),
@@ -76,7 +95,7 @@ it("rejects tampered tool downloads and leaves the managed folder clean", async 
   }
 });
 
-it("asks non-arm64 platforms to install missing tools on PATH instead of auto-downloading", async () => {
+it("asks unsupported platforms to install missing tools on PATH instead of auto-downloading", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-plat-"),
   );

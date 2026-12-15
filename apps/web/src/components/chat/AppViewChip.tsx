@@ -6,8 +6,8 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { T, Var, useGT } from "gt-react";
-import { AppWindowIcon } from "lucide-react";
-import { resolveAppViewChipTarget } from "../../lib/appViewContext";
+import { AppWindowIcon, PuzzleIcon } from "lucide-react";
+import { isModContext, resolveAppViewChipTarget } from "../../lib/appViewContext";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { ContextChipShell } from "../contextChipParts";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -20,6 +20,14 @@ export function AppViewChipButton(props: {
 }) {
   const gt = useGT();
   const entries = useWorkspaceAppEntries();
+  if (isModContext(props.record)) {
+    return (
+      <ContextChip kind="file" data-markdown-copy={props.copyMarkdown}>
+        <PuzzleIcon aria-hidden="true" />
+        <ContextChipLabel>{props.label}</ContextChipLabel>
+      </ContextChip>
+    );
+  }
   const target = resolveAppViewChipTarget(props.record, props.label, entries);
   if (!target) {
     if (!props.fallbackUnresolved) return null;

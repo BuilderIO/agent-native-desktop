@@ -19,6 +19,7 @@ export interface GitDesktopSelection {
     readonly headSha: string;
     readonly branch: string | null;
     readonly commitSha: string | null;
+    readonly blobSha: string | null;
   };
   readonly filePath: string;
   readonly hunkHeader: string;
@@ -50,6 +51,13 @@ export interface GitDesktopRequest {
   readonly repoPath: string;
   readonly repoName: string;
   readonly review: GitDesktopReviewDelta | null;
+  readonly question: string | null;
+  readonly agent: GitDesktopAgent | null;
+}
+
+export interface GitDesktopAgent {
+  readonly handle: string;
+  readonly name: string;
 }
 
 export interface GitDesktopContext {
@@ -57,6 +65,8 @@ export interface GitDesktopContext {
   readonly repository: { readonly path: string; readonly name: string } | null;
   readonly selection: GitDesktopSelection | null;
   readonly pendingRequests: number;
+  readonly agents: readonly GitDesktopAgent[];
+  readonly cancelled: readonly string[];
   readonly findingCount: number;
   readonly lastPass: {
     readonly headSha: string;
@@ -77,6 +87,8 @@ export interface GitDesktopStatus {
   readonly bridge: GitDesktopContext | null;
   /** Why install or launch is unavailable, in words for the person. */
   readonly unavailable: string | null;
+  /** Built from older reviewed patches than this launcher ships; rebuild before use. */
+  readonly outdated: boolean;
 }
 
 export interface GitDesktopRunner {
@@ -212,6 +224,15 @@ export function isGitDesktopAction(name: string): name is GitDesktopActionName {
 
 /** The launcher's own read of the open repository's revision; never offered to outside clients. */
 const HEAD_ACTION = "get_head";
+// Only the launcher itself speaks for the roster and request outcomes. Agents reaching
+// the app over MCP can read, claim and add findings but never report that a question
+// was delivered or who is connected.
+const launcherActionNames = [HEAD_ACTION, "set_agents", "report_request"] as const;
+type GitDesktopLauncherActionName = (typeof launcherActionNames)[number];
+
+function isLauncherAction(name: string): name is GitDesktopLauncherActionName {
+  return (launcherActionNames as readonly string[]).includes(name);
+}
 
 function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
@@ -330,11 +351,29 @@ export function createGitDesktopApp(
     }
   }
 
+  // The shipped patches never change while the launcher runs, so read them once.
+  let shippedDigest: Promise<string | null> | undefined;
+  function currentDigest() {
+    shippedDigest ??= (async () => {
+      const dir = runner.patchesDir();
+      if (!dir) return null;
+      try {
+        return patchDigest(await readVerifiedPatches(dir));
+      } catch {
+        return null;
+      }
+    })();
+    return shippedDigest;
+  }
+
   async function status(): Promise<GitDesktopStatus> {
     const state = await readState();
     const installed = state !== null && NodeFS.existsSync(executable);
+    const shipped = installed ? await currentDigest() : null;
+    const outdated = installed && shipped !== null && state.patchDigest !== shipped;
     const bridgeContext = installed ? await context() : null;
     return {
+      outdated,
       supported: unsupported === null,
       installed,
       version: installed ? `${state.version}+${state.patchDigest.slice(0, 8)}` : null,
@@ -482,6 +521,9 @@ export function createGitDesktopApp(
     if (trial && !edition) throw new Error("Build a preview first.");
     const current = await status();
     if (!trial && !edition && !current.installed) throw new Error("Set up Agent Native Git first.");
+    if (!edition && current.outdated) {
+      throw new Error("Agent Native Git was built before this update. Set it up again to use it.");
+    }
     const target = edition
       ? NodePath.join(edition.appPath, "Contents", "MacOS", githubDesktopSource.productName)
       : executable;
@@ -539,9 +581,27 @@ export function createGitDesktopApp(
   }
 
   async function action(name: string, params: Record<string, unknown> = {}) {
-    if (name !== HEAD_ACTION && !isGitDesktopAction(name))
+    if (!isGitDesktopAction(name) && !isLauncherAction(name)) {
       throw new Error("Unknown Agent Native Git action.");
+    }
     switch (name) {
+      case "set_agents": {
+        const agents = Array.isArray(params.agents) ? params.agents.slice(0, 16) : [];
+        return bridge("POST", "/v1/agents", { agents });
+      }
+      case "report_request": {
+        const id = text(params.id, 80);
+        const next = params.status;
+        if (!id || (next !== "delivered" && next !== "answered" && next !== "failed")) {
+          throw new Error("Choose a request and its outcome.");
+        }
+        const reason = text(params.reason, 240);
+        return bridge("POST", "/v1/requests/status", {
+          id,
+          status: next,
+          ...(reason ? { reason } : {}),
+        });
+      }
       case "get_context":
         return bridge("GET", "/v1/context");
       case HEAD_ACTION: {
@@ -590,6 +650,7 @@ export function createGitDesktopApp(
           findings: params.findings.slice(0, 100),
           ...(text(params.repoPath, 4096) ? { repoPath: params.repoPath } : {}),
           ...(text(params.revisionKey, 128) ? { revisionKey: params.revisionKey } : {}),
+          ...(text(params.requestId, 80) ? { requestId: params.requestId } : {}),
         });
       }
       case "list_findings": {

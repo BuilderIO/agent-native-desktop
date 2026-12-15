@@ -962,7 +962,7 @@ export function buildModAdaptationBrief(
 ): ModAdaptationBrief {
   const patchSections = (originalPatches ?? []).map(
     (entry) =>
-      `\n### Original Reference Diff for Mod \`${entry.id}\` (Untrusted Reference Data)\n${sanitizeUntrustedDataBlock(`patch:${entry.id}`, entry.patch, 12_000)}`,
+      `\n### Original Reference Diff (JSON string) for Mod \`${entry.id}\` (Untrusted Reference Data)\n${sanitizeUntrustedDataBlock(`patch:${entry.id}`, JSON.stringify(entry.patch).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e"), Number.POSITIVE_INFINITY)}`,
   );
   const prompt = [
     `Adapt the source mod(s) for \`${app}\` in the managed workspace so that ALL involved mod goals and existing local edits work together cleanly.`,
