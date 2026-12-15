@@ -217,6 +217,109 @@ describe("actions", () => {
     expect(calls).toHaveLength(before);
   });
 
+  it("reads only the open repository's HEAD, with a clean environment, and nothing else", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const sha = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+    const ran: { file: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] =
+      [];
+    let reply = "";
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (file, args, options) => {
+          ran.push({ file, args, cwd: options.cwd, env: options.env });
+          return { stdout: reply };
+        },
+      }),
+    );
+    process.env.AGENT_NATIVE_TEST_SECRET = "must-not-leak";
+    reply = `${sha}\n`;
+    expect(await app.action("get_head", { repoPath: "/etc", file: "x" })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: null,
+    });
+    // The path comes from the app's open repository, never from the caller.
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toMatchObject({
+      file: "git",
+      args: ["rev-parse", "--verify", "HEAD"],
+      cwd: "/work/repo",
+    });
+    expect(ran[0]?.env.AGENT_NATIVE_TEST_SECRET).toBeUndefined();
+    delete process.env.AGENT_NATIVE_TEST_SECRET;
+    reply = "fatal: not a git repository";
+    expect(await app.action("get_head")).toEqual({
+      repoPath: "/work/repo",
+      headSha: null,
+      treeSha: null,
+    });
+    // The connector offers outside clients only the actions it lists; the launcher's own read is not one.
+    expect(isGitDesktopAction("get_head")).toBe(false);
+  });
+
+  it("reads the working tree through a private index, never the person's staging area", async () => {
+    const root = await tempDir();
+    await writeDescriptor(root);
+    const sha = "9d0aec90dd8f48d8523478e23987f69986db6bb3";
+    const tree = "7e1d9c1c3d5a0b8f9e2a4c6d8f0b1a3c5e7f9a2b";
+    const ran: { args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv }[] = [];
+    const app = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (_file, args, options) => {
+          ran.push({ args, cwd: options.cwd, env: options.env });
+          if (args[0] === "write-tree") return { stdout: `${tree}\n` };
+          return { stdout: args[0] === "rev-parse" ? `${sha}\n` : "" };
+        },
+      }),
+    );
+    expect(await app.action("get_head", { tree: true })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: tree,
+    });
+    expect(ran.map((call) => call.args[0])).toEqual([
+      "rev-parse",
+      "read-tree",
+      "add",
+      "write-tree",
+    ]);
+    const index = ran[1]?.env.GIT_INDEX_FILE ?? "";
+    expect(index).toMatch(/agent-native-index-[^/]+\/index$/);
+    for (const call of ran.slice(1)) {
+      expect(call.cwd).toBe("/work/repo");
+      expect(call.env.GIT_INDEX_FILE).toBe(index);
+    }
+    expect(ran[0]?.env.GIT_INDEX_FILE).toBeUndefined();
+    // The private index is removed afterwards.
+    await expect(NodeFSP.stat(NodePath.dirname(index))).rejects.toThrow();
+
+    // A failing tree read reports no tree rather than a stale one.
+    ran.length = 0;
+    const broken = createGitDesktopApp(
+      root,
+      runner({
+        fetchImpl: async () =>
+          Response.json({ repository: { path: "/work/repo", name: "repo" }, selection: null }),
+        run: async (_file, args) => {
+          if (args[0] === "add") throw new Error("boom");
+          return { stdout: `${sha}\n` };
+        },
+      }),
+    );
+    expect(await broken.action("get_head", { tree: true })).toEqual({
+      repoPath: "/work/repo",
+      headSha: sha,
+      treeSha: null,
+    });
+  });
+
   it("lets only the launcher publish the roster and report where a question stands", async () => {
     const root = await tempDir();
     await writeDescriptor(root);
