@@ -27,7 +27,11 @@ export async function rememberSourceDraft(workspace: string, messageId: string) 
       timer = setTimeout(() => resolve(null), 1500);
     }),
   ]).finally(() => clearTimeout(timer));
-  baselines.set(messageId, { id, workspace, digest: before?.digest ?? null, stamp: before?.stamp });
+  if (!before) {
+    baselines.delete(messageId);
+    return;
+  }
+  baselines.set(messageId, { id, workspace, ...before });
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
     if (oldest) baselines.delete(oldest);
@@ -36,10 +40,5 @@ export async function rememberSourceDraft(workspace: string, messageId: string) 
 
 export function sourceBaseline(messageId: string, id: string, workspace: string) {
   const entry = baselines.get(messageId);
-  return entry?.id === id && entry.workspace === workspace ? entry.digest : null;
-}
-
-export function proposalChanged(messageId: string, workspace: string, stamp: string | undefined) {
-  const before = baselines.get(messageId);
-  return before?.workspace === workspace && before.stamp !== stamp;
+  return entry?.id === id && entry.workspace === workspace ? entry : null;
 }

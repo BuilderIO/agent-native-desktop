@@ -49,6 +49,7 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRU
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PROTOCOL = "2025-06-18";
+const SOURCE_SEARCH_TOOLS = ["ls", "grep"];
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 
@@ -402,10 +403,25 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Only Pi's own search is known to be read-only. An extension that replaces
   // it keeps the name, and cannot discover deferred tools either.
   // OmO reports Pi's builtin search with angle brackets around the same path.
-  const BUILTIN_TOOL_SEARCH_PATHS = new Set(["builtin:tool-search", "<builtin:tool-search>"]);
-  const hasBuiltinToolSearch = () =>
-    typeof pi.getAllTools === "function" &&
-    pi.getAllTools().some((tool) => tool.name === "tool_search" && BUILTIN_TOOL_SEARCH_PATHS.has(tool.sourceInfo?.path ?? ""));
+  const hasBuiltin = (name: string) => {
+    const path = "builtin:" + (name === "tool_search" ? "tool-search" : name);
+    return typeof pi.getAllTools === "function" && pi.getAllTools().some((tool) =>
+      tool.name === name && (tool.sourceInfo?.path === path || tool.sourceInfo?.path === "<" + path + ">"));
+  };
+
+  const inCheckout = async (cwd: string, path: unknown = ".") => {
+    // Pi expands special paths before searching. Ask for approval when we cannot
+    // establish the same local target, including symlinks leaving the checkout.
+    if (typeof path !== "string" || /^(?:@|~|file:)/.test(path) || /[^\\S ]/.test(path)) return false;
+    try {
+      const root = await NodeFSP.realpath(cwd);
+      const target = await NodeFSP.realpath(NodePath.resolve(cwd, path));
+      const relative = NodePath.relative(root, target);
+      return !NodePath.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + NodePath.sep);
+    } catch {
+      return false;
+    }
+  };
 
   const readOnlyMcpTools = new Set<string>();
   const isReadOnlyMcpTool = (name: string) => {
@@ -421,7 +437,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     const mode = runtimeMode();
     if (mode === "full-access") return;
-    if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
+    if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(event.toolName)) {
+      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input.path)) return;
+    } else if ((event.toolName === "tool_search" ? hasBuiltin("tool_search") : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
       return;
     }
     if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
@@ -568,7 +586,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
     // A disabled or replaced search builtin cannot discover deferred tools.
-    const hasToolSearch = hasBuiltinToolSearch();
+    const hasToolSearch = hasBuiltin("tool_search");
     const exposureChanged = deferOptionalTools !== hasToolSearch;
     deferOptionalTools = hasToolSearch;
     if (exposureChanged) registerTools();
@@ -585,6 +603,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const eager = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
       (fitsContext || !hasToolSearch);
     const required = [
+      // Pi leaves these inactive by default. Source chats can inspect the checkout
+      // without requesting shell access for each directory listing or text search.
+      ...(SOURCE_WORKSPACE ? SOURCE_SEARCH_TOOLS.filter(hasBuiltin) : []),
       ...(hasToolSearch ? ["tool_search"] : []),
       ...(eager ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
     ];

@@ -128,3 +128,27 @@ it("does not hold a send behind a long build or attribute a late baseline to the
   await locked.promise;
   expect(sourceBaseline("locked", "figcraft", workspace)).toBeNull();
 });
+
+it("keeps the source result visible when an earlier Store listing is present", async () => {
+  using _editor = open();
+  const earlier = { draftDigest: "", hasProposal: true, proposalStamp: "previous" };
+  source.mockResolvedValue(earlier);
+  await rememberSourceDraft(workspace, "unchanged");
+  await using screen = await render(view("unchanged"));
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
+
+  source.mockRejectedValueOnce(new Error("Unavailable"));
+  await rememberSourceDraft(workspace, "unknown");
+  await screen.rerender(view("unknown"));
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+
+  await rememberSourceDraft(workspace, "partial");
+  source.mockResolvedValue({ ...earlier, draftDigest: "new" });
+  await screen.rerender(view("partial", { failed: true }));
+  await vi.waitFor(() => {
+    expect(screen.getByRole("status").element().textContent).toContain(
+      "Turn failed. Source changes detected. Review before building.",
+    );
+  });
+});
