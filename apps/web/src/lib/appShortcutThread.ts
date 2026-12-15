@@ -35,10 +35,12 @@ export function resolveAppShortcutThread(input: {
   const { environmentId, appKey, launcherThreads } = input;
   let best: { key: string; target: ThreadRouteTarget; pinned: boolean; visited: number } | null =
     null;
-  const matches = (key: string, originApp: string | null | undefined) => {
+  const matches = (key: string, originApp: string | null | undefined, draft = false) => {
     const tab = input.editor ? `editor:${appKey}` : `workspace:${appKey}`;
-    if (input.launchTab?.(key) === tab) return true;
-    if (input.editor) return launcherThreads.get(key)?.tabs[0] === tab;
+    const original = input.launchTab?.(key);
+    if (original === tab) return true;
+    // Only a legacy draft can identify its original editor by the first live tab.
+    if (input.editor) return !original && draft && launcherThreads.get(key)?.tabs[0] === tab;
     if (originApp === appKey) return true;
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
@@ -68,7 +70,7 @@ export function resolveAppShortcutThread(input: {
   for (const [id, draft] of Object.entries(input.drafts)) {
     if (draft.environmentId !== environmentId || draft.promotedTo) continue;
     const key = scopedThreadKey({ environmentId, threadId: draft.threadId });
-    if (!matches(key, draft.originApp)) continue;
+    if (!matches(key, draft.originApp, true)) continue;
     const visited = launcherThreads.get(key)?.visitedAt ?? Date.parse(draft.createdAt);
     if (!best || visited > best.visited)
       best = { key, target: { kind: "draft", draftId: DraftId.make(id) }, pinned: false, visited };

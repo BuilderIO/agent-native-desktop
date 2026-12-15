@@ -53,7 +53,13 @@ describe("desktop app shortcut destination", () => {
     const threads = [recent, pin].map((row) => ({ ...row, originApp: null }));
     expect(pick({ ...editor, threads })?.key).toBe(key(pin));
     expect(pick({ ...editor, threads: [threads[0]!] })?.key).toBe(key(recent));
-    expect(pick({ ...editor, threads, appKey: "figcraft" })).toBeNull();
+    const launcherThreads = new Map([
+      [
+        key(pin),
+        { tabs: ["editor:figcraft" as const], active: "editor:figcraft" as const, chat: true },
+      ],
+    ]);
+    expect(pick({ ...editor, threads, launcherThreads, appKey: "figcraft" })).toBeNull();
   });
   it("prefers the last visited pin to a newer chat or unsent draft", () => {
     const newerPin = thread("other-pin", 30, true);

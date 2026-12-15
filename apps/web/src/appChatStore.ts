@@ -28,7 +28,7 @@ import { buildThreadRouteParams } from "./threadRoutes";
 
 // Persist only the launch identity and icon. Mounted tabs, guest URLs and
 // document IDs belong to the window that opened them.
-export type AppLaunch =
+type AppLaunch =
   | { readonly editor: string }
   | {
       readonly workspace: Pick<
