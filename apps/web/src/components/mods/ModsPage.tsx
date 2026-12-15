@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 import { editors } from "../launcher/library";
 import { ModReopenNotice } from "../launcher/ModReopenNotice";
@@ -125,14 +126,20 @@ function ModSharingWaitlist({ signedInEmail }: { signedInEmail: string }) {
                 });
                 if (request.signal.aborted) return;
                 if (!response.ok) {
+                  trackDesktopEvent("desktop.mod.waitlist_submitted", { outcome: "error" });
                   setWaitlistState("error");
                   return;
                 }
                 updatePendingSignup(email, false);
+                trackDesktopEvent("desktop.mod.waitlist_submitted", { outcome: "joined" });
                 setWaitlistState("joined");
               } catch {
                 if (request.signal.aborted) return;
-                setWaitlistState(updatePendingSignup(email, true) ? "offline" : "error");
+                const savedOffline = updatePendingSignup(email, true);
+                trackDesktopEvent("desktop.mod.waitlist_submitted", {
+                  outcome: savedOffline ? "offline" : "error",
+                });
+                setWaitlistState(savedOffline ? "offline" : "error");
               }
             }}
           >

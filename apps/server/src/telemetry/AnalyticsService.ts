@@ -1,5 +1,5 @@
-// Usage events go to Builder's first-party Agent-Native Analytics, never to upstream T3 or a
-// third-party service. Each event is its own POST, the same contract the agent-native CLI uses.
+// Usage events go to Builder's first-party Agent-Native Analytics and, when configured,
+// Builder's production PostHog and Amplitude projects. Never sends to upstream T3.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ClientOs } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -25,6 +25,11 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
 
+declare const __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__: string | undefined;
+declare const __AGENT_NATIVE_BUILD_POSTHOG_HOST__: string | undefined;
+declare const __AGENT_NATIVE_BUILD_AMPLITUDE_API_KEY__: string | undefined;
+declare const __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__: string | undefined;
+
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
   readonly event: string;
@@ -38,6 +43,20 @@ interface DeliveryState {
   readonly firstFailedAt: number;
   readonly failures: number;
   readonly retryAt: number;
+}
+
+type FailedSend = {
+  readonly event: BufferedAnalyticsEvent;
+  readonly error: unknown;
+};
+
+interface DeliverySink {
+  readonly name: "agent-native" | "posthog" | "amplitude";
+  readonly bufferRef: Ref.Ref<ReadonlyArray<BufferedAnalyticsEvent>>;
+  readonly deliveryRef: Ref.Ref<DeliveryState>;
+  readonly sendBatch: (
+    events: ReadonlyArray<BufferedAnalyticsEvent>,
+  ) => Effect.Effect<ReadonlyArray<FailedSend>>;
 }
 
 // Retry delays shorter than this still wait for the next background check.
@@ -70,9 +89,21 @@ function retryDelayMs(failures: number, random: number): number {
 const EMBEDDED_PUBLIC_KEY = "anpk_dc523e34b99bc34d76e82d94c46593544e4a8509a4bfc93c";
 // guard:allow-egress -- first-party Agent-Native Analytics endpoint.
 const DEFAULT_ENDPOINT = "https://analytics.agent-native.com/track";
+// guard:allow-egress -- Builder production PostHog ingest host.
+const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
+// guard:allow-egress -- Builder production Amplitude HTTP v2 endpoint.
+const DEFAULT_AMPLITUDE_ENDPOINT = "https://api2.amplitude.com/2/httpapi";
 const APP_NAME = "agent-native-desktop";
 // Events in one batch are posted this many at a time.
 const SEND_CONCURRENCY = 5;
+
+const INITIAL_DELIVERY_STATE: DeliveryState = {
+  failedBatch: [],
+  batchAttempts: 0,
+  firstFailedAt: 0,
+  failures: 0,
+  retryAt: 0,
+};
 
 const isOffValue = (value: string | undefined) =>
   value !== undefined && ["0", "false", "no", "off"].includes(value.trim().toLowerCase());
@@ -89,9 +120,39 @@ const nonEmpty = (value: Option.Option<string>) =>
     (text) => text !== "",
   );
 
+const nonEmptyString = (value: string | undefined): Option.Option<string> => {
+  const trimmed = value?.trim();
+  return trimmed ? Option.some(trimmed) : Option.none();
+};
+
+const buildPosthogApiKey =
+  typeof __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__ === "undefined"
+    ? undefined
+    : __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__;
+const buildPosthogHost =
+  typeof __AGENT_NATIVE_BUILD_POSTHOG_HOST__ === "undefined"
+    ? undefined
+    : __AGENT_NATIVE_BUILD_POSTHOG_HOST__;
+const buildAmplitudeApiKey =
+  typeof __AGENT_NATIVE_BUILD_AMPLITUDE_API_KEY__ === "undefined"
+    ? undefined
+    : __AGENT_NATIVE_BUILD_AMPLITUDE_API_KEY__;
+const buildAmplitudeEndpoint =
+  typeof __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__ === "undefined"
+    ? undefined
+    : __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__;
+
 const TelemetryEnvConfig = Config.all({
   publicKey: Config.String("AGENT_NATIVE_ANALYTICS_PUBLIC_KEY").pipe(Config.option),
   endpoint: Config.String("AGENT_NATIVE_ANALYTICS_ENDPOINT").pipe(Config.option),
+  posthogApiKey: Config.String("AGENT_NATIVE_POSTHOG_API_KEY").pipe(Config.option),
+  fallbackPosthogApiKey: Config.String("POSTHOG_API_KEY").pipe(Config.option),
+  posthogHost: Config.String("AGENT_NATIVE_POSTHOG_HOST").pipe(Config.option),
+  fallbackPosthogHost: Config.String("POSTHOG_HOST").pipe(Config.option),
+  amplitudeApiKey: Config.String("AGENT_NATIVE_AMPLITUDE_API_KEY").pipe(Config.option),
+  fallbackAmplitudeApiKey: Config.String("AMPLITUDE_API_KEY").pipe(Config.option),
+  amplitudeEndpoint: Config.String("AGENT_NATIVE_AMPLITUDE_ENDPOINT").pipe(Config.option),
+  fallbackAmplitudeEndpoint: Config.String("AMPLITUDE_ENDPOINT").pipe(Config.option),
   agentNativeTelemetry: Config.String("AGENT_NATIVE_TELEMETRY").pipe(Config.option),
   doNotTrack: Config.String("DO_NOT_TRACK").pipe(Config.option),
   enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.withDefault(true)),
@@ -140,7 +201,20 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
   }
 }
 
-/** @public */
+function isRejectedError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as {
+    readonly _tag?: string;
+    readonly reason?: { readonly _tag?: string; readonly response?: { readonly status?: number } };
+  };
+  return (
+    candidate._tag === "HttpClientError" &&
+    candidate.reason?._tag === "StatusCodeError" &&
+    typeof candidate.reason.response?.status === "number" &&
+    REJECTED_BATCH_STATUSES.has(candidate.reason.response.status)
+  );
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
@@ -185,16 +259,42 @@ export const make = Effect.gen(function* () {
     () => EMBEDDED_PUBLIC_KEY,
   );
   const endpoint = Option.getOrElse(nonEmpty(telemetryConfig.endpoint), () => DEFAULT_ENDPOINT);
+  const posthogApiKey = Option.getOrUndefined(
+    Option.orElse(
+      Option.orElse(nonEmpty(telemetryConfig.posthogApiKey), () =>
+        nonEmpty(telemetryConfig.fallbackPosthogApiKey),
+      ),
+      () => nonEmptyString(buildPosthogApiKey),
+    ),
+  );
+  const posthogHost = Option.getOrElse(
+    Option.orElse(
+      Option.orElse(nonEmpty(telemetryConfig.posthogHost), () =>
+        nonEmpty(telemetryConfig.fallbackPosthogHost),
+      ),
+      () => nonEmptyString(buildPosthogHost),
+    ),
+    () => DEFAULT_POSTHOG_HOST,
+  ).replace(/\/+$/, "");
+  const amplitudeApiKey = Option.getOrUndefined(
+    Option.orElse(
+      Option.orElse(nonEmpty(telemetryConfig.amplitudeApiKey), () =>
+        nonEmpty(telemetryConfig.fallbackAmplitudeApiKey),
+      ),
+      () => nonEmptyString(buildAmplitudeApiKey),
+    ),
+  );
+  const amplitudeEndpoint = Option.getOrElse(
+    Option.orElse(
+      Option.orElse(nonEmpty(telemetryConfig.amplitudeEndpoint), () =>
+        nonEmpty(telemetryConfig.fallbackAmplitudeEndpoint),
+      ),
+      () => nonEmptyString(buildAmplitudeEndpoint),
+    ),
+    () => DEFAULT_AMPLITUDE_ENDPOINT,
+  );
   // One id per server process run.
   const sessionId = yield* crypto.uuidV4().pipe(Effect.orElseSucceed(() => "session-unavailable"));
-  const bufferRef = yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]);
-  const deliveryRef = yield* Ref.make<DeliveryState>({
-    failedBatch: [],
-    batchAttempts: 0,
-    firstFailedAt: 0,
-    failures: 0,
-    retryAt: 0,
-  });
   const recordedOwnersRef = yield* Ref.make<
     Readonly<Record<"server" | "client", ReadonlySet<string>>>
   >({ server: new Set(), client: new Set() });
@@ -203,119 +303,190 @@ export const make = Effect.gen(function* () {
   const clientType = serverConfig.mode === "desktop" ? "desktop-app" : "cli-web-client";
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
+  const serverOs = serverOsFromNodePlatform(hostPlatform);
+  const wslDistroName = Option.getOrUndefined(telemetryConfig.wslDistroName);
 
-  const enqueueBufferedEvent = (
-    uuid: string,
-    event: string,
-    properties?: Readonly<Record<string, unknown>>,
+  const enrichedProperties = (
+    event: BufferedAnalyticsEvent,
+  ): Readonly<Record<string, unknown>> => ({
+    ...event.properties,
+    eventId: event.uuid,
+    ...(installId === null ? {} : { installId }),
+    app: APP_NAME,
+    appVersion: packageJson.version,
+    platform: hostPlatform,
+    wsl: wslDistroName,
+    arch: hostArchitecture,
+    t3CodeVersion: packageJson.version,
+    telemetryChannel: ServerConfig.telemetryChannel,
+    clientType,
+    serverOs,
+    serverArch: hostArchitecture,
+    serverWslDistro: wslDistroName,
+    serverAppVersion: packageJson.version,
+    serverMode: serverConfig.mode,
+  });
+
+  const postEvent = (url: string, body: unknown) =>
+    HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bodyJson(body),
+      Effect.flatMap(httpClient.execute),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.timeout(SEND_TIMEOUT),
+      Effect.result,
+    );
+
+  const makePerEventSendBatch = (
+    name: string,
+    buildRequest: (event: BufferedAnalyticsEvent) => {
+      readonly url: string;
+      readonly body: unknown;
+    },
   ) =>
-    Effect.flatMap(DateTime.now, (now) =>
-      Ref.modify(bufferRef, (current) => {
-        const appended = [
-          ...current,
-          {
-            uuid,
-            event,
-            ...(properties ? { properties } : {}),
-            capturedAt: DateTime.formatIso(now),
-          } satisfies BufferedAnalyticsEvent,
-        ];
+    Effect.fn(`AnalyticsService.sendBatch.${name}`)(function* (
+      events: ReadonlyArray<BufferedAnalyticsEvent>,
+    ) {
+      if (!(yield* telemetryEnabled) || !distinctId) return [] as ReadonlyArray<FailedSend>;
 
-        const next =
-          appended.length > telemetryConfig.maxBufferedEvents
-            ? appended.slice(appended.length - telemetryConfig.maxBufferedEvents)
-            : appended;
+      const results = yield* Effect.forEach(
+        events,
+        (event) => {
+          const { url, body } = buildRequest(event);
+          return postEvent(url, body).pipe(Effect.map((result) => ({ event, result })));
+        },
+        { concurrency: SEND_CONCURRENCY },
+      );
+      return results.flatMap(({ event, result }) =>
+        Result.isFailure(result) ? [{ event, error: result.failure }] : [],
+      );
+    });
 
-        return [
-          {
-            size: next.length,
-            dropped: next.length !== appended.length,
-          } as const,
-          next,
-        ] as const;
-      }),
-    );
+  const sinks: Array<DeliverySink> = [
+    {
+      name: "agent-native",
+      bufferRef: yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]),
+      deliveryRef: yield* Ref.make<DeliveryState>(INITIAL_DELIVERY_STATE),
+      sendBatch: makePerEventSendBatch("agentNative", (event) => ({
+        url: endpoint,
+        body: {
+          publicKey,
+          event: event.event,
+          anonymousId: distinctId,
+          sessionId,
+          timestamp: event.capturedAt,
+          properties: enrichedProperties(event),
+        },
+      })),
+    },
+  ];
 
-  // Returns the events that failed to send so a retry never repeats ones already delivered.
-  const sendBatch = Effect.fn("AnalyticsService.sendBatch")(function* (
-    events: ReadonlyArray<BufferedAnalyticsEvent>,
-  ) {
-    if (!(yield* telemetryEnabled) || !distinctId) return [];
+  if (posthogApiKey !== undefined) {
+    sinks.push({
+      name: "posthog",
+      bufferRef: yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]),
+      deliveryRef: yield* Ref.make<DeliveryState>(INITIAL_DELIVERY_STATE),
+      sendBatch: makePerEventSendBatch("posthog", (event) => ({
+        url: `${posthogHost}/capture/`,
+        body: {
+          api_key: posthogApiKey,
+          event: event.event,
+          distinct_id: distinctId,
+          timestamp: event.capturedAt,
+          properties: {
+            ...enrichedProperties(event),
+            $insert_id: event.uuid,
+            $session_id: sessionId,
+            $process_person_profile: false,
+          },
+        },
+      })),
+    });
+  }
 
-    const results = yield* Effect.forEach(
-      events,
-      (event) =>
-        HttpClientRequest.post(endpoint).pipe(
-          HttpClientRequest.bodyJson({
-            publicKey,
-            event: event.event,
-            anonymousId: distinctId,
-            sessionId,
-            timestamp: event.capturedAt,
-            properties: {
-              ...event.properties,
-              eventId: event.uuid,
-              ...(installId === null ? {} : { installId }),
-              app: APP_NAME,
-              appVersion: packageJson.version,
-              platform: hostPlatform,
-              wsl: Option.getOrUndefined(telemetryConfig.wslDistroName),
-              arch: hostArchitecture,
-              t3CodeVersion: packageJson.version,
-              telemetryChannel: ServerConfig.telemetryChannel,
-              clientType,
-              serverOs: serverOsFromNodePlatform(hostPlatform),
-              serverArch: hostArchitecture,
-              serverWslDistro: Option.getOrUndefined(telemetryConfig.wslDistroName),
-              serverAppVersion: packageJson.version,
-              serverMode: serverConfig.mode,
-            },
+  if (amplitudeApiKey !== undefined) {
+    sinks.push({
+      name: "amplitude",
+      bufferRef: yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]),
+      deliveryRef: yield* Ref.make<DeliveryState>(INITIAL_DELIVERY_STATE),
+      sendBatch: Effect.fn("AnalyticsService.sendBatch.amplitude")(function* (
+        events: ReadonlyArray<BufferedAnalyticsEvent>,
+      ) {
+        if (!(yield* telemetryEnabled) || !distinctId || events.length === 0) {
+          return [] as ReadonlyArray<FailedSend>;
+        }
+        const payload = {
+          api_key: amplitudeApiKey,
+          events: events.map((event) => {
+            const parsedTime = Date.parse(event.capturedAt);
+            return {
+              event_type: event.event,
+              device_id: distinctId,
+              user_id: distinctId,
+              insert_id: event.uuid,
+              ...(Number.isFinite(parsedTime) ? { time: parsedTime } : {}),
+              app_version: packageJson.version,
+              platform: serverOs,
+              event_properties: {
+                ...enrichedProperties(event),
+                sessionId,
+              },
+            };
           }),
-          Effect.flatMap(httpClient.execute),
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.timeout(SEND_TIMEOUT),
-          Effect.result,
-          Effect.map((result) => ({ event, result })),
-        ),
-      { concurrency: SEND_CONCURRENCY },
-    );
-    return results.flatMap(({ event, result }) =>
-      Result.isFailure(result) ? [{ event, error: result.failure }] : [],
-    );
-  });
+        };
+        const result = yield* postEvent(amplitudeEndpoint, payload);
+        return Result.isFailure(result)
+          ? events.map((event) => ({ event, error: result.failure }))
+          : [];
+      }),
+    });
+  }
 
-  const takeBatch = Ref.modify(bufferRef, (current) => {
-    const nextBatch = current.slice(0, telemetryConfig.flushBatchSize);
-    return [nextBatch, current.slice(nextBatch.length)] as const;
-  });
+  const enqueueToSink = (sink: DeliverySink, entry: BufferedAnalyticsEvent) =>
+    Ref.modify(sink.bufferRef, (current) => {
+      const appended = [...current, entry];
+      const next =
+        appended.length > telemetryConfig.maxBufferedEvents
+          ? appended.slice(appended.length - telemetryConfig.maxBufferedEvents)
+          : appended;
+
+      return [
+        {
+          size: next.length,
+          dropped: next.length !== appended.length,
+        } as const,
+        next,
+      ] as const;
+    });
+
+  const takeBatch = (sink: DeliverySink) =>
+    Ref.modify(sink.bufferRef, (current) => {
+      const nextBatch = current.slice(0, telemetryConfig.flushBatchSize);
+      return [nextBatch, current.slice(nextBatch.length)] as const;
+    });
 
   // Back off even after dropping rejected batches so bad API keys cannot drain the queue in a tight loop.
-  const flush: AnalyticsService["Service"]["flush"] = Effect.gen(function* () {
+  const flushSink = Effect.fn("AnalyticsService.flushSink")(function* (sink: DeliverySink) {
     while (true) {
-      const delivery = yield* Ref.get(deliveryRef);
-      const batch = delivery.failedBatch.length > 0 ? delivery.failedBatch : yield* takeBatch;
+      const delivery = yield* Ref.get(sink.deliveryRef);
+      const batch = delivery.failedBatch.length > 0 ? delivery.failedBatch : yield* takeBatch(sink);
       if (batch.length === 0) {
         return;
       }
 
       // An interrupted send (shutdown timeout) keeps the batch for the next flush; events
       // delivered before the interrupt repeat, and carry the same eventId.
-      const failedSends = yield* sendBatch(batch).pipe(
-        Effect.onInterrupt(() =>
-          Ref.update(deliveryRef, (current) =>
-            current.failedBatch.length > 0 ? current : { ...current, failedBatch: batch },
+      const failedSends = yield* sink
+        .sendBatch(batch)
+        .pipe(
+          Effect.onInterrupt(() =>
+            Ref.update(sink.deliveryRef, (current) =>
+              current.failedBatch.length > 0 ? current : { ...current, failedBatch: batch },
+            ),
           ),
-        ),
-      );
+        );
       const [firstFailure] = failedSends;
       if (firstFailure === undefined) {
-        yield* Ref.set(deliveryRef, {
-          failedBatch: [],
-          batchAttempts: 0,
-          firstFailedAt: 0,
-          failures: 0,
-          retryAt: 0,
-        });
+        yield* Ref.set(sink.deliveryRef, INITIAL_DELIVERY_STATE);
         continue;
       }
 
@@ -324,22 +495,19 @@ export const make = Effect.gen(function* () {
       const batchAttempts = delivery.batchAttempts + 1;
       const firstFailedAt = delivery.batchAttempts === 0 ? now : delivery.firstFailedAt;
       const retryAt = now + retryDelayMs(failures, yield* Random.next);
-      const isRejected = (error: (typeof failedSends)[number]["error"]) =>
-        error._tag === "HttpClientError" &&
-        error.reason._tag === "StatusCodeError" &&
-        REJECTED_BATCH_STATUSES.has(error.reason.response.status);
       // A permanent rejection of one event never drops a transiently failed neighbour.
-      const rejectedSends = failedSends.filter(({ error }) => isRejected(error));
-      const retryable = failedSends.filter(({ error }) => !isRejected(error));
+      const rejectedSends = failedSends.filter(({ error }) => isRejectedError(error));
+      const retryable = failedSends.filter(({ error }) => !isRejectedError(error));
       const retryableEvents = retryable.map(({ event }) => event);
       if (rejectedSends.length > 0) {
         yield* Effect.logWarning("Dropped telemetry events the endpoint rejected", {
+          sink: sink.name,
           events: rejectedSends.length,
           cause: rejectedSends[0]!.error,
         });
       }
       if (retryable.length > 0 && now - firstFailedAt < MAX_BATCH_RETRY_MS) {
-        yield* Ref.set(deliveryRef, {
+        yield* Ref.set(sink.deliveryRef, {
           failedBatch: retryableEvents,
           batchAttempts,
           firstFailedAt,
@@ -347,12 +515,13 @@ export const make = Effect.gen(function* () {
           retryAt,
         });
         yield* Effect.logDebug("Failed to send telemetry batch; will retry", {
+          sink: sink.name,
           attempt: batchAttempts,
           cause: retryable[0]!.error,
         });
         return;
       }
-      yield* Ref.set(deliveryRef, {
+      yield* Ref.set(sink.deliveryRef, {
         failedBatch: [],
         batchAttempts: 0,
         firstFailedAt: 0,
@@ -361,6 +530,7 @@ export const make = Effect.gen(function* () {
       });
       if (retryable.length > 0) {
         yield* Effect.logWarning("Dropped telemetry batch after repeated send failures", {
+          sink: sink.name,
           events: retryableEvents.length,
           attempts: batchAttempts,
           cause: retryable[0]!.error,
@@ -368,14 +538,24 @@ export const make = Effect.gen(function* () {
       }
       return;
     }
+  });
+
+  const flush: AnalyticsService["Service"]["flush"] = Effect.forEach(sinks, flushSink, {
+    concurrency: "unbounded",
+    discard: true,
   }).pipe(flushLock.withPermit);
 
-  const flushWhenDue = Effect.gen(function* () {
-    const { retryAt } = yield* Ref.get(deliveryRef);
-    if ((yield* Clock.currentTimeMillis) >= retryAt) {
-      yield* flush;
-    }
-  });
+  const flushWhenDue = Effect.forEach(
+    sinks,
+    (sink) =>
+      Effect.gen(function* () {
+        const { retryAt } = yield* Ref.get(sink.deliveryRef);
+        if ((yield* Clock.currentTimeMillis) >= retryAt) {
+          yield* flushSink(sink);
+        }
+      }),
+    { concurrency: "unbounded", discard: true },
+  ).pipe(flushLock.withPermit);
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties) {
@@ -385,12 +565,23 @@ export const make = Effect.gen(function* () {
       const uuid = yield* Effect.exit(crypto.uuidV7());
       if (Exit.isFailure(uuid)) return false;
 
-      const enqueueResult = yield* enqueueBufferedEvent(uuid.value, event, properties);
-      if (enqueueResult.dropped) {
-        yield* Effect.logDebug("analytics buffer full; dropping oldest event", {
-          size: enqueueResult.size,
-          event,
-        });
+      const now = yield* DateTime.now;
+      const entry: BufferedAnalyticsEvent = {
+        uuid: uuid.value,
+        event,
+        ...(properties ? { properties } : {}),
+        capturedAt: DateTime.formatIso(now),
+      };
+
+      for (const sink of sinks) {
+        const enqueueResult = yield* enqueueToSink(sink, entry);
+        if (enqueueResult.dropped) {
+          yield* Effect.logDebug("analytics buffer full; dropping oldest event", {
+            sink: sink.name,
+            size: enqueueResult.size,
+            event,
+          });
+        }
       }
       return true;
     },

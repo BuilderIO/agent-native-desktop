@@ -2159,5 +2159,9 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    trackTelemetry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:track-telemetry",
+      tag: WS_METHODS.telemetryTrack,
+    }),
   };
 }
