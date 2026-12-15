@@ -93,6 +93,8 @@ import {
 const FEED_LIMIT = 60;
 const RELEASE_POLL_INTERVAL = Duration.seconds(60);
 const MAX_BOTS = 12;
+// A messaging client's private assistant panel. Its discussions carry no app label, page or selection.
+const PRIVATE_APP = "skyline";
 const encodeMentionContent = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -488,7 +490,7 @@ const make = Effect.gen(function* () {
         if (
           !input.source ||
           input.senderIsOwner !== true ||
-          (input.app !== "figcraft" && input.app !== "photocraft")
+          (input.app !== "figcraft" && input.app !== "photocraft" && input.app !== PRIVATE_APP)
         ) {
           return yield* failure("Provider mentions require an editor discussion.");
         }
@@ -516,7 +518,9 @@ const make = Effect.gen(function* () {
           wakes: [],
           modelSelection,
           instructions:
-            "Reply briefly to this editor comment. Only the addressed comment and attached metadata are shared. You have no direct canvas editing tools in this discussion. Do not claim changes.",
+            input.app === PRIVATE_APP
+              ? "Reply briefly to this private request. Only the text below is shared. You cannot see the chat app, its messages, files, the open page or the screen, and nothing you write is posted there. Do not use tools and do not claim to have read or changed anything."
+              : "Reply briefly to this editor comment. Only the addressed comment and attached metadata are shared. You have no direct canvas editing tools in this discussion. Do not claim changes.",
         };
       }
       if (
