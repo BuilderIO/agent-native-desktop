@@ -1521,10 +1521,35 @@ export function coldStartUrl(
       /* Missing storage uses the app's default page. */
     }
   }
+  return landingUrl(entry);
+}
+
+/** The page an app opens with no saved page: its home, never a remembered deep link. */
+export function landingUrl(entry: Pick<ShellAppEntry, "appId" | "url">): string {
   const path = Object.hasOwn(LEGACY_LANDING_PATHS, entry.appId)
     ? LEGACY_LANDING_PATHS[entry.appId]
     : undefined;
   return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
+}
+
+/**
+ * Where Retry goes. A restored deep link that already failed a retry (deleted or foreign item, broken route) would
+ * otherwise reload the same failing page forever, so the second Retry opens the app's home instead.
+ */
+export function retryTarget(
+  failedUrl: string,
+  retriedUrl: string | null,
+  landing: string,
+): "reload" | "landing" {
+  if (retriedUrl !== failedUrl) return "reload";
+  try {
+    const failed = new URL(failedUrl);
+    const home = new URL(landing);
+    const path = (url: URL) => url.pathname.replace(/\/$/, "");
+    return failed.origin === home.origin && path(failed) !== path(home) ? "landing" : "reload";
+  } catch {
+    return "reload";
+  }
 }
 
 export function rememberWorkspaceAppPage(entry: ShellAppEntry, url: string) {
@@ -2907,6 +2932,8 @@ export function WorkspaceAppSurface({
   // rejection from the previous document cannot clear the next one.
   const attemptRef = useRef(0);
   const probeInFlightRef = useRef<number | null>(null);
+  // The page the last Retry reloaded, so a second Retry on the same failing page can leave it.
+  const retriedUrlRef = useRef<string | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
   const [warning, setWarning] = useState<{
@@ -3243,6 +3270,7 @@ export function WorkspaceAppSurface({
         probeInFlightRef.current = null;
         if (status === "painted") {
           readyKeyRef.current = key;
+          retriedUrlRef.current = null;
           setReadyKey((ready) => (ready === key ? ready : key));
           setViewError((error) => (error?.key === key ? null : error));
           paintedKeyRef.current = key;
@@ -3498,6 +3526,18 @@ export function WorkspaceAppSurface({
       setPaintedKey(null);
       paintedKeyRef.current = null;
       readyKeyRef.current = null;
+      const failedUrl = (guest as HTMLElement & { getURL?: () => string }).getURL?.() ?? "";
+      const target = retryTarget(failedUrl, retriedUrlRef.current, landingUrl(entry));
+      retriedUrlRef.current = failedUrl;
+      const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
+      if (target === "landing" && typeof loadURL === "function") {
+        try {
+          loadURL.call(guest, landingUrl(entry));
+          return;
+        } catch {
+          // Fall through to a plain reload.
+        }
+      }
       const reload = (guest as HTMLElement & { reload?: () => void }).reload;
       if (typeof reload !== "function") {
         // Without reload there is nothing to retry: surface an honest error
@@ -3528,7 +3568,7 @@ export function WorkspaceAppSurface({
     paintedKeyRef.current = null;
     readyKeyRef.current = null;
     loadConfig();
-  }, [current?.partition, entry.displayName, key, loadConfig]);
+  }, [current?.partition, entry, key, loadConfig]);
   useEffect(() => {
     const guest = guestRef.current;
     if (!guest) return;
