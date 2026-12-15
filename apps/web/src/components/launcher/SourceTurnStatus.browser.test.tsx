@@ -129,12 +129,21 @@ it("does not hold a send behind a long build or attribute a late baseline to the
   expect(sourceBaseline("locked", "figcraft", workspace)).toBeNull();
 });
 
-it("keeps the source result visible when an earlier Store listing is present", async () => {
+it("keeps source changes visible with a new or existing Store listing", async () => {
   using _editor = open();
   const earlier = { draftDigest: "", hasProposal: true, proposalStamp: "previous" };
+  const both = { ...earlier, draftDigest: "new", proposalStamp: "updated" };
+  source.mockResolvedValueOnce(earlier).mockResolvedValueOnce(both);
+  await rememberSourceDraft(workspace, "both");
+  await using screen = await render(view("both"));
+  await expect
+    .element(screen.getByText("Source changes detected. Review before building."))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
+
   source.mockResolvedValue(earlier);
   await rememberSourceDraft(workspace, "unchanged");
-  await using screen = await render(view("unchanged"));
+  await screen.rerender(view("unchanged"));
   await expect.element(screen.getByText("No source changes found.")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
 
