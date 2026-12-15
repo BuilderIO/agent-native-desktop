@@ -33,6 +33,7 @@ export interface UpdatesHarnessOptions {
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly downloadUpdate?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterDownloadUpdateError>;
   readonly setAutoInstallOnAppQuit?: (value: boolean) => Effect.Effect<void>;
+  readonly readyForAutomaticInstall?: ElectronUpdater.ElectronUpdater["Service"]["readyForAutomaticInstall"];
   readonly quitAndInstall?: Effect.Effect<
     void,
     ElectronUpdater.ElectronUpdaterQuitAndInstallError,
@@ -116,6 +117,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     downloadUpdate: Effect.sync(() => {
       downloadCount += 1;
     }).pipe(Effect.andThen(options.downloadUpdate ?? Effect.void)),
+    readyForAutomaticInstall: options.readyForAutomaticInstall ?? (() => Effect.succeed(true)),
     quitAndInstall: () =>
       Effect.sync(() => {
         quitAndInstallCount += 1;
@@ -319,7 +321,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(
       Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
-        getSystemIdleTime: Effect.succeed(options.idleSeconds ?? 0),
+        getSystemIdleTime: Effect.sync(() => options.idleSeconds ?? 0),
       }),
     ),
     Layer.provide(

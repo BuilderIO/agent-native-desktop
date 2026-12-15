@@ -31,4 +31,4 @@ Off by default. Turn on Local agents, then open Mailspring. Agent Native's agent
 
 ## Source and license
 
-Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in `agent-native/mods/mailspring` of this repository, with the license text. This build removes crash reporting and the in-app update feed.
+Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in `agent-native/mods/mailspring` of this repository, with the license text. This build removes crash reporting and the in-app update feed. It never sends a test email when you add an account, and it does not add itself to your login items.

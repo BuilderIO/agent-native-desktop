@@ -165,17 +165,16 @@ afterEach(async () => {
 });
 
 describe("AppFlowyApp", () => {
-  it("pins the official release to a sha256, a signer and the corresponding source commit", () => {
-    expect(APPFLOWY_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
+  it("keeps the official release identity (signer, source commit) only to recognize an old copy", () => {
+    expect(APPFLOWY_RELEASE.teamId).toBe("VHB67HRSZG");
     expect(APPFLOWY_RELEASE.commit).toMatch(/^[a-f0-9]{40}$/);
     expect(APPFLOWY_RELEASE.license).toBe("AGPL-3.0");
   });
 
-  it("is unsupported off Apple silicon and never installs or launches", async () => {
+  it("is unsupported off Apple silicon and never launches", async () => {
     const root = await makeTempDir();
     const app = createAppFlowyApp(root, false, makeRunner());
     expect((await app.status()).supported).toBe(false);
-    await expect(app.install()).rejects.toThrow(/Apple silicon/);
     await expect(app.launch()).rejects.toThrow(/Apple silicon/);
     await expect(app.action("claim_pending_mentions")).rejects.toThrow(/Apple silicon/);
   });
@@ -212,7 +211,7 @@ describe("AppFlowyApp", () => {
       }),
     );
     expect(await forged.status()).toMatchObject({ installed: false, verified: false });
-    await expect(forged.launch()).rejects.toThrow(/Install AppFlowy/);
+    await expect(forged.launch()).rejects.toThrow(/Build AppFlowy on this Mac/);
   });
 
   it("never launches the official release, and never reads or writes preferences to try", async () => {
@@ -248,7 +247,7 @@ describe("AppFlowyApp", () => {
     ]);
   });
 
-  it("install, launch attempt and remove leave every preference domain byte-identical", async () => {
+  it("status, launch attempt and remove leave every preference domain byte-identical", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "AppFlowy.app");
     await createFakeBundle(systemApp);
@@ -264,7 +263,7 @@ describe("AppFlowyApp", () => {
           personal.handle(file, args) ?? codesignOk(file) ?? { stdout: "", stderr: "" },
       }),
     );
-    await app.install();
+    expect((await app.status()).source).toBe("system");
     await app.launch().catch(() => {});
     const pages = NodePath.join(data, "profile", "home", "Library", "Application Support");
     await NodeFSP.mkdir(pages, { recursive: true });
@@ -289,7 +288,7 @@ describe("AppFlowyApp", () => {
     await createFakeBundle(systemApp);
     const fresh = NodePath.join(root, "fresh");
     const freshApp = createAppFlowyApp(fresh, true, makeRunner({ systemSearchPaths: [systemApp] }));
-    await freshApp.install();
+    await freshApp.setAssistant(true);
     const saved = JSON.parse(await NodeFSP.readFile(NodePath.join(fresh, "state.json"), "utf8"));
     expect(Object.keys(saved)).not.toContain("seededDomains");
 
@@ -466,25 +465,6 @@ describe("AppFlowyApp", () => {
     }
   });
 
-  it("installs from a hash-checked download and refuses a mismatched one", async () => {
-    const root = await makeTempDir();
-    const calls: string[] = [];
-    const bad = createAppFlowyApp(
-      NodePath.join(root, "bad"),
-      true,
-      makeRunner({
-        execFile: async (file, args) => {
-          calls.push(`${file} ${args[0]}`);
-          return { stdout: "", stderr: "" };
-        },
-        fetchImpl: async () => new Response("not the release", { status: 200 }),
-      }),
-    );
-    await expect(bad.install()).rejects.toThrow(/SHA-256 mismatch/);
-    expect(calls.some((call) => call.includes("hdiutil"))).toBe(false);
-    expect((await bad.status()).installed).toBe(false);
-  });
-
   it("remove keeps the user's pages", async () => {
     const root = await makeTempDir();
     const data = NodePath.join(root, "data");
@@ -497,5 +477,55 @@ describe("AppFlowyApp", () => {
     await app.remove();
     expect((await app.status()).installed).toBe(false);
     expect(await NodeFSP.readFile(NodePath.join(pages, "note.md"), "utf8")).toBe("my page");
+  });
+
+  it("shows a copy installed by an earlier version as legacy, removes only that, and keeps the edition", async () => {
+    const root = await makeTempDir();
+    const data = NodePath.join(root, "data");
+    const systemApp = NodePath.join(root, "System", "AppFlowy.app");
+    const edition = NodePath.join(root, "edition", "AppFlowy.app");
+    await createFakeBundle(NodePath.join(data, "AppFlowy.app"));
+    await createFakeBundle(systemApp);
+    await createFakeBundle(edition, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    const personal = personalPreferences();
+    const before = personal.snapshot();
+    const app = createAppFlowyApp(
+      data,
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        edition: async () => ({ appPath: edition }),
+        execFile: async (file, args) =>
+          personal.handle(file, args) ?? codesignOk(file) ?? { stdout: "", stderr: "" },
+      }),
+    );
+    // The edition is what Launch opens; the old copy is still reported so it can be removed.
+    expect(await app.status()).toMatchObject({ source: "edition", legacyManaged: true });
+
+    await app.remove();
+    expect(await app.status()).toMatchObject({ source: "edition", legacyManaged: false });
+    await expect(NodeFSP.stat(NodePath.join(data, "AppFlowy.app"))).rejects.toThrow();
+    expect(await NodeFSP.stat(edition).then(() => true)).toBe(true);
+    expect(await NodeFSP.stat(systemApp).then(() => true)).toBe(true);
+    expect(personal.calls).toEqual([]);
+    expect(personal.snapshot()).toBe(before);
+  });
+
+  it("never reports a copy in Applications as removable or launchable", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "AppFlowy.app");
+    await createFakeBundle(systemApp);
+    const app = createAppFlowyApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        execFile: async (file) => codesignOk(file) ?? { stdout: "", stderr: "" },
+      }),
+    );
+    expect(await app.status()).toMatchObject({ source: "system", legacyManaged: false });
+    await expect(app.launch()).rejects.toThrow(/official AppFlowy privately/);
+    await app.remove();
+    expect(await NodeFSP.stat(systemApp).then(() => true)).toBe(true);
   });
 });

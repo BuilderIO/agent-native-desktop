@@ -1,7 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { createPosthogRequestGate, POSTHOG_FRAME_HEADER } from "../electron/PosthogRequestGate.ts";
 import {
+  installMainWindowRemoteRequestHeaderPolicy,
+  mainWindowRequestHeaders,
   stripDesktopOriginHeaders,
+  type MainWindowRequestHeaderDetails,
   type MainWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
 
@@ -182,5 +186,99 @@ describe("RemoteRequestHeaders", () => {
         },
       }),
     );
+  });
+
+  describe("PostHog frame stamp", () => {
+    const gate = createPosthogRequestGate();
+    const policy = { ...packagedPolicy, posthogGate: gate };
+    const guest = "t3code://posthog.artcraft.invalid";
+    const other = "t3code://mail.artcraft.invalid";
+    const request = (
+      overrides: Partial<MainWindowRequestHeaderDetails> & { from?: string | null },
+    ): MainWindowRequestHeaderDetails => ({
+      url: `${guest}/api/users/@me/`,
+      webContentsId: 42,
+      frame: overrides.from === null ? null : { parent: {}, url: overrides.from ?? `${guest}/` },
+      requestHeaders: { Accept: "*/*" },
+      ...(overrides.url ? { url: overrides.url } : {}),
+      ...(overrides.webContentsId !== undefined ? { webContentsId: overrides.webContentsId } : {}),
+      ...(overrides.requestHeaders ? { requestHeaders: overrides.requestHeaders } : {}),
+    });
+    const stamped = (details: MainWindowRequestHeaderDetails) =>
+      Object.keys(mainWindowRequestHeaders(policy, details) ?? {}).some(
+        (name) => name.toLowerCase() === POSTHOG_FRAME_HEADER,
+      );
+
+    it("stamps the PostHog frame's own requests, including a sandboxed one and a page-supplied claim", () => {
+      assert.isTrue(stamped(request({})));
+      assert.isTrue(stamped(request({ url: `${guest}/uploaded_media/a.png` })));
+      assert.isTrue(stamped(request({ requestHeaders: { [POSTHOG_FRAME_HEADER]: "guess" } })));
+    });
+
+    it("never stamps another guest, another window, an unseen frame, or a lookalike host", () => {
+      assert.isFalse(stamped(request({ from: `${other}/` })));
+      assert.isFalse(stamped(request({ from: "t3code://app/" })));
+      assert.isFalse(stamped(request({ from: "https://posthog.artcraft.invalid/" })));
+      assert.isFalse(stamped(request({ from: null })));
+      assert.isFalse(stamped(request({ from: "about:blank" })));
+      assert.isFalse(stamped(request({ webContentsId: 7 })));
+      assert.isFalse(stamped(request({ url: `${guest}.evil.example/api/`, from: `${guest}/` })));
+      assert.isFalse(
+        stamped(
+          request({ from: `${other}/`, requestHeaders: { [POSTHOG_FRAME_HEADER]: "guess" } }),
+        ),
+      );
+    });
+
+    it("still strips the desktop origin from remote requests, and stamps nothing without a gate", () => {
+      assert.deepEqual(
+        mainWindowRequestHeaders(policy, {
+          url: "https://remote.example.com/x",
+          webContentsId: 42,
+          frame: { parent: null },
+          requestHeaders: { Origin: "t3code://app", Accept: "*/*" },
+        }),
+        { Accept: "*/*" },
+      );
+      assert.isUndefined(mainWindowRequestHeaders(packagedPolicy, request({})));
+    });
+
+    it("shares the session's single header listener with the remote policy", () => {
+      const calls: { urls: string[] }[] = [];
+      let listener:
+        | ((
+            details: MainWindowRequestHeaderDetails,
+            callback: (response: { requestHeaders?: Record<string, string> }) => void,
+          ) => void)
+        | undefined;
+      const session = {
+        webRequest: {
+          onBeforeSendHeaders: (filter: unknown, next: unknown) => {
+            if (filter && typeof filter === "object") calls.push(filter as { urls: string[] });
+            listener = next as typeof listener;
+          },
+        },
+      };
+      const detach = installMainWindowRemoteRequestHeaderPolicy(session as never, policy);
+      assert.lengthOf(calls, 1);
+      assert.includeMembers(calls[0]!.urls, ["https://*/*", "wss://*/*", `${guest}/*`]);
+      const answer = (details: MainWindowRequestHeaderDetails) => {
+        let sent: Record<string, string> | undefined;
+        listener!(details, (response) => (sent = response.requestHeaders));
+        return sent;
+      };
+      assert.property(answer(request({})) ?? {}, POSTHOG_FRAME_HEADER);
+      assert.isUndefined(answer(request({ from: `${other}/` }))?.[POSTHOG_FRAME_HEADER]);
+      assert.deepEqual(
+        answer({
+          url: "https://remote.example.com/x",
+          webContentsId: 42,
+          frame: { parent: null },
+          requestHeaders: { Origin: "t3code://app" },
+        }),
+        {},
+      );
+      detach();
+    });
   });
 });

@@ -13,7 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { acquire, activeEditor, closeEditor, editors, removeEditor } from "./library";
+import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -328,7 +328,7 @@ it.each([
   }
 });
 
-it("keeps unsupported websites and source-only projects out of the Store", async () => {
+it("keeps unlisted apps, unsupported websites and source-only projects out of the Store", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -338,13 +338,13 @@ it("keeps unsupported websites and source-only projects out of the Store", async
   );
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const id of [
-    "super-productivity",
     "pixelorama",
     "readest",
     "marimo",
     "markmap",
     "worldmonitor",
     "fontcraft",
+    "mailspring",
     "orca",
   ]) {
     const name = editors.find((entry) => entry.id === id)?.name ?? "Orca";
@@ -358,7 +358,19 @@ it("keeps unsupported websites and source-only projects out of the Store", async
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it.each(["super-productivity", "pixelorama", "readest", "marimo"])(
+it("omits Mailspring from Store search", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search" }).fill("Mailspring");
+  await expect.element(screen.getByText("No apps found.")).toBeVisible();
+});
+
+it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
   async (id) => {
     const app = editors.find((entry) => entry.id === id)!;
@@ -450,6 +462,7 @@ it.each([
 const renderStore = (
   initialPage: "home" | "store" | "mods" | "updates",
   entries: readonly ShellAppEntry[] = [],
+  onOpenApp = vi.fn(),
 ) =>
   render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -457,7 +470,7 @@ const renderStore = (
         <LauncherHome
           entries={entries}
           initialPage={initialPage}
-          onOpenApp={vi.fn()}
+          onOpenApp={onOpenApp}
           onOpenMods={vi.fn()}
         />
       </TooltipProvider>
@@ -501,6 +514,54 @@ it.each([
   await expect
     .element(screen.getByRole("tab", { name: tab }))
     .toHaveAttribute("aria-selected", "true");
+});
+
+it("shows progress on the launching My Apps tile through failure, retry and cancellation", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  const launch = Promise.withResolvers<never>();
+  const retry = Promise.withResolvers<{ version: string }>();
+  const workspace = Promise.withResolvers<null>();
+  const open = vi.fn().mockReturnValueOnce(workspace.promise);
+  await acquire(t3App, "get");
+  closeEditor(t3App.id);
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home", entries, open);
+    const t3 = screen.getByRole("button", { name: "T3", exact: true });
+    const docs = screen.getByRole("button", { name: "Docs", exact: true });
+    source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
+    await t3.click();
+    await expect.element(t3).toHaveAttribute("aria-busy", "true");
+    await expect.element(t3).toHaveFocus();
+    await expect.element(t3.getByRole("status")).toBeVisible();
+    await expect.element(docs).toHaveAttribute("aria-busy", "false");
+    await expect.element(docs.getByRole("status")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(source).toHaveBeenCalledOnce();
+    await act(() => launch.reject(new Error("Startup failed")));
+    await expect.element(t3).toHaveAttribute("aria-busy", "false");
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect.element(t3.getByRole("status")).toBeVisible();
+    expect(source).toHaveBeenLastCalledWith({ action: "open", retryStartup: true });
+    await act(() => retry.resolve({ version: "test" }));
+    await expect.element(t3.getByRole("status")).not.toBeInTheDocument();
+    expect(activeEditor()).toBe("t3");
+    await act(() => closeEditor("t3"));
+    await docs.click();
+    await expect.element(docs).toHaveAttribute("aria-busy", "true");
+    await expect.element(docs).toHaveFocus();
+    await expect.element(docs.getByRole("status")).toBeVisible();
+    await expect.element(t3).toHaveAttribute("aria-busy", "false");
+    await userEvent.keyboard("{Enter}");
+    expect(open).toHaveBeenCalledOnce();
+    await act(() => workspace.resolve(null));
+    await expect.element(docs).toHaveAttribute("aria-busy", "false");
+    await docs.click();
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    closeEditor("t3");
+    await removeEditor(t3App);
+  }
 });
 
 it("keeps My Apps outside the Store tabs", async () => {
@@ -575,7 +636,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
 it("shows the reviewed T3 cards before Get without expanding or syncing the catalog", async () => {
   const pending = Promise.withResolvers<void>();
   const items = [
-    ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
+    ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "Inbox"],
     ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
     ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
   ].map(([digest, name]) => ({
@@ -816,4 +877,92 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
     .not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "Apps" }).click();
   await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
+});
+
+it("lists Super Productivity in the Store with Get, Reviewed mods and all three Before/After mod cards", async () => {
+  const app = editors.find((entry) => entry.id === "super-productivity")!;
+  const reviewedItems = [
+    {
+      id: "super-productivity:a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+      appId: "super-productivity",
+      name: "Super Productivity",
+      description: "",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+    {
+      id: "super-productivity:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+      appId: "super-productivity",
+      name: "All Tasks",
+      description:
+        "See every task across Inbox, projects and backlog in one filterable master list.",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+    {
+      id: "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      appId: "super-productivity",
+      name: "Overdue Fresh Start",
+      description:
+        "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    },
+  ];
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedList") {
+      return { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } };
+    }
+    if (action === "editorPrepare") {
+      return { workspace: "/workspace/super-productivity" };
+    }
+    if (action === "editorStatus") {
+      return {
+        prepared: true,
+        version: "20.3.2",
+        saved: false,
+        editionUrl: "t3code://super-productivity.artcraft.invalid/",
+      };
+    }
+    return { apps: [] };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
+      .toBeVisible();
+    await screen
+      .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
+      .first()
+      .click();
+    await expect
+      .element(screen.getByRole("heading", { name: "About Super Productivity" }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    for (const modName of ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"]) {
+      await expect
+        .element(screen.getByRole("heading", { name: modName, exact: true }))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: `Enlarge ${modName}`, exact: true }))
+        .toBeVisible();
+    }
+    await screen.getByRole("button", { name: "Get Super Productivity", exact: true }).click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
 });

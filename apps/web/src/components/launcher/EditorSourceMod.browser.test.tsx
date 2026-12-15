@@ -76,9 +76,6 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
     switch (request.action) {
       case "editorStatus":
         return { ...state };
-      case "editorStageReviewed":
-        currentPatch = samplePatch;
-        return { patch: currentPatch };
       case "editorPrepare":
         state.prepared = true;
         return { workspace: "/local/editor-source/figcraft/workspace" };
@@ -116,7 +113,8 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   );
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/local/editor-source/figcraft/workspace", "");
 
-  await button("Load patch for review").click();
+  currentPatch = samplePatch;
+  await button("Review changes").click();
   expect(mocks.chat).toHaveBeenCalledTimes(1);
   expect(onEditionChange).not.toHaveBeenCalled();
   await screen.getByText("View code").click();

@@ -42,6 +42,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
 import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
+import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
@@ -200,13 +201,15 @@ function useAppAssistantMentions(
         ),
       );
       if (appKey.startsWith("editor:")) {
-        if (response)
+        if (response) {
+          grantSelectedChartRead(appKey, threadId, deliveryId);
           watchEditorAnswer(
             { environmentId: activeEnvironmentId, threadId },
             deliveryId,
             response.signal,
             response.send,
           );
+        }
         return true;
       }
       rememberThreadApp(scopedThreadKey({ environmentId: activeEnvironmentId, threadId }), appKey);
@@ -310,6 +313,7 @@ function ChatRouteLayout() {
       ))
       ? workspaceApp
       : null;
+  const showWorkspacePicker = launcher && !!visibleWorkspaceApp && !modalOpen && pickerOpen;
   // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
   const chatOriginApp =
     useComposerDraftStore((store) =>
@@ -653,7 +657,7 @@ function ChatRouteLayout() {
               {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
               {launcher && visibleWorkspaceApp && !modalOpen ? <LauncherTabs /> : null}
               <div className="relative min-h-0 flex-1">
-                {launcher && visibleWorkspaceApp && !modalOpen && pickerOpen ? (
+                {showWorkspacePicker ? (
                   <div className="absolute inset-0 z-10 bg-background">
                     <AppPanePicker onDismiss={() => setPickerOpen(false)} />
                   </div>
@@ -663,7 +667,7 @@ function ChatRouteLayout() {
                   environmentId={primaryEnvironmentId}
                   getConfig={getWorkspaceAppConfig}
                   mode={appMode}
-                  visible={!!visibleWorkspaceApp && !modalOpen}
+                  visible={!!visibleWorkspaceApp && !modalOpen && !showWorkspacePicker}
                   appSettings={renderWorkspaceAppSettings}
                   starterMods={starterMods}
                   appHeaderMenu={renderAppPaneMenu}

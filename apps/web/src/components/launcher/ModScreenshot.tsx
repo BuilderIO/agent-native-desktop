@@ -21,17 +21,54 @@ const captures = {
   "excalidraw-code": [2720, 1588, "670 521 1380 519", "from-violet-100 to-indigo-400"],
   "pdfcraft-ocr": [1440, 900, "1010 74 378 300", "from-sky-100 to-blue-400"],
   "squoosh-batch": [2560, 1736, "129 18 1730 812", "from-fuchsia-100 to-pink-400"],
+  "super-productivity-focus3": [2880, 1800, "760 200 1860 860", "from-sky-100 to-blue-400"],
+  "super-productivity-alltasks": [2880, 1800, "820 120 1740 850", "from-indigo-100 to-violet-400"],
+  "super-productivity-freshstart": [2880, 1800, "760 275 1860 865", "from-amber-100 to-orange-400"],
 } as const;
 export type ModCapture = keyof typeof captures;
 
-export function ModScreenshot({ id, name }: { id: ModCapture; name: string }) {
-  const gt = useGT();
+export function ModCover({ id, compact = false }: { id: ModCapture; compact?: boolean }) {
   const [width, height, viewBox, tint] = captures[id];
+  const src = captureFrames(id).src;
+  if (!src) return null;
+  return (
+    <span
+      className={cn(
+        "group relative flex w-full items-center justify-center overflow-hidden rounded-xl bg-linear-to-br p-4 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring",
+        compact ? "h-32" : "h-44 cursor-zoom-in @2xl:h-52",
+        tint,
+      )}
+    >
+      <svg
+        viewBox={viewBox}
+        aria-hidden="true"
+        className="max-h-full max-w-full overflow-hidden rounded-lg shadow-lg"
+      >
+        <image href={src} width={width} height={height} />
+      </svg>
+      {!compact && (
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/60 p-1.5 text-white group-hover:bg-black/80">
+          <Maximize2Icon className="size-3.5" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+function captureFrames(id: ModCapture) {
   const guest = id === "inbox" || id === "sidebar";
   const frames = galleryImages(guest ? "needs-you" : id);
+  return {
+    before: !guest && frames?.length === 2 ? frames[0] : undefined,
+    src: guest ? frames?.[id === "sidebar" ? 1 : 0] : frames?.at(-1),
+  };
+}
+
+export function ModScreenshot({ id, name }: { id: ModCapture; name: string }) {
+  const gt = useGT();
+
   const [showBefore, setShowBefore] = useState(false);
-  const before = !guest && frames?.length === 2 ? frames[0] : undefined;
-  const src = guest ? frames?.[id === "sidebar" ? 1 : 0] : frames?.at(-1);
+  const { src, before } = captureFrames(id);
   if (!src) return null;
   return (
     <Dialog
@@ -43,23 +80,7 @@ export function ModScreenshot({ id, name }: { id: ModCapture; name: string }) {
         aria-label={gt("Enlarge {name}", { name })}
         className="group w-full cursor-zoom-in"
       >
-        <span
-          className={cn(
-            "group relative flex h-44 w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-xl bg-linear-to-br p-4 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring @2xl:h-52",
-            tint,
-          )}
-        >
-          <svg
-            viewBox={viewBox}
-            aria-hidden="true"
-            className="max-h-full max-w-full overflow-hidden rounded-lg shadow-lg"
-          >
-            <image href={src} width={width} height={height} />
-          </svg>
-          <span className="absolute right-2 bottom-2 rounded-full bg-black/60 p-1.5 text-white group-hover:bg-black/80">
-            <Maximize2Icon className="size-3.5" />
-          </span>
-        </span>
+        <ModCover id={id} />
       </DialogTrigger>
       <DialogPopup className="w-fit max-w-[96vw]">
         <div className="space-y-3 p-4">

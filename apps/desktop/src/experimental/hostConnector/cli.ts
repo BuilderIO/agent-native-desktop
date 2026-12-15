@@ -10,30 +10,36 @@ import { createConsentStore, type ConsentScope, type HostId } from "./consentSto
 import { buildHostConnectorManifests } from "./hostManifests.ts";
 import { createHostConnectorCore } from "./mcpAppsServer.ts";
 
-function argValue(argv: readonly string[], flag: string, fallback?: string) {
+// The signed Mac resource only serves the opt-in Desktop bridge. Source clients can also
+// exercise the other experimental transports.
+declare const __DESKTOP_MCP_ONLY__: boolean;
+
+function argValue(argv: readonly string[], flag: string) {
   const index = argv.indexOf(flag);
-  return index >= 0 && index + 1 < argv.length ? argv[index + 1] : fallback;
+  if (index < 0) return;
+  const value = argv[index + 1];
+  if (!value || value.startsWith("--") || index !== argv.lastIndexOf(flag))
+    throw new Error(`Use exactly one value for ${flag}.`);
+  return value;
 }
 
 export function parseHostConnectorArgs(argv: readonly string[]) {
   const launcherRoot =
-    argValue(
-      argv,
-      "--launcher-root",
-      NodePath.join(NodeOS.homedir(), ".agent-native-experimental", "launcher"),
-    ) ?? NodePath.join(NodeOS.homedir(), ".agent-native-experimental", "launcher");
+    argValue(argv, "--launcher-root") ??
+    NodePath.join(NodeOS.homedir(), ".agent-native-experimental", "launcher");
   return {
-    hostId: (argValue(argv, "--host", "claude-desktop") ?? "claude-desktop") as HostId,
-    desktop: argv.includes("--desktop"),
+    hostId: (argValue(argv, "--host") ?? "claude-desktop") as HostId,
+    desktop:
+      (typeof __DESKTOP_MCP_ONLY__ !== "undefined" && __DESKTOP_MCP_ONLY__) ||
+      argv.includes("--desktop"),
     figcraftView: argv.includes("--experimental-figcraft-view"),
-    transport: argValue(argv, "--transport", "stdio") ?? "stdio",
+    transport: argValue(argv, "--transport") ?? "stdio",
     launcherRoot,
     consentFilePath:
-      argValue(argv, "--consent-file", NodePath.join(launcherRoot, "host-consent.json")) ??
-      NodePath.join(launcherRoot, "host-consent.json"),
+      argValue(argv, "--consent-file") ?? NodePath.join(launcherRoot, "host-consent.json"),
     traceFile: argValue(argv, "--trace-file"),
     printManifests: argv.includes("--print-manifests"),
-    port: Number(argValue(argv, "--port", "0")),
+    port: Number(argValue(argv, "--port") ?? "0"),
   };
 }
 
@@ -63,8 +69,11 @@ export async function manageDesktopGrants(argv: readonly string[], launcherRoot:
   const grant = argValue(argv, "--grant");
   const revoke = argValue(argv, "--revoke");
   const appId = grant ?? revoke;
-  if (grantFlags.filter((flag) => argv.includes(flag)).length !== 1)
-    throw new Error("Use exactly one of " + grantFlags.join(", ") + ".");
+  if (
+    argv.includes("--print-manifests") ||
+    argv.filter((arg) => grantFlags.includes(arg)).length !== 1
+  )
+    throw new Error("Use exactly one of " + grantFlags.join(", ") + " without --print-manifests.");
   if (
     (argv.includes("--grant") || argv.includes("--revoke")) &&
     !artcraftCatalog.some((entry) => entry.web && entry.id === appId)
@@ -91,7 +100,7 @@ async function main() {
     parsed.desktop &&
     (parsed.transport !== "stdio" ||
       parsed.hostId !== "claude-desktop" ||
-      !argValue(process.argv, "--launcher-root") ||
+      !process.argv.includes("--launcher-root") ||
       !NodePath.isAbsolute(parsed.launcherRoot) ||
       parsed.traceFile !== undefined ||
       parsed.consentFilePath !== NodePath.join(parsed.launcherRoot, "host-consent.json"))
@@ -143,9 +152,12 @@ async function main() {
   }
 }
 
+// Node resolves the script through symlinked directories such as /tmp on macOS.
+// Keep the URL fallback for Node versions without import.meta.main.
 if (
-  process.argv[1] &&
-  NodeURL.pathToFileURL(NodePath.resolve(process.argv[1])).href === import.meta.url
+  import.meta.main ??
+  (process.argv[1] &&
+    NodeURL.pathToFileURL(NodePath.resolve(process.argv[1])).href === import.meta.url)
 ) {
   await main().catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

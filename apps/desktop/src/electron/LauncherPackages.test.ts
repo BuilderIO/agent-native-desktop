@@ -60,7 +60,10 @@ it("reclaims interrupted downloads before retry while leaving live transfers and
   await NodeFSP.mkdir(directory);
   const name = (pid: number) => `download-${pid}-${NodeCrypto.randomUUID()}.tmp`;
   const abandoned = name(2147483647);
-  const keep = [name(process.pid), "draft.tmp", "download-123-notes.tmp"];
+  const prior = zip({ "index.html": "previous catalog" });
+  const orphan = pin(prior, "0").sha256 + ".zip";
+  await NodeFSP.writeFile(NodePath.join(directory, orphan), prior);
+  const keep = [name(process.pid), "draft.tmp", "download-123-notes.tmp", "draft.zip"];
   for (const file of [abandoned, ...keep]) {
     await NodeFSP.writeFile(NodePath.join(directory, file), file);
   }
@@ -68,7 +71,13 @@ it("reclaims interrupted downloads before retry while leaving live transfers and
   using download = vi
     .spyOn(globalThis, "fetch")
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce(new Response(data));
+    .mockImplementationOnce(async () => {
+      // A different process publishes an archive during this download.
+      const concurrent = pin(zip({ "index.html": "other" }), "2").sha256 + ".zip";
+      await NodeFSP.writeFile(NodePath.join(directory, concurrent), concurrent);
+      keep.push(concurrent);
+      return new Response(data);
+    });
   try {
     const open = () => packages.ensure(app.id, "daily");
     await Promise.all([
@@ -83,8 +92,9 @@ it("reclaims interrupted downloads before retry while leaving live transfers and
       ).rejects.toMatchObject({ name: "AbortError" }),
     ]);
     expect(download).toHaveBeenCalledTimes(1);
-    expect((await NodeFSP.readdir(directory)).sort()).toEqual([...keep].sort());
+    expect((await NodeFSP.readdir(directory)).sort()).toEqual([...keep, orphan].sort());
     const { url } = await open();
+    expect(await NodeFSP.readdir(directory)).not.toContain(orphan);
     expect(await (await packages.serve(new Request(url))).text()).toBe("ready");
     expect(download).toHaveBeenCalledTimes(2);
     for (const file of keep) {
@@ -281,7 +291,16 @@ it("recovers verified bytes offline after an interrupted index write and checks 
     expect(await packages.ensure(app.id, "weekly")).toEqual({ ...installed, checkedAt: now });
     packages.close();
     await NodeFSP.writeFile(metadata, "incomplete");
+    const interrupted = `download-2147483647-${NodeCrypto.randomUUID()}.tmp`;
+    const stale = zip({ "index.html": "old pin" });
+    const orphan = pin(stale, "0").sha256 + ".zip";
+    await NodeFSP.writeFile(NodePath.join(dir, orphan), stale);
+    await NodeFSP.writeFile(NodePath.join(dir, interrupted), "partial index");
     expect(await packages.ensure(app.id, "daily")).toEqual({ ...installed, checkedAt: now });
+    expect((await NodeFSP.readdir(dir)).sort()).toEqual([
+      app.web.sha256 + ".zip",
+      "installed.json",
+    ]);
     expect(JSON.parse(await NodeFSP.readFile(metadata, "utf8")).sha256).toBe(app.web.sha256);
     await NodeFSP.rm(metadata);
     await NodeFSP.mkdir(metadata);
@@ -1371,7 +1390,7 @@ it("updates a closed package only while the reviewed request is still authorized
       }),
     ).rejects.toThrow("revoked");
     expect(await packages.status(app.id)).toMatchObject({ version: "1" });
-    packages.close();
+    expect(packages.version(app.id)).toBeUndefined();
     expect(await packages.ensure(app.id, "now", request)).toMatchObject({ version: "2" });
     expect(await packages.status(app.id)).toMatchObject({
       version: "2",
