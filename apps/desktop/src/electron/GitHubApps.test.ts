@@ -375,7 +375,7 @@ it("asks the agent to install the real repo build with approval and never a look
   const { hub } = setup(root.path);
   const { prompt } = await hub.importRepo("acme/tool");
   expect(prompt).toContain("real code");
-  expect(prompt).toContain("approval-required runtime");
+  expect(prompt).toContain("approved it in this conversation");
   expect(prompt).toContain("Run nothing from the repository");
   expect(prompt).toContain("Never rewrite, approximate or recreate");
   expect(prompt).toContain("do not make a lookalike");
@@ -383,7 +383,7 @@ it("asks the agent to install the real repo build with approval and never a look
   expect(prompt).not.toContain("Rebuild the behavior yourself");
   await repo.commit({ "package.json": '{"n":1}' });
   const update = await hub.checkUpdates().then(([item]) => hub.prepareUpdate(item!.id));
-  for (const phrase of ["approval-required runtime", "do not make a lookalike", "lookalike"])
+  for (const phrase of ["approved it in this conversation", "do not make a lookalike", "lookalike"])
     expect(update.prompt).toContain(phrase);
 });
 

@@ -304,6 +304,7 @@ export const sourceRequest = Schema.Struct({
     "editorExport",
     "editorImport",
     "editorStageTeam",
+    "editorStageCommunity",
     "upgrade",
     "create",
     "open",
@@ -635,12 +636,12 @@ export function createSourceLauncher(
   let disposed = false;
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
-  let loaded = false;
+  let loaded: { clientDir: string | undefined } | undefined;
   let busy = false;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
-    loaded = false;
+    loaded = undefined;
     const closing = view?.dispose();
     view = undefined;
     previewing = false;
@@ -654,7 +655,7 @@ export function createSourceLauncher(
   ) {
     if (closeRequested) return;
     view ??= createT3View(appearance);
-    loaded = false;
+    loaded = undefined;
     // A download or server failure happens before the client runs. Switching editions cannot fix it.
     const url = await host.open(path, options).catch(async (error: unknown) => {
       await host.stop();
@@ -663,7 +664,7 @@ export function createSourceLauncher(
     if (closeRequested) return;
     try {
       await view.load(url);
-      loaded = true;
+      loaded = { clientDir: path };
     } catch (error) {
       await host.stop();
       if (onClientFailure) return onClientFailure(error);
@@ -684,7 +685,13 @@ export function createSourceLauncher(
   }
   async function details() {
     if (updating) return { updating, updatePending: true, previewing, hostCapabilities };
-    return { ...(await editions.status()), previewing, updating, updateError, hostCapabilities };
+    return {
+      ...(await editions.status(previewing ? undefined : loaded)),
+      previewing,
+      updating,
+      updateError,
+      hostCapabilities,
+    };
   }
   let verifiedPatches = new Set<string>();
   async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
@@ -1732,6 +1739,20 @@ export function createSourceLauncher(
           const patch = await editorEditions.stageImported(id, item.patch, item.base);
           return { item, patch };
         }
+        case "editorStageCommunity": {
+          if (!owner || owner.isDestroyed() || !reviewedDigest)
+            throw new Error("Refresh the Mod Store.");
+          // The digest covers the public repo, commit, listing and validated mod package.
+          const entry = (await modReview.list()).find(
+            (row) => row.mod.app === id && proposalHash(row) === reviewedDigest,
+          );
+          if (!entry || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          if (owner.isDestroyed()) return setupReply("cancelled");
+          const patch = await editorEditions.stageImported(id, entry.mod.patch, entry.mod.base);
+          return { item: entry.mod, patch };
+        }
         case "editorStageTeam": {
           const service = teamFor(teamEnv).service;
           if (!service) throw new Error("Team mods are not available.");
@@ -1901,8 +1922,17 @@ export function createSourceLauncher(
           const ready = await prepareEditor();
           if (ready.setupIssue) return ready;
           if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
-          if ((await editions.installedPatches([item.patch])).length)
-            throw new Error("This mod is already installed.");
+          // A background install can commit after the card opened. Return the
+          // exact saved revision, including its removal patch, without reapplying it.
+          const revision = reviewedRevisions.find(
+            ({ current, previous }) =>
+              item.patch === current.patch || item.patch === previous.patch,
+          );
+          const versions = revision ? [revision.current, revision.previous] : [item];
+          const installedPatches = await editions.installedPatches(versions.map((v) => v.patch));
+          const saved = versions.find((v) => installedPatches.includes(v.patch));
+          if (saved)
+            return { item: saved.patch === item.patch ? item : validate(saved), installedPatches };
           installing = undefined;
           const expected = await editions.apply(item.patch, true);
           const patch = await editions.diff();

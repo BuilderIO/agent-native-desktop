@@ -42,6 +42,13 @@ const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSet
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 
+it("starts new chats in Auto and keeps a selected permission mode", () => {
+  expect(decodeServerSettings({}).defaultRuntimeMode).toBe("auto");
+  for (const mode of ["approval-required", "auto-accept-edits", "full-access"]) {
+    expect(decodeServerSettings({ defaultRuntimeMode: mode }).defaultRuntimeMode).toBe(mode);
+  }
+});
+
 describe("Assistant settings", () => {
   it("defaults Assistants off when settings omit the opt-in", () => {
     expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(false);

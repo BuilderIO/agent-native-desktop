@@ -14,11 +14,19 @@ import { NO_FINAL_REPLY } from "./editorReply";
 import {
   gitAction,
   gitStatus,
+  type GitDesktopContext,
   type GitDesktopAgent,
   type GitDesktopRequest,
   type GitDesktopSelection,
   type GitDesktopStatus,
 } from "./gitDesktopClient";
+import {
+  clearGitShares,
+  confirmGitReview,
+  dropGitShare,
+  reconcileGitShares,
+  shareGitRequest,
+} from "./gitReviewShare";
 
 export const GIT_SELECTION_KEY = "editor:agent-native-git";
 const GIT_APP_ID = "agent-native-git";
@@ -163,7 +171,11 @@ function fitPrompt(
   return prompt;
 }
 
-export function buildGitPrompt(request: GitDesktopRequest): string | null {
+const fullTextHint =
+  "If the diff below looks cut off, call agent_native_git_context for its full text. It returns only this shared diff and ends when the repository, selection or revision changes or the review closes.";
+
+export function buildGitPrompt(request: GitDesktopRequest, withTool = true): string | null {
+  const hint = withTool ? fullTextHint + " " : "";
   const selection = request.selection;
   if (request.kind !== "review-since-last-pass" && selection) {
     const question = request.question?.trim();
@@ -173,7 +185,7 @@ export function buildGitPrompt(request: GitDesktopRequest): string | null {
         ? `line ${selection.startLine}`
         : `lines ${selection.startLine}-${selection.endLine}`;
     const subject = selection.kind === "line" ? `${lines} (${selection.side} side)` : "this hunk";
-    const message = `${question}\n\nAbout ${subject} of ${selection.filePath} in ${selection.repoName}. ${findingsInstruction}`;
+    const message = `${question}\n\nAbout ${subject} of ${selection.filePath} in ${selection.repoName}. ${hint}${findingsInstruction}`;
     return fitPrompt(
       message,
       "Selected diff",
@@ -189,7 +201,7 @@ export function buildGitPrompt(request: GitDesktopRequest): string | null {
       review.mode === "since-last-pass"
         ? "Review only what changed since the last agent pass."
         : "Review all current changes.";
-    const message = `${scope} ${review.note ? `${review.note} ` : ""}${findingsInstruction}`;
+    const message = `${scope} ${review.note ? `${review.note} ` : ""}${hint}${findingsInstruction}`;
     return fitPrompt(
       message,
       "Changes to review",
@@ -326,7 +338,7 @@ export async function deliverGitRequest(
       m(msg("{name} is no longer connected. Nothing was sent to another agent.", { name })),
     );
   }
-  const prompt = buildGitPrompt(request);
+  const prompt = buildGitPrompt(request, !assistant.editorProvider);
   if (!prompt) return fail(m(msg("There was nothing to send.")));
 
   const decoded = decodeAlwaysOnDiscussionMention({
@@ -337,6 +349,22 @@ export async function deliverGitRequest(
       label: `${m(GIT_APP_LABEL)} · ${assistant.name}`,
     },
   });
+  // The chat reads the full diff through MCP, so the share must exist before its first turn.
+  const captured =
+    request.selection || assistant.editorProvider
+      ? null
+      : await act("get_head", { tree: true }).then(
+          (head) => ({
+            headSha: typeof head.headSha === "string" ? head.headSha : null,
+            treeSha: typeof head.treeSha === "string" ? head.treeSha : null,
+          }),
+          () => null,
+        );
+  if (options.signal.aborted) return { delivered: false, reason: m(msg("Cancelled.")) };
+  if (assistant.editorProvider) clearGitShares();
+  else shareGitRequest(decoded.source.conversationId, request, captured);
+  const revoke = () => dropGitShare(decoded.source.conversationId);
+  options.signal.addEventListener("abort", revoke, { once: true });
   let ok = false;
   try {
     ok = await target.deliver(GIT_APP_ID, GIT_SELECTION_KEY, {
@@ -366,16 +394,31 @@ export async function deliverGitRequest(
       },
     });
   } catch {
+    revoke();
     return fail(m(msg("Agent Native could not reach {name}. Nothing was sent.", { name })));
   }
   if (!ok) {
+    revoke();
     return fail(m(msg("Agent Native could not reach {name}. Nothing was sent.", { name })));
   }
   // A question the person withdrew in the meantime stays withdrawn.
-  if (!(await report("delivered"))) return { delivered: false, reason: m(msg("Cancelled.")) };
+  if (!(await report("delivered"))) {
+    revoke();
+    return { delivered: false, reason: m(msg("Cancelled.")) };
+  }
   // A review pass counts only once the assistant actually has the diff.
   if (request.kind === "review-since-last-pass") {
-    await act("mark_reviewed", { requestId: request.id }).catch(() => {});
+    const marked = await act("mark_reviewed", { requestId: request.id }).then(
+      () => true,
+      () => false,
+    );
+    const pass = marked
+      ? await act("get_context").then(
+          (context) => (context.lastPass ?? null) as GitDesktopContext["lastPass"],
+          () => null,
+        )
+      : null;
+    confirmGitReview(decoded.source.conversationId, pass);
   }
   return { delivered: true };
 }
@@ -453,6 +496,7 @@ export function createGitDesktopHost(deps: GitHostDeps) {
     } catch {
       return 15_000;
     }
+    reconcileGitShares(status.running && !status.outdated ? status.bridge : null);
     if (!status.installed) return 15_000;
     if (!status.running || !status.bridge) return 4_000;
     if (status.outdated) return 4_000;
@@ -545,7 +589,10 @@ export function useGitDesktopBridge(
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live loopback bridge while mounted so findings and the open repository stay current.
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      clearGitShares();
+      return;
+    }
     const controller = new AbortController();
     let inFlight = false;
     const tick = async () => {
@@ -563,6 +610,7 @@ export function useGitDesktopBridge(
     return () => {
       controller.abort();
       window.clearInterval(timer);
+      clearGitShares();
     };
   }, [active]);
 

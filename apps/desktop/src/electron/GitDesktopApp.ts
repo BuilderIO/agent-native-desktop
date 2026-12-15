@@ -7,6 +7,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
@@ -225,14 +226,17 @@ const actionNames = [
 ] as const;
 export type GitDesktopActionName = (typeof actionNames)[number];
 
+/** What the connector may offer outside clients. */
 export function isGitDesktopAction(name: string): name is GitDesktopActionName {
   return (actionNames as readonly string[]).includes(name);
 }
 
+/** The launcher's own read of the open repository's revision; never offered to outside clients. */
+const HEAD_ACTION = "get_head";
 // Only the launcher itself speaks for the roster and request outcomes. Agents reaching
 // the app over MCP can read, claim and add findings but never report that a question
 // was delivered or who is connected.
-const launcherActionNames = ["set_agents", "report_request"] as const;
+const launcherActionNames = [HEAD_ACTION, "set_agents", "report_request"] as const;
 type GitDesktopLauncherActionName = (typeof launcherActionNames)[number];
 
 function isLauncherAction(name: string): name is GitDesktopLauncherActionName {
@@ -619,6 +623,33 @@ export function createGitDesktopApp(
       }
       case "get_context":
         return bridge("GET", "/v1/context");
+      case HEAD_ACTION: {
+        // Fixed reads in the repository the app has open: the revision a shared diff belongs to and,
+        // on request, the working tree as the review snapshot sees it.
+        const repoPath = (await context())?.repository?.path;
+        if (!repoPath) return { repoPath: null, headSha: null, treeSha: null };
+        const git = (args: string[], env: Record<string, string>, timeoutMs = 5_000) =>
+          runner.run("git", args, { cwd: repoPath, env: cleanEnv(env), timeoutMs });
+        const { stdout } = await git(["rev-parse", "--verify", "HEAD"], {
+          GIT_OPTIONAL_LOCKS: "0",
+        }).catch(() => ({ stdout: "" }));
+        const headSha = /^[0-9a-f]{40,64}$/.test(stdout.trim()) ? stdout.trim() : null;
+        if (params.tree !== true || headSha === null) return { repoPath, headSha, treeSha: null };
+        // The review snapshot's own recipe: a private index, so the staging area is untouched.
+        const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "agent-native-index-"));
+        try {
+          const env = { GIT_INDEX_FILE: NodePath.join(dir, "index") };
+          await git(["read-tree", "HEAD"], env, 30_000);
+          await git(["add", "-A", "--", "."], env, 30_000);
+          const tree = await git(["write-tree"], env, 30_000);
+          const treeSha = tree.stdout.trim();
+          return { repoPath, headSha, treeSha: /^[0-9a-f]{40,64}$/.test(treeSha) ? treeSha : null };
+        } catch {
+          return { repoPath, headSha, treeSha: null };
+        } finally {
+          await NodeFSP.rm(dir, { recursive: true, force: true });
+        }
+      }
       case "claim_requests":
         return bridge("POST", "/v1/outbox/claim", {});
       case "mark_reviewed": {

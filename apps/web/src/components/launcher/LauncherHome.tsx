@@ -1,3 +1,4 @@
+import { AppGet } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
@@ -176,15 +177,7 @@ function AppAction({
   // AppFlowy has nothing to download: the first step opens its page, where it is built on this Mac.
   const action = open ? gt("Open") : app.id === "appflowy" ? gt("Set up") : gt("Get");
   return (
-    <Button
-      size="sm-pill"
-      variant={open ? "outline" : "default"}
-      disabled={!!busy}
-      aria-label={gt("{action} {name}", { action, name: app.name })}
-      onClick={() => void acquire(app, open ? "open" : "get")}
-    >
-      {busy === app.id ? gt("Preparing…") : action}
-    </Button>
+    <AppGet app={app} reviewed={reviewed} installed={open} actionLabel={action} busyAppId={busy} />
   );
 }
 function PackageRestore({ app }: { app: ArtcraftApp }) {
@@ -497,7 +490,13 @@ function Detail({
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
-        agents={app.id === posthogApp.id ? <AppDetailAgents name={app.name} /> : undefined}
+        agents={
+          app.id === posthogApp.id ? (
+            <AppDetailAgents name={app.name} />
+          ) : isGitDesktopApp(app) ? (
+            <AppDetailAgents name={app.name} diff />
+          ) : undefined
+        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -824,6 +823,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </div>
     );
   }
+  const searchApps = query ? [...localApps, ...builtin, ...available, ...savedSites] : [];
+  const emptySearch =
+    query && !searchApps.some((app) => match(app, query)) ? (
+      <p className="text-muted-foreground">
+        <T>No apps found.</T>
+      </p>
+    ) : null;
   const workspace = builtin.filter(isWorkspaceApp);
   const groups = inStore ? storeCollections(available, workspace) : [];
   const otherWorkspace =
@@ -944,7 +950,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <h1 className={cn("font-bold", styles.title)}>
                 {inStore ? gt("Store") : gt("My Apps")}
               </h1>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 {inStore ? (
                   <Button variant="ghost-muted" onClick={() => selectLauncherPage("home")}>
                     <LayoutGridIcon />
@@ -1095,9 +1101,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </span>
             </div>
           ) : null}
-          {hasSource && !detail && inStore && (tab === "discover" || tab === "apps") && query ? (
-            <CommunityApps query={query} sort={appSort} />
-          ) : null}
           {detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
@@ -1116,20 +1119,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : inStore && tab === "installed" ? (
             <Updates />
           ) : inStore && tab === "mods" ? (
-            <>
-              <StoreMods onManage={onOpenMods} query={query} />
-              {hasSource && <CommunityMods query={query} />}
-            </>
+            <StoreMods onManage={onOpenMods} query={query}>
+              {(active) => hasSource && <CommunityMods query={query} active={active} />}
+            </StoreMods>
           ) : query ? (
             <>
-              {list([...localApps, ...builtin, ...available, ...savedSites])}
-              {![...localApps, ...builtin, ...available, ...savedSites].some((a) =>
-                match(a, query),
-              ) ? (
-                <p className="text-muted-foreground">
-                  <T>No apps found.</T>
-                </p>
-              ) : null}
+              {hasSource && inStore ? (
+                <CommunityApps query={query} sort={appSort} empty={emptySearch} />
+              ) : (
+                emptySearch
+              )}
+              {list(searchApps)}
             </>
           ) : page === "home" ? (
             <>

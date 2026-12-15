@@ -68,7 +68,10 @@ export async function startSourceAgent(
 
       const shared = {
         modelSelection: selection,
-        runtimeMode: "approval-required" as const,
+        runtimeMode:
+          now?.settings.projectSettingsOverrides?.[projectId]?.defaultRuntimeMode ??
+          now?.settings.defaultRuntimeMode ??
+          "auto",
         interactionMode: "default" as const,
         createdAt,
       };

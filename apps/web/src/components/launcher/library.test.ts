@@ -76,6 +76,25 @@ it("offers theme matching only for the compatible local editor and remembers opt
   expect(saved().installed.figcraft.mods).toEqual([]);
 });
 
+it("restores an installed editor after restart and skips uninstalled editors", async () => {
+  const { ensure } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "get");
+  vi.resetModules();
+  const restored = await import("./library");
+  expect(restored.activeEditor()).toBeNull();
+  restored.restoreEditorTab("photocraft", false);
+  expect(ensure).toHaveBeenCalledTimes(1);
+  restored.restoreEditorTab(fig.id, true);
+  await vi.waitFor(() => expect(restored.visibleChatEditor()).toBe(fig.id));
+  expect(ensure).toHaveBeenCalledTimes(2);
+  restored.restoreEditorTab(fig.id, false);
+  expect(restored.activeEditor()).toBe(fig.id);
+  expect(restored.visibleChatEditor()).toBeNull();
+  expect(ensure).toHaveBeenCalledTimes(2);
+});
+
 it("opens a downloaded editor immediately, including when its first mod triggered installation", async () => {
   const { ensure, saved } = setup();
   const library = await import("./library");

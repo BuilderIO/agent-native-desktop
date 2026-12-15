@@ -8,6 +8,7 @@ import {
   noteModChanges,
   openEditorMods,
   removeEditor,
+  selectSourceMod,
   setEditor,
   t3App,
   toggleDrawer,
@@ -126,6 +127,7 @@ function edition() {
     patch: "",
     savedPatch: "",
     afterApply: applied,
+    reopenRequired: false,
     location: "",
     item: { ...starter, name: "Imported mod" },
     nextPage: false,
@@ -156,6 +158,7 @@ function edition() {
       case "review":
         return { patch: state.patch, savedPatch: state.savedPatch, base: starter.base };
       case "apply":
+        if (state.savedPatch && mod) return { item: mod, installedPatches: [mod.patch] };
         state.prepared = true;
         state.patch = state.afterApply;
         return { patch: state.patch, matchesMod: state.patch === applied };
@@ -182,6 +185,7 @@ function edition() {
     }
     return {
       prepared: state.prepared,
+      reopenRequired: state.reopenRequired,
       updatePending: state.updatePending,
       saved: !!state.savedPatch,
       canRollback: !!state.savedPatch,
@@ -599,6 +603,66 @@ it("checks saved patches after restarting, importing and updating the edition", 
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(button("Compact rows")).toBeVisible();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+it("shows a saved mod and a stale guest notice if the install won the race with preview", async () => {
+  vi.clearAllMocks();
+  const state = edition();
+  await openEditorMods(t3App);
+  try {
+    await using screen = await render(<Surface />);
+    await button("Custom mods").click();
+    await button("Compact rows").click();
+    await expect.element(button("Build preview")).toBeVisible();
+    state.savedPatch = applied;
+    state.reopenRequired = true;
+    await button("Build preview").click();
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    await expect
+      .element(screen.getByText(/Save your work, then close and reopen T3/))
+      .toBeVisible();
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    expect(state.patch).toBe("");
+    expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
+  } finally {
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});
+
+it("refreshes an open mod when a background install finishes without losing a draft", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await button("Custom mods").click();
+  await button("Compact rows").click();
+  await expect.element(button("Build preview")).toBeVisible();
+  state.savedPatch = applied;
+  state.patch = "unrelated work";
+  window.dispatchEvent(new Event("launcher-mods-changed"));
+  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(button("Build preview")).not.toBeInTheDocument();
+  expect(state.patch).toBe("unrelated work");
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
+});
+
+it("keeps a directly opened card on the draft through failure, retry and Keep", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  selectSourceMod(starter);
+  await using screen = await render(<Surface />);
+  state.fail = "preview";
+  await button("Build preview").click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(state.patch).toBe(applied);
+  expect(state.savedPatch).toBe("");
+  state.fail = "";
+  await button("Build preview").click();
+  await button("Keep").click();
+  await expect.element(screen.getByText("Installed")).toBeVisible();
+  expect(state.savedPatch).toBe(applied);
+  expect(mocks.call.mock.calls.filter(([req]) => req.action === "apply")).toHaveLength(1);
 });
 
 it("retains a failed build for retry and a changed preview for fresh review", async () => {

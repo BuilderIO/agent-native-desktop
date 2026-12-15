@@ -22,6 +22,7 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
+import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
   editVisibleSelection,
@@ -31,6 +32,7 @@ import {
   EditorChartReadRequest,
   EditorContentRequest,
   EditorSelectionRequest,
+  GitContextRequest,
   WorkspaceAppPaneInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -45,6 +47,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     EditorContentRequest,
     EditorSelectionRequest,
+    GitContextRequest,
     EditorChartReadRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
@@ -107,6 +110,10 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "gitContext") {
+              // Bound to the shared diff's conversation, not to the visible thread: the server only
+              // asks for the conversation it bound to the calling discussion.
+              response = await readSharedGit(input.conversationId);
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {

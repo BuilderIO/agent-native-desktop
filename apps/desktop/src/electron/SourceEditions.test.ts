@@ -442,6 +442,39 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
   expect(await NodeFSP.readFile(NodePath.join(preview, "index.html"), "utf8")).toContain("green");
 });
 
+it("recognizes saved mods across draft drift and failed preview retries", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-saved-"));
+  const { engine, cwd, pin } = await setup(root.path);
+  const inbox = addition("apps/web/src/Inbox.ts");
+  const sidebar = addition();
+  await engine.applyReviewed({
+    operation: "install",
+    patches: [{ id: "inbox", name: "Inbox", patch: inbox }],
+    signal: new AbortController().signal,
+  });
+  const saved = await engine.current();
+  const draft = await engine.apply(sidebar, true);
+  expect(draft).not.toBe(sidebar);
+  fixture.beforeBuild.mockRejectedValueOnce(new Error("build failed"));
+  await expect(engine.preview(draft)).rejects.toThrow("build failed");
+  expect(await engine.diff()).toBe(draft);
+  expect(await engine.current()).toBe(saved);
+  expect(await engine.installedPatches([inbox, sidebar])).toEqual([inbox]);
+  await engine.preview(draft);
+  const kept = await engine.save();
+
+  const reopened = createSourceEditions(root.path, pin);
+  expect((await reopened.status({ clientDir: saved })).reopenRequired).toBe(true);
+  expect((await reopened.status({ clientDir: kept })).reopenRequired).toBeFalsy();
+  const outside = NodePath.join(cwd, "notes.txt");
+  await NodeFSP.writeFile(outside, "keep this draft");
+  expect(await reopened.installedPatches([inbox, sidebar, draft])).toEqual([inbox, sidebar, draft]);
+  await expect(reopened.diff()).rejects.toThrow("outside");
+  await expect(reopened.apply(sidebar, true)).rejects.toThrow("outside");
+  expect(await reopened.current()).toBe(kept);
+  expect(await NodeFSP.readFile(outside, "utf8")).toBe("keep this draft");
+});
+
 it("commits a reviewed batch once, isolates conflicts, removes one and undoes after restart", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "reviewed-t3-"),

@@ -23,7 +23,12 @@ import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
-import { hiddenOutsidePosthogDiscussions, mainAssistantOnly } from "../mcp/McpInvocationContext.ts";
+
+import {
+  hiddenOutsidePosthogDiscussions,
+  hiddenUnlessGitReview,
+  mainAssistantOnly,
+} from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import { BrowserApprovals } from "../preview/BrowserApprovals.ts";
@@ -188,6 +193,9 @@ it.effect("agent context matches the committed budget", () =>
     const mcp = yield* McpServer.McpServer;
     const assistantOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
       Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === mainAssistantOnly;
+    // Listed only to the chat a Git diff was shared with, so ordinary chats never carry it.
+    const gitReviewOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
+      Context.getOrUndefined(annotations, McpSchema.EnabledWhen) === hiddenUnlessGitReview;
     // Listed only to the chat a PostHog chart mention opened, so ordinary chats never carry it.
     const posthogOnly = ({ annotations }: (typeof mcp.tools)[number]) =>
       Context.getOrUndefined(annotations, McpSchema.EnabledWhen) ===
@@ -207,11 +215,18 @@ it.effect("agent context matches the committed budget", () =>
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
       mcpToolListJsonBytes: measureTools(
-        mcp.tools.filter((entry) => !assistantOnly(entry) && !posthogOnly(entry)),
+        mcp.tools.filter(
+          (entry) => !assistantOnly(entry) && !gitReviewOnly(entry) && !posthogOnly(entry),
+        ),
       ),
-      mcpAssistantToolListJsonBytes: measureTools(mcp.tools.filter((entry) => !posthogOnly(entry))),
+      mcpAssistantToolListJsonBytes: measureTools(
+        mcp.tools.filter((entry) => !gitReviewOnly(entry) && !posthogOnly(entry)),
+      ),
       mcpPosthogDiscussionToolListJsonBytes: measureTools(
-        mcp.tools.filter((entry) => !assistantOnly(entry)),
+        mcp.tools.filter((entry) => !assistantOnly(entry) && !gitReviewOnly(entry)),
+      ),
+      mcpGitReviewDiscussionToolListJsonBytes: measureTools(
+        mcp.tools.filter((entry) => !assistantOnly(entry) && !posthogOnly(entry)),
       ),
     };
 

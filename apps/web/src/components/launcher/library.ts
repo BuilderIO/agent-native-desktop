@@ -491,6 +491,16 @@ export function setEditor(
   });
 }
 export function restoreEditorTab(id: string, chat: boolean) {
+  if (!session.tabs.some((tab) => tab.app.id === id)) {
+    const app = editors.find((entry) => entry.id === id);
+    if (!app || !session.library.installed[id]) return;
+    void acquire(app, "open").then(() => {
+      if (session.active === id && session.tabs.some((tab) => tab.app.id === id)) {
+        restoreEditorTab(id, chat);
+      }
+    });
+    return;
+  }
   // A Store launch can open its review before the scratch draft finishes routing.
   if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
     patch({ sideChat: true });
@@ -766,6 +776,7 @@ export async function acquire(
   action: "get" | "open" | "check",
   modId?: string,
   retryStartup = false,
+  beforeOpen?: () => Promise<void>,
 ) {
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
@@ -866,6 +877,9 @@ export async function acquire(
                     checkedAt: Date.now(),
                   }
                 : { url: app.url, version: "web", checkedAt: Date.now() };
+    // First Get can prepare the app behind an optional selection of reviewed mods.
+    // Hold only presentation. The user's choice never waits for a mod build.
+    if (beforeOpen && requestedFrom === selection) await beforeOpen();
     rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {

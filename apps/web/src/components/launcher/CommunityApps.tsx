@@ -1,10 +1,11 @@
+import { useStoreDirectory } from "./StoreDirectory";
 import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { GitForkIcon, StarIcon, ArrowUpRightIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import {
@@ -285,69 +286,48 @@ export function GitHubImport({
   );
 }
 
-export function CommunityApps({ query, sort }: { query: string; sort: "stars" | "name" }) {
+export function CommunityApps({
+  query,
+  sort,
+  empty,
+}: {
+  query: string;
+  sort: "stars" | "name";
+  empty?: ReactNode;
+}) {
   const gt = useGT();
-  const [apps, setApps] = useState<CommunityListing[]>();
-  const [failed, setFailed] = useState(false);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load approved entries from the desktop directory when the Store opens.
-  useEffect(() => {
-    if (failed) return;
-    let live = true;
-    void source({ action: "communityList" }).then(
-      (r) => {
-        if (live) setApps(r.listings ?? []);
-      },
-      () => {
-        if (live) setFailed(true);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [failed]);
+  const { data, failure } = useStoreDirectory("communityList");
+  const apps = data && (data.listings ?? []);
   const rows = apps
     ?.filter((a) => [a.name, a.repo, a.description].some((v) => v.toLowerCase().includes(query)))
     .sort((a, b) => (sort === "stars" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name));
-  if (query && !rows?.length) return null;
+  if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt("Community apps")}>
       <h2 className="text-lg font-semibold tracking-tight">{gt("Community apps")}</h2>
-      {failed ? (
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
-          {gt("Could not load Community apps.")}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setFailed(false);
-            }}
-          >
-            {gt("Retry")}
-          </Button>
-        </div>
-      ) : !rows?.length ? (
-        <p className="text-sm text-muted-foreground">
-          {apps
-            ? gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")
-            : gt("Loading apps…")}
-        </p>
-      ) : (
-        <div className="grid gap-5 @3xl:grid-cols-2">
-          {rows.map((app) => (
-            <article key={app.id} className="space-y-3 rounded-xl border p-4">
-              <Listing app={app} />
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <StarIcon className="size-3" />
-                  {app.stars.toLocaleString()}
-                </span>
-                <GitHubGet repo={app.repo} name={app.name} app={app} />
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      {failure ??
+        (!rows?.length ? (
+          <p className="text-sm text-muted-foreground">
+            {apps
+              ? gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")
+              : gt("Loading apps…")}
+          </p>
+        ) : (
+          <div className="grid gap-5 @3xl:grid-cols-2">
+            {rows.map((app) => (
+              <article key={app.id} className="space-y-3 rounded-xl border p-4">
+                <Listing app={app} />
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <StarIcon className="size-3" />
+                    {app.stars.toLocaleString()}
+                  </span>
+                  <GitHubGet repo={app.repo} name={app.name} app={app} />
+                </div>
+              </article>
+            ))}
+          </div>
+        ))}
     </section>
   );
 }

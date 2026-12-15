@@ -999,7 +999,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
       .toBeVisible();
     await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    for (const modName of ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"]) {
+    const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
+    for (const modName of suggestions) {
       await expect
         .element(screen.getByRole("heading", { name: modName, exact: true }))
         .toBeVisible();
@@ -1007,8 +1008,20 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
         .element(screen.getByRole("button", { name: `Enlarge ${modName}`, exact: true }))
         .toBeVisible();
     }
+
+    source.mockClear();
     await screen.getByRole("button", { name: "Get Super Productivity", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    for (const modName of suggestions) {
+      await expect
+        .element(dialog.getByRole("button", { name: `Get ${modName}`, exact: true }))
+        .toBeEnabled();
+    }
+    expect(activeEditor()).toBeNull();
+    await dialog.getByRole("button", { name: "Open Super Productivity", exact: true }).click();
     await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

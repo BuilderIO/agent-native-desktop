@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { clearGitReviewThreads, gitReviewConversation } from "../mcp/GitReviewThreads.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -405,6 +406,31 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
       assert.lengthOf(yield* Ref.get(sends), 3);
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
+
+      // Only the owner's desktop sharing a Git diff binds a discussion to the read tool.
+      clearGitReviewThreads();
+      const git = {
+        ...input,
+        app: "agent-native-git",
+        deliveryId: "git-1",
+        source: { label: "Agent Native Git", conversationId: "git:req-1" },
+      } as const;
+      const gitThread = yield* assistants.receiveMention(git);
+      assert.strictEqual(gitReviewConversation(gitThread), "git:req-1");
+      const elsewhere = yield* assistants.receiveMention({
+        ...git,
+        deliveryId: "git-2",
+        source: { label: "Agent Native Git", conversationId: "session:2" },
+      });
+      assert.isUndefined(gitReviewConversation(elsewhere));
+      const otherApp = yield* assistants.receiveMention({ ...git, app: "content-2" });
+      assert.isUndefined(gitReviewConversation(otherApp));
+      assert.strictEqual(
+        (yield* Effect.flip(assistants.receiveMention({ ...git, senderIsOwner: false }))).code,
+        "notFound",
+      );
+      assert.strictEqual(gitReviewConversation(gitThread), "git:req-1");
+      clearGitReviewThreads();
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

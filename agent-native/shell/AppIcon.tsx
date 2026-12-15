@@ -271,7 +271,8 @@ const labsArtwork = new Map([
 export function workspaceAppArtwork(id: string) {
   return labsArtwork.get(id);
 }
-function artworkFor(entry: ShellAppEntry) {
+type AppArtwork = Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId" | "icon">;
+function artworkFor(entry: AppArtwork) {
   return entry.workspaceId === LABS_WORKSPACE_ID
     ? workspaceAppArtwork(entry.catalogId ?? entry.appId)
     : undefined;
@@ -283,7 +284,7 @@ export function AppIcon({
   stroke = 1.7,
   className,
 }: {
-  entry: ShellAppEntry;
+  entry: AppArtwork;
   size?: number | undefined;
   stroke?: number | undefined;
   className?: string | undefined;

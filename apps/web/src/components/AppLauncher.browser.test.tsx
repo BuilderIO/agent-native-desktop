@@ -498,6 +498,7 @@ it("gives each Recent its own tabs and keeps a shared canvas when the copy close
     await act(() => acquire(draw, "open"));
     const original = create();
     await act(async () => {
+      store.setPrompt(original, "First note");
       showThreadTab(key(original), "editor:excalidraw", false, draw.name);
       await select(original);
     });
@@ -508,6 +509,7 @@ it("gives each Recent its own tabs and keeps a shared canvas when the copy close
     const second = create();
     expect(store.getDraftSession(original)).not.toBeNull();
     await act(async () => {
+      store.setPrompt(second, "Second note");
       showThreadTab(key(second), "editor:excalidraw", false, draw.name);
       await select(second);
     });
