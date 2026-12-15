@@ -49,8 +49,7 @@ export function hasDesktopStore() {
   return typeof desktopStore()?.ensure === "function";
 }
 
-// An explicit Explore choice is equivalent to declining the first-run offer.
-// Never infer consent from connecting an account or from the Store being enabled.
+// Explore without AI skips local provider setup for a new T3 profile.
 let exploring = false;
 export function setExploringWithoutAI(value: boolean) {
   exploring = value;

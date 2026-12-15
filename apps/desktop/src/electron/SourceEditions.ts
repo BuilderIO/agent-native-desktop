@@ -9,6 +9,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
+import { sourceModKey } from "./SourceModPackage.ts";
 import { validPatch } from "./SourceModStore.ts";
 import {
   createModHistory,
@@ -702,6 +703,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return installed;
   }
+  async function teamUpdatePatch(input: string, supersedesKey: string) {
+    const verified = await verifiedSaved();
+    if (!verified) return input;
+    const { repo, saved } = verified;
+    const patch = await NodeFSP.readFile(changes(saved), "utf8");
+    if (sourceModKey({ app: "t3", base: pin, patch }) !== supersedesKey) return input;
+    // Build the replacement against stock in the temporary index. Only Apply may touch the draft.
+    const before = await repo.tree();
+    await repo.indexed(["read-tree", pin]);
+    await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], input);
+    return repo.patch(before, await repo.tree());
+  }
   async function shareDiff(): Promise<string> {
     try {
       const verified = await verifiedSaved();
@@ -790,6 +803,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     upgrade: mutation(upgrade),
     installedPatches: serial(installedPatches),
     shareDiff: serial(shareDiff),
+    teamUpdatePatch: serial(teamUpdatePatch),
     apply: mutation(apply),
     preview: mutation(preview),
     save: mutation(save),

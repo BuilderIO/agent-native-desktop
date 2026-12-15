@@ -72,6 +72,7 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
+import { posthogRequestGate } from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 
 const TITLEBAR_HEIGHT = 40;
@@ -1391,6 +1392,7 @@ export const make = Effect.gen(function* () {
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),
         isDevelopment: environment.isDevelopment,
+        posthogGate: posthogRequestGate,
       },
     );
     loadApplication();

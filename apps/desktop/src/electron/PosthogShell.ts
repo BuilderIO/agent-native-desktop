@@ -6,7 +6,9 @@ export interface PosthogClientIds {
   readonly eu?: string;
 }
 
-const CLIENT_ID = /^[A-Za-z0-9]{20,64}$/;
+// A client the organization registered with PostHog itself. Without one, each install registers its
+// own public client when its user signs in. The id goes to the main process only, never to the page.
+const CLIENT_ID = /^[A-Za-z0-9._~:/-]{8,2048}$/;
 
 export function readPosthogClientIds(env: NodeJS.ProcessEnv): PosthogClientIds {
   const pick = (value: string | undefined) => (value && CLIENT_ID.test(value) ? value : undefined);
@@ -15,13 +17,10 @@ export function readPosthogClientIds(env: NodeJS.ProcessEnv): PosthogClientIds {
   return { ...(us ? { us } : {}), ...(eu ? { eu } : {}) };
 }
 
-export const posthogCloudHosts = ["https://us.posthog.com", "https://eu.posthog.com"] as const;
-
-// The shell never gets the browser's whole network: only the two cloud regions it signs in to.
+// The page talks only to this shell. The shell talks to the signed-in region on its behalf, so no
+// cloud host is ever a page origin and CORS never decides who may read the project.
 export function posthogContentSecurityPolicy(base: string): string {
-  return base
-    .replace("connect-src 'self' blob:", `connect-src 'self' blob: ${posthogCloudHosts.join(" ")}`)
-    .replace("img-src 'self' blob: data:", "img-src 'self' blob: data: https:");
+  return base.replace("img-src 'self' blob: data:", "img-src 'self' blob: data: https:");
 }
 
 export type PosthogTarget =
@@ -38,13 +37,16 @@ export function posthogTarget(pathname: string): PosthogTarget {
     const name = pathname.slice("/static/".length);
     return name ? { kind: "file", name } : { kind: "missing" };
   }
-  // The API belongs to the signed-in region. Nothing here may answer it.
-  if (pathname.startsWith("/api/")) return { kind: "missing" };
+  // The API belongs to the signed-in region. The host answers it through the proxy or not at all.
+  if (pathname.startsWith("/api/") || pathname.startsWith("/agent-native/")) {
+    return { kind: "missing" };
+  }
   return { kind: "shell" };
 }
 
-export function posthogConfigScript(ids: PosthogClientIds): string {
-  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ clientIds: ids })};`;
+// The only thing the page learns about its session is which region is signed in.
+export function posthogConfigScript(signedIn: "us" | "eu" | null): string {
+  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ signedIn })};`;
 }
 
 // The shape a self-hosted instance reports when it is ready. Cloud features come from the region.

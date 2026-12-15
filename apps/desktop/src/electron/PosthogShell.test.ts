@@ -6,7 +6,6 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import { describe, expect, it } from "vite-plus/test";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 import {
-  posthogCloudHosts,
   posthogConfigScript,
   posthogContentSecurityPolicy,
   posthogPreflight,
@@ -26,26 +25,30 @@ describe("PostHog standalone shell", () => {
     expect(posthogTarget("/static/index.js")).toEqual({ kind: "file", name: "index.js" });
     expect(posthogTarget("/static/")).toEqual({ kind: "missing" });
     expect(posthogTarget("/api/users/@me/")).toEqual({ kind: "missing" });
+    expect(posthogTarget("/agent-native/posthog/auth/status")).toEqual({ kind: "missing" });
     for (const route of ["/", "/login", "/oauth/callback", "/dashboard/1"]) {
       expect(posthogTarget(route)).toEqual({ kind: "shell" });
     }
   });
 
-  it("injects only client ids the organization supplied, never a first-party id", () => {
+  it("reads an organization's own client id for the main process only, never the page", () => {
     expect(readPosthogClientIds({})).toEqual({});
     expect(readPosthogClientIds({ AGENT_NATIVE_POSTHOG_CLIENT_ID_US: "short" })).toEqual({});
     const id = "a".repeat(40);
     expect(readPosthogClientIds({ AGENT_NATIVE_POSTHOG_CLIENT_ID_EU: id })).toEqual({ eu: id });
-    expect(posthogConfigScript({})).toContain('"clientIds":{}');
-    expect(posthogConfigScript({ us: id })).toContain(`"us":"${id}"`);
+    // The page learns only which region is signed in.
+    expect(posthogConfigScript(null)).toContain('"signedIn":null');
+    expect(posthogConfigScript("us")).toContain('"signedIn":"us"');
+    expect(posthogConfigScript("us")).not.toMatch(/client|token/i);
   });
 
-  it("opens the network to the two cloud regions and nothing else", () => {
+  it("keeps the page's network on the shell, so no cloud host is a page origin", () => {
     const policy = posthogContentSecurityPolicy(
       "default-src 'self'; connect-src 'self' blob:; img-src 'self' blob: data:",
     );
-    for (const host of posthogCloudHosts) expect(policy).toContain(host);
-    expect(policy).not.toMatch(/connect-src[^;]*(\*|http:|https: )/);
+    expect(policy).toContain("connect-src 'self' blob:;");
+    expect(policy).not.toContain("posthog.com");
+    expect(policy).not.toMatch(/connect-src[^;]*(\*|http:|https:)/);
   });
 
   it("looks like a ready self-hosted instance so the sign-in screen shows", () => {

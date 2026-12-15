@@ -11,7 +11,12 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
-import { createGitDesktopApp, defaultGitDesktopRunner } from "./GitDesktopApp.ts";
+import {
+  createGitDesktopApp,
+  defaultGitDesktopRunner,
+  gitDesktopUnavailable,
+} from "./GitDesktopApp.ts";
+import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
@@ -59,6 +64,7 @@ import {
   type TeamModService,
 } from "./TeamModClient.ts";
 import {
+  extractPatchFiles,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -255,6 +261,7 @@ export const sourceRequest = Schema.Struct({
     "modProposal",
     "modSubmit",
     "modPublish",
+    "modWithdraw",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -329,6 +336,15 @@ export const sourceRequest = Schema.Struct({
     "gitLaunch",
     "gitAction",
     "gitRemove",
+    "gitLaunchPreview",
+    "gitSourceStatus",
+    "gitSourcePrepare",
+    "gitSourceReview",
+    "gitSourceMod",
+    "gitSourcePreview",
+    "gitSourceSave",
+    "gitSourceDiscard",
+    "gitSourceRollback",
     "appflowyStatus",
     "appflowyLaunch",
     "appflowyLaunchPreview",
@@ -382,6 +398,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -392,6 +409,7 @@ export const sourceRequest = Schema.Struct({
   gitAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   gitParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   gitRepo: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
+  gitMod: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -465,14 +483,26 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const gitRoot = NodePath.join(root, "agent-native-git");
+  const gitPatchesDir = () => resolveBundledEditorDir("editor-mods", "github-desktop");
+  // The edition hooks need the source module, and the source module needs the app's Node lookup.
+  const gitEditions: { source?: ReturnType<typeof createGitDesktopSource> } = {};
   const gitDesktop = createGitDesktopApp(
-    NodePath.join(root, "agent-native-git"),
+    gitRoot,
     {
       ...defaultGitDesktopRunner,
-      patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
+      patchesDir: gitPatchesDir,
+      edition: async () => (await gitEditions.source?.edition()) ?? null,
+      previewEdition: async () => (await gitEditions.source?.previewEdition()) ?? null,
     },
     t3Supported,
   );
+  const gitSource = (gitEditions.source = createGitDesktopSource({
+    root: NodePath.join(gitRoot, "source"),
+    findNode: gitDesktop.findNode,
+    patchesDir: gitPatchesDir,
+    unavailable: gitDesktopUnavailable(t3Supported, defaultGitDesktopRunner.enabled),
+  }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -825,13 +855,12 @@ export function createSourceLauncher(
   }
   // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
   // always continue through the same manual review a private import does.
-  // The live service needs the signed-in Labs session. Without one, an env-selected directory
-  // stands in and the reply says so ("preview"), so simulated data is never shown as real.
+  // An explicit directory preview must stay local even when the launcher has a Labs environment.
   const previewTeam = createPreviewTeamService(process.env);
-  const teamFor = (environmentId: string | undefined) => {
-    const live = teamServiceFor?.(environmentId);
-    return { service: live ?? previewTeam, preview: !live };
-  };
+  const teamFor = (environmentId: string | undefined) => ({
+    service: previewTeam ?? teamServiceFor?.(environmentId),
+    preview: !!previewTeam,
+  });
   async function submitTeam(
     service: TeamModService,
     preview: boolean,
@@ -926,8 +955,13 @@ export function createSourceLauncher(
     const key = input.key ?? "";
     const current = await service.list({ app, base });
     if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-    const { package: pkg } = await service.get(key);
-    const item = requireMod(pkg);
+    const { package: pkg, entry } = await service.get(key);
+    let item = requireMod(pkg);
+    if (entry.supersedesKey) {
+      const patch = await editions.teamUpdatePatch(item.patch, entry.supersedesKey);
+      if (patch !== item.patch)
+        item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
+    }
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
@@ -977,6 +1011,7 @@ export function createSourceLauncher(
       case "modDirectory":
       case "blenderStatus":
       case "gitStatus":
+      case "gitSourceStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":
@@ -1009,6 +1044,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      receiptId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1018,6 +1054,7 @@ export function createSourceLauncher(
       gitAction,
       gitParams,
       gitRepo,
+      gitMod,
       appflowyAction,
       appflowyParams,
       dbeaverAction,
@@ -1217,6 +1254,48 @@ export function createSourceLauncher(
     if (action === "gitLaunch")
       return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
     if (action === "gitRemove") return { git: await gitDesktop.remove() };
+    if (action === "gitLaunchPreview")
+      return {
+        git: await gitDesktop.launch({ preview: true, ...(gitRepo ? { repo: gitRepo } : {}) }),
+      };
+    if (action === "gitSourceStatus") return { gitSource: await gitSource.status() };
+    if (action === "gitSourcePrepare") {
+      let cancelled = false;
+      try {
+        const ready = await gitSource.prepare(async () => {
+          const approved = !disposed && (await confirmGitDesktopSetup(owner));
+          cancelled = !approved || disposed;
+          return !cancelled;
+        });
+        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
+      } catch {
+        return { setupIssue: cancelled ? "cancelled" : "failed" };
+      }
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceReview") return { patch: await gitSource.diff() };
+    if (action === "gitSourceMod") {
+      if (!gitMod) throw new Error("Choose a mod.");
+      await gitSource.setMod(gitMod, enabled === true);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourcePreview") {
+      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      await gitSource.preview(reviewedPatch);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceSave") {
+      await gitSource.save();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceDiscard") {
+      await gitSource.discard();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceRollback") {
+      await gitSource.rollback();
+      return { gitSource: await gitSource.status() };
+    }
     if (action === "gitAction") {
       if (!gitAction) throw new Error("Choose an Agent Native Git action.");
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
@@ -1339,6 +1418,11 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "modWithdraw") {
+      if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)
+        throw new Error("Review the current submission before withdrawing.");
+      return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
     if (action === "modDirectory")
       return {
@@ -1640,13 +1724,18 @@ export function createSourceLauncher(
             base: editorBase.base,
           });
           if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-          const { package: pkg } = await service.get(key);
+          const { package: pkg, entry } = await service.get(key);
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
-          const patch = await editorEditions.stageImported(id, pkg.patch, pkg.base);
+          const patch = await editorEditions.stageImported(
+            id,
+            pkg.patch,
+            pkg.base,
+            entry.supersedesKey,
+          );
           return { item: pkg, patch, source: "team" as const };
         }
         case "editorUpgrade": {
