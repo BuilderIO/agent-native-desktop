@@ -204,7 +204,7 @@ describe("connectedWorkspacesStore + mobileApps + pinning", () => {
     connectedWorkspacesStore.connectWorkspace(workspace);
 
     const groups = getWorkspaceAppGroups();
-    expect(groups.map((g) => g.workspaceName)).toEqual(["Labs", "workspace-a.example"]);
+    expect(groups.map((g) => g.workspaceName)).toEqual(["Agent Native", "workspace-a.example"]);
 
     const fleetId = `${workspace.workspaceId}:fleet`;
     const communityId = `${workspace.workspaceId}:community`;
