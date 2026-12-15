@@ -7108,6 +7108,8 @@
   "f8f1a48c0fc21a67": "Mark each changed file reviewed and jump to the next one.",
   "ec1785e14cea3ef5": "Batch compression",
   "d9d9445741304472": "Compare sizes and download JPEGs from a batch of images.",
+  "2dc45b337a7ecc94": "Fixed Dark Mode",
+  "80247b8d8dd0bc6d": "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
   "e356e483158cd8f8": "Code window",
   "48ad57bbcfedd43a": "Add editable code blocks with syntax colors and optional window controls.",
   "5173a0cce609a000": "Editable tables",

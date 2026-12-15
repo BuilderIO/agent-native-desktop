@@ -7113,6 +7113,8 @@
   "f8f1a48c0fc21a67": "将每个已更改的文件标记为已审阅，并跳转到下一个。",
   "ec1785e14cea3ef5": "批量压缩",
   "d9d9445741304472": "比较多张图片的大小并下载 JPEG 文件。",
+  "2dc45b337a7ecc94": "修正深色模式",
+  "80247b8d8dd0bc6d": "跟随 Desktop 的主题，保留笔迹和上传图片的原始颜色。",
   "e356e483158cd8f8": "代码窗口",
   "48ad57bbcfedd43a": "Add editable code blocks with syntax colors and optional window controls.",
   "5173a0cce609a000": "可编辑表格",
