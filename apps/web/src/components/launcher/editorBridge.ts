@@ -178,13 +178,30 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   }
 }
 
+export function isDrawingFrame(id: string, url: string) {
+  return (
+    id === "excalidraw" &&
+    (url === "https://excalidraw.com/" ||
+      url === window.location.protocol + "//excalidraw.artcraft.invalid/")
+  );
+}
+
+const drawingLinks = new Set([
+  "https://plus.excalidraw.com/plus",
+  "https://app.excalidraw.com/sign-up",
+  "https://libraries.excalidraw.com/",
+  "https://github.com/excalidraw/excalidraw",
+  "https://x.com/excalidraw",
+  "https://discord.gg/UexuTaE",
+]);
+
 export function attachEditorBridge(guest: Window, id: string, name: string, url: string) {
   const app = id.startsWith("photo-copy-") ? "photocraft" : id;
-  const drawing = app === "excalidraw";
+  const drawing = isDrawingFrame(app, url);
   if (
-    (!drawing && app !== "figcraft" && app !== "photocraft") ||
-    (url !== window.location.protocol + "//" + app + ".artcraft.invalid/" &&
-      !(drawing && url === "https://excalidraw.com/"))
+    !drawing &&
+    ((app !== "figcraft" && app !== "photocraft") ||
+      url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
   const key = "editor:" + id;
@@ -304,9 +321,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (drawing) {
       if (
         data?.type === "openLink" &&
-        (data.url === "https://plus.excalidraw.com/plus" ||
-          data.url === "https://app.excalidraw.com/sign-up" ||
-          data.url === "https://libraries.excalidraw.com/") &&
+        drawingLinks.has(data.url) &&
         activeEditor() === id &&
         navigator.userActivation?.isActive
       ) {

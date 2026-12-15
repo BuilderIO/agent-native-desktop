@@ -1,7 +1,7 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { closeEditor } from "./library";
 import { forgetEditorChats } from "./useEditorChat";
-import { attachEditorBridge } from "./editorBridge";
+import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
@@ -182,6 +182,7 @@ export function EditorFrame({
         }
         // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
         sandbox="allow-scripts allow-same-origin allow-downloads"
+        allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
         referrerPolicy="no-referrer"
         src={
           photo ? url + "?photoCopy" : local || appearance !== undefined ? url + "?control" : url
