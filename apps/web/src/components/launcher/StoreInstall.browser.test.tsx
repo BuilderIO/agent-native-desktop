@@ -13,7 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { acquire, activeEditor, closeEditor, editors, removeEditor } from "./library";
+import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -450,6 +450,7 @@ it.each([
 const renderStore = (
   initialPage: "home" | "store" | "mods" | "updates",
   entries: readonly ShellAppEntry[] = [],
+  onOpenApp = vi.fn(),
 ) =>
   render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -457,7 +458,7 @@ const renderStore = (
         <LauncherHome
           entries={entries}
           initialPage={initialPage}
-          onOpenApp={vi.fn()}
+          onOpenApp={onOpenApp}
           onOpenMods={vi.fn()}
         />
       </TooltipProvider>
@@ -501,6 +502,54 @@ it.each([
   await expect
     .element(screen.getByRole("tab", { name: tab }))
     .toHaveAttribute("aria-selected", "true");
+});
+
+it("shows progress on the launching My Apps tile through failure, retry and cancellation", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  const launch = Promise.withResolvers<never>();
+  const retry = Promise.withResolvers<{ version: string }>();
+  const workspace = Promise.withResolvers<null>();
+  const open = vi.fn().mockReturnValueOnce(workspace.promise);
+  await acquire(t3App, "get");
+  closeEditor(t3App.id);
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home", entries, open);
+    const t3 = screen.getByRole("button", { name: "T3", exact: true });
+    const docs = screen.getByRole("button", { name: "Docs", exact: true });
+    source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
+    await t3.click();
+    await expect.element(t3).toHaveAttribute("aria-busy", "true");
+    await expect.element(t3).toHaveFocus();
+    await expect.element(t3.getByRole("status")).toBeVisible();
+    await expect.element(docs).toHaveAttribute("aria-busy", "false");
+    await expect.element(docs.getByRole("status")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(source).toHaveBeenCalledOnce();
+    await act(() => launch.reject(new Error("Startup failed")));
+    await expect.element(t3).toHaveAttribute("aria-busy", "false");
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect.element(t3.getByRole("status")).toBeVisible();
+    expect(source).toHaveBeenLastCalledWith({ action: "open", retryStartup: true });
+    await act(() => retry.resolve({ version: "test" }));
+    await expect.element(t3.getByRole("status")).not.toBeInTheDocument();
+    expect(activeEditor()).toBe("t3");
+    await act(() => closeEditor("t3"));
+    await docs.click();
+    await expect.element(docs).toHaveAttribute("aria-busy", "true");
+    await expect.element(docs).toHaveFocus();
+    await expect.element(docs.getByRole("status")).toBeVisible();
+    await expect.element(t3).toHaveAttribute("aria-busy", "false");
+    await userEvent.keyboard("{Enter}");
+    expect(open).toHaveBeenCalledOnce();
+    await act(() => workspace.resolve(null));
+    await expect.element(docs).toHaveAttribute("aria-busy", "false");
+    await docs.click();
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    closeEditor("t3");
+    await removeEditor(t3App);
+  }
 });
 
 it("keeps My Apps outside the Store tabs", async () => {

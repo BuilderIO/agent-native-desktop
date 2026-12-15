@@ -28,6 +28,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
@@ -105,7 +106,7 @@ function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
   readonly entries: readonly ShellAppEntry[];
-  readonly onOpenApp: (app: ShellAppEntry) => void;
+  readonly onOpenApp: (app: ShellAppEntry) => void | Promise<void>;
   readonly onOpenMods: () => void;
 };
 type App = ArtcraftApp | ShellAppEntry;
@@ -724,10 +725,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
-  function open(app: App) {
+  const [opening, setOpening] = useState<string[]>([]);
+  const busyTile =
+    busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
+  async function open(app: App) {
     if ("appId" in app) {
+      if (opening.includes(app.profileId)) return;
+      setOpening((current) => [...current, app.profileId]);
       recordLaunch(key(app));
-      onOpenApp(app);
+      try {
+        await onOpenApp(app);
+      } finally {
+        setOpening((current) => current.filter((id) => id !== app.profileId));
+      }
     } else if (isLocalApp(app)) {
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
@@ -750,8 +760,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           onClick={() => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app);
-              else open(app);
-            } else if (isLocalApp(app)) open(app);
+              else void open(app);
+            } else if (isLocalApp(app)) void open(app);
             else setDetail(app);
           }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -785,7 +795,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             size="sm-pill"
             variant="outline"
             disabled={!("appId" in app) && !!busy}
-            onClick={() => open(app)}
+            onClick={() => void open(app)}
             aria-label={gt("Open {name}", { name: label(app) })}
           >
             <T>Open</T>
@@ -874,7 +884,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <Button
                     size="sm-pill"
                     variant="outline"
-                    onClick={() => open(app)}
+                    onClick={() => void open(app)}
                     aria-label={gt("Open {name}", { name: label(app) })}
                   >
                     <T>Open</T>
@@ -1052,9 +1062,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : busy ? (
             <div
               role="status"
-              className="pointer-events-none fixed right-4 bottom-4 z-50 flex items-center rounded-full border bg-popover p-2.5 shadow-lg/5"
+              className={
+                busyTile
+                  ? "sr-only"
+                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center rounded-full border bg-popover p-2.5 shadow-lg/5"
+              }
             >
-              <Spinner size="md" aria-hidden />
+              {!busyTile && <Spinner size="md" aria-hidden />}
               <span className="sr-only">
                 {gt("Preparing {app}…", { app: preparing?.name ?? busy })}
               </span>
@@ -1068,7 +1082,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               detail={detail}
               category={category}
               back={() => setDetail(null)}
-              open={() => open(detail)}
+              open={() => void open(detail)}
               onOpenMods={onOpenMods}
             />
           ) : detail ? (
@@ -1100,20 +1114,27 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <>
               {mainApps.length ? (
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
-                  {mainApps.map((app) => (
-                    <button
-                      key={key(app)}
-                      className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-                      onClick={() => open(app)}
-                    >
-                      <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
-                        <AppTile app={app} />
-                      </span>
-                      <span className="max-w-full truncate text-center text-sm leading-5">
-                        {label(app)}
-                      </span>
-                    </button>
-                  ))}
+                  {mainApps.map((app) => {
+                    const pending =
+                      "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                    return (
+                      <button
+                        key={key(app)}
+                        aria-label={label(app)}
+                        aria-busy={pending}
+                        aria-disabled={"appId" in app ? pending : !!busy}
+                        className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                        onClick={() => void open(app)}
+                      >
+                        <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                          <LaunchTile app={app} pending={pending} />
+                        </span>
+                        <span className="max-w-full truncate text-center text-sm leading-5">
+                          {label(app)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="flex justify-center py-12">
