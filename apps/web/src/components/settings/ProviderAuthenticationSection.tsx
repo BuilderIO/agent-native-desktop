@@ -248,6 +248,7 @@ export function ProviderAuthenticationSection({
                       variant="ghost-muted"
                       disabled={disabled}
                       onClick={() => {
+                        setError(null);
                         // Copy during the click to retain clipboard activation; consent must still be
                         // recorded before use.
                         const copied = writeTextToClipboard(url, {
