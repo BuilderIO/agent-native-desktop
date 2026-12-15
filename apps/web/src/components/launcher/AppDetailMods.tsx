@@ -97,7 +97,7 @@ function ReviewedCards({
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
-      <ModReopenNotice appId={app.id} />
+      <ModReopenNotice appId={app.id} items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span className="min-w-0 wrap-anywhere">{mods.error}</span>

@@ -6814,6 +6814,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "Återställ den föregående versionen av {name}?",
+  "79af5e143e9b363b": "Avsluta pågående arbete i T3 innan du öppnar appen igen.",
+  "95d7ddb12a60ae81": "Ändringarna har sparats. Öppna T3 igen för att tillämpa dem.",
   "7dc4cf41c1d5d5c5": "Sparad version",
   "03d4b849932ce91f": "Det gick inte att spara förhandsvisningen. Granska ändringarna och bygg igen.",
   "3b597411abe427ec": "Det gick inte att uppdatera {name} med dina sparade ändringar. Din nuvarande version är fortfarande aktiv; uppdatera eller återställ dina ändringar i Mods och försök igen.",
