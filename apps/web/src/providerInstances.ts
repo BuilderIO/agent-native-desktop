@@ -53,7 +53,7 @@ export function hasInstanceBadge(entries: ReadonlyArray<ProviderInstanceEntry>):
  * Disabled instances may retain ready status until reconciliation. A warning still offers
  * the models of sub-providers that report no problem of their own.
  */
-function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean {
+export function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean {
   if (!entry.enabled || !entry.isAvailable) return false;
   if (entry.status === "ready") return true;
   if (entry.status !== "warning") return false;

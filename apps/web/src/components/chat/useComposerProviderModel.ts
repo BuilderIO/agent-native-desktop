@@ -66,6 +66,11 @@ export function useComposerProviderModel(
         : null,
       ...candidateInstanceIds,
     ],
+    seededInstanceId:
+      draftModelSelectionApplies(draftModelState, threadStarted) &&
+      !draftModelState.modelSelectionExplicit
+        ? draftModelState.activeProvider
+        : null,
     lockedProvider,
     lockedInstanceId,
   });
