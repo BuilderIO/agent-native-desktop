@@ -14,6 +14,7 @@ import {
   createModHistory,
   modGuideFile,
   modProposalFolder,
+  modEditingGuide,
   modProposalGuide,
   registerModProposalHost,
   syncModAgentFiles,
@@ -127,9 +128,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     `Pinned upstream: ${t3Guest.source} (${t3Guest.version} @ ${pin.slice(0, 12)})`,
     "",
     "You are editing the real upstream T3 web client.",
-    `- Allowed paths: \`${source}/**\` (regular text files only).`,
-    "- Do NOT edit anything outside that folder, including package files, lockfiles and configs.",
-    "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    `- Allowed paths: \`${source}/**\`.`,
+    "- Do NOT edit anything outside that folder, including package files, lockfiles and configs. Leave package.json and branding.logic.* unchanged.",
+    modEditingGuide(".ts, .tsx, .css, .json or .md"),
     "",
     modProposalGuide({
       app: "t3",
@@ -602,15 +603,13 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const state = await recover(await read());
     const active = checkout(state.active);
     await verify(state.saved);
-    const clean = { ...state, preview: undefined };
-    await publish(state, clean);
     const before = await active.snapshot();
     const latest = await active.patch(await active.savedTree(state.saved), before);
     if (reviewedPatch !== undefined && reviewedPatch !== latest)
       throw new Error("The draft changed. Review it again before building.");
     const candidate = await active.build(before, latest);
     try {
-      await publish(clean, { ...clean, preview: candidate });
+      await publish(state, { ...state, preview: candidate });
       return dist(candidate);
     } catch (error) {
       await NodeFSP.rm(dir(candidate), { recursive: true, force: true });

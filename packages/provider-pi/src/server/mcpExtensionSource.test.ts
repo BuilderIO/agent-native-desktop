@@ -358,10 +358,8 @@ describe("Pi MCP tool exposure", () => {
       for (const instructions of [Object.values(sections).join(" "), prompt]) {
         assert.notInclude(instructions, "agent_native_app_open");
         assert.notInclude(instructions, "<agent_native_apps>");
-        assert.include(
-          instructions,
-          sourceWorkspace === "editor" ? ".agent-native-mod-guide.md" : "apps/web/src/",
-        );
+        assert.include(instructions, ".agent-native-mod-guide.md");
+        if (sourceWorkspace === "t3") assert.include(instructions, "apps/web/src/");
         assert.include(instructions, PULL_REQUEST_LINKING_INSTRUCTIONS);
       }
       assert.includeMembers(bridge.getActiveTools(), ["read", "ls", "grep"]);

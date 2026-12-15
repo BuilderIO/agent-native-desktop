@@ -23,6 +23,7 @@ import { trackLocalModWork } from "./LocalModActivity.ts";
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
 import {
   createModHistory,
+  modEditingGuide,
   modProposalGuide,
   registerModProposalHost,
   syncModAgentFiles,
@@ -355,9 +356,11 @@ function workspaceGuide(spec: EditorSourceSpec) {
       spec.kind === "node-rollup"
         ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
         : "You are editing real upstream TypeScript/React + Vite source for this app.",
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")} (regular text files only).`,
+      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
-      "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+      modEditingGuide(
+        ".ts, .tsx, .js, .jsx, .mjs, .cjs, .css, .scss, .html, .json, .svg, .txt or .md",
+      ),
       "",
       proposal,
     ].join("\n");
@@ -368,10 +371,10 @@ function workspaceGuide(spec: EditorSourceSpec) {
     `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
     "",
     "You are editing real upstream Rust/WebAssembly + web source for this app.",
-    `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\` (regular text files only).`,
+    `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\`.`,
     "- Do NOT edit `Cargo.toml`, `Cargo.lock`, `Trunk.toml`, `build.rs`, or files outside those paths.",
     `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
-    "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    modEditingGuide(".rs, .html, .js, .mjs, .css, .json, .svg, .wgsl, .txt or .md"),
     "",
     proposal,
   ].join("\n");
@@ -1495,9 +1498,6 @@ export function createEditorSourceEditions(
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
       await verify(state.saved);
-      const clean: State = { ...state, preview: undefined };
-      await publish(state, clean);
-      previewing.delete(id);
       const before = await active.snapshot();
       const latest = await active.patch(await active.savedTree(state.saved), before);
       if (reviewedPatch !== latest) {
@@ -1506,7 +1506,7 @@ export function createEditorSourceEditions(
       if (!latest) throw new Error("No source changes found to preview.");
       const candidate = await trackJob("preview", () => active.build(before, latest));
       try {
-        await publish(clean, { ...clean, preview: candidate });
+        await publish(state, { ...state, preview: candidate });
         previewing.add(id);
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {

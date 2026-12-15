@@ -314,6 +314,14 @@ export async function syncModAgentFiles(
   await history.mirror(workspace);
 }
 
+export function modEditingGuide(extensions: string) {
+  return [
+    "- Trace the requested change to the code that renders or creates it. Check nearby elements and alternate states. Preserve unrelated work, including edits already in this checkout.",
+    `- Edit only regular text files ending in ${extensions}. Skip snapshots (.snap), hidden files, dependencies and generated output. One unsupported file blocks the entire preview.`,
+    "- Review only your changes. Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+  ].join("\n");
+}
+
 export function modProposalGuide(info: {
   app: string;
   name: string;
