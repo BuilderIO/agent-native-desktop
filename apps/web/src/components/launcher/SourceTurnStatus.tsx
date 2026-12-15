@@ -1,3 +1,4 @@
+import { SourceDraftReview } from "./SourceDraftReview";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
@@ -11,6 +12,7 @@ type Props = {
   messageId: string;
   pending: boolean;
   settled: boolean;
+  completed?: boolean;
   failed: boolean;
 };
 
@@ -34,7 +36,7 @@ export function SourceTurnStatus(props: Props) {
   );
 }
 
-function SourceResult({ id, workspace, messageId, failed }: Props & { id: string }) {
+function SourceResult({ id, workspace, messageId, failed, completed }: Props & { id: string }) {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
@@ -65,6 +67,7 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
 
   const before = baseline?.digest ?? null;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
+  const canReview = completed && !failed && before === "" && after && proposal !== "changed";
   const Icon = after ? FileDiffIcon : InfoIcon;
   const label =
     after === undefined
@@ -84,12 +87,13 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
     <div role="status" className="mb-2 flex items-start gap-2 text-xs leading-5">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="flex flex-col items-start gap-1">
-        {!listingOnly && (
+        {!listingOnly && !canReview && (
           <span>
             {failed && <strong>{gt("Turn failed.")} </strong>}
             {label}
           </span>
         )}
+        {canReview && after && <SourceDraftReview id={id} workspace={workspace} digest={after} />}
         {proposal && (
           <Button size="sm" variant="outline" onClick={() => showModListing(workspace, messageId)}>
             {gt("Review mod listing")}

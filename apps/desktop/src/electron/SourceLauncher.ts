@@ -287,6 +287,8 @@ export const sourceRequest = Schema.Struct({
     "editorReview",
     "sourceDraft",
     "editorStageReviewed",
+    "editorApplyDraft",
+    "applyDraft",
     "editorPreview",
     "editorSave",
     "editorDiscard",
@@ -1164,7 +1166,7 @@ export function createSourceLauncher(
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
-        return { patch: result.patch, staged: result.staged };
+        return { patch: result.patch, staged: result.staged, workspace: result.workspace };
       } finally {
         adapting.delete(id);
       }
@@ -1676,7 +1678,15 @@ export function createSourceLauncher(
             const ready = await prepareEditorSource();
             if (ready.setupIssue) return ready;
           }
-          return { patch: await editorEditions.diff(id) };
+          return { patch: await editorEditions.diff(id, expectedWorkspace) };
+        }
+        case "editorApplyDraft": {
+          if (!expectedWorkspace || !reviewedPatch || installer.active(id))
+            throw new Error("Review the changes before building.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch);
+          return { applied: true };
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
@@ -1867,7 +1877,11 @@ export function createSourceLauncher(
             const ready = await prepareEditor();
             if (ready.setupIssue) return ready;
           }
-          return { patch: await editions.diff(), savedPatch: await editions.shareDiff(), base };
+          return {
+            patch: await editions.diff(expectedWorkspace),
+            savedPatch: await editions.shareDiff(),
+            base,
+          };
         }
         case "apply": {
           const item = requireMod(mod);
@@ -1884,6 +1898,22 @@ export function createSourceLauncher(
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
             installing = { item, patch };
           return { patch, matchesMod: patch === expected };
+        }
+        case "applyDraft": {
+          if (
+            id !== "t3" ||
+            !expectedWorkspace ||
+            !reviewedPatch ||
+            previewing ||
+            installer.active("t3")
+          )
+            throw new Error("Review the changes before building.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          await editions.applyDraft(expectedWorkspace, reviewedPatch);
+          installing = undefined;
+          await refreshStandalone();
+          return { applied: true };
         }
         case "preview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
