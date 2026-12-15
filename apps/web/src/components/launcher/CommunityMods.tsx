@@ -47,14 +47,19 @@ async function reviewMod(entry: PublishedMod, trigger: HTMLElement) {
   const app = reviewTarget(entry);
   if (!app) return;
   if (app.id === "t3") {
-    const directory = await source({ action: "modDirectory" });
-    const current = directory.publicMods?.find(
-      (row) => row.digest === entry.digest && row.mod.app === app.id,
-    );
-    if (!current) throw new Error("Refresh the Mod Store.");
+    const current = async () => {
+      const directory = await source({ action: "modDirectory" });
+      const match = directory.publicMods?.find(
+        (row) => row.digest === entry.digest && row.mod.app === app.id,
+      );
+      if (!match) throw new Error("Refresh the Mod Store.");
+      return match;
+    };
+    await current();
     if (!trigger.isConnected) return;
     await openEditorMods(app);
-    selectSourceMod(current.mod);
+    const reviewed = await current();
+    selectSourceMod(reviewed.mod, reviewed.digest);
   } else {
     const result = await source({
       action: "editorStageCommunity",

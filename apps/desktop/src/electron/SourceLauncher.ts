@@ -1077,6 +1077,15 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    async function currentStoreMod(app: string) {
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Refresh the Mod Store.");
+      const entry = (await modReview.list()).find(
+        (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
+      );
+      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+      return entry.mod;
+    }
     if (action === "captureView") {
       if (!captureKind) {
         return {
@@ -1737,21 +1746,14 @@ export function createSourceLauncher(
         case "editorStageCommunity": {
           if (!owner || owner.isDestroyed() || !reviewedDigest)
             throw new Error("Refresh the Mod Store.");
-          const currentEntry = async () => {
-            const entry = (await modReview.list()).find(
-              (row) => row.mod.app === id && proposalHash(row) === reviewedDigest,
-            );
-            if (!entry || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
-            return entry;
-          };
           // Reject stale requests before setup, then recheck the same commit and bytes after it.
-          await currentEntry();
+          await currentStoreMod(id);
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
-          const entry = await currentEntry();
-          const patch = await editorEditions.stageImported(id, entry.mod.patch, entry.mod.base);
-          return { item: entry.mod, patch };
+          const item = await currentStoreMod(id);
+          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          return { item, patch };
         }
         case "editorStageTeam": {
           const service = teamFor(teamEnv).service;
@@ -1916,7 +1918,8 @@ export function createSourceLauncher(
           };
         }
         case "apply": {
-          const item = requireMod(mod);
+          const fromStore = reviewedDigest !== undefined;
+          const item = requireMod(fromStore ? await currentStoreMod("t3") : mod);
           if (previewing || (await editions.status()).updatePending)
             throw new Error("Finish your current changes before applying another mod.");
           const ready = await prepareEditor();
@@ -1933,6 +1936,8 @@ export function createSourceLauncher(
           const saved = versions.find((v) => installedPatches.includes(v.patch));
           if (saved)
             return { item: saved.patch === item.patch ? item : validate(saved), installedPatches };
+          // Setup and installed-patch checks may outlive this public listing.
+          if (fromStore) await currentStoreMod("t3");
           installing = undefined;
           const expected = await editions.apply(item.patch, true);
           const patch = await editions.diff();

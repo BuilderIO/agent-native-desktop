@@ -1500,3 +1500,64 @@ it("protects an in-flight launcher import and releases on cancel or rejection", 
   await expect(app.handle({ action: "localImport" })).rejects.toThrow("cancelled");
   expect(localModWorkActive()).toBe(false);
 });
+
+it("rechecks a public T3 revision after setup and before staging the reviewed patch", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-public-"));
+  const mod = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const entry = {
+    repo: "example/compact",
+    revision: "a".repeat(40),
+    listing: { title: "Compact", summary: "Shorter labels", screenshots: [], extras: {} },
+    mod,
+  };
+  let mods = [entry];
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const launch = () =>
+    createSourceLauncher(
+      root.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods } }),
+    );
+  let app = launch();
+  try {
+    const { publicMods } = (await app.handle({ action: "modDirectory" }, owner)) as {
+      publicMods: { digest: string }[];
+    };
+    const request = { action: "apply" as const, reviewedDigest: publicMods[0]!.digest };
+    await app.dispose();
+    app = launch();
+    const changed = { ...mod, patch: mod.patch.replaceAll("Sidebar.tsx", "Changed.tsx") };
+    expect(changed.patch).not.toBe(mod.patch);
+    mods = [{ ...entry, mod: changed }];
+    await expect(app.handle({ action: "modDirectory" }, owner)).resolves.toMatchObject({
+      publicMods: [{ mod: { patch: changed.patch } }],
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    expect(desktop.apply).not.toHaveBeenCalled();
+    mods = [];
+    await expect(app.handle({ ...request, mod }, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.prepare.mockImplementationOnce(async () => {
+      mods = [{ ...entry, revision: "b".repeat(40) }];
+      return "managed";
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.apply).not.toHaveBeenCalled();
+    expect(desktop.preview).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+    await expect(app.handle(request, owner)).resolves.toMatchObject({ matchesMod: true });
+    expect(desktop.apply).toHaveBeenCalledTimes(1);
+    expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+    expect(desktop.preview).not.toHaveBeenCalled();
+    expect(desktop.save).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
+  }
+});

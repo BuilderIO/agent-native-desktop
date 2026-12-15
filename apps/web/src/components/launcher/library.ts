@@ -351,6 +351,7 @@ type Session = {
   proposalMessage?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
+  requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
@@ -473,8 +474,9 @@ export function showModListing(workspace: string, messageId?: string) {
   if (activeSourceChat(workspace) && session.proposalMessage !== messageId)
     patch({ proposalMessage: messageId });
 }
-export function selectSourceMod(mod: SourceMod | null) {
-  if (session.active === t3App.id) patch({ requestedMod: mod, panel: "mods" });
+export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
+  if (session.active === t3App.id)
+    patch({ requestedMod: mod, requestedModDigest: reviewedDigest, panel: "mods" });
 }
 export function setEditor(
   id: string | null,
@@ -484,6 +486,7 @@ export function setEditor(
   patch({
     active: id,
     requestedMod: null,
+    requestedModDigest: undefined,
     sideChat,
     styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
     sourceChat: !!workspace && typeof workspace === "object",
@@ -563,6 +566,7 @@ export function startLocalApp(id: string) {
     active: app.id,
     sideChat: true,
     requestedMod: null,
+    requestedModDigest: undefined,
     panel: "chat",
     error: "",
   });
@@ -670,6 +674,7 @@ function openTab(app: ArtcraftApp, result: Edition) {
     tabs: [...session.tabs, { app, url: result.url, version: result.version }],
     active: app.id,
     requestedMod: null,
+    requestedModDigest: undefined,
     panel: null,
     sideChat: false,
   });

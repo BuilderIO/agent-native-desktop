@@ -541,6 +541,10 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
     .mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ publicMods: [] })
+    .mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce(directory)
     .mockResolvedValue({});
   function ReviewProbe() {
     const { panel, requestedMod } = useLibrary();
@@ -558,6 +562,10 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await get.click();
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(5));
+    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
+    expect(screen.container.querySelector("output")?.textContent).toBe("");
+    await get.click();
     await vi.waitFor(() =>
       expect(screen.container.querySelector("output")?.textContent).toBe("Compact inbox"),
     );
@@ -566,6 +574,9 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
       "modDirectory",
       "modDirectory",
       "open",
+      "modDirectory",
+      "modDirectory",
+      "modDirectory",
     ]);
   } finally {
     closeEditor(t3App.id);
