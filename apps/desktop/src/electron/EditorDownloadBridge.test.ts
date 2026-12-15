@@ -184,3 +184,42 @@ describe("attachEditorDownloadBridge", () => {
     expect(session.listenerCount("will-download")).toBe(0);
   });
 });
+
+it.each([
+  ["https://excalidraw.com/", "image/png", "PNG"],
+  ["t3code://excalidraw.artcraft.invalid/", "image/svg+xml", "SVG"],
+])(
+  "reports actual image export outcomes only to the originating drawing frame %s",
+  (url, mime, format) => {
+    const session = new FakeSession();
+    const detach = attachEditorDownloadBridge(session);
+    const frame = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
+    const sibling = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
+    const contents = { focusedFrame: frame, mainFrame: { framesInSubtree: [sibling, frame] } };
+    const begin = (source = url) => {
+      const item = Object.assign(new FakeDownloadItem("blob:" + source + "export-id"), {
+        getMimeType: () => mime,
+      });
+      session.emit("will-download", {}, item, contents);
+      return item;
+    };
+    for (const state of ["completed", "cancelled", "interrupted"] as const) {
+      frame.executeJavaScript.mockClear();
+      const item = begin();
+      expect(frame.executeJavaScript).not.toHaveBeenCalled();
+      item.finish(state);
+      const script = frame.executeJavaScript.mock.calls[0]?.[0];
+      expect(script).toContain("agentNative.imageExport");
+      expect(script).toContain(JSON.stringify({ format, state }));
+      expect(script).not.toContain("export-id");
+      expect(sibling.executeJavaScript).not.toHaveBeenCalled();
+    }
+    frame.executeJavaScript.mockClear();
+    begin("https://example.com/").finish("completed");
+    const pending = begin();
+    frame.url = "https://example.com/";
+    pending.finish("completed");
+    expect(frame.executeJavaScript).not.toHaveBeenCalled();
+    detach();
+  },
+);
