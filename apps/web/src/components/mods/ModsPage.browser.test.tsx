@@ -109,6 +109,10 @@ it("submits an email to the Mod sharing waitlist", async () => {
   await expect.element(dialog).toBeVisible();
   const input = dialog.getByRole("textbox", { name: "Email address" });
   await expect.element(input).toHaveValue("signed-in@example.com");
+  const body = dialog.element().getBoundingClientRect();
+  const field = input.element().getBoundingClientRect();
+  expect(field.left - body.left).toBeGreaterThanOrEqual(16);
+  expect(body.right - field.right).toBeGreaterThanOrEqual(16);
   await dialog.getByRole("button", { name: "Join waitlist" }).click();
   await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
   expect(fetchSpy).toHaveBeenCalledWith(

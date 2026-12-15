@@ -180,6 +180,12 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
     : resolve(msg("Installing {names}", { names }));
 }
 
+/** Threads can outlive the local activity list. Never persist a transient status as their title. */
+export function modJobTitle(job: ModJob): string {
+  const names = job.kind === "t3-update" ? "T3" : job.items.map((item) => item.name).join(", ");
+  return (m(msg("Mods")) + " · " + names).slice(0, 80);
+}
+
 /** The only text sent to a model, and only after the user asks: summary plus their question. */
 export function jobPrompt(job: ModJob, question: string): string {
   return `${jobSummary(job)} (job ${job.id})\n\n${question.trim()}`;
@@ -333,4 +339,22 @@ export const modJobStore = createModJobStore();
 
 export function useModJobs(): readonly ModJob[] {
   return useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
+}
+
+export function useModJobForThread(environmentId: string, threadId: string) {
+  return useSyncExternalStore(modJobStore.subscribe, () =>
+    modJobStore
+      .list()
+      .find(
+        (job) => job.thread?.environmentId === environmentId && job.thread.threadId === threadId,
+      ),
+  );
+}
+
+export function useModChatTitle(environmentId: string, threadId: string, title: string) {
+  const job = useModJobForThread(environmentId, threadId);
+  if (!job) return title;
+  // Older installs saved the running summary. Leave user-renamed conversations alone.
+  const legacy = jobSummary({ ...job, status: "running" }).slice(0, 80);
+  return title === modJobTitle(job) || title === legacy ? jobSummary(job).slice(0, 80) : title;
 }

@@ -1,3 +1,4 @@
+import { modJobStore } from "../launcher/modJobs";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -113,4 +114,46 @@ it("drops the floating-controls right padding when rendered beside an open app",
 
   await screen.rerender(header("Assistant", { besideApp: false }));
   expect((screen.container.firstElementChild as HTMLElement).className).toContain("pr-24");
+});
+
+it("follows the linked install in the header and keeps a manual title", async () => {
+  const job = modJobStore.begin(
+    ["excalidraw:code"],
+    [
+      {
+        id: "excalidraw:code",
+        appId: "excalidraw",
+        name: "Excalidraw",
+        installed: false,
+        phase: "idle",
+      },
+    ],
+  )!;
+  const original = "Installing Excalidraw";
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    status: "succeeded",
+    thread: { environmentId: "other", threadId: "thread" },
+  }));
+  await using screen = await render(header(original));
+  const action = (title: string) =>
+    screen.getByRole("button", { name: "Thread actions for " + title });
+  await expect.element(action(original)).toBeVisible();
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    thread: { environmentId: "environment", threadId: "thread" },
+  }));
+  await expect.element(action("Installed Excalidraw")).toBeVisible();
+  await screen.rerender(header("Mods · Excalidraw"));
+  await expect.element(action("Installed Excalidraw")).toBeVisible();
+  modJobStore.patch(job.id, (j) => ({ ...j, status: "cancelled" }));
+  await expect.element(action("Cancelled Excalidraw")).toBeVisible();
+  modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "conflict" }));
+  await expect
+    .element(
+      screen.getByRole("button", { name: /Thread actions for Installing Excalidraw failed/ }),
+    )
+    .toBeVisible();
+  await screen.rerender(header("My canvas"));
+  await expect.element(action("My canvas")).toBeVisible();
 });
