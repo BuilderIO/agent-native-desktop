@@ -212,6 +212,31 @@ export interface PiAdapterV2Options {
   };
 }
 
+// Pi reports mid-stream Builder failures as serialized Anthropic error events.
+function piRequestFailure(message: string, retryable: boolean | null = null) {
+  const code = "builder_gateway_incomplete_tool_call";
+  if (message.includes(code)) {
+    try {
+      const event: unknown = JSON.parse(message);
+      if (
+        recordString(event, "type") === "error" &&
+        recordString(recordField(event, "error"), "code") === code
+      ) {
+        return makeProviderFailure({
+          class: "provider_error",
+          code,
+          retryable,
+          message:
+            "Builder stopped before finishing a tool call. Check any earlier changes, then ask the agent to continue in smaller steps.",
+        });
+      }
+    } catch {
+      // Plain provider errors keep their original text.
+    }
+  }
+  return makeProviderFailure({ class: "provider_error", message, retryable });
+}
+
 function contentText(content: unknown): string {
   if (!Array.isArray(content)) {
     return typeof content === "string" ? content : "";
@@ -2449,10 +2474,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turn.reportedModel = `${reportedProvider}/${reportedModelId}`;
             }
             if (recordString(message, "stopReason") === "error" && turn.failure === null) {
-              turn.failure = makeProviderFailure({
-                message: recordString(message, "errorMessage") ?? "Pi reported a model error.",
-                class: "provider_error",
-              });
+              turn.failure = piRequestFailure(
+                recordString(message, "errorMessage") ?? "Pi reported a model error.",
+              );
             }
             return;
           }
@@ -2546,11 +2570,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               Math.trunc(recordNumber(event, "maxAttempts") ?? attempt),
             );
             const retryDelayMs = Math.max(0, Math.trunc(recordNumber(event, "delayMs") ?? 0));
-            const failure = makeProviderFailure({
-              message: recordString(event, "errorMessage") ?? "Pi provider request failed.",
-              class: "provider_error",
-              retryable: true,
-            });
+            const failure = piRequestFailure(
+              recordString(event, "errorMessage") ?? "Pi provider request failed.",
+              true,
+            );
             const current = turn.activeProviderRetry;
             const providerRetry = {
               retry: { attempt, maxAttempts, retryDelayMs },
@@ -2586,11 +2609,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turn.failure = null;
               return;
             }
-            const failure = makeProviderFailure({
-              message: recordString(event, "finalError") ?? "Pi auto-retry failed.",
-              class: "provider_error",
-              retryable: false,
-            });
+            const failure = piRequestFailure(
+              recordString(event, "finalError") ?? "Pi auto-retry failed.",
+              false,
+            );
             const attempt = Math.max(1, Math.trunc(recordNumber(event, "attempt") ?? 1));
             const current = turn.activeProviderRetry;
             const providerRetry = {
