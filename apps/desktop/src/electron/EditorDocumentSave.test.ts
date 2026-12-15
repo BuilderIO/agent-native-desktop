@@ -142,8 +142,53 @@ it.each(editors)(`%s fails closed without a host and ignores late success`, (id)
   expect(e.result()).toBe("");
 });
 
+it("revokes queued FigCraft changes on a close prompt and requires fresh targets after Cancel", () => {
+  const { select, send, postMessage, request, api, receive } = editor("figcraft").connect();
+  api.takeContent("canvas");
+  const canvas = postMessage.mock.calls.at(-1)?.[0].target;
+  const target = select("7");
+  const create = () =>
+    receive({
+      type: "createContent",
+      id: "create",
+      target: canvas,
+      expires: 200,
+      elements: [{ type: "rectangle", x: 0, y: 0, width: 8, height: 8, color: "#336699" }],
+    });
+  create();
+  send(target, { name: "Queued" });
+  expect(api.takeContent("")).toBeUndefined();
+  api.selected("null");
+  expect(api.takeEdit()).toBeUndefined();
+  send(target, { name: "Behind dialog" });
+  create();
+  api.takeContent("canvas");
+  const fresh = select("7");
+  expect(fresh).not.toEqual(target);
+  send(target, { name: "Late" });
+  create();
+  expect(api.takeEdit()).toBeUndefined();
+  expect(api.takeContent("canvas")).toBeUndefined();
+  expect(
+    postMessage.mock.calls.flatMap(([m]) => (m.type === "editResult" ? [[m.id, m.ok]] : [])),
+  ).toEqual([
+    ["create", false],
+    ["edit", false],
+    ["edit", false],
+    ["create", false],
+    ["edit", false],
+    ["create", false],
+  ]);
+  expect(request).not.toHaveBeenCalled();
+  send(fresh, { name: "Confirmed" });
+  expect(JSON.parse(api.takeEdit()!)).toEqual({ name: "Confirmed" });
+  expect(api.takeEdit()).toBeUndefined();
+  api.finishEdit(false);
+  expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: false });
+});
+
 it("requires a verified FigCraft fill, even when the engine accepted the command", async () => {
-  const { select, send, postMessage, request } = editor("figcraft").connect();
+  const { select, send, postMessage, request, api } = editor("figcraft").connect();
   const target = select("7");
   const node = (color: string) => ({
     id: 2,
@@ -153,8 +198,10 @@ it("requires a verified FigCraft fill, even when the engine accepted the command
   });
   for (const color of ["#D9D9D9", "#800080"]) {
     postMessage.mockClear();
-    request.mockResolvedValueOnce({}).mockResolvedValueOnce(node(color));
+    request.mockResolvedValueOnce(node(color));
     send(target, { fill: "#800080" });
+    expect(JSON.parse(api.takeEdit()!)).toEqual({ fill: "#800080" });
+    api.finishEdit(true);
     await vi.waitFor(() =>
       expect(postMessage).toHaveBeenCalledWith({
         type: "editResult",
@@ -166,7 +213,7 @@ it("requires a verified FigCraft fill, even when the engine accepted the command
   }
   select("8");
   send(target, { fill: "#800080" });
-  expect(request).toHaveBeenCalledTimes(4);
+  expect(request).toHaveBeenCalledTimes(2);
   expect(postMessage).toHaveBeenLastCalledWith({ type: "editResult", id: "edit", ok: false });
 });
 
