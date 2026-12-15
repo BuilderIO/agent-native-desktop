@@ -55,6 +55,8 @@
   "7b20c92539acb4b6": "この証明書がサイトのものであると確信できる場合にのみ信頼してください。このブラウザープロファイルの Cookie を消去すると、この設定は失われます。",
   "c67ec08c2c8d0cd9": "{host} の証明書を信頼できませんでした",
   "448670e43c875aad": "Agent-Native could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "6a3eba708fbc5e17": "ブラウザを開けませんでした",
+  "06f7f43bb1994c9e": "デフォルトのブラウザを確認してから、もう一度 Google でログインしてください。",
   "a0315d43e8e5be7e": "許可",
   "2ec823ca24387055": "ブロック",
   "709219ff9ff49a4f": "{origin} が位置情報へのアクセスを求めています",

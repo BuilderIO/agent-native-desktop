@@ -55,6 +55,8 @@
   "7b20c92539acb4b6": "Vertraue ihm nur, wenn du weißt, dass dieses Zertifikat zur Website gehört. Beim Löschen der Cookies dieses Browserprofils wird es vergessen.",
   "c67ec08c2c8d0cd9": "Dem Zertifikat für {host} konnte nicht vertraut werden",
   "448670e43c875aad": "Agent-Native could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "6a3eba708fbc5e17": "Browser konnte nicht geöffnet werden",
+  "06f7f43bb1994c9e": "Prüfe deinen Standardbrowser und versuche dann erneut, dich mit Google anzumelden.",
   "a0315d43e8e5be7e": "Erlauben",
   "2ec823ca24387055": "Blockieren",
   "709219ff9ff49a4f": "{origin} möchte deinen Standort erfahren",
