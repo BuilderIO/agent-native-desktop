@@ -18,7 +18,8 @@ vi.mock("./desktopSnapShot", () => ({
   dispatchSnapShotComposerFocus: () => focusDispatches.push("focus"),
 }));
 
-const { revealChatPaneForNewThread, revealPlainChat } = await import("./revealChatPane");
+const { focusComposerOnceVisible, revealChatPaneForNewThread, revealPlainChat } =
+  await import("./revealChatPane");
 
 type FakeTimers = { frames: (() => void)[] };
 
@@ -74,6 +75,16 @@ it("reveals the pane and keeps asking for composer focus until it takes it", () 
   drain(timers);
   expect(state.mode).toBe("panel");
   expect(focusDispatches.length).toBe(3);
+});
+
+it("stops retrying when the user leaves the drawing chat", () => {
+  const timers = installWindow(null);
+  let visible = true;
+  focusComposerOnceVisible(() => visible);
+  timers.frames.shift()!();
+  visible = false;
+  drain(timers);
+  expect(focusDispatches).toHaveLength(1);
 });
 
 it("stops asking once the composer has focus", () => {

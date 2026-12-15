@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { formatLauncherError } from "./launcherError";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
@@ -85,7 +86,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(formatLauncherError(e, String(e)));
     }
     pending.delete(id);
     setBusy(false);
@@ -121,7 +122,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
     thread.modelSelection?.model === run?.selection.model;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
       {run ? (
         <>
           <Button
@@ -210,8 +211,8 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
         options.map(({ selection, name, auth }) => (
           <Button
             key={selection.instanceId}
-            className="max-w-full whitespace-normal break-all h-auto"
-            size="sm"
+            className="max-w-full wrap-anywhere"
+            size="sm-multiline"
             variant="outline"
             disabled={busy || !local.ready}
             onClick={() => void work(() => adapt(selection, name, auth))}
@@ -223,7 +224,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
         <span>{gt("Connect ChatGPT with Sol or Claude with Sonnet to adapt this mod.")}</span>
       )}
       {error && (
-        <span role="alert" className="text-destructive">
+        <span role="alert" className="basis-full wrap-anywhere text-destructive">
           {error}
         </span>
       )}

@@ -19,10 +19,11 @@ function composerHasFocus(): boolean {
 /** Keep asking for composer focus until it takes it: a single dispatch fired before the pane is
  * visible is dropped, and nothing else asks again (measured on the installed build: focus stayed on
  * body). */
-function focusComposerOnceVisible(): void {
+export function focusComposerOnceVisible(stillVisible?: () => boolean): void {
   if (typeof window === "undefined") return;
   let attempts = 0;
   const askForFocus = () => {
+    if (stillVisible && !stillVisible()) return;
     attempts += 1;
     dispatchSnapShotComposerFocus();
     if (composerHasFocus() || attempts >= FOCUS_ATTEMPTS) return;
