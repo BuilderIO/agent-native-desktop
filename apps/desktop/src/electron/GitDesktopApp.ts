@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Agent Native Git is built from pinned source inside the launcher profile and launched as its own process.
 // @effect-diagnostics globalTimers:off -- Imperative process launch polls a local bridge.
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ensureManagedNode22 } from "./EditorBuildTools.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -208,11 +209,12 @@ function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
 }
 
-/** `platformSupported` is true on Apple silicon, decided once by the launcher. */
+/** Supported on Apple silicon only; the launcher passes its own answer, other callers get this one. */
 export function createGitDesktopApp(
   root: string,
   runner: GitDesktopRunner = defaultGitDesktopRunner,
-  platformSupported = true,
+  platformSupported = HostProcess.Platform.defaultValue() === "darwin" &&
+    HostProcess.Architecture.defaultValue() === "arm64",
 ) {
   const base = NodePath.resolve(root);
   const appDir = NodePath.join(base, "app");
