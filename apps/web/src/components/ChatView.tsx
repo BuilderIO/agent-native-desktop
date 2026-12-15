@@ -3766,7 +3766,11 @@ export default function ChatView(props: ChatViewProps) {
         onOpenAppPane: editorPaneHidden ? () => setAppPaneHidden(false) : undefined,
       }
     : workspaceCompact
-      ? { onNewChatBesideApp: startNewChatBesideApp, onCloseChatBesideApp: toggleWorkspaceAppChat }
+      ? {
+          appName: workspaceApp?.displayName,
+          onNewChatBesideApp: startNewChatBesideApp,
+          onCloseChatBesideApp: toggleWorkspaceAppChat,
+        }
       : {};
   const panelToggleControls = (
     <PanelLayoutControls
