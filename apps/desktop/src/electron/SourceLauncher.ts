@@ -1,9 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { saveModRepository } from "./ModRepository.ts";
+import { privateAppDrafts } from "./PrivateAppDraft.ts";
+import { readModProposal, modProposalFolder } from "./ModProposals.ts";
+import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
@@ -153,6 +159,9 @@ function resolveBundledEditorDir(
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
+  repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
+  slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   ids: Schema.optional(
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
@@ -181,6 +190,20 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "modProposal",
+    "modSubmit",
+    "modRepository",
+    "modDirectory",
+    "modDownload",
+    "githubImport",
+    "githubStatus",
+    "githubUpdate",
+    "communityList",
+    "communityPreview",
+    "communityDraft",
+    "communityStamp",
+    "communityPublish",
+    "communityGenerate",
     "localImport",
     "styleStatus",
     "styleDraftDigest",
@@ -309,9 +332,19 @@ export function createSourceLauncher(
     await shell.openExternal(url);
   },
   ensurePackage?: (id: string) => Promise<{ version: string }>,
+  transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
 ) {
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
+  const github = createGitHubApps(NodePath.join(root, "projects"), apps);
+  const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
+  const drafts = privateAppDrafts(apps, transport);
+  const community = createCommunityApps(apps, github, transport ? { transport } : {});
+  const check = () => void github.checkUpdates().catch(() => {});
+  // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
+  const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
+  appUpdates.unref();
+  check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
@@ -549,6 +582,38 @@ export function createSourceLauncher(
     const live = teamServiceFor?.(environmentId);
     return { service: live ?? previewTeam, preview: !live };
   };
+  async function submitTeam(
+    service: TeamModService,
+    preview: boolean,
+    app: SourceModAppId,
+    pkg: SourceModPackage,
+    listing: TeamListing,
+  ) {
+    // The service chains revisions by package id and refuses another author's id. Reuse the id of
+    // the author's own active entry with this name so an update supersedes it. Otherwise mint a
+    // unique id, so a new mod never collides with a teammate's.
+
+    const own = pkg.id
+      ? undefined
+      : (await service.list({ app, base: pkg.base })).find(
+          (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
+        );
+    const lineage =
+      pkg.id ??
+      own?.id ??
+      `${
+        pkg.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40) || "mod"
+      }-${NodeCrypto.randomBytes(3).toString("hex")}`;
+    const submitted = await service.submit({
+      package: { ...pkg, id: lineage },
+      listing,
+    });
+    return { team: { available: true as const, preview, submitted } };
+  }
   async function handleTeam(
     action: "teamList" | "teamSubmit" | "teamInstall" | "teamWithdraw",
     input: {
@@ -587,30 +652,13 @@ export function createSourceLauncher(
         (!editor && (await editions.status()).updatePending)
       )
         throw new Error("The saved mod changed. Open Share mod again.");
-      // The service chains revisions by package id and refuses another author's id. Reuse the id of
-      // the author's own active entry with this name so an update supersedes it. Otherwise mint a
-      // unique id, so a new mod never collides with a teammate's.
-      const pkg = item as SourceModPackage;
-      const own = pkg.id
-        ? undefined
-        : (await service.list({ app, base: pkg.base })).find(
-            (entry) => entry.isAuthor && entry.packageSummary.name === pkg.name,
-          );
-      const lineage =
-        pkg.id ??
-        own?.id ??
-        `${
-          pkg.name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 40) || "mod"
-        }-${NodeCrypto.randomBytes(3).toString("hex")}`;
-      const submitted = await service.submit({
-        package: { ...pkg, id: lineage },
-        listing: input.listing as TeamListing,
-      });
-      return { team: { available: true as const, preview, submitted } };
+      return submitTeam(
+        service,
+        preview,
+        app,
+        item as SourceModPackage,
+        input.listing as TeamListing,
+      );
     }
     // Managed editors stage a team mod through editorStageTeam, inside their own setup flow.
     if (editor) throw new Error("Use the editor install action.");
@@ -646,6 +694,9 @@ export function createSourceLauncher(
   async function handle(
     {
       action,
+      repo,
+      revision,
+      slug,
       ids,
       rect,
       theme,
@@ -778,7 +829,7 @@ export function createSourceLauncher(
     }
     if (
       action === "teamList" ||
-      action === "teamSubmit" ||
+      (action === "teamSubmit" && expectedWorkspace === undefined) ||
       action === "teamInstall" ||
       action === "teamWithdraw"
     ) {
@@ -833,6 +884,96 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "modDirectory")
+      return {
+        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+      };
+    if (action === "modDownload") {
+      const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
+      if (!entry || !owner || owner.isDestroyed())
+        throw new Error("Refresh the Mod Store before downloading.");
+      return { downloaded: await editorFiles.exportFile(entry.mod.app, entry.mod) };
+    }
+    if (
+      action === "teamSubmit" ||
+      action === "modProposal" ||
+      action === "modSubmit" ||
+      action === "modRepository"
+    ) {
+      if (!id || !expectedWorkspace || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
+        throw new Error("Open the app's source chat.");
+      if (id === "t3") await editions.diff(expectedWorkspace);
+      else await editorEditions.diff(id, expectedWorkspace);
+      const pin = id === "t3" ? base : editorSourceById(id)?.revision;
+      if (!pin) throw new Error("Open a supported version.");
+      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
+      if (action === "modProposal")
+        return {
+          modDraft: proposal,
+          proposalDigest: proposalHash(proposal),
+          receipt: await modReview.status(proposal),
+        };
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Review the mod before submitting.");
+      if (action === "teamSubmit") {
+        if (
+          id !== "t3" ||
+          (await editions.status()).updatePending ||
+          proposalHash(proposal) !== reviewedDigest
+        )
+          throw new Error("The saved mod changed. Open Share mod again.");
+        const { service, preview } = teamFor(teamEnv);
+        if (!service) throw new TeamModError("unavailable");
+        return submitTeam(service, preview, id, proposal.mod, proposal.listing);
+      }
+      if (action === "modRepository") {
+        if ((await modReview.status(proposal))?.status !== "approved")
+          throw new Error("Only approved mods can be saved to GitHub.");
+        return { repository: await saveModRepository(proposal, reviewedDigest) };
+      }
+      return { receipt: await modReview.submit(proposal, reviewedDigest) };
+    }
+    if (action === "communityList") return { listings: await community.list() };
+    if (action === "githubImport") {
+      if (!repo) throw new Error("Choose a GitHub repository.");
+      return github.importRepo(repo, revision);
+    }
+    if (action === "githubUpdate" || action === "githubStatus" || action.startsWith("community")) {
+      if (!id) throw new Error("Choose a saved app.");
+      if (action === "githubStatus") return { github: await github.metadata(id) };
+      if (action === "githubUpdate") return github.prepareUpdate(id);
+      await apps.open(id);
+      if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      if (action === "communityStamp") {
+        const dir = await apps.workspace(id);
+        const stamp = await NodeFS.promises.lstat(NodePath.join(dir, "listing.json")).then(
+          (stat) => (stat.isFile() ? String(stat.mtimeMs) : ""),
+          () => "",
+        );
+        return { proposalStamp: stamp };
+      }
+      if (action === "communityPreview") {
+        await checkListing(await apps.workspace(id));
+        const listing = await community.preview(id);
+        return { listing, proposalDigest: (await drafts.snapshot(id, listing)).digest };
+      }
+      if (action === "communityPublish" || action === "communityDraft") {
+        if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
+        if (!reviewedDigest) throw new Error("Review the listing before submitting.");
+        const listing = await community.preview(id);
+        if (action === "communityDraft")
+          return { receipt: await drafts.submit(id, listing, reviewedDigest) };
+        await drafts.verify(id, listing, reviewedDigest);
+        return { submission: await community.publish(id, slug) };
+      }
+      if (action === "communityGenerate")
+        return {
+          workspace: await apps.workspace(id),
+          prompt:
+            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
+        };
+    }
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
     if (action === "localImport") {
@@ -855,9 +996,11 @@ export function createSourceLauncher(
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
           await apps.save(id, reviewedUrl);
+          await github.keepUpdate(id);
           break;
         case "localDiscard":
           await apps.discard(id);
+          await github.cancelUpdate(id);
           break;
         case "localRollback":
           await apps.rollback(id);
@@ -909,7 +1052,21 @@ export function createSourceLauncher(
         id === "t3"
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
-      return { draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "" };
+      const folder = NodePath.join(expectedWorkspace, modProposalFolder);
+      const files = await Promise.all(
+        ["mod.json", "listing.json", "tile-1.png", "tile-2.png"].map((name) =>
+          NodeFS.promises.lstat(NodePath.join(folder, name)).then(
+            (info) => (info.isFile() ? [info.size, info.mtimeMs, info.ino] : null),
+            () => null,
+          ),
+        ),
+      );
+      return {
+        draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
+        ...(files[0]
+          ? { hasProposal: true, proposalStamp: NodeCrypto.hash("sha256", JSON.stringify(files)) }
+          : {}),
+      };
     }
     if (action.startsWith("editor")) {
       if (!id || !editorEditions.supported(id))
@@ -1314,6 +1471,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      clearInterval(appUpdates);
       installer.close();
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>

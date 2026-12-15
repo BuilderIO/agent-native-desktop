@@ -216,6 +216,7 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
+  proposalMessage?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
 };
@@ -287,6 +288,13 @@ export function activeEditorChat() {
 export function activeCraftChat() {
   const id = visibleChatEditor();
   if (!id) return null;
+  if (session.sourceChat)
+    return {
+      id,
+      name: session.tabs.find((tab) => tab.app.id === id)?.app.name ?? id,
+      source: true,
+      modWorkspace: true,
+    };
   const app = artcraftCatalog.find(
     (entry) => entry.id === (id.startsWith("photo-copy-") ? "photocraft" : id),
   );
@@ -304,6 +312,7 @@ function patch(next: Partial<Session>) {
     selection++;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
+    next.proposalMessage = undefined;
   }
   session = { ...session, ...next };
   if (next.library) {
@@ -317,6 +326,10 @@ function patch(next: Partial<Session>) {
     }
   }
   for (const fn of subscribers) fn();
+}
+export function showModListing(workspace: string, messageId?: string) {
+  if (activeSourceChat(workspace) && session.proposalMessage !== messageId)
+    patch({ proposalMessage: messageId });
 }
 export function selectSourceMod(mod: SourceMod | null) {
   if (session.active === t3App.id) patch({ requestedMod: mod, panel: "mods" });

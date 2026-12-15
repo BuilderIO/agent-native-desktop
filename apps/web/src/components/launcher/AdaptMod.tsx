@@ -1,10 +1,8 @@
 import * as Schema from "effect/Schema";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { choices, startSourceAgent } from "./sourceAgent";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
-  DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
   type ModelSelection,
   type ScopedThreadRef,
@@ -12,12 +10,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
-import { newThreadId, newMessageId, randomUUID } from "~/lib/utils";
-import {
-  providerInstanceEntriesFor,
-  sourceModModel,
-  type ProviderInstanceEntry,
-} from "~/providerInstances";
+import type { ProviderInstanceEntry } from "~/providerInstances";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -41,22 +34,6 @@ function remember(id: string, run?: Run) {
   else active.delete(id);
   for (const notify of listeners) notify();
 }
-function accountName(entry: ProviderInstanceEntry) {
-  const { endpoint, email, label } = entry.snapshot.auth;
-  return [entry.displayName, email || label, endpoint].filter(Boolean).join(" · ");
-}
-function choices(config: ReturnType<typeof useAdaptationHost>["config"]) {
-  if (!config) return [];
-  const entries = providerInstanceEntriesFor(config.providers, config.settings, null);
-  return entries.flatMap((entry) => {
-    try {
-      const selection = sourceModModel(entries, entry.instanceId);
-      return selection ? [{ selection, name: accountName(entry), auth: entry.snapshot.auth }] : [];
-    } catch {
-      return [];
-    }
-  });
-}
 async function submitAdaptation(
   host: ReturnType<typeof useAdaptationHost>,
   platform: DesktopAppActivationPlatform,
@@ -66,64 +43,23 @@ async function submitAdaptation(
   auth: ProviderInstanceEntry["snapshot"]["auth"],
 ) {
   const { id } = item;
-  const { local, localId, source, start, currentConfig } = host;
+  const { source } = host;
   const { workspace, prompt } = await source({ action: "reviewedAdapt", id });
   if (!workspace || !prompt) throw new Error("Could not prepare a proposal.");
   let submitted = false;
   try {
-    const result = await local.open(
-      {
-        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
-        requestId: randomUUID(),
-        type: "open-workspace",
-        workspaceRoot: workspace,
-        platform,
-      },
-      async ({ environmentId, projectId }) => {
-        const now = currentConfig();
-        const entries = now
-          ? providerInstanceEntriesFor(now.providers, now.settings, projectId)
-          : [];
-        const actual = sourceModModel(entries, selection.instanceId);
-        const account = entries.find((entry) => entry.instanceId === selection.instanceId);
-        if (
-          environmentId !== localId ||
-          !account ||
-          accountName(account) !== name ||
-          account.snapshot.auth.profileId !== auth.profileId ||
-          account.snapshot.auth.workspaceId !== auth.workspaceId ||
-          !actual ||
-          actual.model !== selection.model
-        )
-          throw new Error("The connected model changed. Choose the account again.");
-        const threadId = newThreadId();
-        const createdAt = new Date().toISOString();
-        const title = item.name;
-        const shared = {
-          modelSelection: selection,
-          runtimeMode: "approval-required" as const,
-          interactionMode: "default" as const,
-          createdAt,
-        };
-        const response = await start({
-          environmentId,
-          input: {
-            ...shared,
-            threadId,
-            titleSeed: title,
-            message: { messageId: newMessageId(), role: "user", text: prompt, attachments: [] },
-            bootstrap: {
-              createThread: { ...shared, projectId, title, branch: null, worktreePath: null },
-            },
-          },
-        });
-        if (response._tag === "Failure") throw squashAtomCommandFailure(response);
+    await startSourceAgent(
+      host,
+      platform,
+      { selection, name, auth },
+      workspace,
+      prompt,
+      item.name,
+      (ref) => {
         submitted = true;
-        remember(id, { workspace, ref: scopeThreadRef(environmentId, threadId), selection });
-        return { threadId };
+        remember(id, { workspace, ref, selection });
       },
     );
-    if (!result.ok) throw new Error(result.message);
   } finally {
     if (!submitted) await source({ action: "reviewedDiscard", id, workspace });
   }
