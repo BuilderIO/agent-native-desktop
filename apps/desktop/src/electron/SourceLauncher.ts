@@ -1237,7 +1237,8 @@ export function createSourceLauncher(
       return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
     }
     if (action === "desktopShortcut") {
-      const standalone = t3Supported && (await isT3Standalone(standaloneAppPath()));
+      const standalone =
+        t3Supported && (await isT3Standalone(standaloneAppPath(), undefined, "include-legacy"));
       if (enabled === true) await addT3DesktopShortcut(standalone);
       else if (enabled === false) await removeT3DesktopShortcut(standalone);
       return { enabled: await hasT3DesktopShortcut(standalone) };

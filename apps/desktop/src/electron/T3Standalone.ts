@@ -278,7 +278,7 @@ async function assertReplaceable(appPath: string, bundleId: string) {
     typeof (plist as Record<string, unknown>)[buildMarker] !== "string"
   )
     throw new Error(`${appPath} exists and is not a standalone T3 build. It was left untouched.`);
-  return true;
+  return plist as Record<string, unknown>;
 }
 
 /**
@@ -365,6 +365,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         "Resources/app.asar": { algorithm: "SHA256", hash: headerHash },
       },
       [buildMarker]: cfg.pin.version,
+      T3StandaloneEditionSwitch: true,
     });
     await writePlist(NodePath.join(contents, "Info.plist"), plist);
 
@@ -390,10 +391,16 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
   return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
 }
 
-/** True only for an installed, real (not symlinked) standalone T3 build with the given bundle id. */
-export async function isT3Standalone(appPath: string, bundleId: string = standaloneBundleId) {
+// A standalone bundle embeds its own main script. Earlier copies need an explicit
+// install to pick up edition switching, even when the pinned T3 version is unchanged.
+export async function isT3Standalone(
+  appPath: string,
+  bundleId: string = standaloneBundleId,
+  mode: "current" | "include-legacy" = "current",
+) {
   if (!NodePath.isAbsolute(appPath) || !appPath.endsWith(".app")) return false;
-  return assertReplaceable(appPath, bundleId).catch(() => false);
+  const plist = await assertReplaceable(appPath, bundleId).catch(() => undefined);
+  return !!plist && (mode === "include-legacy" || plist["T3StandaloneEditionSwitch"] === true);
 }
 
 /** Removes a standalone build and its LaunchServices record. Refuses anything that is not one of our builds. */
