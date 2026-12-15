@@ -1,0 +1,116 @@
+import { source } from "./sourceClient";
+
+export interface DBeaverAssistant {
+  readonly handle: string;
+  readonly name: string;
+}
+
+/** One explicit question from the SQL editor: the selected SQL and the optional question only. */
+export interface DBeaverPendingMention {
+  readonly deliveryId: string;
+  readonly threadId: string;
+  readonly handle: string;
+  readonly assistantName: string;
+  readonly sql: string;
+  readonly dialect: string;
+  readonly question: string;
+}
+
+export interface DBeaverBridgeContext {
+  readonly ok: boolean;
+  readonly modVersion?: string;
+  readonly dbeaverVersion?: string;
+  readonly pendingMentionCount?: number;
+  readonly assistants?: readonly DBeaverAssistant[];
+}
+
+export interface DBeaverStatus {
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly source: "managed" | "system" | "edition" | null;
+  readonly appPath: string | null;
+  readonly version: string | null;
+  readonly verified: boolean;
+  readonly teamId: string | null;
+  readonly assistantEnabled: boolean;
+  readonly assistantId: string;
+  readonly running: boolean;
+  readonly bridge: DBeaverBridgeContext | null;
+}
+
+export interface DBeaverSourceStatus {
+  readonly prepared: boolean;
+  readonly workspace: string;
+  readonly version: string;
+  readonly commit: string;
+  readonly changed: boolean;
+  readonly hasSaved: boolean;
+  readonly previewReady: boolean;
+  readonly canRollback: boolean;
+  readonly editableRoots: readonly string[];
+}
+
+async function status(
+  action:
+    | "dbeaverStatus"
+    | "dbeaverInstall"
+    | "dbeaverLaunch"
+    | "dbeaverLaunchPreview"
+    | "dbeaverSetAssistant"
+    | "dbeaverRemove",
+  enabled?: boolean,
+): Promise<DBeaverStatus> {
+  const reply = await source({ action, ...(enabled === undefined ? {} : { enabled }) });
+  if (!reply.dbeaver) throw new Error("Missing DBeaver status.");
+  return reply.dbeaver;
+}
+
+export const dbeaverStatus = () => status("dbeaverStatus");
+export const dbeaverInstall = () => status("dbeaverInstall");
+export const dbeaverLaunch = (assistantEnabled?: boolean) =>
+  status("dbeaverLaunch", assistantEnabled);
+export const dbeaverLaunchPreview = () => status("dbeaverLaunchPreview");
+export const dbeaverSetAssistant = (enabled: boolean) => status("dbeaverSetAssistant", enabled);
+
+export async function dbeaverAction(
+  name: "sync_assistants" | "claim_pending_mentions" | "post_thread_reply",
+  params?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const reply = await source({
+    action: "dbeaverAction",
+    dbeaverAction: name,
+    ...(params ? { dbeaverParams: params } : {}),
+  });
+  return reply.dbeaverResult ?? {};
+}
+
+async function sourceStatus(
+  action:
+    | "dbeaverSourceStatus"
+    | "dbeaverSourcePrepare"
+    | "dbeaverSourcePreview"
+    | "dbeaverSourceSave"
+    | "dbeaverSourceDiscard"
+    | "dbeaverSourceRollback",
+  reviewedPatch?: string,
+) {
+  const reply = await source({ action, ...(reviewedPatch === undefined ? {} : { reviewedPatch }) });
+  return { status: reply.dbeaverSource, setupIssue: reply.setupIssue };
+}
+
+export const dbeaverSourceStatus = async () => {
+  const { status: next } = await sourceStatus("dbeaverSourceStatus");
+  if (!next) throw new Error("Missing DBeaver source status.");
+  return next;
+};
+export const dbeaverSourcePrepare = () => sourceStatus("dbeaverSourcePrepare");
+export const dbeaverSourcePreview = (reviewedPatch: string) =>
+  sourceStatus("dbeaverSourcePreview", reviewedPatch);
+export const dbeaverSourceSave = () => sourceStatus("dbeaverSourceSave");
+export const dbeaverSourceDiscard = () => sourceStatus("dbeaverSourceDiscard");
+export const dbeaverSourceRollback = () => sourceStatus("dbeaverSourceRollback");
+
+export async function dbeaverSourceReview(): Promise<string> {
+  const reply = await source({ action: "dbeaverSourceReview" });
+  return reply.patch ?? "";
+}
