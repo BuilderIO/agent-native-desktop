@@ -235,6 +235,32 @@ it.each(editors)(
   },
 );
 
+it.each(editors)("%s keeps the first document request through overlapping submissions", (id) => {
+  const { api, postMessage, receive } = editor(id).connect();
+  api.takeContent("canvas");
+  const target = postMessage.mock.calls.at(-1)?.[0].target;
+  const shape = { type: "rectangle", x: 0, y: 0, width: 8, height: 8, color: "#336699" };
+  const create = (id: string, x: number) =>
+    receive({
+      type: "createContent",
+      id,
+      target,
+      expires: 200,
+      elements: [{ ...shape, x }],
+    });
+  create("first", 0);
+  create("while-queued", 1);
+  expect(JSON.parse(api.takeContent("canvas")!)).toEqual([shape]);
+  create("while-applying", 2);
+  api.finishContent(true, "created");
+  expect(api.takeContent("created")).toBeUndefined();
+  expect(postMessage.mock.calls.flatMap(([m]) => (m.type === "editResult" ? [m] : []))).toEqual([
+    { type: "editResult", id: "while-queued", ok: false },
+    { type: "editResult", id: "while-applying", ok: false },
+    { type: "editResult", id: "first", ok: true },
+  ]);
+});
+
 it.each(editors)("%s admits one bounded creation for the current visible document", (id) => {
   const e = editor(id);
   const { api, receive, postMessage, visibility } = e.connect();
