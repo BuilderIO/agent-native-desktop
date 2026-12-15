@@ -103,6 +103,7 @@ const run = <A, E>(
     readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
+    readonly planMode?: boolean;
     readonly call?: (
       tool: string,
       args: unknown,
@@ -267,7 +268,10 @@ const run = <A, E>(
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (id) =>
               Effect.sync(() => ({
-                ...McpToolAccessTestkit.liveThreadShell(id),
+                ...McpToolAccessTestkit.liveThreadShell(
+                  id,
+                  appsOverrides.planMode ? { interactionMode: "plan" } : {},
+                ),
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
@@ -459,6 +463,90 @@ describe("agent_native_screenshot", () => {
       { paneResponse: () => answers[next++] },
     );
   });
+});
+
+describe("agent_native_create_content", () => {
+  it.effect("creates native content without connecting an app and rejects invalid geometry", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const target = "12345678-abcd-4000-8012-123456789012";
+          const shape = { type: "rectangle", x: 0, y: 0, width: 160, height: 90, color: "#ffee99" };
+          const args = { target, elements: [shape] };
+          const result = yield* call("agent_native_create_content", args);
+          expect(result.isError).toBe(false);
+          expect(result.structuredContent).toMatchObject({ applied: true });
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            scope: { thread: { threadId } },
+            input: { ...args, operation: "createContent", confirm: false },
+          });
+          for (const elements of [
+            [],
+            Array.from({ length: 65 }, () => shape),
+            [{ ...shape, type: "script" }],
+            [{ ...shape, x: 4000 }],
+            [{ ...shape, type: "text", text: " " }],
+            [{ ...shape, color: "url(x)" }],
+          ]) {
+            const invalid = yield* call("agent_native_create_content", { target, elements }).pipe(
+              Effect.option,
+            );
+            expect(Option.isNone(invalid) || invalid.value.isError).toBe(true);
+          }
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: true }) },
+    ),
+  );
+
+  const input = {
+    target: "12345678-abcd-4000-8012-123456789012",
+    elements: [
+      { type: "text", x: 0, y: 0, width: 140, height: 32, color: "#202122", text: "Plan" },
+    ],
+  };
+  it.effect("refuses a plan-mode write even with preview access", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_create_content", input);
+          expect(result.isError).toBe(true);
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      undefined,
+      { planMode: true },
+    ),
+  );
+  it.effect("refuses creation without preview access", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_create_content", input);
+        expect(result.isError).toBe(true);
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+  it.effect(
+    "requires confirmation under a restricted ceiling and never trusts a missing receipt",
+    () =>
+      run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_create_content", input);
+            expect(invocations[0]?.input).toMatchObject({ confirm: true });
+            expect(result.structuredContent).toMatchObject({ applied: false });
+          }),
+        [],
+        { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
+      ),
+  );
 });
 
 describe("agent_native_app_open", () => {

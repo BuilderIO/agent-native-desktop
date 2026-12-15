@@ -1,5 +1,5 @@
 import { rememberSourceDraft } from "../launcher/sourceTurn";
-import { activeCraftChat } from "../launcher/library";
+import { editorForSend } from "../launcher/editorBridge";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
@@ -461,7 +461,9 @@ export function useComposerSend(input: ComposerSendInput) {
   ) => {
     e?.preventDefault();
     const editor =
-      input.launcherChat && source === "composer" && !detachedOverride ? activeCraftChat() : null;
+      input.launcherChat && source === "composer" && !detachedOverride
+        ? editorForSend(activeThread?.id, environmentId)
+        : null;
     const sendingSelection =
       source === "composer" && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
