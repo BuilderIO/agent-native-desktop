@@ -19,6 +19,7 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     (x) => x.toString(16).padStart(2, "0"),
   ).join("");
   const building = Promise.withResolvers<{ applied: boolean }>();
+  const file = "web/__snapshots__/Menu.test.tsx.snap";
   const updated = vi.fn();
   window.addEventListener("launcher-source-updated", updated);
   setEditor(id, true, { source: workspace });
@@ -26,6 +27,9 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     source
       .mockResolvedValueOnce({ draftDigest: "" })
       .mockResolvedValueOnce({ draftDigest: digest })
+      .mockRejectedValueOnce(
+        new Error(`Only regular source files in web/ can be edited (${file} is not allowed).`),
+      )
       .mockResolvedValueOnce({ patch: "stale" })
       .mockResolvedValueOnce({ patch })
       .mockReturnValueOnce(building.promise);
@@ -51,8 +55,17 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
       .toBeVisible();
     expect(review.query()).toBeNull();
     await screen.rerender(view(true));
+    await expect.element(review).toBeEnabled();
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Source changes detected. Review before building.").query()).toBeNull();
     await review.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByRole("alert").element().textContent).toContain(file);
+    expect(page.getByRole("dialog").query()).toBeNull();
+    await review.click();
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Your edits changed. Review them again before building.");
     expect(page.getByRole("dialog").query()).toBeNull();
     await review.click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();

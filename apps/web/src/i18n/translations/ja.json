@@ -6773,6 +6773,7 @@
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
   "2138d42c70231b1f": "Skyline はまだ編集できません。先に独自の Telegram API ID が必要です。",
+  "5373c4871eae0e86": "プレビューに {file} を含めることはできません。このファイルにエージェントが加えた変更だけを元に戻すよう依頼し、もう一度確認してください。",
   "2e88bf242e9ff4cc": "完了できませんでした。再試行するか変更内容を確認してください。",
   "6162bc3ca3232f4d": "{name} の更新を停止しました",
   "8672a87f4c7521bf": "{name} preview build failed",
