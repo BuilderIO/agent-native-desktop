@@ -2,13 +2,19 @@ import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
+  hideWorkspaceApp,
+  openWorkspaceApp,
   resolveWorkspaceApps,
+  selectedWorkspaceAppKey,
+  shellAppKey,
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { LauncherTabs } from "./LauncherTabs";
+import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 import { LauncherHome } from "./LauncherHome";
 import { changeModStatus, type ModState } from "../mods/modState";
 
@@ -17,6 +23,8 @@ vi.mock("../mods/useStarterModInstaller", () => ({ useStarterModInstaller: insta
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: false,
+  hasT3Shortcut: false,
+  subscribeToT3Window: vi.fn(),
   hasSource: false,
   source: vi.fn(),
 }));
@@ -218,4 +226,63 @@ it("filters the Mod Store by required app and restores all features", async () =
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+});
+
+it("finds available and installed mods in the open Mail pane without leaving the inbox", async () => {
+  const mail = entries.find((app) => app.catalogId === "mail-2")!;
+  const change = vi.fn();
+  const state: ModState = { enabledStarterMods: [], pausedStarterMods: [] };
+  installer.mockReturnValue({ state, ready: true, resolved: true, available: [], change });
+  await openWorkspaceApp(mail, "fullPage", { persist: false });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherTabs />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const mods = screen.getByRole("button", { name: "Mods", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Mail mods" });
+    const preview = dialog.getByRole("button", { name: "Preview Split Reading Pane" });
+    await mods.click();
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText("Priority Feed")).not.toBeInTheDocument();
+    await preview.click();
+    await expect.element(page.getByRole("dialog", { name: "Split Reading Pane" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(preview).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(mods).toHaveFocus();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+
+    installer.mockReturnValue({
+      state: changeModStatus(state, "mail-split-pane", "installed"),
+      ready: true,
+      resolved: true,
+      available: [],
+      change,
+    });
+    await mods.click();
+    await expect
+      .element(dialog.getByRole("button", { name: "Pause Split Reading Pane" }))
+      .toBeEnabled();
+    expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+    expect(change).not.toHaveBeenCalled();
+  } finally {
+    hideWorkspaceApp();
+  }
+});
+
+it("does not offer built-in mods to a connected Mail lookalike", async () => {
+  const mail = entries.find((app) => app.catalogId === "mail-2")!;
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <WorkspaceModsButton
+        app={{ ...mail, workspaceId: "studio", url: "https://studio.invalid/mail-2" }}
+      />
+    </GTProvider>,
+  );
+  expect(screen.getByRole("button", { name: "Mods" }).query()).toBeNull();
 });
