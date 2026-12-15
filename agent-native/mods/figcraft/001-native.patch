@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..92ffdaf
+index 0000000..287dde6
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,370 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -30,10 +30,14 @@ index 0000000..92ffdaf
 +    }).observe(document.documentElement);
 +  }
 +  window.addEventListener("visibilitychange", () => publishCanvas(canvas));
++  // Hide and modal transitions revoke the target without changing the artwork.
++  let lastSnapshot = "";
 +  function publishCanvas(key) {
++    const sameSnapshot = !key || lastSnapshot === key;
++    if (key) lastSnapshot = key;
 +    canvas = key;
 +    target = key && inView && document.visibilityState === "visible" ? crypto.randomUUID() : null;
-+    connection?.postMessage({ type: "canvas", target });
++    connection?.postMessage({ type: "canvas", target, sameSnapshot });
 +  }
 +  function current(request) {
 +    return target && request.target === target && Number.isSafeInteger(request.expires) &&
