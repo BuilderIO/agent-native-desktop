@@ -97,6 +97,7 @@ function installDrawing(origin: string, url: string) {
       scene: {
         getSelectedElements(state: unknown): Position[];
         getNonDeletedElements(): SceneElement[];
+        onUpdate?(callback: () => void): void;
       };
       addElementsFromPasteOrLibrary?(options: {
         elements: SceneElement[];
@@ -109,6 +110,17 @@ function installDrawing(origin: string, url: string) {
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    // A file picker can finish after the last trusted input, in the same frame.
+    // Both editions replace the scene array on load, even for files with identical IDs.
+    if (typeof editor.scene?.getNonDeletedElements === "function") {
+      let elements = editor.scene.getNonDeletedElements();
+      editor.scene.onUpdate?.(() => {
+        const next = editor.scene.getNonDeletedElements();
+        if (next === elements) return;
+        elements = next;
+        if (target) refresh();
+      });
+    }
     // Native paste centers the entire batch at the cursor. Override only our
     // tagged inserts, after text measurement and before the single history entry.
     const insert = editor.addElementsFromPasteOrLibrary;
