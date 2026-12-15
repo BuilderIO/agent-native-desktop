@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - relaunch tests persist synchronously with node:fs.
 import * as NodeFS from "node:fs";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";

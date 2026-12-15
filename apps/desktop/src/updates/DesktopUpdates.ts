@@ -1071,10 +1071,7 @@ export const make = Effect.gen(function* () {
           );
           // Work resumed from another device leaves this Mac idle and waits on the pause.
           // Ask before stopping the backends, which would drop it.
-          if (
-            automatic &&
-            !((yield* updateSafety.confirmPause) && (yield* canAutoApply))
-          ) {
+          if (automatic && !((yield* updateSafety.confirmPause) && (yield* canAutoApply))) {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }

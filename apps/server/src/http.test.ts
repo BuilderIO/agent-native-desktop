@@ -1030,7 +1030,7 @@ describe("desktop update idle route", () => {
     Effect.gen(function* () {
       const cancelled: string[] = [];
       let held: string | null = "lease";
-      const { handler, dispose } = yield* Effect.acquireRelease(
+      const { handler } = yield* Effect.acquireRelease(
         Effect.sync(() =>
           HttpRouter.toWebHandler(
             ServerHttp.layerDesktopUpdateIdleRoute.pipe(
