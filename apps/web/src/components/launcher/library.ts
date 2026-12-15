@@ -1,3 +1,5 @@
+import { dispatchMenuAction } from "~/shortcuts/dispatcher";
+import { dispatchSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { exploringWithoutAI } from "../../lib/appLauncher";
 import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
 import { randomUUID } from "~/lib/utils";
@@ -383,6 +385,17 @@ export async function openEditorMods(app: ArtcraftApp) {
 }
 export function toggleDrawer() {
   patch({ panel: session.panel === "mods" ? null : "mods" });
+}
+export function openDrawingChat() {
+  if (session.active !== excalidraw.id || session.appPaneHidden) return;
+  // Keep an existing canvas conversation, but never direct a drawing request to a source checkout.
+  if (!session.sideChat || session.styleWorkspace) {
+    setEditor(excalidraw.id, true);
+    dispatchMenuAction("chat.new");
+    return;
+  }
+  if (session.panel !== "chat") toggleEditorChat();
+  dispatchSnapShotComposerFocus();
 }
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.

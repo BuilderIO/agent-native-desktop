@@ -14,7 +14,8 @@ import {
   editorForSend,
   createVisibleContent,
 } from "./editorBridge";
-import { setAppPaneHidden, setEditor, toggleEditorChat } from "./library";
+import { registerMenuAction } from "~/shortcuts/dispatcher";
+import { activeEditorChat, setAppPaneHidden, setEditor, toggleEditorChat } from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
 
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
@@ -552,6 +553,77 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       setEditor(null);
       Reflect.deleteProperty(navigator, "userActivation");
       vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.invalid"])(
+  "only opens diagram chat from the focused managed drawing at %s",
+  async (origin) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    const active = vi.fn(() => false);
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: {
+        get isActive() {
+          return active();
+        },
+      },
+    });
+    const create = vi.fn();
+    const unregister = registerMenuAction("chat.new", create);
+    const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+    const open = (source: Window = guest, from = origin) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source,
+          origin: from,
+          data: { channel: "excalidraw:diagram-chat" },
+        }),
+      );
+    try {
+      setEditor("excalidraw");
+      frame.focus();
+      open();
+      active.mockReturnValue(true);
+      open(window);
+      open(guest, "https://other.invalid");
+      frame.blur();
+      open();
+      frame.focus();
+      setEditor("figcraft");
+      open();
+      expect(create).not.toHaveBeenCalled();
+      setEditor("excalidraw");
+      open();
+      if (origin === "https://excalidraw.com") {
+        expect(create).not.toHaveBeenCalled();
+        return;
+      }
+      expect(activeEditorChat()).toBe("excalidraw");
+      expect(create).toHaveBeenCalledExactlyOnceWith();
+      open();
+      toggleEditorChat();
+      expect(activeEditorChat()).toBeNull();
+      open();
+      expect(activeEditorChat()).toBe("excalidraw");
+      expect(create).toHaveBeenCalledOnce();
+      setEditor("excalidraw", true, { source: "checkout" });
+      open();
+      expect(activeEditorChat()).toBe("excalidraw");
+      expect(create).toHaveBeenCalledTimes(2);
+      setEditor("excalidraw");
+      detach();
+      open();
+      expect(create).toHaveBeenCalledTimes(2);
+    } finally {
+      unregister();
+      detach();
+      frame.remove();
+      setEditor(null);
+      Reflect.deleteProperty(navigator, "userActivation");
     }
   },
 );
