@@ -10,6 +10,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  MoonIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   RefreshCwIcon,
@@ -134,6 +135,16 @@ const ideas = new Map(
         ),
         icon: BracesIcon,
         instructions: editorPatchIntents.excalidraw,
+      },
+      {
+        name: msg("Fixed Dark Mode"),
+        patchSha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+        patchSummary: msg(
+          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+        ),
+        icon: MoonIcon,
+        instructions:
+          "Follow the host color scheme in the embedded editor. Use a neutral dark canvas for the default white background and show ink, swatches and images without color filters. Preserve custom backgrounds, saved colors and exports.",
       },
       {
         name: msg("Editable tables"),
