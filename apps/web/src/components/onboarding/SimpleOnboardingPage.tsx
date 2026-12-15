@@ -220,7 +220,8 @@ export function SimpleOnboardingPage({
     () => new Set(),
   );
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
-  const [finishing, setFinishing] = useState(false);
+  const [finishStatus, setFinishStatus] = useState<"idle" | "pending" | "failed">("idle");
+  const finishing = finishStatus === "pending";
   const serverConfig = useServerConfigs().get(environmentId);
   const computerUseServed = serverConfig?.environment.capabilities.computerUse === true;
   const computerUseUnasked = useEnvironmentSettings(
@@ -240,10 +241,14 @@ export function SimpleOnboardingPage({
   const hasAccountStep = canCheckAgentNativeAccount();
   const beforeApps: OnboardingStage = hasAccountStep ? "account" : "apps";
 
-  const completeAll = async () => {
+  const completeAll = async (plan = connectedPlan) => {
     if (finishing) return;
-    setFinishing(true);
-    await onDone(connectedPlan);
+    setFinishStatus("pending");
+    try {
+      await onDone(plan);
+    } catch {
+      setFinishStatus("failed");
+    }
   };
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
@@ -253,9 +258,7 @@ export function SimpleOnboardingPage({
       trackDesktopEvent("onboarding.skipped", { stage: "plan", directToStore }, environmentId);
     }
     if (directToStore) {
-      if (finishing) return;
-      setFinishing(true);
-      void onDone(plan);
+      void completeAll(plan);
       return;
     }
     setConnectedPlan(plan);
@@ -280,6 +283,7 @@ export function SimpleOnboardingPage({
     if (summary.id !== "builder") {
       setStartedCliPlans((plans) => new Set(plans).add(summary.id));
     }
+    setFinishStatus("idle");
     setActivePlan(summary.id);
   };
 
@@ -381,6 +385,7 @@ export function SimpleOnboardingPage({
                   <PlanChoiceButton
                     key={summary.id}
                     summary={summary}
+                    directToStore={directToStore}
                     disabled={finishing}
                     onClick={() => handleSelectPlan(summary)}
                   />
@@ -480,6 +485,11 @@ export function SimpleOnboardingPage({
                 </div>
               );
             })}
+            {finishStatus === "failed" ? (
+              <p role="alert" className="mt-3 text-center text-sm text-destructive">
+                {gt("Setup did not finish. Please try again.")}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
@@ -489,10 +499,12 @@ export function SimpleOnboardingPage({
 
 function PlanChoiceButton({
   summary,
+  directToStore,
   disabled,
   onClick,
 }: {
   readonly summary: OnboardingPlanSummary;
+  readonly directToStore: boolean;
   readonly disabled: boolean;
   readonly onClick: () => void;
 }) {
@@ -523,7 +535,12 @@ function PlanChoiceButton({
             : copy.subtitle}
         </span>
       </span>
-      {connected ? (
+      {connected && directToStore ? (
+        <Button render={<span />} size="sm-pill" variant="contrast">
+          <T>Continue</T>
+          <ChevronRightIcon aria-hidden="true" />
+        </Button>
+      ) : connected ? (
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2.5 py-1 text-xs font-medium text-success-foreground">
           <CheckIcon className="size-3.5" />
           <T>Ready</T>
