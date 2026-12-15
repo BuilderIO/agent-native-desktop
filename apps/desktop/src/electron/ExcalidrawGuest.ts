@@ -69,6 +69,22 @@ function installDrawing(origin: string, url: string) {
     return paste;
   }
 
+  // The sandbox blocks new windows. Keep drawing state and library callback parameters
+  // inside the frame. The shell decides which destinations it can open externally.
+  window.addEventListener("click", (event) => {
+    if (!port || !event.isTrusted || event.defaultPrevented || !available()) return;
+    const link = event.target instanceof Element ? event.target.closest("a[target]") : null;
+    if (
+      link instanceof HTMLAnchorElement &&
+      !link.hasAttribute("download") &&
+      link.hostname.endsWith(".excalidraw.com") &&
+      (link.target === "_blank" || link.target === "_excalidraw_libraries")
+    ) {
+      event.preventDefault();
+      port.postMessage({ type: "openLink", url: link.origin + link.pathname });
+    }
+  });
+
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || event.origin !== origin) return;
     if (event.data?.channel === "excalidraw:probe") return ready();

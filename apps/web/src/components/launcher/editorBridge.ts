@@ -12,6 +12,7 @@ import {
 import {
   type SelectedItem,
   publishAppSelection,
+  reportWorkspaceAppError,
   currentAppSelection,
   currentAppCaptureTarget,
   subscribeWorkspaceAppAssistantMentions,
@@ -300,7 +301,24 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
       inFlight.finish(data.ok === true);
-    if (drawing) return;
+    if (drawing) {
+      if (
+        data?.type === "openLink" &&
+        (data.url === "https://plus.excalidraw.com/plus" ||
+          data.url === "https://app.excalidraw.com/sign-up" ||
+          data.url === "https://libraries.excalidraw.com/") &&
+        activeEditor() === id &&
+        navigator.userActivation?.isActive
+      ) {
+        void window.desktopBridge
+          ?.openExternal(data.url)
+          .catch(() => false)
+          .then((opened) => {
+            if (!opened) reportWorkspaceAppError(m(msg("Unable to open link.")));
+          });
+      }
+      return;
+    }
     if (
       data?.type === "photo" &&
       id === "figcraft" &&
