@@ -70,6 +70,18 @@ const studioApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
 };
+export const posthogApp: ArtcraftApp = {
+  id: "posthog",
+  name: "PostHog",
+  get summary() {
+    return m(msg("Explore product analytics and dashboards from your PostHog Cloud project."));
+  },
+  get category() {
+    return m(msg("Analytics", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/PostHog/posthog",
+};
 const skylineApp: ArtcraftApp = {
   id: "skyline",
   name: "Skyline",
@@ -123,6 +135,18 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+const appflowyApp: ArtcraftApp = {
+  id: "appflowy",
+  name: "AppFlowy",
+  get summary() {
+    return m(msg("Write and organize notes and docs on this Mac. No account needed."));
+  },
+  get category() {
+    return m(msg("Documents", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/AppFlowy-IO/AppFlowy",
+};
 const mailspringApp: ArtcraftApp = {
   id: "mailspring",
   name: "Mailspring",
@@ -148,7 +172,12 @@ const dbeaverApp: ArtcraftApp = {
   source: "https://github.com/dbeaver/dbeaver",
 };
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id || app.id === dbeaverApp.id || app.id === mailspringApp.id;
+  return (
+    app.id === blenderApp.id ||
+    app.id === appflowyApp.id ||
+    app.id === dbeaverApp.id ||
+    app.id === mailspringApp.id
+  );
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -156,10 +185,12 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  appflowyApp,
   mailspringApp,
   dbeaverApp,
   studioApp,
   plannotator,
+  posthogApp,
   skylineApp,
   opencodeApp,
   ...openApps,
@@ -202,6 +233,8 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
+  // PostHog has no packaged build. It is built from its pinned source on this device.
+  if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
@@ -746,6 +779,10 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeAppFlowy =
+      app.id === appflowyApp.id
+        ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
+        : null;
     const nativeMailspring =
       app.id === mailspringApp.id
         ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
@@ -755,7 +792,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    if (action === "get" && app.id === posthogApp.id) {
+      const installed = await source({ action: "editorInstall", id: app.id });
+      if (installed.setupIssue === "cancelled") {
+        patch({ busy: null });
+        return;
+      }
+      if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
+    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -773,12 +817,14 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || nativeDBeaver
+      : nativeBlender || nativeAppFlowy || nativeDBeaver
         ? {
             url: "",
             version: nativeBlender
               ? (nativeBlender.blender?.version ?? "5.3.1")
-              : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
+              : app.id === appflowyApp.id
+                ? (nativeAppFlowy?.appflowy?.version ?? "0.15.3")
+                : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
         : nativeMailspring
@@ -975,6 +1021,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);

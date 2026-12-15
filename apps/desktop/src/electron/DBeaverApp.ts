@@ -191,6 +191,9 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   const workspaceDir = NodePath.join(profileDir, "workspace");
   const pluginDir = NodePath.join(profileDir, "plugins");
   const runtimeDir = NodePath.join(profileDir, "runtime");
+  // DBeaver resolves its global data folder (secure storage, settings, drivers) from DBEAVER_DATA.
+  const dataRootDir = NodePath.join(profileDir, "data");
+  const secureDir = NodePath.join(dataRootDir, "DBeaverData", "secure");
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const signatureCache = new Map<
@@ -548,6 +551,24 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     await NodeFSP.writeFile(NodePath.join(bundlesDir, "bundles.info"), bundles, { mode: 0o600 });
   }
 
+  /**
+   * Points DBeaver at a data root inside the profile instead of ~/Library/DBeaverData. The launcher
+   * copies the shared Eclipse secure storage into a missing secure_storage, so create it empty
+   * first; appending never truncates passwords this profile already saved.
+   */
+  async function prepareDataRoot() {
+    await NodeFSP.mkdir(secureDir, { recursive: true, mode: 0o700 });
+    const handle = await NodeFSP.open(
+      NodePath.join(secureDir, "secure_storage"),
+      NodeFS.constants.O_WRONLY |
+        NodeFS.constants.O_CREAT |
+        NodeFS.constants.O_APPEND |
+        NodeFS.constants.O_NOFOLLOW,
+      0o600,
+    );
+    await handle.close();
+  }
+
   async function launch(options?: {
     readonly assistantEnabled?: boolean;
     readonly preview?: boolean;
@@ -583,8 +604,10 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
       await prepareProfile(detected.appPath, assistantEnabled);
+      await prepareDataRoot();
 
-      const env: NodeJS.ProcessEnv = { ...process.env };
+      const env: NodeJS.ProcessEnv = { ...process.env, DBEAVER_DATA: dataRootDir };
+      delete env.DBEAVER_WORKSPACE;
       delete env.AGENT_NATIVE_DBEAVER_TOKEN;
       delete env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE;
       if (assistantEnabled) {
@@ -643,7 +666,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
   async function remove(): Promise<DBeaverStatus> {
     return serialize(async () => {
-      // The workspace holds the user's own connections and scripts; only the app and its wiring go.
+      // The workspace and data root hold the user's connections, scripts and saved passwords; only the app and its wiring go.
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});

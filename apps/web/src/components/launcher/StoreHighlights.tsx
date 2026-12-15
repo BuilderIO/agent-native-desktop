@@ -794,6 +794,27 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Commit changes, push a branch and open a pull request from the workspace."),
     ],
   ],
+  appflowy: [
+    [
+      msg("Notes, docs and databases"),
+      msg("Write pages with headings, lists, tables and images, and organize them in a sidebar."),
+      msg("Turn a list into a board, grid or calendar when you need to track many items."),
+    ],
+    [
+      msg("Stays on this Mac"),
+      msg("Opens with its own local workspace. No account, server or sync is set up."),
+      msg(
+        "Bring pages from Notion by importing its Markdown and CSV export. Notion sync is not included.",
+      ),
+    ],
+    [
+      msg("Ask an assistant about selected text"),
+      msg(
+        "Select text in your own edition of AppFlowy and ask an assistant you choose to improve it.",
+      ),
+      msg("Only the selection and your question are sent. Nothing is edited for you."),
+    ],
+  ],
   blender: [
     [
       msg("3D modeling and materials"),
@@ -853,6 +874,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg(
         "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
       ),
+    ],
+  ],
+  posthog: [
+    [
+      msg("Product analytics"),
+      msg("Open dashboards and insights from your own PostHog Cloud project."),
+      msg("Filter a chart by date range or breakdown the way you do on the PostHog website."),
+    ],
+    [
+      msg("Local customization"),
+      msg(
+        "Change how this window looks, such as a denser dashboard layout, with mods you can turn off.",
+      ),
+      msg("Mods change only this window on this device. They never edit your PostHog project."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Mention @Claude on a selected chart to ask about the numbers it shows."),
+      msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
     ],
   ],
   opencode: [

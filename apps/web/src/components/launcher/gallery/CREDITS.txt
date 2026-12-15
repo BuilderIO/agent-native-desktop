@@ -1163,12 +1163,22 @@ repository. It does not use Telegram's logo or any Telegram artwork. Skyline is 
 Telegram Web A (https://github.com/Ajaxy/telegram-tt), licensed GPL-3.0; see agent-native/mods/telegram.
 Telegram is a trademark of its owner, and Skyline is not made or endorsed by Telegram.
 
+AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application icon, taken from the signed 0.15.3 release, identifies the app. https://github.com/AppFlowy-IO/AppFlowy
+Edited AppFlowy builds are labelled as modified. This listing is not made or endorsed by AppFlowy.
+
 Mailspring
 The Mailspring tile icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Mailspring's logo. The listing is an unofficial build of Mailspring
 (https://github.com/Foundry376/Mailspring) and its sync engine (https://github.com/Foundry376/Mailspring-Sync),
 both licensed GPL-3.0 (the engine vendors libraries under their own licenses); see agent-native/mods/mailspring.
 This build is unofficial and is not made or endorsed by Mailspring's authors.
+
+Mailspring screenshots (converted to WebP)
+Captured from the unofficial Mailspring 1.26.2 build (GPL-3.0) running locally on macOS with this repository's
+keyboard palette mod (MIT). The account is synthetic: a loopback IMAP server on 127.0.0.1 holding fictional people,
+addresses (example.com, example.org and example.net) and messages written for this project. No real mail account or
+network mail service was used. The "running in dev mode" notice that Mailspring shows for this build is hidden in
+these captures.
 
 App detail mod previews
 FigCraft and PhotoCraft comments are synthetic documents from local Desktop QA.
@@ -1177,6 +1187,8 @@ Batch compression are local captures of the corresponding stock and edited appli
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
 
+PostHog icon
+Original artwork drawn for this listing. It does not use the PostHog logo or mascot.
 
 OpenCode 2.5.1, the software Agent Native downloads and runs, and its modifiable source
 https://github.com/anomalyco/opencode/blob/d98c6c183c72d0f9aa66108721b2a27c04936df2/LICENSE

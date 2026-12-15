@@ -125,8 +125,14 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "T3 brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
   ),
+  appflowy: msg(
+    "AppFlowy is a free, open-source workspace for notes, documents and databases that keeps everything on your Mac. In Agent Native it opens with its own local workspace and needs no account or server, so pages never leave this computer unless you send them. Bring pages over from Notion by exporting them as Markdown and CSV and importing the files. Notion sync is not included. This is an unofficial edition of the open-source app.",
+  ),
   blender: msg(
     "Blender is a free, open-source studio for making 3D art, animated films and visual effects. Artists use it to build game characters, visualize buildings and show how products will look before they exist. You can take a scene from its first rough shapes to a finished image or movie in one app.",
+  ),
+  posthog: msg(
+    "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
   ),
   mailspring: msg(
     "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent Native builds on your Mac, and its source stays on your disk.",

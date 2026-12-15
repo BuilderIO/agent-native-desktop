@@ -192,6 +192,16 @@ function installGuestChatBridge(origin: string, token: string, slot: string, max
   window.dispatchEvent(new Event("agentNative.selectionRequest"));
 }
 
+// Desktop has typed context chips, but no arbitrary app-context chip; use the web panel's encoding.
+export function scopedPrompt(message: string, label: string, context: string): string {
+  const escape = (text: string) =>
+    text.replaceAll("&", "&amp;").replace(/<(?=\/?context\b)/gi, "&lt;");
+  const body = context.trim();
+  if (!body) return message;
+  const heading = label.trim();
+  return `${escape(message)}\n\n<context data-agentkit-context-encoding="entities-v1">\n${escape(heading ? `${heading}\n${body}` : body)}\n</context>`;
+}
+
 function readRequest(raw: Record<string, unknown>): WorkspaceAppChatRequest {
   if (
     raw.chatTarget === "code" ||
@@ -211,12 +221,7 @@ function readRequest(raw: Record<string, unknown>): WorkspaceAppChatRequest {
   }
   const context = typeof raw.context === "string" ? raw.context.trim() : "";
   const label = typeof raw.contextLabel === "string" ? raw.contextLabel.trim() : "";
-  // Desktop has typed context chips, but no arbitrary app-context chip; use the web panel's encoding.
-  const escape = (text: string) =>
-    text.replaceAll("&", "&amp;").replace(/<(?=\/?context\b)/gi, "&lt;");
-  const prompt = context
-    ? `${escape(raw.message)}\n\n<context data-agentkit-context-encoding="entities-v1">\n${escape(label ? `${label}\n${context}` : context)}\n</context>`
-    : raw.message;
+  const prompt = scopedPrompt(raw.message, label, context);
   // Desktop routes to the adjacent thread: newTab/tabId/targetTabId do not change selection.
   return {
     prompt,

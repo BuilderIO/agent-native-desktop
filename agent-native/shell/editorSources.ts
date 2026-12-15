@@ -64,6 +64,29 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
+// A pnpm monorepo that is checked out without its non-MIT directories, built with Node and
+// esbuild, and served from the local app shell.
+export interface PnpmEsbuildEditorSourceSpec {
+  readonly kind: "pnpm-esbuild";
+  readonly id: "posthog";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 26;
+  readonly pnpmVersion: string;
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+  /** Sparse-checkout rules. Directories under another license are never written to disk. */
+  readonly sparseRules: readonly string[];
+  /** Workspace packages that must be built before the web bundle, in order. */
+  readonly workspacePrereqs: readonly {
+    readonly dir: string;
+    readonly filters?: readonly string[];
+  }[];
+}
+
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
 export interface NpmViteEditorSourceSpec {
@@ -88,6 +111,7 @@ export type EditorSourceSpec = (
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
+  | PnpmEsbuildEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) & {
   readonly reviewedPatchSha256?: string;
@@ -248,13 +272,49 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     ],
   },
   {
+    kind: "pnpm-esbuild",
+    id: "posthog",
+    name: "PostHog",
+    source: "https://github.com/PostHog/posthog",
+    version: "2026-12-15",
+    revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
+    reviewedPatchSha256: "46c1372b91e722e22ae091ee85e9fcb417f8a1783fa5784082f4e2b80ffe7f44",
+    webDir: "frontend",
+    nodeMajor: 26,
+    pnpmVersion: "11.28.5",
+    entryMarker: "root",
+    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    sparseRules: [
+      "/*",
+      "!/ee/",
+      "!/rust/",
+      "!/services/",
+      "!/nodejs/",
+      "!/terraform/",
+      "!/cli/",
+      "!/livestream/",
+      "!/clickhouse-udfs/",
+      "!/funnel-udf/",
+      "!/posthog/",
+      "!/hog/",
+      "!/tools/",
+      "!/playwright/",
+      "!/docs/*",
+      "/docs/onboarding/",
+    ],
+    workspacePrereqs: [
+      { dir: "", filters: ["@posthog/quill...", "@posthog/quill-charts..."] },
+      { dir: "common/hogvm/typescript" },
+    ],
+  },
+  {
     kind: "bun-vite",
     id: "opencode",
     name: "OpenCode",
     source: "https://github.com/anomalyco/opencode",
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
-    reviewedPatchSha256: "12ac70ef1f6ebad4fbf371d049ad869442c626dff55ead82bc9e271cf6a6946d",
+    reviewedPatchSha256: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -291,4 +351,6 @@ export const editorPatchIntents = {
     "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
   "super-productivity":
     "Add a Daily Focus 3 cap on the Today list. Let me pin up to 3 top tasks, show X / 3 done progress and collapse the remaining non-urgent queue without deleting anything. Keep urgent and due-today deadline tasks visible even when the queue is collapsed. Persist my picks for the day and verify completing, reopening and toggling Focus 3 off.",
+  posthog:
+    "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
 } as const;

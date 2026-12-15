@@ -59,6 +59,7 @@ export {
   workspaceAppAssistantMentions,
   subscribeWorkspaceAppAssistantMentions,
   registerWorkspaceAppAssistantMentions,
+  scopedPrompt,
   registerWorkspaceAppChatTarget,
   workspaceAppChatTarget,
   type WorkspaceAppAssistantMention,

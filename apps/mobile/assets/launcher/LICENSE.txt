@@ -104,6 +104,11 @@ uses the desktop launcher PNG. OpenCode uses the unmodified light square logo
 from https://opencode.ai/brand. All other hosted app icons are derived from
 the corresponding desktop artwork.
 
+appflowy.png
+The unmodified AppFlowy application icon from the signed 0.15.3 release (AGPL-3.0).
+AppFlowy is a trademark of AppFlowy.IO. See "Store screenshots and app icons" in the
+desktop credits.
+
 dbeaver.png
 The unmodified DBeaver application icon (Apache-2.0). See "Store screenshots and
 app icons" in the desktop credits for the source and notice.

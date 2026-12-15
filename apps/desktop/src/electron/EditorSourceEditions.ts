@@ -19,6 +19,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
+import { renderPosthogShell } from "./PosthogShell.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
@@ -252,6 +253,24 @@ export function validEditorPatch(
   return true;
 }
 
+// Source maps are about two thirds of the output and only help debugging. Keep the bundle and
+// move it out of the shared workspace so the next build starts clean.
+async function finalizePosthogDist(built: string, outDir: string) {
+  async function prune(dir: string) {
+    for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
+      const file = NodePath.join(dir, entry.name);
+      if (entry.isDirectory()) await prune(file);
+      else if (entry.name.endsWith(".map")) await NodeFSP.rm(file);
+    }
+  }
+  await prune(built);
+  const index = NodePath.join(built, "index.html");
+  const template = await NodeFSP.readFile(index, "utf8").catch(() => "");
+  if (!template) throw new Error("PostHog build did not produce its standalone shell.");
+  await NodeFSP.writeFile(index, renderPosthogShell(template));
+  await NodeFSP.rename(built, outDir);
+}
+
 async function exists(path: string) {
   return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -413,7 +432,9 @@ function workspaceGuide(spec: EditorSourceSpec) {
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
-          : "`yarn.lock`";
+          : spec.kind === "pnpm-esbuild"
+            ? "`pnpm-lock.yaml`"
+            : "`yarn.lock`";
     return [
       `# ${spec.name} source mod workspace`,
       "",
@@ -525,7 +546,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm",
+    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -548,6 +569,16 @@ export function createEditorSourceEditions(
     // relative bin directory keeps spaces in the app data path out of the command.
     if (spec.kind === "node-rollup" && program === "node") {
       mergedEnv.PATH = ["./node_modules/.bin", mergedEnv.PATH].join(NodePath.delimiter);
+    }
+    // The PostHog build script shells out to bin names such as oxfmt that only its checkout provides.
+    if (spec.kind === "pnpm-esbuild" && program === "node") {
+      mergedEnv.PATH = [
+        NodePath.join(cwd, "node_modules/.bin"),
+        NodePath.join(cwd, "../node_modules/.bin"),
+        mergedEnv.PATH,
+      ]
+        .filter(Boolean)
+        .join(NodePath.delimiter);
     }
     const finalArgs = [...(command.prefixArgs ?? []), ...args];
     return new Promise<string>((resolve, reject) => {
@@ -705,15 +736,21 @@ export function createEditorSourceEditions(
           ? `${sourceUrl}.git`
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
+      // Directories under another license are filtered out before any file is downloaded.
+      const sparse = spec.kind === "pnpm-esbuild" && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
         "--quiet",
         "--no-auto-maintenance",
         "--no-tags",
         "--depth=1",
+        ...(sparse ? ["--filter=blob:none"] : []),
         remote,
         revision,
       ]);
+      if (sparse) {
+        await run(spec, stage, "git", ["sparse-checkout", "set", "--no-cone", ...spec.sparseRules]);
+      }
       await run(spec, stage, "git", ["checkout", "--quiet", "--detach", revision]);
     }
 
@@ -842,6 +879,38 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
     }
 
+    async function ensurePnpmDepsAndPrereqs(workspace: string) {
+      if (spec.kind !== "pnpm-esbuild") return;
+      const readyMarker = NodePath.join(workspace, ".agent-native-pnpm-ready");
+      if ((await exists(readyMarker))?.isFile()) return;
+      const store = NodePath.join(root, "pnpm-store");
+      await NodeFSP.mkdir(store, { recursive: true, mode: 0o700 });
+      const pnpmEnv: NodeJS.ProcessEnv = {
+        npm_config_store_dir: store,
+        COREPACK_ENABLE_AUTO_PIN: "0",
+      };
+      // Install scripts stay off. Only the reviewed build steps below run project code.
+      await run(
+        spec,
+        workspace,
+        "pnpm",
+        ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@posthog/frontend..."],
+        { env: pnpmEnv, timeout: 900_000 },
+      );
+      for (const prereq of spec.workspacePrereqs) {
+        await run(
+          spec,
+          NodePath.join(workspace, prereq.dir),
+          "pnpm",
+          prereq.filters
+            ? [...prereq.filters.flatMap((filter) => ["--filter", filter]), "build"]
+            : ["run", "build"],
+          { env: pnpmEnv, timeout: 900_000 },
+        );
+      }
+      await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
+    }
+
     async function writeExcludeAndGuide(workspace: string) {
       const excludePath = NodePath.join(workspace, ".git/info/exclude");
       await NodeFSP.mkdir(NodePath.dirname(excludePath), { recursive: true });
@@ -860,6 +929,7 @@ export function createEditorSourceEditions(
         ".agent-native-base-patches/",
         ".agent-native-bun-prereqs-ready",
         ".agent-native-angular-prereqs-ready",
+        ".agent-native-pnpm-ready",
       ];
       await NodeFSP.writeFile(excludePath, lines.join("\n") + "\n");
       await NodeFSP.writeFile(
@@ -875,7 +945,7 @@ export function createEditorSourceEditions(
         webDir,
         spec.kind === "node-rollup"
           ? "rollup.config.js"
-          : spec.kind === "node-angular"
+          : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
             ? "src/index.html"
             : "index.html",
       );
@@ -1188,24 +1258,26 @@ export function createEditorSourceEditions(
                         ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
                         : {}),
                     }
-                  : {
-                      CRAFT_FONTS_DIR: fontsDir,
-                      CARGO_TARGET_DIR: paths.targetDir,
-                      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                        "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                      // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                      CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                      CARGO_PROFILE_DEV_DEBUG: "0",
-                      CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                      CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                      CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                      CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                      CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                      CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                      CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                      CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                      CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-                    };
+                  : spec.kind === "pnpm-esbuild"
+                    ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
+                    : {
+                        CRAFT_FONTS_DIR: fontsDir,
+                        CARGO_TARGET_DIR: paths.targetDir,
+                        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                          "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                        // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                        CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                        CARGO_PROFILE_DEV_DEBUG: "0",
+                        CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                        CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                        CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                        CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                        CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                        CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                        CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                        CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                        CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                      };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -1326,6 +1398,16 @@ export function createEditorSourceEditions(
               ],
               { env: buildEnv, timeout: 300_000 },
             );
+          } else if (spec.kind === "pnpm-esbuild") {
+            await ensurePnpmDepsAndPrereqs(workspace);
+            // The licensing boundary is the checkout. Refuse to build if an excluded directory appeared.
+            if ((await exists(NodePath.join(workspace, "ee"))) !== undefined) {
+              throw new Error(`${spec.name} source contains a directory that is not MIT licensed.`);
+            }
+            const built = NodePath.join(webDir, "dist");
+            await NodeFSP.rm(built, { recursive: true, force: true });
+            await run(spec, webDir, "node", ["build.mjs"], { env: buildEnv, timeout: 900_000 });
+            await finalizePosthogDist(built, outDir);
           } else if (spec.kind === "bun-vite") {
             await ensureBunDepsAndPrereqs(workspace);
             const viteCandidates = [
@@ -1471,13 +1553,20 @@ export function createEditorSourceEditions(
           await exists(NodePath.join(activeWorkspace, ".agent-native-angular-prereqs-ready"))
         )?.isFile();
       }
-      if (spec.kind === "bun-vite") {
+      if (spec.kind === "bun-vite" || spec.kind === "pnpm-esbuild") {
         const state = await read();
         const activeWorkspace = state
           ? checkout(state.active).workspace
           : NodePath.join(paths.appDir, "workspace");
         return !(
-          await exists(NodePath.join(activeWorkspace, ".agent-native-bun-prereqs-ready"))
+          await exists(
+            NodePath.join(
+              activeWorkspace,
+              spec.kind === "bun-vite"
+                ? ".agent-native-bun-prereqs-ready"
+                : ".agent-native-pnpm-ready",
+            ),
+          )
         )?.isFile();
       }
       return !(
@@ -1641,6 +1730,7 @@ export function createEditorSourceEditions(
           publish,
           build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+          stockless: spec.kind === "pnpm-esbuild",
         });
         const installed = (await read())?.saved;
         if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
@@ -1819,6 +1909,29 @@ export function createEditorSourceEditions(
         previewing.add(id);
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
+        await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        throw error;
+      }
+    }
+
+    // PostHog has no packaged stock build, so the first install builds the unmodified source.
+    async function installBase() {
+      await prepare();
+      const state = await read();
+      if (!state) throw new Error(`Prepare ${spec.name} source before installing it.`);
+      if (state.saved) return status();
+      const active = checkout(state.active);
+      const before = await active.snapshot();
+      if (before !== (await active.baseTree())) {
+        throw new Error("Review or discard your source changes before installing.");
+      }
+      const candidate = await trackJob("preview", () => active.build(before));
+      try {
+        await publish(state, { ...state, preview: candidate });
+        previewing.add(id);
+        return await save();
+      } catch (error) {
+        previewing.delete(id);
         await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       }
@@ -2263,6 +2376,7 @@ export function createEditorSourceEditions(
       shareDiff,
       stageImported,
       preview,
+      installBase,
       save,
       discard,
       rollback,
@@ -2332,6 +2446,7 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).stageImported(text, base)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
+    installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>
       serial(id, () => appManager(id).discard(reviewedPatch)),
