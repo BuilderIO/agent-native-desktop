@@ -728,16 +728,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [opening, setOpening] = useState<string[]>([]);
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
-  async function open(app: App) {
+  function open(app: App) {
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
       setOpening((current) => [...current, app.profileId]);
       recordLaunch(key(app));
-      try {
-        await onOpenApp(app);
-      } finally {
+      void Promise.resolve(onOpenApp(app)).finally(() => {
         setOpening((current) => current.filter((id) => id !== app.profileId));
-      }
+      });
     } else if (isLocalApp(app)) {
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
@@ -760,8 +758,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           onClick={() => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app);
-              else void open(app);
-            } else if (isLocalApp(app)) void open(app);
+              else open(app);
+            } else if (isLocalApp(app)) open(app);
             else setDetail(app);
           }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -795,7 +793,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             size="sm-pill"
             variant="outline"
             disabled={!("appId" in app) && !!busy}
-            onClick={() => void open(app)}
+            onClick={() => open(app)}
             aria-label={gt("Open {name}", { name: label(app) })}
           >
             <T>Open</T>
@@ -884,7 +882,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <Button
                     size="sm-pill"
                     variant="outline"
-                    onClick={() => void open(app)}
+                    onClick={() => open(app)}
                     aria-label={gt("Open {name}", { name: label(app) })}
                   >
                     <T>Open</T>
@@ -1082,7 +1080,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               detail={detail}
               category={category}
               back={() => setDetail(null)}
-              open={() => void open(detail)}
+              open={() => open(detail)}
               onOpenMods={onOpenMods}
             />
           ) : detail ? (
@@ -1124,7 +1122,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         aria-busy={pending}
                         aria-disabled={"appId" in app ? pending : !!busy}
                         className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-                        onClick={() => void open(app)}
+                        onClick={() => open(app)}
                       >
                         <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
                           <LaunchTile app={app} pending={pending} />
