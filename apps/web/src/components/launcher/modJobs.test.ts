@@ -150,7 +150,7 @@ describe("mod job conversation", () => {
     const api = gateway();
     await Promise.all([attachModJobChat(store, job.id, api), attachModJobChat(store, job.id, api)]);
     expect(api.createThread).toHaveBeenCalledTimes(1);
-    expect(api.createThread).toHaveBeenCalledWith("Installing Dark mail");
+    expect(api.createThread).toHaveBeenCalledWith("Mods · Dark mail");
     expect(api.sendTurn).not.toHaveBeenCalled();
     expect(store.get(job.id)).toMatchObject({ chat: "ready", asked: false });
   });

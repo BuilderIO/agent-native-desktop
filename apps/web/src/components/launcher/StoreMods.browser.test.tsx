@@ -1,3 +1,4 @@
+import { ModsStore } from "../mods/ModsPage";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -386,6 +387,10 @@ it("only flags an open editor whose build changed and clears the warning when it
     const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
     await screen.getByRole("button", { name: "Add Batch compression" }).click();
     await expect.element(notice).toBeVisible();
+    const remove = screen.getByRole("button", { name: "Remove Batch compression" });
+    expect(notice.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      remove.element().getBoundingClientRect().bottom,
+    );
     await expect.element(screen.getByText(/close and reopen T3/)).not.toBeInTheDocument();
     await act(() => setTabEdition(app.id, "t3code://squoosh.artcraft.invalid/"));
     await expect.element(notice).not.toBeInTheDocument();
@@ -455,4 +460,70 @@ it("recovers reviewed mod polling after a transient reviewedList error during an
     },
     { timeout: 3000, interval: 100 },
   );
+});
+
+it("manages installed local mods alongside workspace selections without installing anything", async () => {
+  let installed = true;
+  source.mockReset().mockImplementation(async ({ action, ids }) => {
+    if (action === "reviewedRemove" && ids[0] === "excalidraw:code") installed = false;
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [
+          {
+            id: "excalidraw:code",
+            appId: "excalidraw",
+            name: "Code window",
+            description: "Draw code",
+            installed,
+            canUndo: installed,
+            phase: installed ? "installed" : "idle",
+          },
+          {
+            id: "squoosh:second",
+            appId: "squoosh",
+            name: "Batch compression",
+            description: "Compress",
+            installed: false,
+            canUndo: false,
+            phase: "idle",
+          },
+        ],
+      },
+    };
+  });
+  const change = vi.fn();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModsStore
+        state={{ enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] }}
+        readOnly
+        change={change}
+      />
+    </GTProvider>,
+  );
+  expect(source).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Installed", exact: true }).click();
+  const remove = screen.getByRole("button", { name: "Remove Code window" });
+  await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
+  await expect.element(remove).toBeEnabled();
+  source.mockRejectedValueOnce(new Error("Unavailable"));
+  window.dispatchEvent(new Event("launcher-source-updated"));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(remove).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await expect.element(remove).toBeEnabled();
+  await expect.element(screen.getByText("Batch compression")).not.toBeInTheDocument();
+  const filter = screen.getByRole("combobox", { name: "Filter by app" });
+  await filter.click();
+  await page.getByRole("option", { name: "Excalidraw", exact: true }).click();
+  await expect.element(screen.getByText("Priority Inbox")).not.toBeInTheDocument();
+  await remove.click();
+  await expect.element(remove).not.toBeInTheDocument();
+  expect(source).toHaveBeenCalledWith({ action: "reviewedRemove", ids: ["excalidraw:code"] });
+  expect(change).not.toHaveBeenCalled();
+  expect(source.mock.calls.some(([req]) => req.action === "reviewedInstall")).toBe(false);
+  await expect.element(filter).toHaveTextContent("All apps");
 });

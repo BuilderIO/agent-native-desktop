@@ -6,6 +6,11 @@ import { useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
+import { editors } from "../launcher/library";
+import { ModReopenNotice } from "../launcher/ModReopenNotice";
+import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
+import { hasSource } from "../launcher/sourceClient";
+import { useReviewedMods } from "../launcher/useReviewedMods";
 import { descriptionFor } from "../launcher/storeDescriptions";
 import { StoreModArt } from "../launcher/StoreModArt";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
@@ -100,8 +105,16 @@ export function ModsStore({
   const [waitlistState, setWaitlistState] = useState<
     "idle" | "submitting" | "joined" | "offline" | "error"
   >("idle");
-  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, mod.appName]));
-  const matching = discoverMods(apps.has(app) ? app : "all", catalog);
+  const showLocal = tab === "installed" && hasSource;
+  const reviewed = useReviewedMods(showLocal);
+  const local = reviewed.error ? [] : reviewed.items.filter((item) => item.installed);
+  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, m(mod.appName)]));
+  for (const { appId } of local) {
+    apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
+  }
+  const filter = apps.has(app) ? app : "all";
+  const matching = discoverMods(filter, catalog);
+  const installedLocal = local.filter((item) => filter === "all" || item.appId === filter);
   const featured = matching.filter((mod) => mod.featured);
   const recent = matching.filter((mod) => mod.isNew && !mod.featured);
   const other = matching.filter((mod) => !mod.featured && !mod.isNew);
@@ -158,7 +171,7 @@ export function ModsStore({
                     <>
                       <p
                         role="status"
-                        className="rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium"
+                        className="mx-6 rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium"
                       >
                         <CheckIcon aria-hidden="true" className="mr-2 inline size-4 text-primary" />
                         <T>You're on the list</T>
@@ -170,7 +183,10 @@ export function ModsStore({
                       </DialogFooter>
                     </>
                   ) : waitlistState === "offline" ? (
-                    <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                    <p
+                      role="status"
+                      className="mx-6 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+                    >
                       <T>
                         Saved on this device. We couldn't reach the server, so your signup hasn't
                         been sent yet.
@@ -211,23 +227,25 @@ export function ModsStore({
                         }
                       }}
                     >
-                      <label htmlFor="mod-sharing-waitlist-email" className="text-sm font-medium">
-                        <T>Email address</T>
-                      </label>
-                      <Input
-                        id="mod-sharing-waitlist-email"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        maxLength={254}
-                        value={waitlistEmail}
-                        onChange={(event) => setWaitlistEmail(event.target.value)}
-                      />
-                      {waitlistState === "error" ? (
-                        <p role="alert" className="text-sm text-destructive">
-                          <T>Couldn't save your signup. Please try again.</T>
-                        </p>
-                      ) : null}
+                      <div className="space-y-2 px-6">
+                        <label htmlFor="mod-sharing-waitlist-email" className="text-sm font-medium">
+                          <T>Email address</T>
+                        </label>
+                        <Input
+                          id="mod-sharing-waitlist-email"
+                          type="email"
+                          autoComplete="email"
+                          required
+                          maxLength={254}
+                          value={waitlistEmail}
+                          onChange={(event) => setWaitlistEmail(event.target.value)}
+                        />
+                        {waitlistState === "error" ? (
+                          <p role="alert" className="text-sm text-destructive">
+                            <T>Couldn't save your signup. Please try again.</T>
+                          </p>
+                        ) : null}
+                      </div>
                       <DialogFooter>
                         <DialogClose render={<Button variant="ghost" type="button" />}>
                           <T>Cancel</T>
@@ -240,24 +258,19 @@ export function ModsStore({
                   )}
                 </DialogPopup>
               </Dialog>
-              <Select
-                value={apps.has(app) ? app : "all"}
-                onValueChange={(value) => value && setApp(value)}
-              >
+              <Select value={filter} onValueChange={(value) => value && setApp(value)}>
                 <SelectTrigger aria-label={gt("Filter by app")} size="sm">
-                  <SelectValue>
-                    {apps.has(app) ? m(apps.get(app) ?? "") : <T>All apps</T>}
-                  </SelectValue>
+                  <SelectValue>{apps.get(filter) ?? <T>All apps</T>}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem value="all">
                     <T>All apps</T>
                   </SelectItem>
                   {[...apps]
-                    .sort(([, a], [, b]) => m(a).localeCompare(m(b)))
+                    .sort(([, a], [, b]) => a.localeCompare(b))
                     .map(([id, name]) => (
                       <SelectItem key={id} value={id}>
-                        {m(name)}
+                        {name}
                       </SelectItem>
                     ))}
                 </SelectPopup>
@@ -268,6 +281,8 @@ export function ModsStore({
             aria-label={gt("Mod Store view")}
             value={[tab]}
             onValueChange={([value]) => {
+              if (value === "discover" && !catalog.some((mod) => mod.appCatalogId === app))
+                setApp("all");
               if (value === "discover" || value === "installed") setTab(value);
             }}
           >
@@ -291,6 +306,17 @@ export function ModsStore({
               ) : null}
             </div>
           ) : null}
+          {showLocal && reviewed.error ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+            >
+              {gt("Could not check your installed mods.")}
+              <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
+                <T>Retry</T>
+              </Button>
+            </div>
+          ) : null}
           {tab === "discover" ? (
             <>
               {matching.length > 0 ? (
@@ -307,8 +333,25 @@ export function ModsStore({
                 </p>
               )}
             </>
-          ) : installed.length > 0 ? (
+          ) : installed.length > 0 || installedLocal.length > 0 ? (
             <ul className="divide-y rounded-xl border bg-card">
+              {installedLocal.map((item, index) => (
+                <li key={item.id} className="space-y-2 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-40 flex-1">
+                      <p className="text-sm font-medium">{item.name}</p>
+                      <p className="text-xs text-muted-foreground">{apps.get(item.appId)}</p>
+                    </div>
+                    <ReviewedAction item={item} controller={reviewed} />
+                  </div>
+                  {installedLocal.findIndex((other) => other.appId === item.appId) === index && (
+                    <>
+                      <ReviewedGroupUndo appId={item.appId} controller={reviewed} />
+                      <ModReopenNotice appId={item.appId} />
+                    </>
+                  )}
+                </li>
+              ))}
               {installed.map((mod) => {
                 const paused = modStatus(state, mod.id) === "paused";
                 return (
@@ -352,11 +395,11 @@ export function ModsStore({
             </ul>
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-              {!issue ? (
+              {!issue && !(showLocal && reviewed.error) ? (
                 <p className="text-sm text-muted-foreground" role="status">
-                  {checking ? (
+                  {checking || (showLocal && reviewed.loading) ? (
                     <T>Checking installed mods…</T>
-                  ) : app === "all" ? (
+                  ) : filter === "all" ? (
                     <T>No mods installed yet.</T>
                   ) : (
                     <T>No installed mods for this app.</T>
