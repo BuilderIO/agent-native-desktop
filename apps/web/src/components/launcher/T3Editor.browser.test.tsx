@@ -6,6 +6,8 @@ import {
   acquire,
   closeEditor,
   noteModChanges,
+  openEditorMods,
+  removeEditor,
   setEditor,
   t3App,
   toggleDrawer,
@@ -626,10 +628,30 @@ it("drafts Needs You in the managed guest without installing an existing mod", a
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
 });
 
+it("opens T3 directly on first use and on return, and shows mods only on request", async () => {
+  vi.clearAllMocks();
+  edition();
+  await acquire(t3App, "get");
+  try {
+    await using screen = await render(<Surface />);
+    const mods = screen.getByRole("button", { name: "Team mods", exact: true });
+    await expect.element(mods).not.toBeInTheDocument();
+    expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "catalog" }));
+    await act(() => openEditorMods(t3App));
+    await expect.element(mods).toBeVisible();
+    await act(() => acquire(t3App, "open"));
+    await expect.element(mods).not.toBeInTheDocument();
+    expect(teamCalls()).toEqual([]);
+  } finally {
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});
+
 it("shows pending Store changes in the open guest drawer without closing the guest", async () => {
   vi.clearAllMocks();
   edition();
-  await acquire(t3App, "open");
+  await openEditorMods(t3App);
   try {
     await using screen = await render(<Surface />);
     const notice = screen.getByText(/Save your work, then close and reopen T3/);
@@ -645,6 +667,7 @@ it("shows pending Store changes in the open guest drawer without closing the gue
     expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
   } finally {
     closeEditor(t3App.id);
+    await removeEditor(t3App);
   }
 });
 
@@ -656,7 +679,7 @@ it.each(["rollback", "upgrade"] as const)(
     state.savedPatch = starter.patch;
     state.updatePending = action === "upgrade";
     state.fail = action;
-    await acquire(t3App, "open");
+    await openEditorMods(t3App);
     try {
       await using screen = await render(<Surface />);
       await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
@@ -672,6 +695,7 @@ it.each(["rollback", "upgrade"] as const)(
       await expect.element(notice).not.toBeInTheDocument();
     } finally {
       closeEditor(t3App.id);
+      await removeEditor(t3App);
     }
   },
 );

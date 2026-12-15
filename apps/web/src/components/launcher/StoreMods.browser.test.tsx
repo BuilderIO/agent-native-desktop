@@ -232,6 +232,8 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
 });
 
 it("places installed apps before other downloads without starting setup", async () => {
+  // Other browser suites can leave T3 in the persisted library.
+  await removeEditor(t3App);
   const app = editors.find((item) => item.id === "squoosh")!;
   const { web: _web, ...hosted } = app;
   source.mockResolvedValueOnce({});

@@ -515,6 +515,22 @@ it.each(["worldmonitor", "drawdb"])(
   },
 );
 
+it.each([true, false])(
+  "passes the explicit Explore choice to T3 (exploring %s)",
+  async (explore) => {
+    const { ensure } = setup();
+    const source = vi.fn(async () => ({ version: "0.1.16" }));
+    vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+    const { setExploringWithoutAI } = await import("../../lib/appLauncher");
+    const { acquire, t3App } = await import("./library");
+    setExploringWithoutAI(explore);
+    await acquire(t3App, "get");
+    expect(source).toHaveBeenCalledWith(
+      explore ? { action: "open", deferMacAgents: true } : { action: "open" },
+    );
+  },
+);
+
 it("keeps one pane visible: hiding the app pane shows the chat and locks chat close until it returns", async () => {
   setup();
   const library = await import("./library");
