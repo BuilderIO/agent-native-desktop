@@ -12,6 +12,7 @@ import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: 
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
+import type { TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
   buildMac: vi.fn(async () => ({})),
@@ -1073,6 +1074,28 @@ it.each(["AGENT_NATIVE_ISOLATED", "AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TE
   },
 );
 
+function launchWithDirectoryTeam(root: string, service: TeamModService) {
+  // The launcher snapshots these flags at construction. Exercise the injected directory
+  // service even when the test runner itself was started in an isolated profile.
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", undefined);
+  try {
+    return createSourceLauncher(
+      root,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => service,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
 it.each([
   ["withdrawn", "not-found"],
   ["replaced", "not-found"],
@@ -1113,16 +1136,7 @@ it.each([
     if (change === "wrong revision") return { ...sent, revision: sent.revision + 1 };
     return sent;
   });
-  const launcher = createSourceLauncher(
-    dir.path,
-    "t3code://app",
-    () => undefined,
-    true,
-    undefined,
-    undefined,
-    undefined,
-    () => ({ ...service, list, submit }),
-  );
+  const launcher = launchWithDirectoryTeam(dir.path, { ...service, list, submit });
   try {
     await expect(
       launcher.handle({ action: "teamSubmit", teamEnv: "primary", mod, listing }),
@@ -1159,16 +1173,7 @@ it("installs only the current team revision through the private review path and 
     createDirectoryTeamService({ root: dir.path, identity: { email, name: email } });
   const launch = async (email: string) => {
     const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
-    const launcher = createSourceLauncher(
-      root.path,
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      () => services(email),
-    );
+    const launcher = launchWithDirectoryTeam(root.path, services(email));
     return {
       handle: launcher.handle,
       dispose: async () => (await launcher.dispose(), root.remove()),
