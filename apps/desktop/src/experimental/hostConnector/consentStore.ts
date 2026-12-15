@@ -56,9 +56,18 @@ export function createConsentStore(filePath: string, now = Date.now) {
       return data.grants.filter((g) => isActive(g) && (!hostId || g.hostId === hostId));
     },
 
-    async check(hostId: HostId, appId: string, scope: ConsentScope): Promise<boolean> {
+    // exactApp ignores the "*" wildcard so an app needs its own opt-in.
+    async check(
+      hostId: HostId,
+      appId: string,
+      scope: ConsentScope,
+      options: { readonly exactApp?: boolean } = {},
+    ): Promise<boolean> {
       const active = await this.list(hostId);
-      return active.some((g) => (g.appId === appId || g.appId === "*") && g.scopes.includes(scope));
+      return active.some(
+        (g) =>
+          (g.appId === appId || (g.appId === "*" && !options.exactApp)) && g.scopes.includes(scope),
+      );
     },
 
     async grant(input: {
