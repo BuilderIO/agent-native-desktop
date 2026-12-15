@@ -10,6 +10,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import {
+  resolveMailspringAgentLink,
+  type MailspringProbe,
+} from "@t3tools/shared/mailspringLocalAgents";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -74,8 +78,11 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly modVersion: string;
+  /** The user's choice. Mailspring's own config can disagree after its Preferences change it. */
   readonly agentsEnabled: boolean;
   readonly agentsPort: number | null;
+  /** Agent Native's agents can reach the running Mailspring right now. */
+  readonly agentsConnected: boolean;
   /** The profile changed in a way that only a restart picks up. */
   readonly restartNeeded: boolean;
   readonly sourceChanged: boolean;
@@ -84,6 +91,8 @@ export interface MailspringStatus {
 interface StoredState {
   installedAt?: number | undefined;
   modEnabled: boolean;
+  /** Only Desktop writes this, so Mailspring rewriting its config can never switch agents back on. */
+  agentsEnabled?: boolean | undefined;
   /** The mod or agent state the running process was started with. */
   launchedWith?: { readonly mod: boolean; readonly agents: boolean } | undefined;
   pid?: number | undefined;
@@ -251,6 +260,7 @@ export function createMailspringApp(
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
         modEnabled: parsed.modEnabled === true,
+        agentsEnabled: parsed.agentsEnabled === true,
         installedAt: parsed.installedAt,
         launchedWith: parsed.launchedWith,
         pid: parsed.pid,
@@ -297,11 +307,42 @@ export function createMailspringApp(
     await writeConfig({ ...config, "*": { ...global, core } });
   }
 
-  async function agents() {
+  async function agentsPort() {
     const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
-    const port = typeof mcp.port === "number" ? mcp.port : null;
-    return { enabled: mcp.enabled === true && port !== null, port };
+    return typeof mcp.port === "number" ? mcp.port : null;
   }
+
+  /** Profile config follows the user's choice at every launch: fresh port, read-only, new token. */
+  async function applyAgentConfig(enabled: boolean) {
+    if (!enabled) {
+      if (!(await exists(configPath))) return;
+      await updateCore((core) => {
+        core.mcp = { ...asObject(core.mcp), enabled: false, token: NodeCrypto.randomUUID() };
+      });
+      return;
+    }
+    const port = await runner.freePort();
+    await updateCore((core) => {
+      core.mcp = {
+        ...asObject(core.mcp),
+        enabled: true,
+        accessLevel: "read-only",
+        port,
+        token: NodeCrypto.randomUUID(),
+      };
+    });
+  }
+
+  const probe: MailspringProbe = {
+    join: (...parts) => NodePath.join(...parts),
+    readText: (path) => NodeFSP.readFile(path, "utf8").catch(() => undefined),
+    exists,
+    run: (file, args) =>
+      runner.execFile(file, args, { timeoutMs: 10_000 }).then(
+        (result) => result.stdout,
+        () => undefined,
+      ),
+  };
 
   async function isRunning(state: StoredState) {
     return state.pid !== undefined && isProcessAlive(state.pid);
@@ -359,7 +400,7 @@ export function createMailspringApp(
     const state = await readState();
     const installed = supported && (await installedSource());
     const running = await isRunning(state);
-    const live = await agents();
+    const agentsOn = state.agentsEnabled === true;
     const modPresent = await exists(modTarget);
     const launched = state.launchedWith;
     return {
@@ -374,12 +415,13 @@ export function createMailspringApp(
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
       modVersion: MOD_VERSION,
-      agentsEnabled: live.enabled,
-      agentsPort: live.enabled ? live.port : null,
+      agentsEnabled: agentsOn,
+      agentsPort: agentsOn ? await agentsPort() : null,
+      agentsConnected: installed && running && (await resolveMailspringAgentLink(base, probe)).ok,
       restartNeeded:
         running &&
         launched !== undefined &&
-        (launched.mod !== modPresent || launched.agents !== live.enabled),
+        (launched.mod !== modPresent || launched.agents !== agentsOn),
       sourceChanged: installed ? await sourceChanged() : false,
     };
   }
@@ -559,35 +601,12 @@ export function createMailspringApp(
     requireSupported();
     return serialize(async () => {
       const state = await readState();
-      if (await isRunning(state)) {
-        throw new Error("Close Mailspring before changing local agent access, then open it again.");
+      // Turning off applies at once. Turning on needs a launch to start the server read-only.
+      if (enabled && (await isRunning(state))) {
+        throw new Error("Close Mailspring before turning on local agents, then open it again.");
       }
-      await updateCore((core) => {
-        const previous = asObject(core.mcp);
-        if (!enabled) {
-          core.mcp = { ...previous, enabled: false };
-          return;
-        }
-        core.mcp = {
-          ...previous,
-          enabled: true,
-          accessLevel: "read-only",
-          port: typeof previous.port === "number" ? previous.port : 0,
-          token:
-            typeof previous.token === "string" && previous.token
-              ? previous.token
-              : NodeCrypto.randomUUID(),
-        };
-      });
-      if (enabled) {
-        const mcp = asObject(asObject(asObject((await readConfig())["*"]).core).mcp);
-        if (mcp.port === 0) {
-          const port = await runner.freePort();
-          await updateCore((core) => {
-            core.mcp = { ...asObject(core.mcp), port };
-          });
-        }
-      }
+      await writeState({ ...state, agentsEnabled: enabled });
+      await applyAgentConfig(enabled);
       return status();
     });
   }
@@ -600,7 +619,8 @@ export function createMailspringApp(
       if (await isRunning(state)) return status();
       const mod = options.modEnabled ?? state.modEnabled;
       await writeMod(mod);
-      const live = await agents();
+      const agentsOn = state.agentsEnabled === true;
+      await applyAgentConfig(agentsOn);
       const electron = NodePath.join(
         sourceDir,
         "node_modules",
@@ -624,7 +644,7 @@ export function createMailspringApp(
         ...state,
         modEnabled: mod,
         pid,
-        launchedWith: { mod, agents: live.enabled },
+        launchedWith: { mod, agents: agentsOn },
       });
       return status();
     });
@@ -659,8 +679,9 @@ export function createMailspringApp(
       if (await isRunning(state)) throw new Error("Close Mailspring before removing it.");
       await removeTree(sourceDir);
       await removeTree(stagingDir);
+      await writeState({ modEnabled: false, agentsEnabled: false });
       if (options.deleteData) await removeTree(profileDir);
-      await writeState({ modEnabled: false });
+      else await applyAgentConfig(false);
       return status();
     });
   }

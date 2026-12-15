@@ -33,5 +33,7 @@ contact for a source request.
 
 ## Local agents
 
-Off by default. When you turn it on, the built-in local MCP server starts on a loopback port with a random token
-and read-only access. Only agents on this Mac can reach it, and it never gets write access from the Store.
+Off by default. When you turn it on, each launch starts the built-in local MCP server on a fresh loopback port with a
+new token and read-only access. Agent Native's server holds the token, sends it only to a listener owned by the Mailspring
+process it started, and allows only the read tools (accounts, folders, search, threads, messages). It never gets write
+access from the Store.
