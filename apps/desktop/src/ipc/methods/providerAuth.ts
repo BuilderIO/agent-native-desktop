@@ -12,6 +12,7 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as IpcChannels from "../channels.ts";
 
 const Request = Schema.String.check(Schema.isMaxLength(16_384));
+const isCodexAuthCallbackError = Schema.is(CodexAuthCallbackError);
 
 export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RECEIVE_PROVIDER_AUTH_CALLBACK_CHANNEL,
@@ -47,11 +48,13 @@ export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
           sender?.off("destroyed", dispose);
         }
       },
-      catch: () =>
-        new CodexAuthCallbackError({
-          detail:
-            "Could not receive ChatGPT sign-in on this computer. Try again or paste the redirect URL.",
-        }),
+      catch: (cause) =>
+        isCodexAuthCallbackError(cause)
+          ? cause
+          : new CodexAuthCallbackError({
+              detail:
+                "Could not receive ChatGPT sign-in on this computer. Try again or paste the redirect URL.",
+            }),
     });
     const window = yield* windows.currentMainOrFirst;
     if (Option.isSome(window)) yield* windows.reveal(window.value);
@@ -64,7 +67,7 @@ export const cancelProviderAuthCallback = DesktopIpc.makeIpcMethod({
   payload: Request,
   result: Schema.Void,
   handler: (authorizationUrl) =>
-    Effect.try({
+    Effect.tryPromise({
       try: () => cancelCodexAuthCallback(authorizationUrl),
       catch: () => new CodexAuthCallbackError({ detail: "Invalid ChatGPT sign-in request." }),
     }),
