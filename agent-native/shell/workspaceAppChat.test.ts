@@ -138,9 +138,25 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
     post({ message: "duplicate", submitMessageId: "send" });
     expect(deliveries).toHaveLength(2);
     accepted = false;
-    await confirm({ message: "declined", submitMessageId: "declined" });
-    await confirm({ message: "code", chatTarget: "code", submitMessageId: "code" });
-    await confirm({ message: "x".repeat(262_145), submitMessageId: "large" });
+    await confirm({ message: "declined", submitMessageId: "declined", tabId: "denied" });
+    await confirm({
+      message: "code",
+      chatTarget: "code",
+      submitMessageId: "code",
+      submit: false,
+      tabId: "draft",
+    });
+    await confirm({ message: "x".repeat(262_145), submitMessageId: "large", tabId: "large" });
+    expect(
+      events
+        .filter(({ type }) => type === "agentNative.chatRunning")
+        .slice(-3)
+        .map(({ detail }) => detail),
+    ).toEqual([
+      { isRunning: false, tabId: "denied", reason: "start_failed" },
+      { isRunning: false, tabId: "draft" },
+      { isRunning: false, tabId: "large", reason: "start_failed" },
+    ]);
     expect(
       events
         .filter(({ type }) => type === "agentNative.chatSubmitResult")
@@ -152,6 +168,12 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
       { submitMessageId: "large", delivered: false, reason: "payload-too-large" },
     ]);
     expect(deliveries).toHaveLength(3);
+    accepted = true;
+    await confirm({ message: "retry", submitMessageId: "retry", tabId: "denied" });
+    expect(events.at(-2)?.detail).toEqual({ isRunning: true, tabId: "denied" });
+    runningListener?.(false);
+    expect(events.at(-1)?.detail).toEqual({ isRunning: false, tabId: "denied" });
+    expect(deliveries).toHaveLength(4);
     const source = { conversationId: "repo:pull:2", label: "Pull request 2" };
     const assistantMention = { handle: "claude", source, deliveryId: "saved-comment-1" };
     expect(marks.get("data-agent-native-assistants")).toBe(JSON.stringify(roster));
@@ -161,7 +183,7 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
       assistantMention,
     });
     expect(mentions).toEqual([{ ...assistantMention, prompt: "Explain this change" }]);
-    expect(deliveries).toHaveLength(3);
+    expect(deliveries).toHaveLength(4);
     roster = [];
     publishRoster?.();
     await confirm({
