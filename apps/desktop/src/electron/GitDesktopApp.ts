@@ -356,8 +356,8 @@ export function createGitDesktopApp(
       if (!dir) throw new Error("The Agent Native Git patches are missing from this install.");
       const patches = await readVerifiedPatches(dir);
       const digest = patchDigest(patches);
-      const nodeDir = await findNode();
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      const nodeDir = await findNode();
       const stage = await NodeFSP.mkdtemp(NodePath.join(base, "build-"));
       const env = cleanEnv({
         PATH: `${nodeDir}${NodePath.delimiter}/usr/bin:/bin:/usr/sbin:/sbin`,
