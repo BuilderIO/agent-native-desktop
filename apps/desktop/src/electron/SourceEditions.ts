@@ -251,6 +251,15 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
       await checkDirectory(path);
     }
+    // A launcher that quit during a build or setup never ran its cleanup. Callers are serialized.
+    const { preview, saved, previous } = await read();
+    const kept = new Set([preview?.id, saved?.id, previous?.id]);
+    for (const name of await NodeFSP.readdir(root)) {
+      if (/^(?:install|fetch)-/.test(name) || (name.startsWith("edition-") && !kept.has(name)))
+        await NodeFSP.rm(NodePath.join(root, name), { recursive: true, force: true }).catch(
+          () => undefined,
+        );
+    }
   }
 
   async function fetchPin(stage: string) {
