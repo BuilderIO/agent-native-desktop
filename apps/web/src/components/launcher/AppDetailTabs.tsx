@@ -1,6 +1,6 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { PuzzleIcon } from "lucide-react";
+import { BotIcon, PuzzleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const tabStyle =
@@ -10,10 +10,12 @@ export function AppDetailTabs({
   name,
   children,
   mods,
+  agents,
 }: {
   name: string;
   children: ReactNode;
   mods: ReactNode;
+  agents?: ReactNode;
 }) {
   const gt = useGT();
   return (
@@ -30,6 +32,12 @@ export function AppDetailTabs({
           <PuzzleIcon className="size-4" />
           {gt("Mods")}
         </Tabs.Tab>
+        {agents ? (
+          <Tabs.Tab value="agents" className={tabStyle}>
+            <BotIcon className="size-4" />
+            {gt("Agents")}
+          </Tabs.Tab>
+        ) : null}
       </Tabs.List>
       <Tabs.Panel value="overview" className="space-y-5">
         {children}
@@ -37,6 +45,11 @@ export function AppDetailTabs({
       <Tabs.Panel value="mods" className="space-y-5">
         {mods}
       </Tabs.Panel>
+      {agents ? (
+        <Tabs.Panel value="agents" className="space-y-5">
+          {agents}
+        </Tabs.Panel>
+      ) : null}
     </Tabs.Root>
   );
 }

@@ -1178,6 +1178,8 @@ Batch compression are local captures of the corresponding stock and edited appli
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
 
+PostHog icon
+Original artwork drawn for this listing. It does not use the PostHog logo or mascot.
 
 OpenCode 2.5.1, the software Agent Native downloads and runs, and its modifiable source
 https://github.com/anomalyco/opencode/blob/d98c6c183c72d0f9aa66108721b2a27c04936df2/LICENSE

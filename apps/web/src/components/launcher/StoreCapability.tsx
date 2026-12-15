@@ -3,7 +3,14 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import { Badge } from "../ui/badge";
-import { canLaunch, canOpenSourceEdition, isNativeApp, localPackage, t3App } from "./library";
+import {
+  canLaunch,
+  canOpenSourceEdition,
+  isNativeApp,
+  localPackage,
+  posthogApp,
+  t3App,
+} from "./library";
 import { hasSource } from "./sourceClient";
 import { publisherLink } from "./StoreArt";
 
@@ -42,6 +49,17 @@ export function ModPreviewNote() {
         "One-click installs, adapting mods, prompt edits and sharing are in Preview where available.",
       )}
     </p>
+  );
+}
+
+// Some apps only show your own data from a hosted service, so they need that account first.
+export function RequiresAccount({ app }: { app: Listing }) {
+  const gt = useGT();
+  if ("appId" in app || app.id !== posthogApp.id) return null;
+  return (
+    <span className="text-xs text-muted-foreground" data-testid="requires-account">
+      {gt("Requires PostHog account")}
+    </span>
   );
 }
 
