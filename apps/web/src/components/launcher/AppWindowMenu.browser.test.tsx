@@ -77,7 +77,7 @@ it("reports a refused shortcut without exposing internal setup wording", async (
   await using _view = await setup();
   mocks.call.mockImplementation(async ({ action, enabled }) => {
     if (action === "desktopShortcut" && enabled !== undefined)
-      throw new Error("Error: Enable App launcher in Labs.");
+      throw new Error("Error: The T3 shortcut is only available in the installed Mac app.");
     return {};
   });
   await page.getByRole("button", { name: "Window options", exact: true }).click();

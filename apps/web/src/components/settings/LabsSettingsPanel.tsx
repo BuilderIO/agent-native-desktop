@@ -1,7 +1,5 @@
-import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
 import {
   setLauncherChatStyle,
-  setLauncherPreview,
   useLauncherChatStyle,
   useLauncherPreview,
   type LauncherChatStyle,
@@ -56,7 +54,6 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        {IS_AGENT_NATIVE ? <AppLauncherRow /> : null}
         {IS_AGENT_NATIVE && launcher ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
@@ -74,35 +71,6 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function AppLauncherRow() {
-  const enabled = useLauncherPreview();
-  const openLauncher = useNavigateToLauncher();
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("app-launcher")}
-      description={gt(
-        "Start in My Apps with the App Store and Mod Store. Turn off to start in chat.",
-      )}
-      control={
-        <>
-          {enabled ? (
-            <Button size="sm" variant="outline" onClick={() => void openLauncher()}>
-              {gt("My Apps")}
-            </Button>
-          ) : null}
-          <Switch
-            checked={enabled}
-            onCheckedChange={setLauncherPreview}
-            aria-label={gt("App launcher")}
-          />
-        </>
-      }
-    />
   );
 }
 

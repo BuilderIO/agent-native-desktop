@@ -529,19 +529,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
-    id: "app-launcher",
-    title: msg("App launcher"),
-    to: "/settings/labs",
-    agentNativeOnly: true,
-    searchTerms: [
-      msg("App Store"),
-      msg("Mod Store"),
-      msg("My Apps"),
-      msg("New chat"),
-      msg("Advanced"),
-    ],
-  },
-  {
     id: "launcher-chat-style",
     title: msg("Sidebar chat style"),
     to: "/settings/labs",

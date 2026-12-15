@@ -88,7 +88,7 @@ afterEach(() => {
 
 const tempHome = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-shortcut-"));
 
-it("takes consent only from the main preload and rechecks it on every shortcut request", async () => {
+it("takes the launcher state only from the main preload and ignores a saved opt-out", async () => {
   await using home = await tempHome();
   const origin = "agent-native-proof://app";
   const app = await installed(home.path, [
@@ -155,35 +155,24 @@ it("takes consent only from the main preload and rechecks it on every shortcut r
   expect(preferences).toEqual([true]);
   await expect(bridge.status("figcraft")).resolves.toBeUndefined();
   expect(open).not.toHaveBeenCalled();
-  saved = "0";
-  events.dispatchEvent(new Event("storage"));
-  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
-  await expect(bridge.source({ action: "shortcut" })).rejects.toThrow("app launcher");
-  saved = "1";
-  events.dispatchEvent(new Event("t3code:local_storage_change"));
-  await expect(bridge.source({ action: "shortcutPreference", enabled: true })).rejects.toThrow(
-    "app launcher",
+  await expect(bridge.source({ action: "shortcutPreference", enabled: false })).rejects.toThrow(
+    "not available",
   );
-  expect(preferences).toEqual([true, false, true]);
+  // A saved opt-out from the removed Labs switch must not disable the launcher.
+  for (const stored of ["0", "invalid", "blocked"]) {
+    saved = stored;
+    events.dispatchEvent(new Event("storage"));
+    await expect(bridge.status("figcraft")).resolves.toBeUndefined();
+    await expect(bridge.source({ action: "shortcut" })).resolves.toBeUndefined();
+  }
+  expect(preferences).toEqual([true]);
   expect(open).not.toHaveBeenCalled();
   expect(app.dispatchT3Shortcut([flag])).toBe(true);
   expect(open).toHaveBeenCalledTimes(1);
   saved = "0";
-  // Simulate an interrupted change notification. The stored value still wins.
-  app.dispatchT3Shortcut([flag]);
-  expect(preferences).toEqual([true, false, true, true, false]);
-  expect(open).toHaveBeenCalledTimes(1);
-  saved = "1";
-  events.dispatchEvent(new Event("storage"));
   app.dispatchT3Shortcut([flag]);
   expect(open).toHaveBeenCalledTimes(2);
-  saved = "invalid";
-  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
-  saved = "blocked";
-  await expect(bridge.status("figcraft")).rejects.toThrow("app launcher");
-  app.dispatchT3Shortcut([flag]);
-  expect(open).toHaveBeenCalledTimes(2);
-  expect(preferences.at(-1)).toBe(false);
+  expect(preferences).toEqual([true, true, true]);
   expect(await NodeFSP.readdir(home.path)).toEqual([]);
 });
 
@@ -324,7 +313,7 @@ it.runIf(process.platform === "darwin")(
     first.setT3ShortcutPreference(owner, true);
     const cancelled = first.installT3Shortcut();
     first.setT3ShortcutPreference(owner, false);
-    await expect(cancelled).rejects.toThrow("no longer enabled");
+    await expect(cancelled).rejects.toThrow("no longer available");
     expect(await NodeFSP.readdir(local)).toEqual([]);
     await NodeFSP.mkdir(original);
     first.setT3ShortcutPreference(owner, true);

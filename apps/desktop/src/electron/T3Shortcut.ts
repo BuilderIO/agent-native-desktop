@@ -117,7 +117,7 @@ let installing: Promise<string> | undefined;
 export async function installT3Shortcut(): Promise<string> {
   const home = launcherHome();
   if (!home || !currentPreference()?.enabled)
-    throw new Error("Enable the app launcher in the installed Mac app to add the T3 shortcut.");
+    throw new Error("The T3 shortcut is only available in the installed Mac app.");
   installing ??= install(home).finally(() => {
     installing = undefined;
   });
@@ -259,11 +259,12 @@ async function install(home: string) {
         (await NodeFSP.lstat(target)).ino !== repair.inode
       )
         throw new Error("The installation changed. Try again.");
-      if (!currentPreference()?.enabled) throw new Error("App launcher is no longer enabled.");
+      if (!currentPreference()?.enabled)
+        throw new Error("The app launcher is no longer available.");
       await execFile("/usr/bin/osascript", ["-e", replaceApplet, applet, target]);
       return target;
     }
-    if (!currentPreference()?.enabled) throw new Error("App launcher is no longer enabled.");
+    if (!currentPreference()?.enabled) throw new Error("The app launcher is no longer available.");
     await NodeFSP.rename(NodePath.join(applet, "Contents"), NodePath.join(target, "Contents"));
     return target;
   } catch (error) {
@@ -280,7 +281,7 @@ export function standaloneDataRoot() {
 export function standaloneAppPath() {
   const home = launcherHome();
   if (!home || !currentPreference()?.enabled)
-    throw new Error("Enable the app launcher in Settings.");
+    throw new Error("The T3 app is only available in the installed Mac app.");
   return NodePath.join(home, "Applications", "T3 (Custom).app");
 }
 
