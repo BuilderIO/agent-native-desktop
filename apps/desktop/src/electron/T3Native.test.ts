@@ -5,8 +5,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { expect, it } from "vite-plus/test";
-import { nativeArchive } from "./T3Native.ts";
-import { buildT3Standalone } from "./T3Standalone.ts";
+import { nativeArchive, nativeBuild } from "./T3Native.ts";
+import { buildT3Standalone, isT3Standalone, t3StandaloneBundleId } from "./T3Standalone.ts";
 
 function fixture() {
   const boot = Buffer.from('require("./main.cjs")');
@@ -64,6 +64,36 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   await expect(nativeArchive(fixture(), dir.path, dir.path)).rejects.toThrow("regular files");
 });
 
+it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
+  "recognizes native installs without the standalone shell marker",
+  async () => {
+    await using dir = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "native-installed-"),
+    );
+    const app = NodePath.join(dir.path, "T3 (Custom).app");
+    const contents = NodePath.join(app, "Contents");
+    await NodeFSP.mkdir(contents, { recursive: true });
+    const plist = NodePath.join(contents, "Info.plist");
+    const info = {
+      CFBundleIdentifier: t3StandaloneBundleId(),
+      T3StandaloneBuild: "0.1.16",
+      T3NativeDesktop: nativeBuild,
+    };
+    for (const T3Edition of ["stock", "edition-aaaaaa"]) {
+      await NodeFSP.writeFile(plist, JSON.stringify({ ...info, T3Edition }));
+      expect(await isT3Standalone(app)).toBe(true);
+    }
+    await NodeFSP.writeFile(plist, JSON.stringify({ ...info, T3NativeDesktop: "1" }));
+    expect(await isT3Standalone(app)).toBe(false);
+    expect(await isT3Standalone(app, undefined, "include-legacy")).toBe(true);
+    await NodeFSP.writeFile(
+      plist,
+      JSON.stringify({ ...info, CFBundleIdentifier: "com.example.other" }),
+    );
+    expect(await isT3Standalone(app)).toBe(false);
+  },
+);
+
 const zip = process.env.T3_TEST_DESKTOP_ZIP;
 // The native integration fixture is a verified macOS release supplied by the packaging job.
 it.skipIf(!zip || HostProcess.Platform.defaultValue() !== "darwin")(
@@ -87,6 +117,7 @@ it.skipIf(!zip || HostProcess.Platform.defaultValue() !== "darwin")(
       register: false,
     };
     await buildT3Standalone(spec);
+    expect(await isT3Standalone(appPath)).toBe(true);
     const file = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
     const inode = (await NodeFSP.stat(file)).ino;
     await buildT3Standalone(spec);
