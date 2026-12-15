@@ -82,7 +82,7 @@ export async function discoverInstalledApps(
           embeddedMcpApp: true,
           nativeLaunch: true,
           mode: "embedded_mcp_app",
-          note: "Web/WASM editor can render embedded in MCP Apps hosts supporting ui:// HTML or launch inside Agent Native Desktop.",
+          note: "Web/WASM editor. The ui:// page is a status card; this connector reads the saved edition only. Live selection, actions and Undo run inside Agent Native Desktop and are not reachable from here.",
         },
         resourceUri: `ui://agent-native/app/${entry.name}`,
         capabilities: { readEdition: isEditionEditor(entry.name), liveControl: false },
