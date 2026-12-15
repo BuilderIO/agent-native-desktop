@@ -1,3 +1,4 @@
+import { installGuestLinks } from "./electron/T3GuestLinks.ts";
 import { contextBridge, ipcRenderer } from "electron";
 import {
   flushAppearance,
@@ -27,6 +28,7 @@ import {
 
 // Isolated sandbox world. Expose only the narrow opt-in guest preview/picker bridge on the local guest main frame.
 if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") {
+  contextBridge.executeInMainWorld({ func: installGuestLinks, args: [] });
   const previewBridge: T3GuestPreviewBridge = {
     version: 1,
     capability: T3_GUEST_PREVIEW_CAPABILITY,

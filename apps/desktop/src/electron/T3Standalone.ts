@@ -9,7 +9,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
-import { t3StandaloneMain } from "./T3StandaloneMain.ts";
+import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -344,6 +344,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         JSON.stringify({ name: "t3-standalone", version: "1.0.0", main: "main.cjs" }),
       ),
       "main.cjs": Buffer.from(t3StandaloneMain),
+      "guest.cjs": Buffer.from(guestPreload),
       "standalone-config.json": Buffer.from(JSON.stringify(config)),
     });
     await NodeFSP.writeFile(NodePath.join(resources, "app.asar"), archive);
