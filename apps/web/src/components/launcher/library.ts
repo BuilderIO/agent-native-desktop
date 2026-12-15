@@ -123,6 +123,18 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+const appflowyApp: ArtcraftApp = {
+  id: "appflowy",
+  name: "AppFlowy",
+  get summary() {
+    return m(msg("Write and organize notes and docs on this Mac. No account needed."));
+  },
+  get category() {
+    return m(msg("Documents", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/AppFlowy-IO/AppFlowy",
+};
 const mailspringApp: ArtcraftApp = {
   id: "mailspring",
   name: "Mailspring",
@@ -148,7 +160,12 @@ const dbeaverApp: ArtcraftApp = {
   source: "https://github.com/dbeaver/dbeaver",
 };
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id || app.id === dbeaverApp.id || app.id === mailspringApp.id;
+  return (
+    app.id === blenderApp.id ||
+    app.id === appflowyApp.id ||
+    app.id === dbeaverApp.id ||
+    app.id === mailspringApp.id
+  );
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -156,6 +173,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  appflowyApp,
   mailspringApp,
   dbeaverApp,
   studioApp,
@@ -746,6 +764,10 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeAppFlowy =
+      app.id === appflowyApp.id
+        ? await source({ action: action === "get" ? "appflowyInstall" : "appflowyStatus" })
+        : null;
     const nativeMailspring =
       app.id === mailspringApp.id
         ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
@@ -770,12 +792,14 @@ export async function acquire(
         : null;
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || nativeDBeaver
+      : nativeBlender || nativeAppFlowy || nativeDBeaver
         ? {
             url: "",
             version: nativeBlender
               ? (nativeBlender.blender?.version ?? "5.3.1")
-              : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
+              : app.id === appflowyApp.id
+                ? (nativeAppFlowy?.appflowy?.version ?? "0.15.3")
+                : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
         : nativeMailspring
@@ -972,6 +996,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);

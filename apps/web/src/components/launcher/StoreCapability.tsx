@@ -19,6 +19,7 @@ function scope(app: Listing) {
   if (app.id === "opencode") return "reviewed";
   if (isNativeApp(app)) {
     if (app.id === "dbeaver") return "sql";
+    if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
   }
   if (app.id === t3App.id) return "reviewed";
@@ -114,6 +115,10 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "documents":
+        return gt(
+          "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+        );
       case "mailspring":
         return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
       case "sql":

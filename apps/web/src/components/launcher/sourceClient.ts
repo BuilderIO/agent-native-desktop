@@ -1,4 +1,5 @@
 import type { ModListing } from "./submitListing";
+import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
@@ -207,6 +208,20 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "appflowyStatus"
+    | "appflowyInstall"
+    | "appflowyLaunch"
+    | "appflowyLaunchPreview"
+    | "appflowySetAssistant"
+    | "appflowyAction"
+    | "appflowyRemove"
+    | "appflowySourceStatus"
+    | "appflowySourcePrepare"
+    | "appflowySourceReview"
+    | "appflowySourcePreview"
+    | "appflowySourceSave"
+    | "appflowySourceDiscard"
+    | "appflowySourceRollback"
     | "mailspringStatus"
     | "mailspringInstall"
     | "mailspringLaunch"
@@ -249,6 +264,8 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  appflowyAction?: string;
+  appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
   dbeaverParams?: Record<string, unknown>;
   mod?: SourceMod;
@@ -346,6 +363,9 @@ type Reply = Partial<SourceStatus> & {
   blender?: BlenderStatus;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
+  appflowy?: AppFlowyStatus;
+  appflowySource?: AppFlowySourceStatus;
+  appflowyResult?: Record<string, unknown>;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
