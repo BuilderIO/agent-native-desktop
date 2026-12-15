@@ -635,12 +635,15 @@ const make = Effect.gen(function* () {
     pending.delete(entry.app);
     descriptions.delete(entry.profileId);
     read.delete(entry.profileId);
-    const installation = installationKey(entry);
-    paneContexts.delete(installation);
-    calendarResolutions.delete(installation);
-    for (const [threadId, observed] of threadPanes) {
-      if (observed.view?.appId === entry.app || observed.previous?.appId === entry.app) {
-        threadPanes.delete(threadId);
+    // A first approval keeps what the pane shows; only dropping a connection forgets it.
+    if (!connection) {
+      const installation = installationKey(entry);
+      paneContexts.delete(installation);
+      calendarResolutions.delete(installation);
+      for (const [threadId, observed] of threadPanes) {
+        if (observed.view?.appId === entry.app || observed.previous?.appId === entry.app) {
+          threadPanes.delete(threadId);
+        }
       }
     }
     const threads = new Set<ThreadId | undefined>();
@@ -655,6 +658,8 @@ const make = Effect.gen(function* () {
       threads.add(review.threadId);
     }
     if (connection) {
+      // Stays behind the current epoch if another change lands during the write.
+      connectionEpochs.set(connection, pendingEpoch);
       yield* store
         .set(secretName(entry.app), encoder.encode(encodeStoredConnection(connection)))
         .pipe(Effect.ignore);
@@ -1077,8 +1082,9 @@ const make = Effect.gen(function* () {
     previous: string | null | undefined,
     next: string | null | undefined,
   ): boolean =>
-    next === null ||
-    (previous !== undefined && previous !== null && next !== undefined && previous !== next);
+    next !== undefined &&
+    next !== previous &&
+    (next === null || (previous !== undefined && previous !== null));
   return AgentNativeApps.of({
     rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")(
       (threadId, pane, userMessageAt) =>

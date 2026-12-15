@@ -1223,15 +1223,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           result.connection === undefined ||
           (result.matches.length === 0 && result.candidates.length === 0)
             ? Effect.succeed(result)
-            : apps.describe(result.entry, result.connection).pipe(
-                Effect.as(result),
-                Effect.orElseSucceed((): ToolSearchEntryResult => ({
-                  ...result,
-                  connection: undefined,
-                  matches: [],
-                  candidates: [],
-                  unavailable: result.entry.name,
-                })),
+            : apps.storedConnection(result.entry).pipe(
+                Effect.orElseSucceed(Option.none),
+                Effect.map((current): ToolSearchEntryResult =>
+                  Option.isSome(current) &&
+                  current.value.headers.Authorization === result.connection?.headers.Authorization
+                    ? result
+                    : {
+                        ...result,
+                        connection: undefined,
+                        matches: [],
+                        candidates: [],
+                        unavailable: result.entry.name,
+                      },
+                ),
               ),
         { concurrency: "unbounded" },
       );

@@ -1007,6 +1007,19 @@ it.live(
         yield* apps.setCatalog({ apps: [], account: null });
         expect(signedIn(mailKey)).toBe(false);
         expect(signedIn(dispatchKey)).toBe(false);
+
+        // A repeated signed-out push is not another switch: a later approval survives it.
+        secrets.set(
+          secretName(dispatchKey),
+          new TextEncoder().encode(
+            JSON.stringify({
+              mcpUrl: "https://labs.agent-native.com/dispatch/mcp",
+              headers: { Authorization: "Bearer labs-dispatch-3" },
+            }),
+          ),
+        );
+        yield* apps.setCatalog({ apps: [], account: null });
+        expect(signedIn(dispatchKey)).toBe(true);
         expect(signedIn(betaKey)).toBe(true);
         expect(beta.deviceStarts).toBe(0);
         expect(
