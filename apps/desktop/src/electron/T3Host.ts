@@ -378,14 +378,12 @@ export async function configureFirstLaunch(
     )
   )
     return;
-  // The guest defaults to full access. Match restored drafts even when skipping Mac agents.
   const providerInstances = (await choose()) ? macProviders(account()) : undefined;
   await NodeFSP.mkdir(dir, { mode: 0o700 });
-  await NodeFSP.writeFile(
-    file,
-    JSON.stringify({ providerInstances, defaultRuntimeMode: "approval-required" }),
-    { flag: "wx", mode: 0o600 },
-  );
+  await NodeFSP.writeFile(file, JSON.stringify({ providerInstances, defaultRuntimeMode: "auto" }), {
+    flag: "wx",
+    mode: 0o600,
+  });
 }
 
 async function offerAgents() {

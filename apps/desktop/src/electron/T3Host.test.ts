@@ -192,7 +192,7 @@ it("aborts installation and all queued opens on stop, then allows a fresh open",
   expect(test.download).toHaveBeenCalledTimes(2);
 });
 
-it("starts Explore supervised without a Mac offer or provider settings", async () => {
+it("starts Explore in Auto without a Mac offer or provider settings", async () => {
   await using test = await fixture();
   const runtime = await makeRuntimeTarball(test.root, "0.1.16");
   const host = createT3Host(test.root, runtime.spec);
@@ -202,7 +202,7 @@ it("starts Explore supervised without a Mac offer or provider settings", async (
     await host.open(undefined, { deferMacAgents: true });
     const settings = NodePath.join(test.root, "profile", "userdata", "settings.json");
     expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
-      defaultRuntimeMode: "approval-required",
+      defaultRuntimeMode: "auto",
     });
   } finally {
     await host.stop();
@@ -210,22 +210,29 @@ it("starts Explore supervised without a Mac offer or provider settings", async (
   }
 });
 
-it("starts supervised after Set up later and preserves later user choices", async () => {
+it("starts in Auto after Set up later and preserves later user choices", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-later-"));
   const account = vi.fn(() => ({ homedir: "/Users/example", username: "example", shell: null }));
   const settings = NodePath.join(root.path, "userdata", "settings.json");
   await configureFirstLaunch(root.path, async () => false, account);
   expect(account).not.toHaveBeenCalled();
   expect(JSON.parse(await NodeFSP.readFile(settings, "utf8"))).toEqual({
-    defaultRuntimeMode: "approval-required",
+    defaultRuntimeMode: "auto",
   });
-  const custom = JSON.stringify({ defaultRuntimeMode: "full-access", theme: "dark" });
-  await NodeFSP.writeFile(settings, custom);
   const choose = vi.fn(async () => true);
-  await configureFirstLaunch(root.path, choose, account);
+  for (const defaultRuntimeMode of [
+    "approval-required",
+    "auto-accept-edits",
+    "full-access",
+    undefined,
+  ]) {
+    const custom = JSON.stringify({ defaultRuntimeMode, theme: "dark" });
+    await NodeFSP.writeFile(settings, custom);
+    await configureFirstLaunch(root.path, choose, account);
+    expect(await NodeFSP.readFile(settings, "utf8")).toBe(custom);
+  }
   expect(choose).not.toHaveBeenCalled();
   expect(account).not.toHaveBeenCalled();
-  expect(await NodeFSP.readFile(settings, "utf8")).toBe(custom);
 });
 
 it("offers Mac agents only on first use, without rewriting existing T3 settings", async () => {
@@ -237,7 +244,7 @@ it("offers Mac agents only on first use, without rewriting existing T3 settings"
   await configureFirstLaunch(root.path, async () => true, account);
   const bytes = await NodeFSP.readFile(settings, "utf8");
   const data = JSON.parse(bytes);
-  expect(data.defaultRuntimeMode).toBe("approval-required");
+  expect(data.defaultRuntimeMode).toBe("auto");
   expect(data.providerInstances.codex.config.homePath).toBe("/Users/example/.codex");
   expect(data.providerInstances.claudeAgent.environment).toContainEqual({
     name: "HOME",
