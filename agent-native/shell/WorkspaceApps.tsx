@@ -2620,9 +2620,16 @@ export function hideWorkspaceApp() {
 /** Close a cached tab without switching away from the foreground app. */
 export async function closeWorkspaceAppTab(entry: ShellAppEntry) {
   const key = shellAppKey(entry);
-  if (selected && shellAppKey(selected) === key) return closeWorkspaceApp();
+  if (selected && shellAppKey(selected) === key) {
+    await closeWorkspaceApp();
+    return selectedWorkspaceAppKey() !== key;
+  }
   const cached = cachedApps.find((item) => shellAppKey(item.entry) === key);
-  if (cached && !(await retireApp(cached))) setCacheError(workspaceAppCloseBlockedMessage);
+  if (cached && !(await retireApp(cached))) {
+    setCacheError(workspaceAppCloseBlockedMessage);
+    return false;
+  }
+  return true;
 }
 
 export async function closeWorkspaceApp() {

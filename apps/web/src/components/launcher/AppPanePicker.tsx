@@ -24,11 +24,15 @@ import {
   setEditor,
   setAppPaneHidden,
   setPickerOpen,
+  toggleEditorChat,
   useLibrary,
   type LocalApp,
 } from "./library";
 import { requestSideTool, useOfferedSideTools, type SideToolId } from "./sideTools";
-import { AppTile } from "./StoreArt";
+import { LaunchTile } from "./LaunchTile";
+import { Button } from "../ui/button";
+import { splitLauncherError } from "./launcherError";
+import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
 type App = ArtcraftApp | ShellAppEntry;
 
@@ -55,7 +59,10 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   const thread = useThreadRouteTarget();
   const sideTools = useOfferedSideTools();
   const entries = useWorkspaceAppEntries();
-  const { library, styleWorkspace } = useLibrary();
+  const { library, styleWorkspace, sideChat, panel, busy, error } = useLibrary();
+  const workspace = useWorkspaceApp();
+  const mode = useWorkspaceAppMode();
+  const [opening, setOpening] = useState<App | null>(null);
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [showAll, setShowAll] = useState(false);
   const opener = useRef<Element | null>(null);
@@ -97,26 +104,31 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   ].toSorted((a, b) => rank(a) - rank(b));
   const shown = showAll ? apps : apps.slice(0, INITIAL_COUNT);
 
-  function launch(app: App) {
-    // Keep the conversation beside the app, as the app tabs do.
+  async function launch(app: App, retry = false) {
+    if (busy || (opening && "appId" in opening)) return;
     const follow = thread !== null && !styleWorkspace;
+    const collapsed = workspace ? mode === "fullPage" : sideChat && panel !== "chat";
+    setOpening(app);
     if ("appId" in app) {
       recordLaunch(app.profileId);
+      const result = await openWorkspaceApp(app, follow && !collapsed ? "panel" : "fullPage", {
+        persist: false,
+      }).catch(() => {
+        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName }));
+        return null;
+      });
+      setOpening(null);
+      if (result === null) return;
       setEditor(null);
-      void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
-      );
     } else {
+      if (isLocalApp(app)) await openLocalApp(app);
+      else await acquire(app, "open", undefined, retry);
+      if (activeEditor() !== app.id) return;
       hideWorkspaceApp();
-      if (isLocalApp(app)) {
-        void openLocalApp(app);
-        if (!index) void router.navigate({ to: "/", search: {} });
-      } else {
-        void acquire(app, "open").then(() => {
-          if (follow && activeEditor() === app.id) setEditor(app.id, true);
-        });
-        if (!follow && !index) void router.navigate({ to: "/", search: {} });
-      }
+      if (follow) {
+        setEditor(app.id, true);
+        if (collapsed) toggleEditorChat();
+      } else if (!index) void router.navigate({ to: "/", search: {} });
     }
     setPickerOpen(false);
     onDismiss();
@@ -153,6 +165,17 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
     >
       <div className="flex w-full max-w-xl flex-col gap-6">
         <h2 className="text-center text-lg font-medium text-foreground">{gt("Open an app")}</h2>
+        {opening && error && !busy ? (
+          <div
+            role="alert"
+            className="flex items-center justify-center gap-3 text-sm text-muted-foreground"
+          >
+            {splitLauncherError(error).summary}
+            <Button size="sm" variant="outline" onClick={() => void launch(opening, true)}>
+              {gt("Retry")}
+            </Button>
+          </div>
+        ) : null}
         {apps.length > 0 ? (
           <div className="flex flex-col gap-2">
             <ul
@@ -167,9 +190,15 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
                     ref={position === 0 ? focusFirst : undefined}
                     data-app-id={keyOf(app)}
                     className={tile + " w-full"}
-                    onClick={() => launch(app)}
+                    aria-disabled={!!busy || !!(opening && "appId" in opening)}
+                    aria-busy={busy === keyOf(app) || (opening === app && "appId" in app)}
+                    aria-label={nameOf(app)}
+                    onClick={() => void launch(app)}
                   >
-                    <AppTile app={app} />
+                    <LaunchTile
+                      app={app}
+                      pending={busy === keyOf(app) || (opening === app && "appId" in app)}
+                    />
                     <span className="w-full truncate">{nameOf(app)}</span>
                   </button>
                 </li>

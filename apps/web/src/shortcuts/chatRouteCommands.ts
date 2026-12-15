@@ -1,3 +1,5 @@
+import { copyTabsForNewChat } from "../launcherThreadTabs";
+import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -139,7 +141,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       else if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
-        await scratch.startScratchThread(environmentId, { fresh: true, originApp });
+        const target = besideApp ? readRouteTarget() : null;
+        await scratch.startScratchThread(environmentId, {
+          fresh: true,
+          originApp,
+          ...(target ? copyTabsForNewChat(threadAppKeyForRoute(target), environmentId) : {}),
+        });
       } else if (IS_AGENT_NATIVE) {
         await router.navigate({ to: "/", search: { newThread: true } });
       }
