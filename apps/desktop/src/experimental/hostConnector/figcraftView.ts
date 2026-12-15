@@ -27,6 +27,7 @@ body{margin:0;overflow:hidden;overscroll-behavior:none}
 const { editionId, prefix, size, chunkSize, module } = ${data};
 const loading = document.getElementById("figcraft_loading");
 const protocolVersion = "2026-01-26";
+const viewId = Math.random().toString(36).slice(2);
 let pending, timer, started = false, closed = false;
 function post(msg) { parent.postMessage({jsonrpc:"2.0", ...msg}, "*"); }
 function stop() {
@@ -36,7 +37,9 @@ function stop() {
   pending?.reject();
   pending = undefined;
 }
-function request(id, method, params) {
+// A reply that a host forwards late must not match a replacement view's request.
+function request(step, method, params) {
+  const id = viewId + ":" + step;
   return new Promise((resolve, reject) => {
     pending = { id, resolve, reject };
     timer = setTimeout(stop, 15000);
