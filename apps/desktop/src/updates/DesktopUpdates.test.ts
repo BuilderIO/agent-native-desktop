@@ -315,6 +315,47 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect.each(["feed", "download"])(
+    "keeps command admission open during a stalled %s",
+    (stage) => {
+      let pauses = 0;
+      let refreshing = false;
+      const harness = makeHarness({
+        idleSeconds: 600,
+        pauseBackends: Effect.sync(() => {
+          pauses++;
+          return true;
+        }),
+        checkForUpdates: Effect.suspend(() => {
+          if (!refreshing) {
+            harness.emit("update-not-available");
+            return Effect.void;
+          }
+          if (stage === "feed") return Effect.never;
+          harness.emit("update-available", { version: "1.2.5" });
+          return Effect.void;
+        }),
+        downloadUpdate: Effect.never,
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* TestClock.adjust("30 seconds");
+          refreshing = true;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* TestClock.adjust("30 seconds");
+          assert.isTrue(yield* updates.isActionActive);
+          yield* TestClock.adjust("20 seconds");
+          assert.isFalse(yield* updates.isActionActive);
+          assert.equal(pauses, 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
   it.effect.each(["relaunch", "installer error"] as const)(
     "does not pause work or automatically retry a failed release after %s",
     (failure) => {

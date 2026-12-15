@@ -1000,6 +1000,11 @@ export const make = Effect.gen(function* () {
   const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
+        // Pause commands only after network work finishes. A slow feed or replacement
+        // download must not block a turn that starts while the user returns.
+        if (automatic && (!(yield* canAutoApply) || !(yield* updateSafety.pauseBackends))) {
+          return { accepted: false, completed: false, failed: false };
+        }
         const admission = yield* admitAfterCheck(
           Effect.gen(function* () {
             const state = yield* Ref.get(updateStateRef);
@@ -1253,7 +1258,6 @@ export const make = Effect.gen(function* () {
         return;
       if (Option.isSome(yield* resolveStateDisabledReason(state.channel)) || !(yield* canAutoApply))
         return;
-      if (!(yield* updateSafety.pauseBackends) || !(yield* canAutoApply)) return;
       yield* installWithExpectedVersion(state.downloadedVersion, true);
     }),
   ).pipe(
