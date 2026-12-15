@@ -457,15 +457,32 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
-    source: "composer" | "app" = "composer",
+    appRequest?: { readonly routeThreadKey: string; readonly prompt: string },
   ) => {
     e?.preventDefault();
+    // Workspace defaults and provider discovery may have finished on a different draft.
+    const appDraft = appRequest
+      ? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
+      : null;
+    if (
+      appRequest &&
+      (appRequest.routeThreadKey !== routeThreadKey ||
+        currentRouteThreadKeyRef.current !== routeThreadKey ||
+        promptRef.current !== appRequest.prompt ||
+        appDraft?.prompt !== appRequest.prompt ||
+        draftHasNonPromptContent(composerDraftTarget) ||
+        composerRef.current?.hasPendingAttachments() ||
+        queuedRunEdit.isEditing ||
+        activePendingUserInput ||
+        pendingApprovals.length > 0)
+    )
+      return false;
     const editor =
-      input.launcherChat && source === "composer" && !detachedOverride
+      input.launcherChat && !appRequest && !detachedOverride
         ? editorForSend(activeThread?.id, environmentId)
         : null;
     const sendingSelection =
-      source === "composer" && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
+      !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
@@ -1033,7 +1050,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
     const routing =
-      !editor && source === "composer" && submissionIntent === "foreground" && !directAnnotation
+      !editor && !appRequest && submissionIntent === "foreground" && !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1212,9 +1229,8 @@ export function useComposerSend(input: ComposerSendInput) {
       multipleTargets.push(resolved);
     }
 
-    const draftBeforePreparation = useComposerDraftStore
-      .getState()
-      .getComposerDraft(composerDraftTarget);
+    const draftBeforePreparation =
+      appDraft ?? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draftChangedDuringPreparation = () => {
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;

@@ -60,6 +60,7 @@ export {
   subscribeWorkspaceAppAssistantMentions,
   registerWorkspaceAppAssistantMentions,
   registerWorkspaceAppChatTarget,
+  workspaceAppChatTarget,
   type WorkspaceAppAssistantMention,
   type WorkspaceAppChatRequest,
 } from "./workspaceAppChat";
