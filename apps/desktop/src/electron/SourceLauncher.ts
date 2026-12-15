@@ -41,7 +41,13 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
-import { reviewedT3Mods } from "./ReviewedT3Mods.ts";
+import {
+  reviewedT3Mods,
+  sidebar,
+  previousSidebar,
+  sidebarId,
+  previousSidebarId,
+} from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
@@ -495,8 +501,16 @@ export function createSourceLauncher(
     }
     const mods = store.list();
     const seen = new Set(mods.map((item) => item.patch));
+    // Cached pages can contain either revision. Check both against the saved tree so
+    // an existing installation keeps its exact removal patch until the user removes it.
+    let sidebarIndex = -1;
     for (const item of reviewed) {
       if (item.base === mods[0]!.base && !seen.has(item.patch)) {
+        if (item.patch === sidebar.patch || item.patch === previousSidebar.patch) {
+          sidebarIndex = mods.length;
+          seen.add(sidebar.patch);
+          seen.add(previousSidebar.patch);
+        }
         mods.push(item);
         seen.add(item.patch);
       }
@@ -513,6 +527,11 @@ export function createSourceLauncher(
         ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
         : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
+    if (sidebarIndex !== -1) {
+      mods[sidebarIndex] = validate(
+        installedPatches.includes(previousSidebar.patch) ? previousSidebar : sidebar,
+      );
+    }
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
   }
@@ -532,7 +551,10 @@ export function createSourceLauncher(
       const status = await editions.status();
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
-        const approved = reviewedT3Mods.get(hash);
+        const installed = installedPatches.includes(mod.patch);
+        const approved = reviewedT3Mods.get(
+          hash === previousSidebarId && installed ? sidebarId : hash,
+        );
         const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
@@ -553,8 +575,10 @@ export function createSourceLauncher(
           description: mod.intent ?? mod.instructions,
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
-          installed: installedPatches.includes(mod.patch),
-          canUndo: !!undo?.includes(id),
+          installed,
+          canUndo:
+            !!undo?.includes(id) ||
+            (hash === sidebarId && !!undo?.includes("t3:" + previousSidebarId)),
           ...(!status.prepared ? { setupGB: 6 } : {}),
           ...(blocked ? { disabledReason: blocked } : {}),
         });
