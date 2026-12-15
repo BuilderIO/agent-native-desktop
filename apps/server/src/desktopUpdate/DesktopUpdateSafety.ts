@@ -1,4 +1,5 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,6 +29,7 @@ export const layer = Layer.effect(
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const approvals = yield* AppActionApprovalState.AppActionApprovalState;
     const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const followUps = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const scope = yield* Scope.Scope;
     const mutex = yield* Semaphore.make(1);
     const release = yield* Ref.make(
@@ -37,11 +39,19 @@ export const layer = Layer.effect(
       Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (lease) => lease.resume })),
     );
     yield* Effect.addFinalizer(() => cancel);
+    // Read saved work before queued follow-ups: a follow-up is offered before the agent it reports
+    // is saved as ended, so one of the two always shows.
+    const unfinishedWork = store.hasUpdateBlockingWork.pipe(
+      Effect.orElseSucceed(() => true),
+      Effect.flatMap((saved) =>
+        saved ? Effect.succeed(true) : (followUps.hasUnsettled ?? Effect.succeed(false)),
+      ),
+    );
     // An app approval card outlives its turn and is held in memory, so a restart would drop it.
     const busy = Effect.suspend(() =>
       approvals.snapshot().some((thread) => thread.approvals.length > 0)
         ? Effect.succeed(true)
-        : store.hasUpdateBlockingWork.pipe(Effect.orElseSucceed(() => true)),
+        : unfinishedWork,
     );
     return DesktopUpdateSafety.of({
       confirm: Effect.fn("DesktopUpdateSafety.confirm")((token: string) =>

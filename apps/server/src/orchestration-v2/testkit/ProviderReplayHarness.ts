@@ -299,6 +299,8 @@ export function layerWithRegistry<Error>(
     readonly wrapProjectionStore?: (
       store: ProjectionStore.ProjectionStoreV2Shape,
     ) => ProjectionStore.ProjectionStoreV2Shape;
+    /** Lets a test observe commands, sharing one executor with whatever else it provides. */
+    readonly commandExecutorLayer?: Layer.Layer<ThreadCommandExecutor.ThreadCommandExecutor>;
     readonly managedPolicy?: ManagedPolicyDocument;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
@@ -315,6 +317,7 @@ export function layerWithRegistry<Error>(
   | ThreadCommandExecutor.ThreadCommandExecutor,
   Error | MigrationError | PlatformError.PlatformError | SqlError
 > {
+  const layerCommandExecutor = options.commandExecutorLayer ?? ThreadCommandExecutor.layer;
   const layerServerConfig = Layer.effect(
     ServerConfig.ServerConfig,
     makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
@@ -400,7 +403,7 @@ export function layerWithRegistry<Error>(
         layerStores,
         layerEventSinkProvided,
         IdAllocator.layer,
-        ThreadCommandExecutor.layer,
+        layerCommandExecutor,
         GitVcsDriver.layer.pipe(
           Layer.provide(layerServerConfig),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -473,7 +476,7 @@ export function layerWithRegistry<Error>(
         layerProviderEventIngestorProvided,
         layerServerSettings,
         layerStores,
-        ThreadCommandExecutor.layer,
+        layerCommandExecutor,
       ),
     ),
   );
@@ -517,7 +520,7 @@ export function layerWithRegistry<Error>(
         IdAllocator.layer,
         layerStores,
         layerProviderSessionManagerProvided,
-        ThreadCommandExecutor.layer,
+        layerCommandExecutor,
         layerRuntime,
         layerServerConfig,
         layerServerSettings,
@@ -531,7 +534,7 @@ export function layerWithRegistry<Error>(
         layerEventSinkProvided,
         IdAllocator.layer,
         layerStores,
-        ThreadCommandExecutor.layer,
+        layerCommandExecutor,
       ),
     ),
   );
@@ -618,7 +621,7 @@ export function layerWithRegistry<Error>(
     layerEventSinkProvided,
     layerContinuationWorkerProvided,
     layerCommandOutputHubProvided,
-    ThreadCommandExecutor.layer,
+    layerCommandExecutor,
   ).pipe(
     Layer.provide(ProviderTurnStartServiceTestkit.layer),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
