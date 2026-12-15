@@ -3392,6 +3392,19 @@ export default function ChatView(props: ChatViewProps) {
       activePendingUserInput
     )
       return false;
+    if (
+      promptRef.current.length > 0 ||
+      composerRef.current.hasPendingAttachments() ||
+      composerDraftHasUserContent(
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      )
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: gt("Send or stash your draft, then try again."),
+      });
+      return false;
+    }
     if (request.submit && composerRef.current.getSendContext().multipleModelSelections !== null)
       return false;
     if (!composerRef.current.validateProviderInput(request.prompt)) return false;
@@ -3400,7 +3413,12 @@ export default function ChatView(props: ChatViewProps) {
     composerRef.current.resetCursorState({ prompt: request.prompt, cursor: request.prompt.length });
     if (request.reveal) composerRef.current.focusAtEnd();
     if (!request.submit) return true;
-    return (await onSend(undefined, "auto", "foreground", undefined, undefined, "app")) === true;
+    return (
+      (await onSend(undefined, "auto", "foreground", undefined, undefined, {
+        routeThreadKey,
+        prompt: request.prompt,
+      })) === true
+    );
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes only the main adjacent composer to workspace guests, scoped to its environment
   useLayoutEffect(() => {
@@ -3429,12 +3447,11 @@ export default function ChatView(props: ChatViewProps) {
   useLayoutEffect(() => {
     for (const listener of appChatRunningListeners.current) listener(isWorking);
   }, [isWorking]);
-  const sendAppUpdate = async (prompt: string) => {
-    promptRef.current = prompt;
-    setComposerDraftPrompt(composerDraftTarget, prompt);
-    await onSend(undefined, "auto", "foreground", undefined, undefined, "app");
-  };
-  const sendAppUpdateStable = useStableCallback(sendAppUpdate);
+  const sendAppUpdateStable = useStableCallback(async (prompt: string) => {
+    if (!(await deliverAppChat({ prompt, submit: true, reveal: false }))) {
+      throw new Error(gt("Could not send the app's message."));
+    }
+  });
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,

@@ -1,3 +1,4 @@
+import { workspaceAppChatTarget } from "@agent-native/shell";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -422,6 +423,123 @@ it("a new draft does not load its reserved thread before the server lists it", a
   // A 404 here marks the thread deleted, and the view never loads it once the send creates it.
   expect(threadRequests).toEqual([]);
 });
+
+const workspaceGate = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
+vi.mock(import("~/hooks/useHandleNewThread"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    readPendingWorkspaceDefault: (id) =>
+      workspaceGate.pending ?? actual.readPendingWorkspaceDefault(id),
+  };
+});
+
+it("an app waiting for workspace setup does not send a later edit", async () => {
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-app-wait");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("app-wait"),
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  let launches = 0;
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, () => {
+    launches++;
+    return Effect.fail(
+      new OrchestrationDispatchCommandError({
+        message: "synthetic",
+        bootstrapThreadDisposition: "deleted",
+      }),
+    );
+  });
+  const gate = Promise.withResolvers<void>();
+  workspaceGate.pending = gate.promise;
+  using _reset = {
+    [Symbol.dispose]: () => {
+      workspaceGate.pending = null;
+      gate.resolve();
+    },
+  };
+  const request = workspaceAppChatTarget(ENVIRONMENT_ID)!.deliver({
+    prompt: "Draw a circle",
+    submit: true,
+    reveal: true,
+  });
+  await expect.element(editor).toHaveTextContent("Draw a circle");
+  await userEvent.click(editor);
+  await insertText(" later edit");
+  await expect.element(editor).toHaveTextContent("Draw a circle later edit");
+  gate.resolve();
+  expect(await request).toBe(false);
+  expect(launches).toBe(0);
+  await expect.element(editor).toHaveTextContent("Draw a circle later edit");
+});
+
+it.each(["text", "image"] as const)(
+  "workspace app requests preserve an unsent %s draft",
+  async (kind) => {
+    const thread = threadWithHistory("occupied-" + kind, 1);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    using _uploads = acceptAttachmentUploads();
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    if (kind === "text") {
+      await insertText("unfinished note");
+      await expect.element(editor).toHaveTextContent("unfinished note");
+    } else {
+      const picker = document.querySelector<HTMLInputElement>(
+        'form[data-chat-composer-form] input[type="file"]',
+      )!;
+      const files = new DataTransfer();
+      files.items.add(new File([PNG], "unsent.png", { type: "image/png" }));
+      picker.files = files.files;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      await expect.element(page.getByRole("img", { name: "unsent.png" })).toBeVisible();
+    }
+    const target = workspaceAppChatTarget(ENVIRONMENT_ID)!;
+    const deliver = (submit: boolean) =>
+      target.deliver({ prompt: "Draw a circle", submit, reveal: true });
+    const sent = () =>
+      dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    expect(await deliver(true)).toBe(false);
+    await expect.element(page.getByText("Send or stash your draft, then try again.")).toBeVisible();
+    expect(await deliver(false)).toBe(false);
+    expect(sent()).toHaveLength(0);
+    if (kind === "text") await expect.element(editor).toHaveTextContent("unfinished note");
+    else await expect.element(page.getByRole("img", { name: "unsent.png" })).toBeVisible();
+    await userEvent.click(editor);
+    await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+    await vi.waitFor(() => {
+      const saved = usePromptStashStore.getState().entries[0];
+      if (kind === "text") expect(saved?.prompt).toBe("unfinished note");
+      else expect(saved?.attachments).toMatchObject([{ name: "unsent.png" }]);
+    });
+    const saved = usePromptStashStore.getState().entries[0]!;
+    expect(await deliver(true)).toBe(true);
+    expect(sent()).toMatchObject([{ threadId: thread.id, attachments: [] }]);
+    expect(usePromptStashStore.getState().takeEntry(saved.id).entry).toEqual(saved);
+  },
+);
 
 it("a failed image-only first send of a new thread keeps the new draft", async () => {
   using _environment = installFakeEnvironment([]);
