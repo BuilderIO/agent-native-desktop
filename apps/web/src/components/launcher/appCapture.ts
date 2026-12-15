@@ -17,10 +17,6 @@ function desktopCaptureBridge(): DesktopBridge["captureAppView"] | undefined {
     .desktopBridge?.captureAppView;
 }
 
-export function hasAppCaptureBridge(): boolean {
-  return typeof desktopCaptureBridge() === "function" || hasSource;
-}
-
 export interface CapturedAppScreen {
   readonly key: string;
   readonly token: string;

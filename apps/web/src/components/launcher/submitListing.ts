@@ -17,7 +17,7 @@ export const LISTING_CAPS = {
   caption: 80,
 } as const;
 
-export const LISTING_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+const LISTING_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ListingImageType = (typeof LISTING_IMAGE_TYPES)[number];
 
 export interface ModListingScreenshot {

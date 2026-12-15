@@ -474,12 +474,7 @@ it("describes, previews and asks for consent before creating the package", async
     .not.toHaveAttribute("aria-haspopup");
   await page.getByRole("menuitem", { name: "Dark header" }).click();
   await page.getByRole("menuitem", { name: "Share mod…" }).click();
-  const preview = page.getByRole("button", { name: "Preview" });
-  await expect.element(preview).toBeDisabled();
-  await captureTransfer("share-mod-describe");
-  await page.getByLabelText("What does this mod do?").fill("Make the header dark");
-  await expect.element(preview).toBeEnabled();
-  await preview.click();
+  expect(page.getByRole("textbox").query()).toBeNull();
   const download = page.getByRole("button", { name: "Download mod" });
   await expect.element(download).toBeDisabled();
   expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith({
@@ -488,7 +483,7 @@ it("describes, previews and asks for consent before creating the package", async
       _tag: "Export",
       appId: "tasks",
       commitSha,
-      details: { intent: "Make the header dark" },
+      details: { intent: "Dark header" },
     },
   });
   await expect.element(page.getByText("Share from Tasks")).toBeVisible();
@@ -519,7 +514,7 @@ it("describes, previews and asks for consent before creating the package", async
       _tag: "Export",
       appId: "tasks",
       commitSha,
-      details: { intent: "Make the header dark" },
+      details: { intent: "Dark header" },
       confirm: { revision },
     },
   });
@@ -549,8 +544,7 @@ it("blocks sharing while private data is found and never shows the value", async
   await page.viewport(760, 740);
   await page.getByRole("menuitem", { name: "Dark header" }).click();
   await page.getByRole("menuitem", { name: "Share mod…" }).click();
-  await page.getByLabelText("What does this mod do?").fill("Make the header dark");
-  await page.getByRole("button", { name: "Preview" }).click();
+
   await expect.element(page.getByText(/Secret or access token · app\/Header.tsx:1/)).toBeVisible();
   await expect.element(page.getByRole("checkbox")).toBeDisabled();
   await expect.element(page.getByRole("button", { name: "Download mod" })).toBeDisabled();

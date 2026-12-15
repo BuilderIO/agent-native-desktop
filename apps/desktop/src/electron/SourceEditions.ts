@@ -9,6 +9,15 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { validPatch } from "./SourceModStore.ts";
+import {
+  createModHistory,
+  modGuideFile,
+  modProposalFolder,
+  modProposalGuide,
+  registerModProposalHost,
+  syncModAgentFiles,
+  type ModProposalHost,
+} from "./ModProposals.ts";
 
 export type { T3SetupPlan } from "./T3BuildTools.ts";
 
@@ -107,6 +116,36 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
 
   const tools = createT3BuildTools(root, env);
   let setupAllowed = false;
+  const history = createModHistory(NodePath.join(root, "history"), {
+    app: "t3",
+    version: t3Guest.version,
+  });
+  const guide = [
+    "# T3 source mod workspace",
+    "",
+    `Pinned upstream: ${t3Guest.source} (${t3Guest.version} @ ${pin.slice(0, 12)})`,
+    "",
+    "You are editing the real upstream T3 web client.",
+    `- Allowed paths: \`${source}/**\` (regular text files only).`,
+    "- Do NOT edit anything outside that folder, including package files, lockfiles and configs.",
+    "- Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    "",
+    modProposalGuide({
+      app: "t3",
+      name: "T3",
+      version: t3Guest.version,
+      revision: pin,
+      hasBasePatches: false,
+    }),
+  ].join("\n");
+  const refresh = (workspace: string) =>
+    syncModAgentFiles(workspace, history, guide).catch(() => undefined);
+  // The newest saved change is kept so a later chat can isolate it. History never blocks a save.
+  async function remember(edition: Edition, base: string, forced?: "reviewed") {
+    const kind = forced ?? (await history.take().catch(() => "edit" as const));
+    const patch = await NodeFSP.readFile(delta(edition), "utf8").catch(() => "");
+    await history.record({ kind, base, patch }).catch(() => undefined);
+  }
 
   async function run(
     cwd: string,
@@ -254,6 +293,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             "--others",
             "--exclude=node_modules",
             "--exclude=.DS_Store",
+            `--exclude=${modGuideFile}`,
+            `--exclude=${modProposalFolder}`,
             ...outside,
           ])
         ).trim()
@@ -490,6 +531,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
     }
     await active.install();
+    await refresh(active.workspace);
     return active.workspace;
   }
 
@@ -551,6 +593,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const expected = await active.patch(before, after);
     await active.replace(before, after, state);
     await publish(state, { ...state, preview: undefined });
+    await history.stage().catch(() => undefined);
     return expected;
   }
   async function preview(reviewedPatch?: string) {
@@ -590,6 +633,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       previous: saved,
       skipAutomatic: state.skipAutomatic,
     });
+    await remember(shown, state.active.revision);
+    await refresh(active.workspace);
     return dist(shown);
   }
   async function rollback(failedUpgrade?: string) {
@@ -621,6 +666,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       throw new Error("The draft changed. Review it again before discarding.");
     await active.replace(before, saved, state);
     await publish(state, { ...state, preview: undefined, pendingTree: undefined });
+    await history.unstage().catch(() => undefined);
   }
 
   async function verifiedSaved() {
@@ -663,6 +709,25 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return "";
     }
   }
+  registerModProposalHost(root, (): ModProposalHost => ({
+    app: "t3",
+    root,
+    revision: pin,
+    version: t3Guest.version,
+    valid: validPatch,
+    history,
+    git: (cwd, args, options) => run(cwd, "git", args, options?.input, options?.index),
+    read: async () => {
+      const state = await read();
+      await verify(state.saved);
+      return {
+        id: state.active.id,
+        revision: state.active.revision,
+        basePatches: [],
+        saved: state.saved ? await NodeFSP.readFile(changes(state.saved), "utf8") : undefined,
+      };
+    },
+  }));
   let tail = Promise.resolve();
   function serial<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
     return (...args: A) => {
@@ -681,7 +746,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         throw new Error("Finish the current source change first.");
       const repo = checkout(state.active);
       const original = await repo.assertClean(state.saved);
-      return adaptSource(state, repo, state.active.revision, original, request);
+      const result = await adaptSource(state, repo, state.active.revision, original, request);
+      if (result.staged) await history.stage().catch(() => undefined);
+      return result;
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
     applyReviewed: serial(async (change: ReviewedChange) => {
@@ -695,6 +762,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         build: repo.build,
         retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
       });
+      const installed = (await read()).saved;
+      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+        await remember(installed, state.active.revision, "reviewed");
+        await refresh(repo.workspace);
+      }
     }),
     ensureTools: serial(ensureTools),
     reviewNeedsTools: serial(async () => {

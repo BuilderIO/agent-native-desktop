@@ -16,10 +16,12 @@ vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useLocation: () => true,
 }));
-vi.mock("~/confirmDialog", () => ({
+vi.mock("~/confirmDialog", async (original) => ({
+  ...(await original<typeof import("~/confirmDialog")>()),
   requestConfirmDialog: mocks.confirm,
 }));
-vi.mock("~/hooks/useTheme", () => ({
+vi.mock("~/hooks/useTheme", async (original) => ({
+  ...(await original<typeof import("~/hooks/useTheme")>()),
   useRenderedAppearance: () => "light",
   getRenderedAppearance: () => "light",
   subscribeRenderedAppearance: () => () => {},
@@ -30,7 +32,8 @@ vi.mock("~/lib/appLauncher", async (original) => ({
   useLauncherPreview: () => true,
   LauncherSideChatContext: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock("../ui/toast", () => ({
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
   toastManager: { add: mocks.toastAdd },
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -68,7 +71,11 @@ vi.mock("./FigcraftTabs", async (original) => ({
   },
 }));
 
-import { acquire, closeEditor, editors, toggleDrawer } from "./library";
+import { SourceTurnStatus } from "./SourceTurnStatus";
+import { rememberSourceDraft } from "./sourceTurn";
+import first from "./gallery/figcraft-1.webp";
+import second from "./gallery/figcraft-2.webp";
+import { acquire, closeEditor, editors, toggleDrawer, setEditor } from "./library";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -403,5 +410,66 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
     expect(mocks.confirm).not.toHaveBeenCalled();
   } finally {
     closeEditor("hyperframes");
+  }
+});
+
+it("opens a generated listing beside source chat and refreshes after a refinement without submitting", async () => {
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  const workspace = "/fixture/source";
+  await page.viewport(1180, 800);
+  let title = "";
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "sourceDraft")
+      return { draftDigest: "", hasProposal: !!title, proposalStamp: title };
+    if (request.action === "modProposal")
+      return {
+        proposalDigest: "a".repeat(64),
+        modDraft: {
+          mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
+          listing: {
+            title,
+            summary: "Keep only the selected panel in view.",
+            extras: { icon: "🎯" },
+            tags: [],
+            screenshots: [first, second],
+          },
+        },
+      };
+    return {};
+  });
+  await acquire(app, "open");
+  setEditor(app.id, true, { source: workspace });
+  const view = (messageId: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen w-screen bg-background text-foreground">
+        <LauncherSurface>
+          <SourceTurnStatus
+            workspace={workspace}
+            messageId={messageId}
+            pending={false}
+            settled
+            failed={false}
+          />
+        </LauncherSurface>
+      </div>
+    </GTProvider>
+  );
+  try {
+    await rememberSourceDraft(workspace, "one");
+    title = "Focus mode";
+    await using screen = await render(view("one"));
+    await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
+    await rememberSourceDraft(workspace, "two");
+    title = "Focus panel";
+    await screen.rerender(view("two"));
+    await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
+    expect(screen.getByRole("textbox").query()).toBeNull();
+    expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
+    await screen.getByRole("button", { name: "Close listing" }).click();
+    await expect
+      .element(screen.getByRole("region", { name: "Store listing" }))
+      .not.toBeInTheDocument();
+  } finally {
+    closeEditor(app.id);
   }
 });
