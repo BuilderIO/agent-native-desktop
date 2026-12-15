@@ -69,12 +69,12 @@ vi.mock("./FigcraftTabs", async (original) => {
         mocks.mountCount[editorId] = (mocks.mountCount[editorId] ?? 0) + 1;
       }, [editorId]);
       return (
-        <div data-testid={`frame-${editorId}`} data-url={url}>
+        <div data-testid={props.suspended ? undefined : `frame-${editorId}`} data-url={url}>
           <div className="relative">
             <actual.EditorFrame {...props} url="about:blank" appearance={undefined} />
           </div>
           <input
-            aria-label={`${editorId} unsaved board`}
+            aria-label={props.suspended ? undefined : `${editorId} unsaved board`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
@@ -202,6 +202,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
   let previewing = false;
   let failNextReloadStatus = false;
   let previewCalls = 0;
+  const build = Promise.withResolvers<void>();
 
   mocks.source.mockImplementation(async (request) => {
     if (request.id !== "excalidraw") {
@@ -233,6 +234,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
         return { patch: previewing || saved ? "" : samplePatch };
       case "editorPreview":
         previewCalls += 1;
+        await build.promise;
         previewing = true;
         activeEditionUrl = "t3code://excalidraw.artcraft.invalid/";
         return {
@@ -306,11 +308,14 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     await expect.element(button("Build preview")).toBeVisible();
     failNextReloadStatus = true;
     await button("Build preview").click();
+    await vi.waitFor(() => expect(previewCalls).toBe(1));
+    await boardInput.fill("two squares drawn during build");
+    build.resolve();
     await expect.element(button("Retry switch")).toBeVisible();
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount.excalidraw).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
-    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+    await expect.element(boardInput).toHaveValue("two squares drawn during build");
     expect(
       screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
     ).toBe("https://excalidraw.com/");
@@ -322,7 +327,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     await expect.element(button("Switch to local edition")).toBeVisible();
     expect(mocks.mountCount.excalidraw).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
-    await expect.element(boardInput).toHaveValue("unsaved hosted sketch");
+    await expect.element(boardInput).toHaveValue("two squares drawn during build");
     expect(
       screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
     ).toBe("https://excalidraw.com/");
@@ -341,6 +346,14 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount.excalidraw).toBe(2);
     expect(mocks.mountCount[sibling.id]).toBe(1);
+
+    await boardInput.fill("local edits");
+    await button("Website drawing").click();
+    await expect.element(boardInput).toHaveValue("two squares drawn during build");
+    await button("Local edition").click();
+    await expect.element(boardInput).toHaveValue("local edits");
+    expect(mocks.mountCount.excalidraw).toBe(2);
+    expect(previewCalls).toBe(1);
 
     // Keep the local build (same origin -> no prompt, updates cleanly).
     await button("Keep").click();
@@ -376,7 +389,9 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     );
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
+    await expect.element(boardInput).toHaveValue("two squares drawn during build");
   } finally {
+    build.resolve();
     closeEditor("excalidraw");
     closeEditor(sibling.id);
   }
