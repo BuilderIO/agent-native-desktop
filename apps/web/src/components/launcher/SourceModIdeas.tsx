@@ -39,6 +39,7 @@ const ideas = new Map(
     figcraft: [
       {
         name: msg("Classic tools"),
+        capture: "figcraft-classic" as const,
         patchSummary: msg("Move labeled tools above the canvas with flyouts that open below."),
         icon: PanelsTopLeftIcon,
         instructions: editorPatchIntents.figcraft,
@@ -59,6 +60,7 @@ const ideas = new Map(
     photocraft: [
       {
         name: msg("History wipe"),
+        capture: "photocraft-history" as const,
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
@@ -79,6 +81,7 @@ const ideas = new Map(
     pdfcraft: [
       {
         name: msg("Compare OCR"),
+        capture: "pdfcraft-ocr" as const,
         patchSummary: msg(
           "Compare embedded text with a new scan and choose which regions to replace.",
         ),
@@ -89,6 +92,7 @@ const ideas = new Map(
     hyperframes: [
       {
         name: msg("Linked narration"),
+        capture: "hyperframes-narration" as const,
         patchSummary: msg("Audition a new take and replace a caption and its audio together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
@@ -115,6 +119,7 @@ const ideas = new Map(
     squoosh: [
       {
         name: msg("Batch compression"),
+        capture: "squoosh-batch" as const,
         patchSummary: msg("Compare sizes and download JPEGs from a batch of images."),
         icon: LayersIcon,
         instructions: editorPatchIntents.squoosh,
@@ -123,6 +128,7 @@ const ideas = new Map(
     excalidraw: [
       {
         name: msg("Code window"),
+        capture: "excalidraw-code" as const,
         patchSummary: msg(
           "Add editable code blocks with syntax colors and optional window controls.",
         ),
@@ -145,6 +151,7 @@ const ideas = new Map(
     "super-productivity": [
       {
         name: msg("Daily Focus 3"),
+        capture: "super-productivity-focus3" as const,
         patchSummary: msg(
           "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
         ),
@@ -153,6 +160,7 @@ const ideas = new Map(
       },
       {
         name: msg("All Tasks"),
+        capture: "super-productivity-alltasks" as const,
         patchSha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
         patchSummary: msg(
           "See every task across Inbox, projects and backlog in one filterable master list.",
@@ -163,6 +171,7 @@ const ideas = new Map(
       },
       {
         name: msg("Overdue Fresh Start"),
+        capture: "super-productivity-freshstart" as const,
         patchSha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
         patchSummary: msg(
           "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
@@ -192,35 +201,17 @@ export function SourceModIdeas({
   appId,
   appName,
   onChoose,
-  onLoadPatch,
 }: {
   appId: string;
   appName: string;
-  onLoadPatch?: (() => void) | undefined;
   onChoose: (idea: { name: string; instructions: string }) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const options = ideas.get(appId);
   if (!options) return null;
-  const patch = editorPatchIdea(appId);
   return (
     <section className="space-y-1">
-      {patch && onLoadPatch ? (
-        <div className="mb-3 space-y-2 border-b pb-3">
-          <h3 className="text-xs font-medium text-muted-foreground">
-            {gt("Reviewed source patch")}
-          </h3>
-          <div className="flex items-center gap-2 font-medium">
-            <patch.icon className="size-4" />
-            {m(patch.name)}
-          </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">{m(patch.patchSummary)}</p>
-          <Button size="compact" variant="outline" className="w-full" onClick={onLoadPatch}>
-            {gt("Load patch for review")}
-          </Button>
-        </div>
-      ) : null}
       <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
       {options.map(({ name, icon: Icon, instructions }) => (
         <Button

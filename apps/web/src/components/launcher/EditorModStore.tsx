@@ -1,8 +1,18 @@
+import { cn } from "~/lib/utils";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { hasSource, type SourceMod } from "./sourceClient";
+import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
+import { ReviewedGroupUndo } from "./ReviewedAction";
+import { artworkRank, reviewedT3Item } from "./T3ModCard";
+import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { Button } from "../ui/button";
 import {
+  t3App,
+  editors,
   supportsCanvasRecipes,
   canMatchTheme,
   designMods,
@@ -29,31 +39,27 @@ function useAppearanceMod() {
   };
 }
 
-export function T3AppearanceMod() {
-  const { library } = useLibrary();
-  const { name, id, summary } = useAppearanceMod();
-  const installed = !library.installed.t3?.mods.includes(id);
-  return (
-    <article className="flex items-center gap-3 py-3.5">
-      <ModIcon id={id} />
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm leading-tight font-semibold tracking-tight">{name}</h3>
-        <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">{summary}</p>
-      </div>
-      <Switch
-        aria-label={name}
-        checked={installed}
-        onCheckedChange={(enable) => toggleMod("t3", id, !enable)}
-      />
-    </article>
-  );
-}
-
-export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[0] }) {
+type Props =
+  | { tab: Parameters<typeof canMatchTheme>[0] }
+  | {
+      t3: {
+        requested: SourceMod | null;
+        privateMod: boolean;
+        review: boolean;
+        busy: boolean;
+        back: () => void;
+      };
+      renderTools: (mods: ReviewedMods) => ReactNode;
+    };
+export function EditorModStore(props: Props) {
+  const t3 = "t3" in props ? props.t3 : null;
+  const tab = "tab" in props ? props.tab : null;
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
-  const { app, url } = tab;
+  const app = tab?.photo
+    ? editors.find((editor) => editor.id === "photocraft")!
+    : (tab?.app ?? t3App);
   const [selected, select] = useState<string | null>(null);
   const theme = useAppearanceMod();
   const recipes = supportsCanvasRecipes(app.id);
@@ -64,7 +70,7 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
       summary: m(summary),
       defaultOn: false,
     })),
-    ...(app.id === "figcraft" && app.web && url.endsWith("//figcraft.artcraft.invalid/")
+    ...(app.id === "figcraft" && app.web && tab?.url.endsWith("//figcraft.artcraft.invalid/")
       ? [
           {
             id: "original-tabs" as const,
@@ -74,9 +80,29 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
           },
         ]
       : []),
-    ...(canMatchTheme(tab) ? [theme] : []),
+    ...(!tab || (!tab.photo && canMatchTheme(tab)) ? [theme] : []),
   ];
+  const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
+  const reviewed = useReviewedMods(available);
+  const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
+  if (t3)
+    listings.sort((a, b) => artworkRank(a.kind ?? "custom") - artworkRank(b.kind ?? "custom"));
+  const [query, setQuery] = useState("");
+  const search = query.toLocaleLowerCase().trim();
+  const matches = (name: string, summary: string) =>
+    [name, summary].some((text) => text.toLocaleLowerCase().includes(search));
+  const results = listings.filter(({ item, summary }) => matches(item.name, summary));
+  const setup = results.find(
+    ({ item }) => item.setupGB && !item.installed && !item.submitting && item.phase === "idle",
+  )?.item.setupGB;
+  const options = mods.filter((mod) => matches(mod.name, mod.summary));
+  const requested =
+    t3?.requested && !t3.privateMod ? reviewedT3Item(t3.requested, reviewed) : undefined;
+  const listing = listings.find(({ item }) => item.id === (requested?.id ?? selected));
+  const custom =
+    selected === "tools" || !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
   const detail = mods.find((mod) => mod.id === selected);
+  const browsing = !custom && !listing && !detail;
   const title = gt("{name} mods", { name: app.name });
   function action({ id, name, defaultOn }: (typeof mods)[number]) {
     const installed = !!library.installed[app.id]?.mods.includes(id) !== defaultOn;
@@ -88,31 +114,152 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
       />
     );
   }
+  function back() {
+    if (t3?.requested || (custom && t3?.review)) {
+      t3.back();
+      if (!requested) return;
+    }
+    select(null);
+  }
   return (
     <aside
       aria-label={title}
-      className="absolute inset-y-0 right-0 z-40 w-(--launcher-pane) max-w-full shrink-0 overflow-y-auto border-l bg-background text-sm shadow-md md:static md:shadow-none"
+      className={cn(
+        "flex w-(--launcher-pane) max-w-full shrink-0 flex-col border-l bg-background text-sm",
+        !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
+      )}
     >
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-3">
-        {detail ? (
+      <header className="space-y-3 border-b px-4 py-3">
+        <div className="flex items-center gap-2">
+          {!browsing && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={custom && t3?.busy}
+              aria-label={gt("Back to mods")}
+              onClick={back}
+            >
+              <ChevronLeftIcon />
+            </Button>
+          )}
+          <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
+            {custom ? gt("Custom mods") : title}
+          </h2>
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Back to mods")}
-            onClick={() => select(null)}
+            aria-label={gt("Close mods")}
+            onClick={toggleDrawer}
           >
-            <ChevronLeftIcon />
+            <XIcon />
           </Button>
-        ) : null}
-        <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">{title}</h2>
-        <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={toggleDrawer}>
-          <XIcon />
-        </Button>
+        </div>
+        {browsing && (
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              placeholder={gt("Search mods")}
+              aria-label={gt("Search mods")}
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
+            {query && (
+              <InputGroupAddon align="inline-end">
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt("Clear search")}
+                  onClick={() => setQuery("")}
+                >
+                  <XIcon />
+                </Button>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+        )}
       </header>
-      <ModReopenNotice appId={app.id} />
-      {detail ? (
-        <div className="space-y-4 p-4">
-          <p className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</p>
+      <div className="px-4 not-empty:pt-3">
+        <ModReopenNotice appId={app.id} />
+      </div>
+      {available && reviewed.error && !custom && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs text-destructive"
+        >
+          {gt("Could not load mods.")}
+          <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
+            {gt("Refresh")}
+          </Button>
+        </div>
+      )}
+      <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        {available && reviewed.loading && !listings.length ? (
+          <p role="status" className="py-4 text-muted-foreground">
+            {gt("Loading mods…")}
+          </p>
+        ) : (
+          !results.length &&
+          !options.length &&
+          !(available && reviewed.error) && (
+            <p role="status" className="py-4 text-muted-foreground">
+              {search ? gt("No results found.") : gt("No mods yet.")}
+            </p>
+          )
+        )}
+        <div className="space-y-4 not-empty:py-4">
+          {setup &&
+            !listings.some(
+              ({ item }) =>
+                item.installed ||
+                item.submitting ||
+                item.phase === "building" ||
+                item.phase === "preparing",
+            ) && (
+              <p className="text-xs text-muted-foreground">
+                {gt("First setup needs about {size} GB of free space.", { size: setup })}
+              </p>
+            )}
+          {results.map((row) => (
+            <SidebarModCard
+              key={row.item.id}
+              listing={row}
+              mods={reviewed}
+              onSelect={() => select(row.item.id)}
+            />
+          ))}
+          {results.some(({ item }) => item.canUndo) && (
+            <ReviewedGroupUndo controller={reviewed} appId={app.id} />
+          )}
+        </div>
+        {options.length > 0 && (
+          <section className="border-t pt-4 first:border-0">
+            <h3 className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</h3>
+            <div className="divide-y divide-border/65">
+              {options.map((mod) => (
+                <ModListing
+                  key={mod.id}
+                  name={mod.name}
+                  summary={mod.summary}
+                  icon={<ModIcon id={mod.id} />}
+                  action={action(mod)}
+                  onSelect={() => select(mod.id)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+      {!custom && listing && (
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          <SidebarModCard key={listing.item.id} listing={listing} mods={reviewed} />
+          {listing.item.canUndo && <ReviewedGroupUndo controller={reviewed} appId={app.id} />}
+        </div>
+      )}
+      {detail && (
+        <div className="space-y-4 overflow-y-auto p-4">
           <div className="flex items-center gap-3">
             <ModIcon id={detail.id} />
             <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{detail.name}</h3>
@@ -121,46 +268,28 @@ export function EditorModStore({ tab }: { tab: Parameters<typeof canMatchTheme>[
           <p className="leading-relaxed text-muted-foreground">{detail.summary}</p>
           {!detail.defaultOn ? <ModArt id={detail.id} /> : null}
         </div>
-      ) : null}
-      <div className="flex flex-col px-4 pb-5" hidden={!!detail}>
-        {mods.length > 0 ? (
-          <h3 className="pt-3 text-xs font-medium text-muted-foreground">
-            {gt("Built-in options")}
-          </h3>
-        ) : null}
-        <div className="divide-y divide-border/65">
-          {mods.map((mod) => (
-            <ModListing
-              key={mod.id}
-              name={mod.name}
-              summary={mod.summary}
-              icon={<ModIcon id={mod.id} />}
-              action={action(mod)}
-              onSelect={() => select(mod.id)}
-            />
-          ))}
-        </div>
-        <div
-          data-style-controls={app.id}
-          className="not-empty:pt-3 has-[[data-style-edit]]:order-first has-[[data-style-edit]]:border-b has-[[data-style-edit]]:py-4"
-        />
-        {recipes && (
-          <details className="group/recipes mt-4 border-t pt-3">
-            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-              <ChevronRightIcon className="size-3.5 group-open/recipes:rotate-90" />
-              {gt("Overlay recipes")}
-            </summary>
-            <div className="pt-3">
-              <Suspense fallback={null}>
-                <RecipeTools
-                  appId={app.id}
-                  onEnable={(id: string) => toggleMod(app.id, id, true)}
-                />
-              </Suspense>
-            </div>
-          </details>
+      )}
+      <div hidden={!custom} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {"t3" in props ? (
+          custom && props.renderTools(reviewed)
+        ) : (
+          <div data-style-controls={app.id} />
+        )}
+        {custom && recipes && (
+          <Suspense fallback={null}>
+            <RecipeTools appId={app.id} onEnable={(id: string) => toggleMod(app.id, id, true)} />
+          </Suspense>
         )}
       </div>
+      {browsing && !tab?.photo && (available || (hasSource && app.web) || recipes) && (
+        <div className="border-t p-3">
+          <Button className="w-full" variant="outline" onClick={() => select("tools")}>
+            <PencilIcon />
+            {gt("Custom mods")}
+            <ChevronRightIcon className="ms-auto" />
+          </Button>
+        </div>
+      )}
     </aside>
   );
 }
