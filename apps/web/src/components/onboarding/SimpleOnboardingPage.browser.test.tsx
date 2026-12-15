@@ -13,6 +13,7 @@ import {
 } from "@agent-native/shell";
 
 import {
+  BUILDER_PROVIDER_INSTANCE_ID,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
   refreshConnections: vi.fn(),
   connectionsPending: false,
+  connectBuilder: vi.fn(),
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock(import("../../state/server"), async (original) => {
     providersIgnoringCheckedAtAtom: (() => mocks.providers()) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      connectBuilder: mocks.connectBuilder as never,
       startProviderAuth: mocks.start as never,
       completeProviderAuth: mocks.complete as never,
       cancelProviderAuth: mocks.cancel as never,
@@ -86,6 +89,7 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
     select({
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
+        [BUILDER_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("pi"), config: {} },
         [codexId]: { driver: ProviderDriverKind.make("codex"), config: { setupMode: "managed" } },
       },
     })) as never,
@@ -146,6 +150,7 @@ function setup() {
 
   const callback = Promise.withResolvers<string>();
   return {
+    providers,
     callback,
     receiveProviderAuthCallback: vi.fn(() => callback.promise),
     cancelProviderAuthCallback: vi.fn(async () => {}),
@@ -763,4 +768,64 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
   await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("chatgpt"), {
     timeout: 3500,
   });
+});
+
+it("keeps one Builder sign-in open through provider discovery until connected", async () => {
+  const bridge = setup();
+  const openExternal = vi.fn(async () => true);
+  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
+  mocks.connectBuilder.mockReset().mockResolvedValue({
+    _tag: "Success",
+    value: { authUrl: authorizationUrl, expiresInMs: 60000 },
+  });
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Connect Builder" }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  const builder = provider(BUILDER_PROVIDER_INSTANCE_ID, "pi");
+  await act(() => appAtomRegistry.set(bridge.providers, [builder]));
+  await act(() => appAtomRegistry.set(bridge.providers, []));
+  await act(() => appAtomRegistry.set(bridge.providers, [{ ...builder, status: "ready" }]));
+  await expect.element(screen.getByRole("button", { name: "Continue" })).toBeVisible();
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+  expect(mocks.connectBuilder).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Continue" }).click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith("builder");
+});
+
+it("opens a fresh Builder sign-in only on a new attempt and ignores the canceled response", async () => {
+  const bridge = setup();
+  const openExternal = vi.fn(async () => true);
+  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
+  const first = Promise.withResolvers<unknown>();
+  mocks.connectBuilder
+    .mockReset()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({
+      _tag: "Success",
+      value: { authUrl: authorizationUrl, expiresInMs: 60000 },
+    });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Connect Builder" }).click();
+  await screen.getByRole("button", { name: "Back" }).click();
+  await screen.getByRole("button", { name: "Connect Builder" }).click();
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  await act(() =>
+    first.resolve({
+      _tag: "Success",
+      value: { authUrl: "https://example.com/old", expiresInMs: 60000 },
+    }),
+  );
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+  await screen.getByRole("button", { name: "Open sign-in page" }).click();
+  expect(openExternal).toHaveBeenNthCalledWith(2, authorizationUrl);
+  expect(mocks.connectBuilder).toHaveBeenCalledTimes(2);
 });
