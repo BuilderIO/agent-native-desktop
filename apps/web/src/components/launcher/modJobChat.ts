@@ -1,4 +1,4 @@
-import { jobPrompt, jobSummary, type ModJob, type ModJobStore, type ModJobThread } from "./modJobs";
+import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./modJobs";
 
 /**
  * What a job's conversation needs from the chat APIs. Injected so the effects stay testable
@@ -17,10 +17,6 @@ export type ModJobGateway = {
 
 const inFlight = new Map<string, Promise<ModJobThread | null>>();
 
-function titleOf(job: ModJob) {
-  return jobSummary({ ...job, status: "running" }).slice(0, 80);
-}
-
 /** Creates the job's conversation once, silently. A failure leaves the job working without chat. */
 export function attachModJobChat(
   store: ModJobStore,
@@ -34,7 +30,7 @@ export function attachModJobChat(
   const pending = inFlight.get(jobId);
   if (pending) return pending;
   const attach = gateway
-    .createThread(titleOf(job))
+    .createThread(modJobTitle(job))
     .catch(() => null)
     .then((thread) => {
       store.patch(jobId, (current) => ({

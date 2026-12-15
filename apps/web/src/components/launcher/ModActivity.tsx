@@ -8,7 +8,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { subscribeToT3Update } from "./sourceClient";
 import { activeEditor, setAppPaneHidden } from "./library";
-import { jobSummary, modJobStore, useModJobs, type ModJob } from "./modJobs";
+import { jobSummary, modJobStore, useModJobForThread, useModJobs, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
 import { modJobGateway } from "./modJobGateway";
 
@@ -106,10 +106,7 @@ export function ModChatStatus({
   environmentId: string;
   threadId: string;
 }) {
-  const jobs = useModJobs();
-  const job = jobs.find(
-    (j) => j.thread?.environmentId === environmentId && j.thread.threadId === threadId,
-  );
+  const job = useModJobForThread(environmentId, threadId);
   const gt = useGT();
   const messages = useMessages();
   const [sending, setSending] = useState(false);

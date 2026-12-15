@@ -12,6 +12,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { useModChatTitle } from "../launcher/modJobs";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
@@ -76,7 +77,7 @@ function resolveRenameCommit(input: {
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
-  activeThreadTitle,
+  activeThreadTitle: storedTitle,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -89,6 +90,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const activeThreadTitle = useModChatTitle(activeThreadEnvironmentId, activeThreadId, storedTitle);
   // A chat without a project has no folder worth naming, so it gets no breadcrumb segment.
   const breadcrumbProject = IS_AGENT_NATIVE || activeProject?.isScratch ? null : activeProject;
   const activeProjectName = breadcrumbProject?.title;

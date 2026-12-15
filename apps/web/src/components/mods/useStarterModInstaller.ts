@@ -57,20 +57,26 @@ function getRemoteState(environmentId: EnvironmentId | null): RemoteState {
 }
 
 function setRemoteState(environmentId: EnvironmentId, patch: Partial<RemoteState>) {
-  remoteStates.set(environmentId, { ...getRemoteState(environmentId), ...patch });
+  const next = { ...getRemoteState(environmentId), ...patch };
+  remoteStates.set(environmentId, next);
   for (const listener of listeners) listener();
+  return next;
 }
 
-async function refreshRemoteState(environmentId: EnvironmentId) {
+async function refreshRemoteState(
+  environmentId: EnvironmentId,
+  reason: "focus" | "session" | "refresh" = "refresh",
+) {
   const current = getRemoteState(environmentId);
-  if (current.checking || current.saving) return;
-  setRemoteState(environmentId, {
-    overrides: {},
-    resolved: false,
+  if (current.saving || (current.checking && reason !== "session")) return;
+  const pending = setRemoteState(environmentId, {
+    // Keep the current rows read-only on focus. A new session must start empty.
+    ...(reason === "focus" && current.resolved ? {} : EMPTY_REMOTE_STATE),
     checking: true,
     error: undefined,
   });
   const result = await readWorkspaceStarterSetups(environmentId);
+  if (getRemoteState(environmentId) !== pending) return;
   if (result.status === "ready") {
     setRemoteState(environmentId, {
       overrides: result.overrides,
@@ -80,7 +86,7 @@ async function refreshRemoteState(environmentId: EnvironmentId) {
     });
   } else {
     setRemoteState(environmentId, {
-      checking: false,
+      ...EMPTY_REMOTE_STATE,
       error: result.status === "sign-in-required" ? result.status : "unavailable",
     });
   }
@@ -119,10 +125,11 @@ export function useStarterModInstaller({ observe = false } = {}) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the current signed-in Dispatch session when its status is shown
   useEffect(() => {
     if (!observe || !ready) return;
-    const refresh = () => void refreshRemoteState(environmentId);
-    refresh();
+    const refresh = () => void refreshRemoteState(environmentId, "focus");
+    void refreshRemoteState(environmentId);
     const stop = onWorkspaceAppGuestReady((entry) => {
-      if (URL.parse(entry.url)?.origin === LABS_ORIGIN) refresh();
+      if (URL.parse(entry.url)?.origin === LABS_ORIGIN)
+        void refreshRemoteState(environmentId, "session");
     });
     window.addEventListener("focus", refresh);
     return () => {
@@ -212,7 +219,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
   return {
     state,
     ready,
-    available: remote.available,
+    available: remote.resolved ? remote.available : undefined,
     resolved: remote.resolved,
     saving: remote.saving,
     checking: remote.checking,

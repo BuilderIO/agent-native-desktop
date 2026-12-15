@@ -360,31 +360,33 @@ function SourceList({
         {!showT3Preview && items.some(({ item }) => item) && <ModPreviewNote />}
         <fieldset disabled={!!reviewed.error} className="grid min-w-0 gap-x-9 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item }) => (
-            <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">
-              <AppTile app={app} small />
-              <div className="min-w-0 flex-1">
-                <ModReopenNotice appId={app.id} />
-                <p className="text-xs text-muted-foreground">{app.name}</p>
-                <h3 className="text-sm font-semibold">{name}</h3>
-                <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">
-                  {summary}
-                </p>
+            <article key={item?.id ?? app.id} className="min-w-0 space-y-2 py-3">
+              <div className="flex items-center gap-3">
+                <AppTile app={app} small />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">{app.name}</p>
+                  <h3 className="text-sm font-semibold">{name}</h3>
+                  <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">
+                    {summary}
+                  </p>
+                </div>
+                {item ? (
+                  <ReviewedAction item={item} controller={reviewed} />
+                ) : (
+                  <Button
+                    size="sm-pill"
+                    variant="secondary"
+                    disabled={!!busy}
+                    aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
+                    onClick={() => void openEditorMods(app)}
+                  >
+                    {app.url || library.installed[app.id]
+                      ? gt("Open")
+                      : gt("Get {app}", { app: app.name })}
+                  </Button>
+                )}
               </div>
-              {item ? (
-                <ReviewedAction item={item} controller={reviewed} />
-              ) : (
-                <Button
-                  size="sm-pill"
-                  variant="secondary"
-                  disabled={!!busy}
-                  aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                  onClick={() => void openEditorMods(app)}
-                >
-                  {app.url || library.installed[app.id]
-                    ? gt("Open")
-                    : gt("Get {app}", { app: app.name })}
-                </Button>
-              )}
+              <ModReopenNotice appId={app.id} />
             </article>
           ))}
         </fieldset>
