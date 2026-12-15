@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
+import ChatMarkdown from "../ChatMarkdown";
 import "../../index.css";
 import "./sidebarAppearance.css";
 
@@ -40,3 +41,33 @@ it("keeps the provider header on the chat background in both themes", async () =
     else root.setAttribute("data-theme-id", initialTheme);
   }
 });
+
+it.each(["claude", "chatgpt"])(
+  "uses the app fonts for %s replies during and after streaming",
+  async (provider) => {
+    const reply = (streaming: boolean) => (
+      <div data-chat-column data-sidebar-style={provider}>
+        <div data-assistant-citation-source="reply">
+          <ChatMarkdown
+            cwd={undefined}
+            text={streaming ? "Run `test`" : "Run `test` again."}
+            isStreaming={streaming}
+          />
+        </div>
+      </div>
+    );
+    await using screen = await render(reply(true));
+    const { container } = screen;
+    const proseFont = () => getComputedStyle(container.querySelector("p")!).fontFamily;
+    const codeFont = () => getComputedStyle(container.querySelector("code")!).fontFamily;
+    expect(proseFont()).toBe(getComputedStyle(document.body).fontFamily);
+    expect(codeFont()).toContain("monospace");
+
+    container.style.setProperty("--font-sans", "Verdana, sans-serif");
+    container.style.setProperty("--font-mono", "Menlo, monospace");
+    container.style.fontFamily = "var(--font-sans)";
+    await screen.rerender(reply(false));
+    expect(proseFont()).toBe("Verdana, sans-serif");
+    expect(codeFont()).toBe("Menlo, monospace");
+  },
+);
