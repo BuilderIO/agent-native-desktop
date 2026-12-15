@@ -735,7 +735,7 @@ export function applyWorkspaceAppLayout(
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode?: WorkspaceAppMode,
-  options?: { persist?: boolean; canCommit?: () => boolean },
+  options?: { persist?: boolean; persistSelection?: boolean; canCommit?: () => boolean },
 ): Promise<WorkspaceAppSelectionReceipt | null> {
   // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
   // layout wins unless the caller names one explicitly.
@@ -764,7 +764,7 @@ export async function openWorkspaceApp(
       // A retained guest is already mounted: select it synchronously and paint.
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
       rememberRecentWorkspaceApp(validated);
-      setSelected(validated);
+      setSelected(validated, options?.persistSelection);
       notify();
       return { appId: validated.appId, generation: request };
     }
@@ -778,7 +778,7 @@ export async function openWorkspaceApp(
         : app,
     );
     rememberRecentWorkspaceApp(validated);
-    setSelected(validated);
+    setSelected(validated, options?.persistSelection);
     notify();
     return { appId: validated.appId, generation: request };
   }
@@ -788,7 +788,7 @@ export async function openWorkspaceApp(
   }
   applyWorkspaceAppLayout(mode, options);
   rememberRecentWorkspaceApp(validated);
-  setSelected(validated);
+  setSelected(validated, options?.persistSelection);
   return { appId: validated.appId, generation: request };
 }
 
@@ -1893,7 +1893,12 @@ export async function showWorkspaceAppBesideChat(
   };
   // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
   if (target && !guestFor(entry)) initialAppUrls.set(key, target);
-  const receipt = await openWorkspaceApp(entry, "panel", canCommit ? { canCommit } : undefined);
+  const receipt = await openWorkspaceApp(entry, "panel", {
+    ...(canCommit ? { canCommit } : {}),
+    persist: false,
+    // The signup callback opens Dispatch temporarily. Reload should restore the app the user chose.
+    persistSelection: requestedUrl !== `${LABS_ORIGIN}/dispatch/connect-agent?step=resume`,
+  });
   if (!receipt || receipt.generation !== selectionRequest) {
     if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
     finishNavigation();
