@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import * as Electron from "electron";
 import { AppImageUpdater, autoUpdater } from "electron-updater";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -325,4 +326,29 @@ export const make = ElectronUpdater.of({
   }),
 });
 
-export const layer = Layer.succeed(ElectronUpdater, make);
+export const layer = Layer.effect(
+  ElectronUpdater,
+  Effect.gen(function* () {
+    const platform = yield* HostProcess.Platform;
+    const arch = yield* HostProcess.Architecture;
+    if (platform !== "darwin" || arch !== "x64" || Electron.app.runningUnderARM64Translation) {
+      return make;
+    }
+
+    // MacUpdater filters by architecture only after announcing the update. An ARM-only
+    // release should leave Intel Macs waiting for the next compatible ZIP.
+    const supported = autoUpdater.isUpdateSupported;
+    autoUpdater.isUpdateSupported = (info) => {
+      const urls = info.files?.length ? info.files.map((file) => file.url) : [info.path];
+      const zips = urls.filter((url) => /^[^?#]*\.zip(?:[?#]|$)/iu.test(url));
+      if (zips.length > 0 && zips.every((url) => url.includes("arm64"))) return false;
+      return supported(info);
+    };
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        autoUpdater.isUpdateSupported = supported;
+      }),
+    );
+    return make;
+  }),
+);
