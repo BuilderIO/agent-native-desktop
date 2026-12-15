@@ -330,8 +330,21 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         yield* assistants.receiveMention({ ...editor, app: "photocraft" }),
         discussion,
       );
+      const privateRequest = {
+        ...editor,
+        app: "skyline",
+        source: { conversationId: "session:private", label: "Private Claude" },
+        deliveryId: "private-1",
+        text: "Draft a polite no.",
+      } as const;
+      const privateDiscussion = yield* assistants.receiveMention(privateRequest);
+      assert.notStrictEqual(privateDiscussion, discussion);
+      const privateSend = (yield* Ref.get(sends)).at(-1);
+      assert.include(privateSend?.text, "Draft a polite no.");
+      assert.include(privateSend?.text, "You cannot see the chat app");
+      assert.notInclude(privateSend?.text, "canvas");
       assert.lengthOf((yield* assistants.state).bots, 0);
-      assert.lengthOf(yield* Ref.get(launches), 2);
+      assert.lengthOf(yield* Ref.get(launches), 3);
       for (const launch of yield* Ref.get(launches)) {
         assert.strictEqual(launch.runtimeMode, "approval-required");
         assert.deepEqual(launch.modelSelection, {
@@ -339,7 +352,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
           model: "local",
         });
       }
-      assert.lengthOf(yield* Ref.get(sends), 3);
+      assert.lengthOf(yield* Ref.get(sends), 4);
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({

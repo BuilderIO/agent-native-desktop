@@ -70,6 +70,18 @@ const studioApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
 };
+const skylineApp: ArtcraftApp = {
+  id: "skyline",
+  name: "Skyline",
+  get summary() {
+    return m(msg("Chat on Telegram and ask Claude privately. Unofficial client."));
+  },
+  get category() {
+    return m(msg("Messaging"));
+  },
+  url: "",
+  source: "https://github.com/Ajaxy/telegram-tt",
+};
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
@@ -126,6 +138,7 @@ export const editors = [
   ...(gitDesktopPreview ? [gitDesktopApp] : []),
   studioApp,
   plannotator,
+  skylineApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];

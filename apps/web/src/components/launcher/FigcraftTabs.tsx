@@ -1,7 +1,8 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { closeEditor } from "./library";
+import { activeEditor, closeEditor } from "./library";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
+import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
@@ -131,7 +132,10 @@ export function EditorFrame({
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
     if (!load || !guest) return;
-    const disconnect = attachEditorBridge(guest, editorId, name, url);
+    const disconnect =
+      editorId === SKYLINE_ID
+        ? attachSkylineBridge(guest, url, () => activeEditor() === editorId)
+        : attachEditorBridge(guest, editorId, name, url);
     return () => {
       forgetEditorChats(editorId);
       disconnect?.();
@@ -156,6 +160,15 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
     if (!visible) return;
+    if (editorId === SKYLINE_ID)
+      return registerAppCaptureTarget({
+        key: "editor:" + editorId,
+        appId: editorId,
+        appName: name,
+        kind: "unsupported",
+        token: `${editorId}:private`,
+        unsupportedReason: m(msg("Chats in this app stay private and cannot be shared.")),
+      });
     const routeKind = url.includes(".artcraft.invalid") ? "local" : "hosted";
     return registerAppCaptureTarget({
       key: "editor:" + editorId,

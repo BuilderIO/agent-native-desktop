@@ -21,6 +21,13 @@
       "noticeFile": "apps/web/src/components/launcher/gallery/CREDITS.txt"
     },
     {
+      "name": "Telegram Web A (modified as Skyline, Store listing source)",
+      "bundles": ["desktop", "web"],
+      "license": "GPL-3.0",
+      "sourceUrl": "https://github.com/Ajaxy/telegram-tt/tree/37a8b9bbb9e62ca712076eb5a40799ebfd5405e9",
+      "noticeFile": "agent-native/mods/telegram/LICENSE"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",
