@@ -11,6 +11,7 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
+import { createGitDesktopApp, defaultGitDesktopRunner } from "./GitDesktopApp.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
@@ -131,6 +132,34 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
     ]
       .filter(Boolean)
       .join(" "),
+    buttons: [m(msg("Set up")), m(msg("Cancel"))],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const result = await (parent
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options));
+  return result.response === 0 && !owner?.isDestroyed();
+}
+
+async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
+  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
+    import("electron"),
+    import("../i18n/messages.ts"),
+  ]);
+  if (owner?.isDestroyed()) return false;
+  const parent = owner && BrowserWindow.fromWebContents(owner);
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    message: m(msg("Set up Agent Native Git?")),
+    detail: [
+      m(
+        msg(
+          "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
+        ),
+      ),
+      m(msg("It does not sign in to GitHub or share any credentials.")),
+    ].join(" "),
     buttons: [m(msg("Set up")), m(msg("Cancel"))],
     defaultId: 0,
     cancelId: 1,
@@ -301,6 +330,11 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
+    "gitStatus",
+    "gitInstall",
+    "gitLaunch",
+    "gitAction",
+    "gitRemove",
     "appflowyStatus",
     "appflowyLaunch",
     "appflowyLaunchPreview",
@@ -361,6 +395,9 @@ export const sourceRequest = Schema.Struct({
   listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  gitAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  gitParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  gitRepo: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
   appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -434,6 +471,14 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const gitDesktop = createGitDesktopApp(
+    NodePath.join(root, "agent-native-git"),
+    {
+      ...defaultGitDesktopRunner,
+      patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
+    },
+    t3Supported,
+  );
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -935,6 +980,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
+      case "gitStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":
@@ -973,6 +1019,9 @@ export function createSourceLauncher(
       listing,
       blenderAction,
       blenderParams,
+      gitAction,
+      gitParams,
+      gitRepo,
       appflowyAction,
       appflowyParams,
       dbeaverAction,
@@ -1160,6 +1209,22 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    if (action === "gitStatus") return { git: await gitDesktop.status() };
+    if (action === "gitInstall") {
+      const status = await gitDesktop.status();
+      if (!status.installed && status.supported) {
+        // The build downloads pinned source and runs its install scripts on this Mac.
+        if (!(await confirmGitDesktopSetup(owner))) return { git: status };
+      }
+      return { git: await gitDesktop.install() };
+    }
+    if (action === "gitLaunch")
+      return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
+    if (action === "gitRemove") return { git: await gitDesktop.remove() };
+    if (action === "gitAction") {
+      if (!gitAction) throw new Error("Choose an Agent Native Git action.");
+      return { gitResult: await gitDesktop.action(gitAction, gitParams) };
+    }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
     if (action === "appflowyLaunch")
       return {

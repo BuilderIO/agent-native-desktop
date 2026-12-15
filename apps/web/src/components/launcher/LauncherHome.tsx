@@ -48,6 +48,7 @@ import {
   selectLauncherPage,
   editors,
   isLocalApp,
+  isGitDesktopApp,
   isNativeApp,
   openLocalApp,
   readLocalApps,
@@ -528,7 +529,11 @@ function Detail({
                           ? gt("Native desktop app · {version}", {
                               version:
                                 installed?.version ??
-                                (app.id === "mailspring" ? "1.26.2" : "5.3.1"),
+                                (isGitDesktopApp(app)
+                                  ? "4.0.0"
+                                  : app.id === "mailspring"
+                                    ? "1.26.2"
+                                    : "5.3.1"),
                             })
                           : gt("Requires Agent Native on an Apple silicon Mac")
                         : localPackage(app)
