@@ -84,11 +84,11 @@ export function ReviewedAction({
   const error = item.disabledReason ?? item.error ?? controller.error;
   return (
     <div
-      className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden"
+      className={`flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden ${item.canAdapt || error ? "basis-full" : "justify-end"}`}
       role="status"
     >
       <AdaptationAction item={item} controller={controller} />
-      {error ? <span className="max-w-52 text-destructive">{error}</span> : null}
+      {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
       {item.setupGB && !action.pending ? <span>~{item.setupGB} GB</span> : null}
       {!footer &&
         !item.canAdapt &&

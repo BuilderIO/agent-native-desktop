@@ -361,11 +361,11 @@ function SourceList({
         <fieldset disabled={!!reviewed.error} className="grid min-w-0 gap-x-9 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item }) => (
             <article key={item?.id ?? app.id} className="min-w-0 space-y-2 py-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <AppTile app={app} small />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted-foreground">{app.name}</p>
-                  <h3 className="text-sm font-semibold">{name}</h3>
+                  <h3 className="text-sm font-semibold wrap-anywhere">{name}</h3>
                   <p className="line-clamp-1 mt-1 text-xs leading-4 text-muted-foreground">
                     {summary}
                   </p>
