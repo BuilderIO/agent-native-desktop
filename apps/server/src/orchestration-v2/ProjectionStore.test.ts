@@ -12257,5 +12257,41 @@ it.effect("blocks idle updates on any live run or pending input, including archi
       `;
       assert.equal(yield* store.hasUpdateBlockingWork, status === "running", status);
     }
+    // Background work a restart would end, after the turn that started it completed.
+    const driver = ProviderDriverKind.make("claudeAgent");
+    for (const [pendingBackgroundTasks, busy] of [
+      [[{ taskId: "agent", kind: "subagent" }], true],
+      [[{ taskId: "task", kind: "background_task" }], true],
+      [[{ taskId: "tests", kind: "command", awaited: true }], true],
+      [[{ taskId: "server", kind: "command" }], false],
+      [[{ taskId: "watch", kind: "monitor" }], false],
+      [[], false],
+    ] as const) {
+      yield* store.apply({
+        id: EventId.make(`idle-update:background:${pendingBackgroundTasks[0]?.taskId ?? "none"}`),
+        type: "provider-thread.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: ProviderThreadId.make("idle-update:provider-thread"),
+          driver,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          pendingBackgroundTasks,
+        },
+      });
+      assert.equal(yield* store.hasUpdateBlockingWork, busy, pendingBackgroundTasks[0]?.taskId);
+    }
   }).pipe(Effect.provide(layerTest)),
 );
