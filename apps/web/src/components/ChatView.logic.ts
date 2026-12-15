@@ -547,8 +547,9 @@ export function resolveComposerProviderSelection(input: {
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
   // A seeded default is a guess made before newly connected providers were probed. Once it is
-  // unhealthy, follow a healthy instance of any driver; once its sign-in is known to be missing,
-  // an instance still being checked is a better guess. Explicit picks always stay.
+  // unhealthy, follow a healthy instance of its driver. Once its sign-in is known to be missing,
+  // follow a healthy instance of any driver, or an installed one of its driver still being
+  // checked, such as a just-connected Builder.io. Explicit picks always stay.
   const seededEntry =
     input.seededInstanceId != null
       ? compatibleEntries.find((entry) => entry.instanceId === input.seededInstanceId)
@@ -557,18 +558,22 @@ export function resolveComposerProviderSelection(input: {
     seededEntry === undefined || isProviderInstanceHealthy(seededEntry)
       ? []
       : compatibleEntries.filter((entry) => entry.instanceId !== seededEntry.instanceId);
-  const canStandIn = (entry: ProviderInstanceEntry) =>
-    seededEntry?.snapshot.auth.status === "unauthenticated" &&
-    entry.enabled &&
-    entry.isAvailable &&
-    entry.status !== "error" &&
-    entry.snapshot.auth.status !== "unauthenticated";
+  const seededSignedOut = seededEntry?.snapshot.auth.status === "unauthenticated";
   const sameDriver = (entry: ProviderInstanceEntry) => entry.driverKind === requestedDriverKind;
   const seededReplacement =
     alternatives.find((entry) => sameDriver(entry) && isProviderInstanceHealthy(entry)) ??
-    alternatives.find(isProviderInstanceHealthy) ??
-    alternatives.find((entry) => sameDriver(entry) && canStandIn(entry)) ??
-    alternatives.find(canStandIn);
+    (seededSignedOut
+      ? (alternatives.find(isProviderInstanceHealthy) ??
+        alternatives.find(
+          (entry) =>
+            sameDriver(entry) &&
+            entry.enabled &&
+            entry.isAvailable &&
+            entry.installed &&
+            entry.status !== "error" &&
+            entry.snapshot.auth.status !== "unauthenticated",
+        ))
+      : undefined);
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
