@@ -36,6 +36,7 @@ type Artwork =
   | "custom";
 const visuals = new Map<string, Artwork>([
   ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
+  ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],

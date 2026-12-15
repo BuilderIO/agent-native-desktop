@@ -564,7 +564,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   const items = [
     ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
     ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
-    ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "Simple Sidebar"],
+    ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
   ].map(([digest, name]) => ({
     id: "t3:" + digest,
     appId: "t3",
