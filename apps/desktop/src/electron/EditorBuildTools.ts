@@ -461,10 +461,10 @@ export function createEditorBuildTools(
       (HostProcess.Platform.defaultValue() === "darwin" &&
         HostProcess.Architecture.defaultValue() === "arm64"));
 
-  async function probeExec(file: string, args: string[]) {
+  async function probeExec(file: string, args: string[], probeEnv = env) {
     // Cold first-exec of freshly extracted macOS toolchains (e.g. rustc + librustc_driver)
     // can take several seconds under XProtect/dyld verification; avoid false re-download prompts.
-    const { stdout } = await execFile(file, args, { timeout: 30_000, cwd: root, env });
+    const { stdout } = await execFile(file, args, { timeout: 30_000, cwd: root, env: probeEnv });
     return stdout.trim();
   }
 
@@ -658,29 +658,60 @@ export function createEditorBuildTools(
     return undefined;
   }
 
+  async function pinnedYarn(dir: string) {
+    for (const item of yarnRelease.files) {
+      await verifyHash(NodePath.join(dir, item.dest), item.hash);
+    }
+    return { kind: "js" as const, path: NodePath.join(dir, "bin/yarn.js") };
+  }
+
   async function findYarn(
     expectedVersion: string,
+    major: number,
+    node: string | undefined,
   ): Promise<
-    | { readonly kind: "managed-js"; readonly path: string }
+    | { readonly kind: "js"; readonly path: string }
     | { readonly kind: "bin"; readonly path: string }
     | undefined
   > {
     const managed = NodePath.join(yarnDir(), "bin/yarn.js");
     if ((await exists(managed))?.isFile()) {
       try {
-        for (const item of yarnRelease.files) {
-          await verifyHash(NodePath.join(yarnDir(), item.dest), item.hash);
-        }
-        return { kind: "managed-js", path: managed };
+        return await pinnedYarn(yarnDir());
       } catch {
         // Damaged managed yarn will be replaced after consent.
       }
     }
+    const probeEnv = node
+      ? {
+          ...env,
+          PATH: [NodePath.dirname(node), env.PATH].filter(Boolean).join(NodePath.delimiter),
+        }
+      : env;
     for (const bin of search) {
       const file = NodePath.join(bin, "yarn");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatibleYarn(await probeExec(file, ["--version"]), expectedVersion)) {
+        // Classic launchers can prefer a sibling Node over PATH. Run a verified
+        // Yarn distribution directly with the same Node that builds the editor.
+        const launcher = await NodeFSP.realpath(file);
+        const entry = NodePath.join(NodePath.dirname(launcher), "yarn.js");
+        const script = await NodeFSP.realpath(entry).catch(() => undefined);
+        if (script) {
+          const pinned = await pinnedYarn(NodePath.dirname(NodePath.dirname(script))).catch(
+            () => undefined,
+          );
+          if (pinned) return pinned;
+        }
+        // An opaque wrapper can select its own runtime. Check the actual Node
+        // it starts in the build environment before offering to reuse it.
+        if (
+          compatibleYarn(await probeExec(file, ["--version"], probeEnv), expectedVersion) &&
+          compatibleNode(
+            await probeExec(file, ["--silent", "node", "-p", "process.version"], probeEnv),
+            major,
+          )
+        ) {
           return { kind: "bin", path: file };
         }
       } catch {
@@ -741,11 +772,8 @@ export function createEditorBuildTools(
 
     if (spec.kind === "node-vite" || spec.kind === "node-rollup" || spec.kind === "node-angular") {
       const withNpm = spec.kind === "node-rollup" || spec.kind === "node-angular";
-      const [git, node, yarn] = await Promise.all([
-        findGit(),
-        findNode(spec.nodeMajor, withNpm),
-        withNpm ? undefined : findYarn(spec.yarnVersion),
-      ]);
+      const [git, node] = await Promise.all([findGit(), findNode(spec.nodeMajor, withNpm)]);
+      const yarn = withNpm ? undefined : await findYarn(spec.yarnVersion, spec.nodeMajor, node);
       const missing: Array<"git" | "node" | "yarn"> = [];
       if (!git) missing.push("git");
       if (!node) missing.push("node");
@@ -1027,11 +1055,8 @@ export function createEditorBuildTools(
       if (spec.kind !== "node-vite" || program === "bun") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, yarn] = await Promise.all([
-        findNode(spec.nodeMajor),
-        program === "yarn" ? findYarn(spec.yarnVersion) : Promise.resolve(undefined),
-      ]);
-      if (!node || (program === "yarn" && !yarn)) {
+      const node = await findNode(spec.nodeMajor);
+      if (!node) {
         throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
       }
       const path = [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
@@ -1047,9 +1072,13 @@ export function createEditorBuildTools(
       if (program === "node") {
         return { program: node, env: sharedEnv };
       }
-      return yarn!.kind === "managed-js"
-        ? { program: node, prefixArgs: [yarn!.path], env: sharedEnv }
-        : { program: yarn!.path, env: sharedEnv };
+      const yarn = await findYarn(spec.yarnVersion, spec.nodeMajor, node);
+      if (!yarn) {
+        throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      }
+      return yarn.kind === "js"
+        ? { program: node, prefixArgs: [yarn.path], env: sharedEnv }
+        : { program: yarn.path, env: sharedEnv };
     }
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);

@@ -1122,10 +1122,12 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     "yarn",
     `
     if [ "$1" = "--version" ]; then echo 1.22.22; exit; fi
+    if [ "$1" = "--silent" ]; then exec node -v; fi
     test ! -e examples/next/package.json || { echo "install included example apps" >&2; exit 1; }
+    test ! -f "$INSTALL_LOG.fail" || { echo "repair interrupted" >&2; exit 1; }
     test -f yarn.lock && test -f package.json && test -f excalidraw-app/package.json && test -f packages/utils/package.json || exit 1
     /bin/mkdir -p node_modules/vite/bin packages/utils/node_modules
-    : > node_modules/vite/bin/vite.js
+    if [ ! -f "$INSTALL_LOG.incomplete" ]; then : > node_modules/vite/bin/vite.js; fi
     : > packages/utils/node_modules/needed
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
@@ -1178,6 +1180,33 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     expect(await editions.diff("excalidraw")).toBe(patch);
   }
   expect(await NodeFSP.readFile(log, "utf8")).toBe("interrupted\ninstalled\n");
+  expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  await NodeFSP.unlink(NodePath.join(workspace, "node_modules/vite/bin/vite.js"));
+  expect((await editions.status("excalidraw")).coldBuild).toBe(true);
+  const reviewed = await editions.diff("excalidraw");
+  const previous = await editions.activeDist("excalidraw");
+  expect(previous?.preview).toBe(true);
+  await NodeFSP.writeFile(log + ".fail", "");
+  await expect(editions.preview("excalidraw", reviewed)).rejects.toThrow("repair interrupted");
+  expect(await editions.activeDist("excalidraw")).toEqual(previous);
+  expect(await editions.diff("excalidraw")).toBe(reviewed);
+  expect(
+    await NodeFSP.readFile(NodePath.join(workspace, "node_modules/.yarn-integrity"), "utf8"),
+  ).toBe("");
+  await NodeFSP.unlink(log + ".fail");
+  await NodeFSP.writeFile(log + ".incomplete", "");
+  await expect(editions.preview("excalidraw", reviewed)).rejects.toThrow("incomplete");
+  expect(await editions.activeDist("excalidraw")).toEqual(previous);
+  await NodeFSP.unlink(log + ".incomplete");
+  const repaired = await editions.preview("excalidraw", reviewed);
+  expect(await NodeFSP.readFile(NodePath.join(repaired.distDir, "index.html"), "utf8")).toContain(
+    "Excalidraw second",
+  );
+  expect(await editions.diff("excalidraw")).toBe(reviewed);
+  expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  expect(await NodeFSP.readFile(log, "utf8")).toBe(
+    "interrupted\ninstalled\ninstalled\ninstalled\n",
+  );
   expect(
     await NodeFSP.readFile(NodePath.join(workspace, "examples/next/package.json"), "utf8"),
   ).toBe("{}");
@@ -1212,7 +1241,7 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await writeExe("git", `exec "${realGit}" "$@"`);
   await writeExe("node", `echo "v22.24.0"`);
-  await writeExe("yarn", `echo "1.22.22"`);
+  await writeExe("yarn", `if [ "$1" = "--version" ]; then echo 1.22.22; else exec node -v; fi`);
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "package.json": `{"name":"excalidraw-monorepo"}\n`,
@@ -2024,9 +2053,13 @@ it("recovers an exact interrupted pendingTree on cold restart and preserves modi
   await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
     mode: 0o755,
   });
-  await NodeFSP.writeFile(NodePath.join(binDir, "yarn"), `#!/bin/sh\necho "1.22.22"\n`, {
-    mode: 0o755,
-  });
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "yarn"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.22.22; else exec node -v; fi\n`,
+    {
+      mode: 0o755,
+    },
+  );
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
