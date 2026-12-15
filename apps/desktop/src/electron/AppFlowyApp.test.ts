@@ -38,24 +38,63 @@ async function createFakeBundle(
   );
 }
 
+const PERSONAL_DOMAIN = APPFLOWY_RELEASE.bundleId;
+const KEY = "flutter.kCloudType";
+
 /** Stands in for macOS preferences so tests never touch the real defaults database. */
-function fakeDefaults(initial: Record<string, string> = {}) {
-  const store = new Map(Object.entries(initial));
+function fakeDefaults(initial: Record<string, Record<string, string>> = {}) {
+  const store = new Map(
+    Object.entries(initial).map(([domain, keys]) => [domain, new Map(Object.entries(keys))]),
+  );
   const calls: string[][] = [];
+  const failure = { read: undefined as string | undefined };
   const handle = (file: string, args: readonly string[]) => {
     if (file !== "/usr/bin/defaults") return undefined;
     calls.push([...args]);
-    const [verb, domain] = args;
+    const [verb, domain, key] = args;
     if (verb === "read") {
-      const value = store.get(domain!);
-      if (value === undefined) throw new Error("does not exist");
+      if (failure.read) throw new Error(failure.read);
+      const value = store.get(domain!)?.get(key!);
+      if (value === undefined) {
+        throw new Error(`The domain/default pair of (${domain}, ${key}) does not exist`);
+      }
       return { stdout: `${value}\n`, stderr: "" };
     }
-    if (verb === "write") store.set(domain!, args[4]!);
+    if (verb === "write") {
+      const keys = store.get(domain!) ?? new Map<string, string>();
+      keys.set(key!, args[4]!);
+      store.set(domain!, keys);
+    }
     if (verb === "delete") store.delete(domain!);
     return { stdout: "", stderr: "" };
   };
-  return { store, calls, handle };
+  const snapshot = () =>
+    JSON.stringify(
+      [...store].toSorted().map(([domain, keys]) => [domain, [...keys].toSorted()] as const),
+    );
+  const mutations = () => calls.filter((call) => call[0] !== "read");
+  return { store, calls, failure, handle, snapshot, mutations };
+}
+
+/** A personal AppFlowy with an account and unrelated settings, plus one unrelated app. */
+function personalPreferences() {
+  return fakeDefaults({
+    [PERSONAL_DOMAIN]: {
+      [KEY]: "2",
+      "flutter.windowSize": '{"width":900}',
+      "flutter.io.appflowy.appflowy_flutter.path_location": "/Users/someone/AppFlowyData",
+    },
+    "com.example.unrelated": { sentinel: "keep" },
+  });
+}
+
+function codesignOk(file: string) {
+  return file === "/usr/bin/codesign"
+    ? {
+        stdout: "",
+        stderr: `Identifier=${APPFLOWY_RELEASE.bundleId}\nTeamIdentifier=${APPFLOWY_RELEASE.teamId}\n`,
+      }
+    : undefined;
 }
 
 function makeRunner(overrides: Partial<AppFlowyRunner> = {}): AppFlowyRunner {
@@ -176,36 +215,32 @@ describe("AppFlowyApp", () => {
     await expect(forged.launch()).rejects.toThrow(/Install AppFlowy/);
   });
 
-  it("launches the signed app in a private home with local mode and no bridge", async () => {
+  it("never launches the official release, and never reads or writes preferences to try", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "AppFlowy.app");
     await createFakeBundle(systemApp);
-    const spawned: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
-    const defaults = fakeDefaults();
+    const personal = personalPreferences();
+    const before = personal.snapshot();
+    let spawns = 0;
     const app = createAppFlowyApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
         execFile: async (file, args) =>
-          defaults.handle(file, args) ?? {
-            stdout: "",
-            stderr: `Identifier=${APPFLOWY_RELEASE.bundleId}\nTeamIdentifier=${APPFLOWY_RELEASE.teamId}\n`,
-          },
-        spawn: (file, args, env) => {
-          spawned.push({ file, args, env });
+          personal.handle(file, args) ?? codesignOk(file) ?? { stdout: "", stderr: "" },
+        spawn: () => {
+          spawns += 1;
           return { pid: 1 };
         },
       }),
     );
-    await app.launch({ assistantEnabled: true });
-    const [launch] = spawned;
-    expect(launch?.file).toBe(NodePath.join(systemApp, "Contents", "MacOS", "AppFlowy"));
-    expect(launch?.args).toEqual([]);
-    expect(launch?.env.CFFIXED_USER_HOME).toBe(NodePath.join(root, "data", "profile", "home"));
-    // The signed release has no bridge, so the opt-in is ignored rather than half-applied.
-    expect(launch?.env.AGENT_NATIVE_APPFLOWY_TOKEN).toBeUndefined();
-    expect(defaults.store.get(APPFLOWY_RELEASE.bundleId)).toBe("0");
+    expect(await app.status()).toMatchObject({ installed: true, source: "system", verified: true });
+    await expect(app.launch()).rejects.toThrow(/official AppFlowy privately/);
+    await expect(app.launch({ assistantEnabled: true })).rejects.toThrow(/official AppFlowy/);
+    expect(spawns).toBe(0);
+    expect(personal.calls).toEqual([]);
+    expect(personal.snapshot()).toBe(before);
     // The signed bundle is never written to.
     expect(await NodeFSP.readdir(NodePath.join(systemApp, "Contents"))).toEqual([
       "Info.plist",
@@ -213,68 +248,104 @@ describe("AppFlowyApp", () => {
     ]);
   });
 
-  it("never changes an AppFlowy that already uses an account and removes only what it seeded", async () => {
+  it("install, launch attempt and remove leave every preference domain byte-identical", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "AppFlowy.app");
     await createFakeBundle(systemApp);
-    const withAccount = fakeDefaults({ [APPFLOWY_RELEASE.bundleId]: "2" });
-    let spawns = 0;
-    const accountApp = createAppFlowyApp(
-      NodePath.join(root, "a"),
-      true,
-      makeRunner({
-        systemSearchPaths: [systemApp],
-        execFile: async (file, args) =>
-          withAccount.handle(file, args) ?? {
-            stdout: "",
-            stderr: `Identifier=${APPFLOWY_RELEASE.bundleId}\nTeamIdentifier=${APPFLOWY_RELEASE.teamId}\n`,
-          },
-        spawn: () => {
-          spawns += 1;
-          return { pid: 1 };
-        },
-      }),
-    );
-    await expect(accountApp.launch()).rejects.toThrow(/already set up with an account/);
-    expect(spawns).toBe(0);
-    expect(withAccount.calls.some((call) => call[0] === "write" || call[0] === "delete")).toBe(
-      false,
-    );
-
-    const fresh = fakeDefaults();
-    const data = NodePath.join(root, "b");
-    const freshApp = createAppFlowyApp(
+    const data = NodePath.join(root, "data");
+    const personal = personalPreferences();
+    const before = personal.snapshot();
+    const app = createAppFlowyApp(
       data,
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
         execFile: async (file, args) =>
-          fresh.handle(file, args) ?? {
-            stdout: "",
-            stderr: `Identifier=${APPFLOWY_RELEASE.bundleId}\nTeamIdentifier=${APPFLOWY_RELEASE.teamId}\n`,
-          },
+          personal.handle(file, args) ?? codesignOk(file) ?? { stdout: "", stderr: "" },
       }),
     );
-    await freshApp.launch();
-    expect(fresh.store.has(APPFLOWY_RELEASE.bundleId)).toBe(true);
-    await freshApp.remove();
-    expect(fresh.store.has(APPFLOWY_RELEASE.bundleId)).toBe(false);
+    await app.install();
+    await app.launch().catch(() => {});
+    const pages = NodePath.join(data, "profile", "home", "Library", "Application Support");
+    await NodeFSP.mkdir(pages, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(pages, "note.md"), "my page");
+
+    // A personal account created later, between install and remove, is not disturbed either.
+    personal.store.get(PERSONAL_DOMAIN)!.set("flutter.kCloudType", "3");
+    personal.store.get(PERSONAL_DOMAIN)!.set("flutter.later", "personal-account");
+    const withLaterAccount = personal.snapshot();
+    expect(withLaterAccount).not.toBe(before);
+
+    await app.remove();
+    expect(personal.calls).toEqual([]);
+    expect(personal.snapshot()).toBe(withLaterAccount);
+    expect(await NodeFSP.readFile(NodePath.join(pages, "note.md"), "utf8")).toBe("my page");
+    expect(await NodeFSP.stat(systemApp).then(() => true)).toBe(true);
+  });
+
+  it("does not store a list of domains, and ignores one left in older or tampered state", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "AppFlowy.app");
+    await createFakeBundle(systemApp);
+    const fresh = NodePath.join(root, "fresh");
+    const freshApp = createAppFlowyApp(fresh, true, makeRunner({ systemSearchPaths: [systemApp] }));
+    await freshApp.install();
+    const saved = JSON.parse(await NodeFSP.readFile(NodePath.join(fresh, "state.json"), "utf8"));
+    expect(Object.keys(saved)).not.toContain("seededDomains");
+
+    const poisonedStates = [
+      { assistantEnabled: true, seededDomains: [PERSONAL_DOMAIN] },
+      { seededDomains: ["NSGlobalDomain", "-g", "", "com.example.unrelated", "../escape"] },
+      { seededDomains: PERSONAL_DOMAIN },
+      { seededDomains: [42, null, { domain: PERSONAL_DOMAIN }] },
+      "not json at all {",
+      [],
+    ];
+    for (const [index, state] of poisonedStates.entries()) {
+      const dir = NodePath.join(root, `poisoned-${index}`);
+      await NodeFSP.mkdir(dir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "state.json"),
+        typeof state === "string" ? state : JSON.stringify(state),
+      );
+      const note = NodePath.join(dir, "profile", "home", "note.md");
+      await NodeFSP.mkdir(NodePath.dirname(note), { recursive: true });
+      await NodeFSP.writeFile(note, "my page");
+      const personal = personalPreferences();
+      const before = personal.snapshot();
+      const app = createAppFlowyApp(
+        dir,
+        true,
+        makeRunner({
+          systemSearchPaths: [systemApp],
+          execFile: async (file, args) =>
+            personal.handle(file, args) ?? codesignOk(file) ?? { stdout: "", stderr: "" },
+        }),
+      );
+      await app.remove();
+      expect(personal.calls, `state ${index}`).toEqual([]);
+      expect(personal.snapshot(), `state ${index}`).toBe(before);
+      expect(await NodeFSP.readFile(note, "utf8")).toBe("my page");
+      await expect(NodeFSP.stat(NodePath.join(dir, "state.json"))).rejects.toThrow();
+    }
   });
 
   it("launches a kept source edition under its own bundle id with an opt-in bridge", async () => {
     const root = await makeTempDir();
     const edition = NodePath.join(root, "edition", "AppFlowy.app");
     await createFakeBundle(edition, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
-    const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
-    const defaults = fakeDefaults();
+    const spawned: Array<{ env: NodeJS.ProcessEnv; args: readonly string[] }> = [];
+    const defaults = personalPreferences();
+    defaults.store.set(APPFLOWY_EDITION_BUNDLE_ID, new Map([["flutter.windowSize", "kept"]]));
+    const personalBefore = JSON.stringify([...defaults.store.get(PERSONAL_DOMAIN)!].toSorted());
     const app = createAppFlowyApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         edition: async () => ({ appPath: edition }),
         execFile: async (file, args) => defaults.handle(file, args) ?? { stdout: "", stderr: "" },
-        spawn: (_file, _args, env) => {
-          spawned.push({ env });
+        spawn: (_file, args, env) => {
+          spawned.push({ env, args });
           return { pid: 1 };
         },
       }),
@@ -286,13 +357,69 @@ describe("AppFlowyApp", () => {
       assistantAvailable: true,
     });
     await app.launch({ assistantEnabled: true });
+    expect(spawned[0]?.args).toEqual([]);
     expect(spawned[0]?.env.AGENT_NATIVE_APPFLOWY_TOKEN).toMatch(/^[a-f0-9]{64}$/);
     expect(spawned[0]?.env.AGENT_NATIVE_APPFLOWY_BRIDGE_FILE).toBe(
       NodePath.join(root, "data", "profile", "runtime", "bridge.json"),
     );
-    expect(defaults.store.has(APPFLOWY_EDITION_BUNDLE_ID)).toBe(true);
-    expect(defaults.store.has(APPFLOWY_RELEASE.bundleId)).toBe(false);
+    // Only the edition's own domain is written, and only that one key; nothing else is changed.
+    expect(defaults.mutations()).toEqual([
+      ["write", APPFLOWY_EDITION_BUNDLE_ID, KEY, "-string", "0"],
+    ]);
+    expect(defaults.store.get(APPFLOWY_EDITION_BUNDLE_ID)).toEqual(
+      new Map([
+        ["flutter.windowSize", "kept"],
+        [KEY, "0"],
+      ]),
+    );
+    expect(JSON.stringify([...defaults.store.get(PERSONAL_DOMAIN)!].toSorted())).toBe(
+      personalBefore,
+    );
+    expect(defaults.store.get("com.example.unrelated")?.get("sentinel")).toBe("keep");
     await expect(app.launch({ preview: true })).rejects.toThrow(/preview/);
+
+    // A second launch finds local mode already set and writes nothing; Remove leaves the domain alone.
+    const afterFirst = defaults.snapshot();
+    const writesAfterFirst = defaults.mutations().length;
+    await app.launch();
+    await app.remove();
+    expect(defaults.mutations()).toHaveLength(writesAfterFirst);
+    expect(defaults.snapshot()).toBe(afterFirst);
+  });
+
+  it("stops an edition launch when its settings are unreadable or already hold an account", async () => {
+    const root = await makeTempDir();
+    const edition = NodePath.join(root, "edition", "AppFlowy.app");
+    await createFakeBundle(edition, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    let spawns = 0;
+    const build = (defaults: ReturnType<typeof fakeDefaults>, name: string) =>
+      createAppFlowyApp(
+        NodePath.join(root, name),
+        true,
+        makeRunner({
+          edition: async () => ({ appPath: edition }),
+          execFile: async (file, args) => defaults.handle(file, args) ?? { stdout: "", stderr: "" },
+          spawn: () => {
+            spawns += 1;
+            return { pid: 1 };
+          },
+        }),
+      );
+
+    const unreadable = personalPreferences();
+    unreadable.failure.read = "Operation not permitted";
+    const unreadableBefore = unreadable.snapshot();
+    await expect(build(unreadable, "a").launch()).rejects.toThrow(/Could not read/);
+    expect(unreadable.mutations()).toEqual([]);
+    expect(unreadable.snapshot()).toBe(unreadableBefore);
+
+    const withAccount = fakeDefaults({ [APPFLOWY_EDITION_BUNDLE_ID]: { [KEY]: "2" } });
+    await expect(build(withAccount, "b").launch()).rejects.toThrow(
+      /already set up with an account/,
+    );
+    expect(withAccount.mutations()).toEqual([]);
+    expect(withAccount.store.get(APPFLOWY_EDITION_BUNDLE_ID)?.get(KEY)).toBe("2");
+    expect(spawns).toBe(0);
   });
 
   it("reads status and forwards only allow-listed actions through the verified bridge", async () => {

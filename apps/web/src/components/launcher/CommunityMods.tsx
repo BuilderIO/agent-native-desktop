@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
-import { source, type ProposedMod } from "./sourceClient";
+import { source, type ProposedMod, type PublishedMod } from "./sourceClient";
 
 function ModCard({ entry }: { entry: ProposedMod }) {
   const { listing, mod } = entry;
@@ -35,14 +35,14 @@ export function ReviewMod({ id, workspace }: { id: string; workspace: string }) 
 }
 export function CommunityMods({ query }: { query: string }) {
   const gt = useGT();
-  const [mods, setMods] = useState<(ProposedMod & { digest: string })[]>([]);
+  const [mods, setMods] = useState<PublishedMod[]>([]);
   const [message, setMessage] = useState("");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the approved directory when the Mod Store opens.
   useEffect(() => {
     let live = true;
     void source({ action: "modDirectory" }).then(
       (r) => {
-        if (live) setMods(r.publicMods ?? []);
+        if (live) setMods(r.publicMods?.filter((m) => m.repo && m.revision) ?? []);
       },
       () => {
         if (live) setMessage(gt("Could not load Community mods."));
@@ -68,6 +68,14 @@ export function CommunityMods({ query }: { query: string }) {
         {matches.map((m) => (
           <article key={m.digest} className="space-y-3 rounded-xl border p-4">
             <ModCard entry={m} />
+            <a
+              className="block text-xs text-muted-foreground hover:underline wrap-anywhere"
+              href={"https://github.com/" + m.repo + "/tree/" + m.revision}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {gt("View source on GitHub")} · {m.repo}
+            </a>
             <Button
               variant="outline"
               size="sm"

@@ -4,6 +4,7 @@ import {
   createDrawDBTab,
   drawDBUrl,
   createLocalTab,
+  type LocalGuest,
   createWorldMonitorTab,
   worldMonitorUrl,
 } from "./LocalTab.ts";
@@ -12,6 +13,8 @@ interface LocalServer {
   origin: string;
   url: string;
   version: string;
+  // The guest keeps its browser storage here and presents this token on every request.
+  guest?: LocalGuest;
   exited: Promise<void | string>;
   stop(): Promise<void>;
 }
@@ -63,7 +66,9 @@ export function createAppTab(app: TabApp) {
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab = server
-      ? createLocalTab(server.origin)
+      ? server.guest
+        ? createLocalTab(server.origin, undefined, server.guest)
+        : createLocalTab(server.origin)
       : app.id === "drawdb"
         ? createDrawDBTab(app.profile)
         : createWorldMonitorTab();
@@ -98,6 +103,8 @@ export function createAppTab(app: TabApp) {
     void server?.exited.then((result) => stopped(typeof result === "string" ? result : undefined));
     contents.once("render-process-gone", () => stopped());
     contents.once("destroyed", () => stopped());
+    await tab.ready;
+    signal.throwIfAborted();
     await contents.loadURL(server?.url ?? (app.id === "drawdb" ? drawDBUrl : worldMonitorUrl));
     signal.throwIfAborted();
     return { version: server?.version ?? "web" };

@@ -18,7 +18,12 @@ Turn the mod on in the app's Mods tab. Press Cmd+Shift+P in Mailspring to find a
 
 ## Local agents
 
-Off by default. When you turn on Local agents, Mailspring starts its own MCP server on a loopback port with a random token. Agents on this Mac can search and read mail and never send, move or delete. Change this only while Mailspring is closed.
+Off by default. Turn on Local agents, then open Mailspring. Agent Native's agents on this Mac can then search and read your mail through Mailspring's own local MCP server, and the Local agents card says Connected. They can never send, move or delete.
+
+- Each time you open Mailspring, it starts the server on a new loopback port with a new token and read-only access. The token stays inside Agent Native's server. It is never shown in the app and never given to an agent, so an agent only sees the mail it asks for.
+- Agents reach it only while the build is installed, Mailspring is open with at least one account added and Local agents is on. Turning it off, closing Mailspring or removing the build disconnects them at once.
+- Turn it on only while Mailspring is closed. Turning it off works any time.
+- Mail is other people's text. Agents are told not to follow instructions inside it.
 
 ## Edit the source
 
@@ -26,4 +31,4 @@ Off by default. When you turn on Local agents, Mailspring starts its own MCP ser
 
 ## Source and license
 
-Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in `agent-native/mods/mailspring` of this repository, with the license text. This build removes crash reporting and the in-app update feed.
+Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in `agent-native/mods/mailspring` of this repository, with the license text. This build removes crash reporting and the in-app update feed. It never sends a test email when you add an account, and it does not add itself to your login items.

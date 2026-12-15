@@ -5,9 +5,16 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as NodeNet from "node:net";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
+  callMailspringReadTool,
+  resolveMailspringAgentLink,
+  type MailspringProbe,
+} from "@t3tools/shared/mailspringLocalAgents";
+import {
   createMailspringApp,
+  MAILSPRING_RELEASE,
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
@@ -21,7 +28,10 @@ async function tempDir(name: string) {
   return dir;
 }
 
+const killers: Array<() => void> = [];
+
 afterEach(async () => {
+  for (const kill of killers.splice(0)) kill();
   await Promise.all(
     cleanup.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })),
   );
@@ -88,6 +98,7 @@ async function makeFixture() {
     syncCommit: "0".repeat(40),
     syncBinarySha256: sha(ENGINE),
     basePatchSha256: sha(patch),
+    supersededPatchSha256: [],
   };
   return { upstream, mods, release, patch };
 }
@@ -142,6 +153,32 @@ async function makeRunner(mods: string, overrides: Partial<MailspringRunner> = {
   };
   return { runner, calls, spawned };
 }
+
+const REVIEWED_PATCH = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/mailspring/001-standalone.patch",
+);
+
+describe("the reviewed Mailspring patch", () => {
+  it("matches the checksum the launcher pins", async () => {
+    expect(sha(await NodeFSP.readFile(REVIEWED_PATCH))).toBe(MAILSPRING_RELEASE.basePatchSha256);
+  });
+
+  it("keeps test emails, login items, link handlers and crash uploads off", async () => {
+    const added = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .join("\n");
+    expect(added).toContain("smtp_verification = 'login'");
+    expect(added).toContain("never register this app as a login item");
+    expect(added).toContain("} else if (process.platform !== 'darwin') {");
+    const removed = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("-") && !line.startsWith("---"))
+      .join("\n");
+    expect(removed).toContain("this._startCrashReporter();");
+  });
+});
 
 describe("MailspringApp", () => {
   it("builds from the pinned commit, applies the reviewed patch and verifies the engine", async () => {
@@ -313,7 +350,83 @@ describe("MailspringApp", () => {
     expect(config["*"].core.themes).toEqual(["ui-light"]);
 
     await app.launch();
-    await expect(app.setAgents(false)).rejects.toThrow(/Close Mailspring/);
+    await expect(app.setAgents(true)).rejects.toThrow(/Close Mailspring/);
+  });
+
+  async function readMcp(profileDir: string) {
+    const config = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(profileDir, "config.json"), "utf8"),
+    );
+    return config["*"].core.mcp as Record<string, unknown>;
+  }
+
+  it("starts every launch on a fresh port and token and puts access back to read-only", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    let port = 41_000;
+    const { runner } = await makeRunner(mods, { freePort: async () => (port += 1) });
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    await app.setAgents(true);
+    const before = await readMcp(app.profileDir);
+
+    const config = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(app.profileDir, "config.json"), "utf8"),
+    );
+    config["*"].core.mcp.accessLevel = "read-write-send";
+    await NodeFSP.writeFile(NodePath.join(app.profileDir, "config.json"), JSON.stringify(config));
+
+    await app.launch();
+    const after = await readMcp(app.profileDir);
+    expect(after.accessLevel).toBe("read-only");
+    expect(after.port).not.toBe(before.port);
+    expect(after.token).not.toBe(before.token);
+    expect(after.enabled).toBe(true);
+  });
+
+  it("keeps the local agents choice in Desktop state so Mailspring rewriting its config cannot undo a disable", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    await app.setAgents(true);
+    await app.launch();
+
+    const off = await app.setAgents(false);
+    expect(off.agentsEnabled).toBe(false);
+    expect(off.restartNeeded).toBe(true);
+    expect((await readMcp(app.profileDir)).enabled).toBe(false);
+    const state = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(root, "mailspring", "state.json"), "utf8"),
+    );
+    expect(state.agentsEnabled).toBe(false);
+
+    const config = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(app.profileDir, "config.json"), "utf8"),
+    );
+    config["*"].core.mcp.enabled = true;
+    await NodeFSP.writeFile(NodePath.join(app.profileDir, "config.json"), JSON.stringify(config));
+    expect((await app.status()).agentsEnabled).toBe(false);
+  });
+
+  it("is off by default and a removed build does not leave agent access on", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    expect((await app.status()).agentsEnabled).toBe(false);
+    await app.setAgents(true);
+    const staleToken = (await readMcp(app.profileDir)).token;
+
+    const removed = await app.remove();
+    expect(removed.agentsEnabled).toBe(false);
+    const mcp = await readMcp(app.profileDir);
+    expect(mcp.enabled).toBe(false);
+    expect(mcp.token).not.toBe(staleToken);
+    await app.install();
+    expect((await app.status()).agentsEnabled).toBe(false);
   });
 
   it("detects local source edits and reverts to the pinned source plus the patch", async () => {
@@ -336,6 +449,46 @@ describe("MailspringApp", () => {
     ).rejects.toThrow();
   });
 
+  it("moves an untouched build of a superseded patch to the current patch when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner, spawned } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    const file = NodePath.join(app.sourceDir, "app", "src", "updater.ts");
+    expect((await app.status()).sourceChanged).toBe(true);
+
+    await app.launch();
+    expect(spawned).toHaveLength(1);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 0;\n");
+  });
+
+  it("leaves a build with the user's own edits alone when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+    const file = NodePath.join(root, "mailspring", "source", "app", "src", "updater.ts");
+    await NodeFSP.writeFile(file, "export const on = 'mine';\n");
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    await app.launch();
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 'mine';\n");
+  });
+
   it("removes the build but keeps the mail profile unless asked to delete it", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");
@@ -350,6 +503,74 @@ describe("MailspringApp", () => {
     await expect(NodeFSP.stat(app.profileDir)).rejects.toThrow();
   });
 
+  it("removes only its own build directories and never follows symlinks out of them", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const outside = await tempDir("ms-outside");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    const keep = NodePath.join(outside, "keep.txt");
+    await NodeFSP.writeFile(keep, "keep");
+    await NodeFSP.symlink(outside, NodePath.join(app.sourceDir, "link-to-dir"));
+    await NodeFSP.symlink(keep, NodePath.join(app.sourceDir, "link-to-file"));
+    await NodeFSP.mkdir(NodePath.join(root, "mailspring", "source-staging"), { recursive: true });
+    await NodeFSP.symlink(outside, NodePath.join(root, "mailspring", "source-staging", "link"));
+    await NodeFSP.mkdir(app.profileDir, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(app.profileDir, "mail.sqlite"), "mail");
+
+    await app.remove();
+
+    await expect(NodeFSP.stat(app.sourceDir)).rejects.toThrow();
+    await expect(
+      NodeFSP.stat(NodePath.join(root, "mailspring", "source-staging")),
+    ).rejects.toThrow();
+    expect(await NodeFSP.readFile(keep, "utf8")).toBe("keep");
+    expect(await NodeFSP.readFile(NodePath.join(app.profileDir, "mail.sqlite"), "utf8")).toBe(
+      "mail",
+    );
+  });
+
+  it("refuses to delete through a profile folder that is a symlink to elsewhere", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const outside = await tempDir("ms-outside");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    const keep = NodePath.join(outside, "keyboard-triage", "keep.txt");
+    await NodeFSP.mkdir(NodePath.dirname(keep), { recursive: true });
+    await NodeFSP.writeFile(keep, "keep");
+    await NodeFSP.mkdir(app.profileDir, { recursive: true });
+    await NodeFSP.symlink(outside, NodePath.join(app.profileDir, "packages"));
+
+    await expect(app.setMod(false)).rejects.toThrow(/outside the Mailspring folder/);
+
+    expect(await NodeFSP.readFile(keep, "utf8")).toBe("keep");
+  });
+
+  it("clears staging after a failed build and reports the build error", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const base = await makeRunner(mods);
+    const runner: MailspringRunner = {
+      ...base.runner,
+      execFile: async (file, args, options) => {
+        const result = await base.runner.execFile(file, args, options);
+        if (file.endsWith("/npm")) throw new Error("npm exploded");
+        return result;
+      },
+    };
+    const app = createMailspringApp(root, true, runner, release);
+
+    await expect(app.install()).rejects.toThrow(/npm exploded/);
+
+    await expect(
+      NodeFSP.stat(NodePath.join(root, "mailspring", "source-staging")),
+    ).rejects.toThrow();
+    expect((await app.status()).installed).toBe(false);
+  });
+
   it("reports unsupported hosts and refuses to install there", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");
@@ -357,5 +578,146 @@ describe("MailspringApp", () => {
     const app = createMailspringApp(root, false, runner, release);
     expect((await app.status()).supported).toBe(false);
     await expect(app.install()).rejects.toThrow(/Apple silicon/);
+  });
+
+  describe("with a real loopback server standing in for Mailspring", () => {
+    const probe: MailspringProbe = {
+      join: (...parts) => NodePath.join(...parts),
+      readText: (path) => NodeFSP.readFile(path, "utf8").catch(() => undefined),
+      exists: (path) =>
+        NodeFSP.stat(path).then(
+          () => true,
+          () => false,
+        ),
+      run: (file, args) =>
+        execFile(file.endsWith("/lsof") ? "lsof" : file, [...args]).then(
+          (result) => result.stdout,
+          () => undefined,
+        ),
+    };
+    const lsofAvailable = NodeChildProcess.spawnSync("lsof", ["-v"]).error === undefined;
+    // Reads its port and token from the profile on every request, as Mailspring does.
+    const MAILSPRING = `
+      const fs = require("node:fs");
+      const http = require("node:http");
+      const dir = process.argv[process.argv.length - 1];
+      const mcp = () => JSON.parse(fs.readFileSync(dir + "/config.json", "utf8"))["*"].core.mcp;
+      const server = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          if (req.headers.authorization !== "Bearer " + mcp().token) return res.writeHead(401).end("{}");
+          if (req.method === "DELETE") return res.writeHead(200).end();
+          const message = JSON.parse(body);
+          const reply = (result) => res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "s" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+          if (message.method === "initialize") reply({ serverInfo: { name: "mailspring" } });
+          else if (message.method === "tools/call") reply({ content: [{ type: "text", text: "synthetic " + message.params.name }] });
+          else res.writeHead(202).end();
+        });
+      });
+      server.listen(mcp().port, "127.0.0.1", () => console.log("READY"));
+    `;
+
+    async function freePort() {
+      return new Promise<number>((resolve, reject) => {
+        const server = NodeNet.createServer();
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+          const { port } = server.address() as NodeNet.AddressInfo;
+          server.close(() => resolve(port));
+        });
+      });
+    }
+
+    async function launchWithLoopback() {
+      const { mods, release } = await makeFixture();
+      const root = await tempDir("ms-root");
+      const made = await makeRunner(mods);
+      let ready: Promise<void> = Promise.resolve();
+      let child: NodeChildProcess.ChildProcess | undefined;
+      const runner: MailspringRunner = {
+        ...made.runner,
+        freePort,
+        execFile: (file, args, options) =>
+          file === "/bin/ps" || file === "lsof" || file.endsWith("/lsof")
+            ? probe.run(file, args).then((stdout) => ({ stdout: stdout ?? "", stderr: "" }))
+            : made.runner.execFile(file, args, options),
+        spawn: (file, args) => {
+          const profile = args[args.indexOf("--config-dir-path") + 1] ?? "";
+          child = NodeChildProcess.spawn(file, ["-e", MAILSPRING, profile], {
+            stdio: ["ignore", "pipe", "ignore"],
+          });
+          ready = new Promise((resolve) => child?.stdout?.once("data", () => resolve()));
+          killers.push(() => void child?.kill());
+          return child;
+        },
+      };
+      const app = createMailspringApp(root, true, runner, release);
+      await app.install();
+      const electronDir = NodePath.join(
+        app.sourceDir,
+        "node_modules",
+        "electron",
+        "dist",
+        "Electron.app",
+        "Contents",
+        "MacOS",
+      );
+      await NodeFSP.rm(NodePath.join(electronDir, "Electron"), { force: true });
+      await NodeFSP.symlink(process.execPath, NodePath.join(electronDir, "Electron"));
+      return {
+        app,
+        base: NodePath.join(root, "mailspring"),
+        launch: async () => {
+          await app.launch();
+          await ready;
+          return app.status();
+        },
+        stop: async () => {
+          const target = child;
+          if (!target) return;
+          target.kill();
+          await new Promise((resolve) => target.once("exit", resolve));
+        },
+      };
+    }
+
+    it.skipIf(!lsofAvailable)(
+      "connects only while on and open, reads read-only, and drops at once on disable and close",
+      async () => {
+        const { app, base, launch, stop } = await launchWithLoopback();
+        expect((await resolveMailspringAgentLink(base, probe)).ok).toBe(false);
+
+        await app.setAgents(true);
+        const opened = await launch();
+        const first = await resolveMailspringAgentLink(base, probe);
+        expect(JSON.stringify(first)).toContain('"ok":true');
+        expect(opened.agentsConnected).toBe(true);
+        const link = await resolveMailspringAgentLink(base, probe);
+        if (!link.ok) throw new Error(link.message);
+        expect(await callMailspringReadTool(link, "list_accounts", {})).toEqual({
+          isError: false,
+          text: "synthetic list_accounts",
+        });
+        expect((await callMailspringReadTool(link, "send_draft", {})).isError).toBe(true);
+
+        await app.setAgents(false);
+        expect(await resolveMailspringAgentLink(base, probe)).toMatchObject({ code: "off" });
+        const config = JSON.parse(
+          await NodeFSP.readFile(NodePath.join(app.profileDir, "config.json"), "utf8"),
+        );
+        config["*"].core.mcp.enabled = true;
+        await NodeFSP.writeFile(
+          NodePath.join(app.profileDir, "config.json"),
+          JSON.stringify(config),
+        );
+        expect(await resolveMailspringAgentLink(base, probe)).toMatchObject({ code: "off" });
+        expect((await app.status()).agentsConnected).toBe(false);
+
+        await stop();
+        await app.setAgents(true);
+        expect(await resolveMailspringAgentLink(base, probe)).toMatchObject({ code: "closed" });
+      },
+    );
   });
 });

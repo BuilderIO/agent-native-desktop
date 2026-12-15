@@ -1,6 +1,7 @@
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
+import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 
@@ -136,7 +137,7 @@ type Request = {
     | "localExport"
     | "modProposal"
     | "modSubmit"
-    | "modRepository"
+    | "modPublish"
     | "modDirectory"
     | "modDownload"
     | "githubImport"
@@ -209,6 +210,11 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "gitStatus"
+    | "gitInstall"
+    | "gitLaunch"
+    | "gitAction"
+    | "gitRemove"
     | "appflowyStatus"
     | "appflowyInstall"
     | "appflowyLaunch"
@@ -265,6 +271,9 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  gitAction?: string;
+  gitParams?: Record<string, unknown>;
+  gitRepo?: string;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -300,7 +309,10 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
 export type ReviewReceipt = {
+  repo?: string;
+  revision?: string;
   id: string;
   status: "pending" | "approved" | "rejected" | "blocked";
   reason?: string;
@@ -311,9 +323,8 @@ type Reply = Partial<SourceStatus> & {
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
-  publicMods?: (ProposedMod & { digest: string })[];
+  publicMods?: PublishedMod[];
   downloaded?: boolean;
-  repository?: string;
   github?: {
     repo: string;
     revision: string;
@@ -364,6 +375,8 @@ type Reply = Partial<SourceStatus> & {
   blender?: BlenderStatus;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
+  git?: GitDesktopStatus;
+  gitResult?: Record<string, unknown>;
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;

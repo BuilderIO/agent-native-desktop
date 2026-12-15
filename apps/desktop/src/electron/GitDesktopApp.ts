@@ -1,0 +1,539 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Agent Native Git is built from pinned source inside the launcher profile and launched as its own process.
+// @effect-diagnostics globalTimers:off -- Imperative process launch polls a local bridge.
+import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+export interface GitDesktopSelection {
+  readonly kind: "hunk" | "line";
+  readonly repoPath: string;
+  readonly repoName: string;
+  readonly revision: {
+    readonly headSha: string;
+    readonly branch: string | null;
+    readonly commitSha: string | null;
+  };
+  readonly filePath: string;
+  readonly hunkHeader: string;
+  readonly side: "old" | "new";
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly hunkText: string;
+  readonly truncated: boolean;
+}
+
+export interface GitDesktopReviewDelta {
+  readonly mode: "since-last-pass" | "full";
+  readonly note: string | null;
+  readonly previous: {
+    readonly headSha: string;
+    readonly treeSha: string;
+    readonly at: number;
+  } | null;
+  readonly files: readonly { readonly status: string; readonly path: string }[];
+  readonly patch: string;
+  readonly truncated: boolean;
+}
+
+export interface GitDesktopRequest {
+  readonly id: string;
+  readonly kind: "ask-hunk" | "ask-line" | "review-since-last-pass";
+  readonly createdAt: number;
+  readonly selection: GitDesktopSelection | null;
+  readonly repoPath: string;
+  readonly repoName: string;
+  readonly review: GitDesktopReviewDelta | null;
+}
+
+export interface GitDesktopContext {
+  readonly app: { readonly name: string; readonly version: string };
+  readonly repository: { readonly path: string; readonly name: string } | null;
+  readonly selection: GitDesktopSelection | null;
+  readonly pendingRequests: number;
+  readonly findingCount: number;
+  readonly lastPass: {
+    readonly headSha: string;
+    readonly treeSha: string;
+    readonly at: number;
+  } | null;
+}
+
+export interface GitDesktopStatus {
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly version: string | null;
+  readonly revision: string | null;
+  readonly appPath: string | null;
+  readonly running: boolean;
+  readonly bridge: GitDesktopContext | null;
+  /** Why install or launch is unavailable, in words for the person. */
+  readonly unavailable: string | null;
+}
+
+export interface GitDesktopRunner {
+  readonly run: (
+    file: string,
+    args: readonly string[],
+    options: {
+      readonly cwd: string;
+      readonly env: NodeJS.ProcessEnv;
+      readonly timeoutMs: number;
+      readonly signal?: AbortSignal | undefined;
+    },
+  ) => Promise<{ readonly stdout: string }>;
+  readonly spawn: (
+    file: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv,
+  ) => { readonly pid?: number | undefined };
+  readonly fetchImpl: typeof fetch;
+  readonly patchesDir: () => string | undefined;
+  /** Marks the preview path as available. Off by default until signed QA approves Store install. */
+  readonly enabled: boolean;
+}
+
+const bridgeTimeoutMs = 2_000;
+const buildTimeoutMs = 25 * 60_000;
+// Nothing from the launcher's own environment reaches the fork except what a Git client needs.
+const inheritedEnv = [
+  "HOME",
+  "USER",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "SHELL",
+  "SSH_AUTH_SOCK",
+  "__CF_USER_TEXT_ENCODING",
+] as const;
+
+function cleanEnv(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env) {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of inheritedEnv) if (base[key] !== undefined) env[key] = base[key];
+  env.PATH = base.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin";
+  return { ...env, ...extra };
+}
+
+export const defaultGitDesktopRunner: GitDesktopRunner = {
+  run: (file, args, options) =>
+    execFileAsync(file, [...args], {
+      cwd: options.cwd,
+      env: options.env,
+      timeout: options.timeoutMs,
+      maxBuffer: 16 * 1024 * 1024,
+      ...(options.signal ? { signal: options.signal } : {}),
+    }),
+  spawn: (file, args, env) => {
+    const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
+    child.unref();
+    return child;
+  },
+  fetchImpl: fetch,
+  patchesDir: () => undefined,
+  enabled: process.env.AGENT_NATIVE_GIT_PREVIEW === "1",
+};
+
+interface BridgeDescriptor {
+  readonly pid: number;
+  readonly port: number;
+  readonly token: string;
+}
+
+interface StoredState {
+  readonly revision: string;
+  readonly patchDigest: string;
+  readonly version: string;
+}
+
+function isProcessAlive(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const sha256 = (data: Buffer | string) =>
+  NodeCrypto.createHash("sha256").update(data).digest("hex");
+
+/** The patches shipped in the launcher must be exactly the ones the pin names. */
+export async function readVerifiedPatches(dir: string) {
+  const patches: { name: string; text: string }[] = [];
+  for (const spec of githubDesktopSource.patches) {
+    const file = NodePath.join(dir, spec.name);
+    const bytes = await NodeFSP.readFile(file);
+    if (sha256(bytes) !== spec.sha256) {
+      throw new Error(`The ${spec.name} patch does not match the reviewed version.`);
+    }
+    patches.push({ name: spec.name, text: bytes.toString("utf8") });
+  }
+  return patches;
+}
+
+export function patchDigest(patches: readonly { readonly text: string }[]) {
+  return sha256(patches.map((patch) => sha256(patch.text)).join("\n")).slice(0, 16);
+}
+
+const actionNames = [
+  "get_context",
+  "claim_requests",
+  "mark_reviewed",
+  "request_review",
+  "add_findings",
+  "list_findings",
+  "dismiss_finding",
+] as const;
+export type GitDesktopActionName = (typeof actionNames)[number];
+
+export function isGitDesktopAction(name: string): name is GitDesktopActionName {
+  return (actionNames as readonly string[]).includes(name);
+}
+
+function text(value: unknown, max: number) {
+  return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
+}
+
+/** `platformSupported` is true on Apple silicon, decided once by the launcher. */
+export function createGitDesktopApp(
+  root: string,
+  runner: GitDesktopRunner = defaultGitDesktopRunner,
+  platformSupported = true,
+) {
+  const base = NodePath.resolve(root);
+  const appDir = NodePath.join(base, "app");
+  const bridgeDir = NodePath.join(base, "bridge");
+  const profileDir = NodePath.join(base, "profile");
+  const statePath = NodePath.join(base, "state.json");
+  const descriptorPath = NodePath.join(bridgeDir, "bridge.json");
+  const executable = NodePath.join(
+    appDir,
+    `${githubDesktopSource.productName}.app`,
+    "Contents",
+    "MacOS",
+    githubDesktopSource.productName,
+  );
+  const unsupported = !platformSupported
+    ? "Agent Native Git is available on Apple silicon Macs for now."
+    : !runner.enabled
+      ? "Agent Native Git is a preview. Turn on AGENT_NATIVE_GIT_PREVIEW=1 to install it."
+      : null;
+  let busy: Promise<unknown> | null = null;
+  let progress: string | null = null;
+
+  async function serialize<T>(work: () => Promise<T>): Promise<T> {
+    if (busy) throw new Error("Agent Native Git is already being set up.");
+    const task = work();
+    busy = task;
+    try {
+      return await task;
+    } finally {
+      busy = null;
+      progress = null;
+    }
+  }
+
+  async function readState(): Promise<StoredState | null> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
+      if (
+        parsed.revision === githubDesktopSource.revision &&
+        typeof parsed.patchDigest === "string" &&
+        typeof parsed.version === "string"
+      ) {
+        return parsed as StoredState;
+      }
+    } catch {
+      // Not installed yet.
+    }
+    return null;
+  }
+
+  async function readDescriptor(): Promise<BridgeDescriptor | null> {
+    try {
+      const parsed = JSON.parse(
+        await NodeFSP.readFile(descriptorPath, "utf8"),
+      ) as Partial<BridgeDescriptor>;
+      if (
+        typeof parsed.pid === "number" &&
+        typeof parsed.port === "number" &&
+        Number.isInteger(parsed.port) &&
+        parsed.port > 0 &&
+        parsed.port < 65536 &&
+        typeof parsed.token === "string" &&
+        /^[a-f0-9]{64}$/.test(parsed.token) &&
+        isProcessAlive(parsed.pid)
+      ) {
+        return parsed as BridgeDescriptor;
+      }
+      // The process that wrote it is gone; never keep a token for a dead bridge.
+      await NodeFSP.rm(descriptorPath, { force: true });
+    } catch {
+      // No bridge running.
+    }
+    return null;
+  }
+
+  async function bridge<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const descriptor = await readDescriptor();
+    if (!descriptor) throw new Error("Open Agent Native Git first.");
+    const response = await runner.fetchImpl(`http://127.0.0.1:${descriptor.port}${path}`, {
+      method,
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(bridgeTimeoutMs),
+      headers: {
+        authorization: `Bearer ${descriptor.token}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok)
+      throw new Error(`Agent Native Git declined the request (${response.status}).`);
+    return (await response.json()) as T;
+  }
+
+  async function context(): Promise<GitDesktopContext | null> {
+    try {
+      return await bridge<GitDesktopContext>("GET", "/v1/context");
+    } catch {
+      return null;
+    }
+  }
+
+  async function status(): Promise<GitDesktopStatus> {
+    const state = await readState();
+    const installed = state !== null && NodeFS.existsSync(executable);
+    const bridgeContext = installed ? await context() : null;
+    return {
+      supported: unsupported === null,
+      installed,
+      version: installed ? `${state.version}+${state.patchDigest.slice(0, 8)}` : null,
+      revision: installed ? state.revision : null,
+      appPath: installed ? NodePath.dirname(NodePath.dirname(NodePath.dirname(executable))) : null,
+      running: bridgeContext !== null,
+      bridge: bridgeContext,
+      unavailable: unsupported,
+    };
+  }
+
+  async function findNode(): Promise<string> {
+    // A Dock-launched app has a short PATH, so also look where Node managers install it.
+    const home = process.env.HOME ?? "";
+    const managed = home
+      ? await NodeFSP.readdir(NodePath.join(home, ".nvm", "versions", "node")).catch(() => [])
+      : [];
+    const candidates = [
+      ...(process.env.PATH ?? "").split(NodePath.delimiter),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      ...managed
+        .toSorted()
+        .toReversed()
+        .map((v) => NodePath.join(home, ".nvm", "versions", "node", v, "bin")),
+    ];
+    for (const dir of candidates) {
+      if (!NodePath.isAbsolute(dir)) continue;
+      const node = NodePath.join(dir, "node");
+      try {
+        const { stdout } = await runner.run(node, ["--version"], {
+          cwd: base,
+          env: cleanEnv({}),
+          timeoutMs: 10_000,
+        });
+        const major = Number(/^v(\d+)\./.exec(stdout.trim())?.[1]);
+        if (major >= githubDesktopSource.nodeMajorMin) return dir;
+      } catch {
+        // Try the next PATH entry.
+      }
+    }
+    throw new Error(
+      `Install Node.js ${githubDesktopSource.nodeMajorMin} or newer to set up Agent Native Git.`,
+    );
+  }
+
+  async function install(onProgress?: (phase: string) => void) {
+    if (unsupported) throw new Error(unsupported);
+    return serialize(async () => {
+      const step = (phase: string) => {
+        progress = phase;
+        onProgress?.(phase);
+      };
+      step("Checking reviewed patches");
+      const dir = runner.patchesDir();
+      if (!dir) throw new Error("The Agent Native Git patches are missing from this install.");
+      const patches = await readVerifiedPatches(dir);
+      const digest = patchDigest(patches);
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      const nodeDir = await findNode();
+      const stage = await NodeFSP.mkdtemp(NodePath.join(base, "build-"));
+      const env = cleanEnv({
+        PATH: `${nodeDir}${NodePath.delimiter}/usr/bin:/bin:/usr/sbin:/sbin`,
+        // Production webpack needs more than Node's default heap.
+        NODE_OPTIONS: "--max_old_space_size=8192",
+        npm_config_update_notifier: "false",
+      });
+      const run = (file: string, args: string[], timeoutMs = 10 * 60_000) =>
+        runner.run(file, args, { cwd: stage, env, timeoutMs });
+      try {
+        step("Fetching the pinned source");
+        await run("/usr/bin/git", ["init", "--quiet"]);
+        await run("/usr/bin/git", ["remote", "add", "origin", githubDesktopSource.upstream]);
+        await run("/usr/bin/git", [
+          "fetch",
+          "--quiet",
+          "--depth",
+          "1",
+          "origin",
+          githubDesktopSource.revision,
+        ]);
+        await run("/usr/bin/git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+        const head = (await run("/usr/bin/git", ["rev-parse", "HEAD"])).stdout.trim();
+        if (head !== githubDesktopSource.revision) {
+          throw new Error("The downloaded source is not the pinned revision.");
+        }
+        // The build bundles emoji, gitignore and license data from the pinned submodules.
+        await run(
+          "/usr/bin/git",
+          ["submodule", "update", "--init", "--quiet", "--depth", "1"],
+          10 * 60_000,
+        );
+        step("Applying the reviewed patches");
+        for (const patch of patches) {
+          const file = NodePath.join(stage, `.${patch.name}`);
+          await NodeFSP.writeFile(file, patch.text, { flag: "wx", mode: 0o600 });
+          await run("/usr/bin/git", ["apply", "--check", file]);
+          await run("/usr/bin/git", ["apply", file]);
+          await NodeFSP.rm(file);
+        }
+        step("Installing dependencies");
+        await run(NodePath.join(nodeDir, "npm"), ["ci", "--no-audit", "--no-fund"], buildTimeoutMs);
+        step("Building");
+        await run(NodePath.join(nodeDir, "npm"), ["run", "build:prod"], buildTimeoutMs);
+        const built = NodePath.join(
+          stage,
+          "dist",
+          `${githubDesktopSource.productName}-darwin-arm64`,
+          `${githubDesktopSource.productName}.app`,
+        );
+        if (
+          !NodeFS.existsSync(
+            NodePath.join(built, "Contents", "MacOS", githubDesktopSource.productName),
+          )
+        ) {
+          throw new Error("The build did not produce the app.");
+        }
+        step("Installing the app");
+        await NodeFSP.rm(appDir, { recursive: true, force: true });
+        await NodeFSP.mkdir(appDir, { recursive: true, mode: 0o700 });
+        await NodeFSP.rename(
+          built,
+          NodePath.join(appDir, `${githubDesktopSource.productName}.app`),
+        );
+        const next: StoredState = {
+          revision: githubDesktopSource.revision,
+          patchDigest: digest,
+          version: githubDesktopSource.version,
+        };
+        await NodeFSP.writeFile(statePath, JSON.stringify(next), { mode: 0o600 });
+      } finally {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+      }
+      return status();
+    });
+  }
+
+  async function launch(options: { readonly repo?: string | undefined } = {}) {
+    if (unsupported) throw new Error(unsupported);
+    const current = await status();
+    if (!current.installed) throw new Error("Set up Agent Native Git first.");
+    const repo = options.repo;
+    if (
+      repo !== undefined &&
+      (!NodePath.isAbsolute(repo) || !(await NodeFSP.stat(repo).catch(() => null))?.isDirectory())
+    ) {
+      throw new Error("Choose a folder that exists.");
+    }
+    await NodeFSP.mkdir(bridgeDir, { recursive: true, mode: 0o700 });
+    await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
+    runner.spawn(
+      executable,
+      [`--user-data-dir=${profileDir}`, ...(repo === undefined ? [] : ["--cli-open", repo])],
+      cleanEnv({ [githubDesktopSource.bridgeEnv]: bridgeDir }),
+    );
+    // A second launch hands the folder to the running window and exits; the first needs a moment to listen.
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      if (await context()) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return status();
+  }
+
+  async function remove() {
+    return serialize(async () => {
+      await NodeFSP.rm(appDir, { recursive: true, force: true });
+      await NodeFSP.rm(statePath, { force: true });
+      return status();
+    });
+  }
+
+  async function action(name: string, params: Record<string, unknown> = {}) {
+    if (!isGitDesktopAction(name)) throw new Error("Unknown Agent Native Git action.");
+    switch (name) {
+      case "get_context":
+        return bridge("GET", "/v1/context");
+      case "claim_requests":
+        return bridge("POST", "/v1/outbox/claim", {});
+      case "mark_reviewed": {
+        const requestId = text(params.requestId, 80);
+        if (!requestId) throw new Error("Choose a review request.");
+        return bridge("POST", "/v1/review/mark", { requestId });
+      }
+      case "request_review": {
+        const repoPath = params.repoPath === undefined ? undefined : text(params.repoPath, 4096);
+        return bridge("POST", "/v1/review/request", repoPath ? { repoPath } : {});
+      }
+      case "add_findings": {
+        if (!Array.isArray(params.findings) || params.findings.length === 0) {
+          throw new Error("Provide at least one finding.");
+        }
+        return bridge("POST", "/v1/findings", {
+          findings: params.findings.slice(0, 100),
+          ...(text(params.repoPath, 4096) ? { repoPath: params.repoPath } : {}),
+          ...(text(params.revisionKey, 128) ? { revisionKey: params.revisionKey } : {}),
+        });
+      }
+      case "list_findings": {
+        const query = new URLSearchParams();
+        const repoPath = text(params.repoPath, 4096);
+        const filePath = text(params.filePath, 1024);
+        if (repoPath) query.set("repoPath", repoPath);
+        if (filePath) query.set("filePath", filePath);
+        return bridge("GET", `/v1/findings${query.size ? `?${query}` : ""}`);
+      }
+      case "dismiss_finding": {
+        const id = text(params.id, 80);
+        if (!id) throw new Error("Choose a finding.");
+        return bridge("POST", "/v1/findings/dismiss", { id });
+      }
+    }
+  }
+
+  return {
+    status,
+    install,
+    launch,
+    remove,
+    action,
+    /** Words for the person while setup runs. */
+    progress: () => progress,
+  };
+}
+
+export type GitDesktopApp = ReturnType<typeof createGitDesktopApp>;

@@ -10,13 +10,26 @@ export const webPreferences = {
 
 let nextPartition = 0;
 
-export function createLocalTab(origin: string, preload?: string) {
+// A guest whose browser storage outlives the tab. The session lives in its own folder, so one
+// profile's pages never see another's, and the headers go on every request and socket to the
+// guest's origin from outside the page, so the page never holds them.
+export interface LocalGuest {
+  readonly storage: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
   const socketOrigin = origin.replace("http:", "ws:");
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
     (url) => url.origin === origin || url.origin === socketOrigin || url.protocol === "data:",
     preload,
+    guest && {
+      session: Electron.session.fromPath(guest.storage),
+      download: blockDownload,
+      stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
+    },
   );
 }
 
@@ -105,7 +118,11 @@ function isolatedView(
   canNavigate: (url: string) => boolean,
   allow: (url: URL, method: string) => boolean,
   preload?: string,
-  website?: { session: Electron.Session; download: typeof saveDrawDBExport },
+  website?: {
+    session: Electron.Session;
+    download: typeof saveDrawDBExport;
+    stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
+  },
 ) {
   // Cookies ignore ports. A replacement server must never receive its predecessor's cookie.
   const session =
@@ -123,6 +140,19 @@ function isolatedView(
         !target || !allow(target, method) || (resourceType === "mainFrame" && !canNavigate(url)),
     });
   });
+  const stamp = website?.stamp;
+  if (stamp)
+    session.webRequest.onBeforeSendHeaders(({ url, requestHeaders }, answer) => {
+      const target = URL.parse(url);
+      answer({
+        requestHeaders:
+          target && stamp.origins.has(target.origin)
+            ? { ...requestHeaders, ...stamp.headers }
+            : requestHeaders,
+      });
+    });
+  // A kept or rolled-back edition must not be served from the previous launch's cached files.
+  const ready = stamp ? session.clearCache() : Promise.resolve();
 
   const view = new Electron.WebContentsView({
     webPreferences: {
@@ -147,6 +177,7 @@ function isolatedView(
   return {
     view,
     detach,
+    ready,
     focused: () => attached?.isFocused(),
     isVisible(window?: Electron.BrowserWindow) {
       if (contents.isDestroyed() || !attached || attached.isDestroyed()) return false;
