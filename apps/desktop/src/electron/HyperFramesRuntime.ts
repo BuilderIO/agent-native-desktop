@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 import lock from "./hyperframes.lock.json" with { type: "json" };
+import { intelMac } from "./MacToolReleases.ts";
 import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
 const version = lock.packages[""].dependencies.hyperframes;
@@ -29,7 +30,7 @@ async function directory(path: string) {
 }
 
 async function install(root: string, signal: AbortSignal) {
-  const runtime = NodePath.join(root, "runtime", version);
+  const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
   if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) return runtime;
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
   try {
