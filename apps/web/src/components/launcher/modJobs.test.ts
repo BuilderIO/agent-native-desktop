@@ -82,13 +82,34 @@ describe("mod jobs", () => {
     expect(visible).not.toContain("/Users");
   });
 
-  it("does not settle a job while the installer is busy, and cancelled when nothing finished", () => {
+  it("keeps waiting or unseen items pending until the installer goes idle", () => {
     const store = createModJobStore(memory());
     const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
     const still = observe(job, { busy: true, items: [item({ id: "a:1", phase: "waiting" })] });
     expect(still.status).toBe("running");
     expect(observe(job, { busy: false, items: [item({ id: "a:1" })] }).status).toBe("cancelled");
     expect(observe(job, { busy: true, items: [] })).toBe(job);
+  });
+
+  it("waits for an in-flight cancellation that can still commit", () => {
+    const store = createModJobStore(memory());
+    const a = item({ id: "t3:a" });
+    const job = store.begin([a.id], [a])!;
+    store.observe({ busy: true, items: [{ ...a, phase: "cancelled" }] });
+    expect(store.get(job.id)?.status).toBe("running");
+    store.observe({ busy: false, items: [{ ...a, phase: "installed", installed: true }] });
+    expect(store.get(job.id)?.status).toBe("succeeded");
+  });
+
+  it("keeps a partially failed batch running until its own last item finishes", () => {
+    const store = createModJobStore(memory());
+    const a = item({ id: "t3:a", phase: "failed" });
+    const b = item({ id: "figcraft:b", phase: "building" });
+    const job = store.begin([a.id, b.id], [a, b])!;
+    store.observe({ busy: true, items: [a, b] });
+    expect(store.get(job.id)?.status).toBe("running");
+    store.observe({ busy: true, items: [a, { ...b, phase: "installed", installed: true }] });
+    expect(store.get(job.id)?.status).toBe("failed");
   });
 
   it("settles chained Gets independently when the second build is interrupted", () => {

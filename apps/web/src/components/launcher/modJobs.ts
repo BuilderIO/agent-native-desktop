@@ -139,7 +139,10 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
     return { ...item, phase: live.phase, failure: undefined };
   });
   const failed = items.find((item) => item.phase === "failed");
-  const settled = !status.busy;
+  // Busy covers every app. Only this job's results matter. A cancelled build can
+  // still finish committing while the installer unwinds, so wait for idle then.
+  const settled =
+    !status.busy || items.every(({ phase }) => phase === "installed" || phase === "failed");
   const status_: ModJobStatus = !settled
     ? "running"
     : failed
