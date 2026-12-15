@@ -653,7 +653,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       });
       const token = initial?.createTarget;
       if (app === "excalidraw") {
-        expect(initial).toMatchObject({ note: expect.stringContaining("arrows directly") });
+        expect(initial).toMatchObject({ note: expect.stringContaining("run each arrow") });
       } else {
         expect(
           await createVisibleContent(
