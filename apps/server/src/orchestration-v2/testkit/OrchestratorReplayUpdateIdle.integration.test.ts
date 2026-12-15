@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
 import {
   materializeReplayTranscriptWorkspace,
@@ -123,6 +124,8 @@ const layerRestartCheck = (layerDatabase: typeof SqlitePersistence.layerMemory) 
       Layer.mergeAll(
         ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
         Layer.fresh(ThreadCommandExecutor.layer),
+        // The runtime's queue: a settled restart also shows every follow-up left it.
+        ProviderContinuationRequests.layer,
         AppActionApprovalState.layer,
         NodeCrypto.layer,
       ),
@@ -563,6 +566,8 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
                 Layer.mergeAll(
                   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
                   layerCommandExecutor,
+                  // The control leaves the queue out, so the command lock alone has to refuse it.
+                  arrivesDuringPause ? Layer.empty : ProviderContinuationRequests.layer,
                   AppActionApprovalState.layer,
                   NodeCrypto.layer,
                 ),
