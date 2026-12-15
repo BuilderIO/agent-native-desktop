@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import type { SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
 
@@ -12,6 +13,7 @@ const desktop = vi.hoisted(() => ({
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
+  showMessageBox: vi.fn(async () => ({ response: 0 })),
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string) => {}),
   bounds: vi.fn(),
@@ -835,6 +837,299 @@ it("installs only the current team revision through the private review path and 
     await a.dispose();
     await b.dispose();
     await dir.remove();
+  }
+});
+
+it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoosh team mod through real editor editions", async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const runFile = promisify(execFile);
+  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
+  const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
+  const patchesDir = NodePath.join(tmp.path, "patches");
+  const teamDir = NodePath.join(tmp.path, "team");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const npmDir = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+  await NodeFSP.mkdir(upstreamDir, { recursive: true });
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  await NodeFSP.mkdir(teamDir, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(npmDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
+  const realGit = (await runFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "node"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+-v) echo v22.24.0 ;;
+*/npm-cli.js) echo installed > installed ;;
+node_modules/rollup/dist/bin/rollup)
+  mkdir -p .tmp/build/static/c
+  cp src/client/lazy-app/Compress/index.tsx .tmp/build/static/squoosh.js
+  echo '<title>Squoosh</title><script src="squoosh.js"></script>' > .tmp/build/static/index.html ;;
+*) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const gitEnv = {
+    PATH: process.env.PATH,
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@localhost",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@localhost",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  await runFile("git", ["init", "--quiet"], { cwd: upstreamDir, env: gitEnv });
+  await NodeFSP.mkdir(NodePath.join(upstreamDir, "src/client/lazy-app/Compress"), {
+    recursive: true,
+  });
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, "package.json"), '{"name":"squoosh"}\n');
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, "rollup.config.js"), "export default {};\n");
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, ".gitignore"), ".tmp/\nnode_modules/\n");
+  await NodeFSP.writeFile(
+    NodePath.join(upstreamDir, "src/client/lazy-app/Compress/index.tsx"),
+    'export const LABEL = "Stock Squoosh";\n',
+  );
+  await runFile("git", ["add", "."], { cwd: upstreamDir, env: gitEnv });
+  await runFile("git", ["commit", "--quiet", "-m", "initial"], { cwd: upstreamDir, env: gitEnv });
+  const rev = (
+    await runFile("git", ["rev-parse", "HEAD"], { cwd: upstreamDir, env: gitEnv })
+  ).stdout.trim();
+
+  const spec: EditorSourceSpec = {
+    kind: "node-rollup",
+    id: "squoosh",
+    name: "Squoosh",
+    source: upstreamDir,
+    version: "2.0.0-test",
+    revision: rev,
+    webDir: ".",
+    nodeMajor: 22,
+    entryMarker: "squoosh",
+    editableRoots: ["src/client/"],
+  };
+  const editorOpts = {
+    resolveSpec: (id: string) => (id === "squoosh" ? spec : undefined),
+    basePatchesDir: () => patchesDir,
+    env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+  };
+  const services = (email: string) =>
+    createDirectoryTeamService({ root: teamDir, identity: { email, name: email } });
+  const launch = (profileDir: string, email: string) =>
+    createSourceLauncher(
+      profileDir,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => services(email),
+      editorOpts,
+    );
+
+  const profileA = NodePath.join(tmp.path, "alice");
+  const profileB = NodePath.join(tmp.path, "bob");
+  const a = launch(profileA, "alice@builder.io");
+  let b = launch(profileB, "bob@builder.io");
+  const listing = {
+    title: "Compact Squoosh Label",
+    summary: "Shortens the Squoosh compress header label.",
+    tags: ["squoosh"],
+  };
+  try {
+    // Unsupported editors fail closed on team actions.
+    await expect(
+      a.handle({ action: "teamList", id: "unknown-editor", teamEnv: "env" }),
+    ).rejects.toThrow("Source editing is not available");
+
+    // Author A edits, previews, and keeps Squoosh v1.
+    const preparedA = (await a.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    const fileA = NodePath.join(preparedA.workspace, "src/client/lazy-app/Compress/index.tsx");
+    await NodeFSP.writeFile(fileA, 'export const LABEL = "Team Squoosh V1";\n');
+    const reviewA = (await a.handle({ action: "editorReview", id: "squoosh" })) as {
+      patch: string;
+    };
+    await a.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: reviewA.patch });
+    await a.handle({ action: "editorSave", id: "squoosh" });
+    const sharedV1 = (
+      (await a.handle({ action: "editorShare", id: "squoosh" })) as {
+        share: { patch: string; base: string };
+      }
+    ).share;
+    expect(sharedV1.base).toBe(rev);
+
+    const modV1 = {
+      version: 1 as const,
+      app: "squoosh" as const,
+      base: sharedV1.base,
+      name: "Compact Squoosh Label",
+      instructions: "Shorten the Squoosh compress label.",
+      intent: "Shorten the Squoosh compress label.",
+      goal: "Fit narrow panes cleanly.",
+      acceptanceChecks: ["Header shows Team Squoosh V1"],
+      patch: sharedV1.patch,
+    };
+    // Cancelling the Save dialog reports saved: false without writing a file; choosing a path reports saved: true.
+    desktop.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: "" });
+    await expect(a.handle({ action: "editorExport", id: "squoosh", mod: modV1 })).resolves.toEqual({
+      saved: false,
+    });
+    const exportedFile = NodePath.join(tmp.path, "compact-squoosh.t3mod.json");
+    desktop.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: exportedFile });
+    await expect(a.handle({ action: "editorExport", id: "squoosh", mod: modV1 })).resolves.toEqual({
+      saved: true,
+    });
+    expect(JSON.parse(await NodeFSP.readFile(exportedFile, "utf8"))).toMatchObject({
+      app: "squoosh",
+      name: modV1.name,
+    });
+
+    const sub1 = await a.handle({
+      action: "teamSubmit",
+      id: "squoosh",
+      teamEnv: "env",
+      mod: modV1,
+      listing,
+    });
+    const key1 = (sub1 as { team: { submitted: { key: string; revision: number } } }).team.submitted
+      .key;
+
+    // Resubmitting identical changes or wrong base is refused.
+    await expect(
+      a.handle({ action: "teamSubmit", id: "squoosh", teamEnv: "env", mod: modV1, listing }),
+    ).rejects.toThrow("duplicate-key");
+    await expect(
+      a.handle({
+        action: "teamSubmit",
+        id: "squoosh",
+        teamEnv: "env",
+        mod: { ...modV1, base: "0".repeat(40) },
+        listing,
+      }),
+    ).rejects.toThrow("Open Share mod again");
+
+    // Recipient B discovers v1 via authoritative editor base and cannot use teamInstall directly.
+    const listedB = (await b.handle({
+      action: "teamList",
+      id: "squoosh",
+      teamEnv: "env",
+    })) as { team: { items: Array<{ key: string; revision: number }> } };
+    expect(listedB.team.items.map((item) => item.key)).toEqual([key1]);
+    await expect(
+      b.handle({ action: "teamInstall", id: "squoosh", teamEnv: "env", teamKey: key1 }),
+    ).rejects.toThrow("editor install action");
+
+    // Recipient B's unsaved local draft is preserved fail-closed.
+    const preparedB = (await b.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    const fileB = NodePath.join(preparedB.workspace, "src/client/lazy-app/Compress/index.tsx");
+    const stockB = await NodeFSP.readFile(fileB, "utf8");
+    const draftB = 'export const LABEL = "Bob Local Draft";\n';
+    await NodeFSP.writeFile(fileB, draftB);
+    await expect(
+      b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
+    ).rejects.toThrow("Discard or keep your Squoosh draft");
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(draftB);
+
+    // Clear draft -> stage team mod -> carries intent/checks, never marked reviewed -> preview -> keep.
+    await NodeFSP.writeFile(fileB, stockB);
+    const staged = (await b.handle({
+      action: "editorStageTeam",
+      id: "squoosh",
+      teamEnv: "env",
+      teamKey: key1,
+    })) as { item: { goal?: string; acceptanceChecks?: string[] }; patch: string; source: string };
+    expect(staged.source).toBe("team");
+    expect(staged.item.goal).toBe("Fit narrow panes cleanly.");
+    expect(staged.item.acceptanceChecks).toEqual(["Header shows Team Squoosh V1"]);
+    expect(staged.item).not.toHaveProperty("reviewed");
+
+    await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: staged.patch });
+    await b.handle({ action: "editorSave", id: "squoosh" });
+
+    // Cold restart B -> kept edition survives -> rollback restores stock.
+    await b.dispose();
+    b = launch(profileB, "bob@builder.io");
+    const coldStatus = (await b.handle({ action: "editorStatus", id: "squoosh" })) as {
+      saved: boolean;
+      canRollback: boolean;
+      editionUrl?: string;
+    };
+    expect(coldStatus.saved).toBe(true);
+    expect(coldStatus.canRollback).toBe(true);
+    expect(coldStatus.editionUrl).toContain("squoosh");
+    await b.handle({ action: "editorRollback", id: "squoosh" });
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(stockB);
+
+    // Author A publishes v2 via the reviewed proposal path -> supersedes v1 -> stale v1 key rejected -> withdraw hides v2.
+    await NodeFSP.writeFile(fileA, 'export const LABEL = "Team Squoosh V2";\n');
+    const reviewV2 = (await a.handle({ action: "editorReview", id: "squoosh" })) as {
+      patch: string;
+    };
+    await a.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: reviewV2.patch });
+    await a.handle({ action: "editorSave", id: "squoosh" });
+    const sharedV2 = (
+      (await a.handle({ action: "editorShare", id: "squoosh" })) as {
+        share: { patch: string; base: string };
+      }
+    ).share;
+    const proposals = await import("./ModProposals.ts");
+    const { proposalHash } = await import("./CommunityModReview.ts");
+    const proposalV2 = {
+      mod: { ...modV1, patch: sharedV2.patch },
+      listing: { ...listing, screenshots: [], extras: {} },
+    };
+    using _proposal = vi.spyOn(proposals, "readModProposal").mockResolvedValue(proposalV2);
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await expect(
+      a.handle(
+        {
+          action: "teamSubmit",
+          id: "squoosh",
+          workspace: preparedA.workspace,
+          reviewedDigest: "f".repeat(64),
+          teamEnv: "env",
+        },
+        owner,
+      ),
+    ).rejects.toThrow("changed");
+    const sub2 = await a.handle(
+      {
+        action: "teamSubmit",
+        id: "squoosh",
+        workspace: preparedA.workspace,
+        reviewedDigest: proposalHash(proposalV2),
+        teamEnv: "env",
+      },
+      owner,
+    );
+    const key2 = (sub2 as { team: { submitted: { key: string; revision: number } } }).team.submitted
+      .key;
+    expect((sub2 as { team: { submitted: { revision: number } } }).team.submitted.revision).toBe(2);
+
+    await expect(
+      b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
+    ).rejects.toThrow("not-found");
+    await a.handle({ action: "teamWithdraw", id: "squoosh", teamEnv: "env", teamKey: key2 });
+    await expect(
+      b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key2 }),
+    ).rejects.toThrow("not-found");
+  } finally {
+    await a.dispose();
+    await b.dispose();
+    await tmp.remove();
   }
 });
 
