@@ -8,6 +8,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
+import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { DBeaverDetailMods } from "./DBeaverSurface";
@@ -294,8 +295,7 @@ export function AppDetailMods({
   }
 
   if (isNativeApp(app) && canLaunch(app)) {
-    if (isGitDesktopApp(app))
-      return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;
+    if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? (
       <AppFlowyDetailMods />

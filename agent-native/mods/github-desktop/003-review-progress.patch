@@ -1,0 +1,788 @@
+diff --git a/app/src/lib/review-progress/marks.ts b/app/src/lib/review-progress/marks.ts
+new file mode 100644
+index 0000000..91d0309
+--- /dev/null
++++ b/app/src/lib/review-progress/marks.ts
+@@ -0,0 +1,105 @@
++/**
++ * Review progress for the changes list. A mark records what a file's change
++ * looked like when the person called it reviewed, as a signature. The file
++ * counts as reviewed only while its current signature still equals the mark,
++ * so an edit made afterwards, by anyone, puts it back in the unreviewed set.
++ * Marks live in the app's own local storage and never touch the repository.
++ */
++
++export type ReviewState = 'reviewed' | 'changed' | 'unreviewed'
++
++export interface IMarkStorage {
++  getItem(key: string): string | null
++  setItem(key: string, value: string): void
++}
++
++interface IMarks {
++  readonly [repoPath: string]: { readonly [filePath: string]: string }
++}
++
++const storageKey = 'agent-native-review-progress-v1'
++export const maxMarksPerRepository = 2000
++
++function readAll(storage: IMarkStorage): IMarks {
++  try {
++    const parsed: unknown = JSON.parse(storage.getItem(storageKey) ?? '{}')
++    return typeof parsed === 'object' &&
++      parsed !== null &&
++      !Array.isArray(parsed)
++      ? (parsed as IMarks)
++      : {}
++  } catch {
++    return {}
++  }
++}
++
++export function readMarks(
++  storage: IMarkStorage,
++  repoPath: string
++): ReadonlyMap<string, string> {
++  const own = readAll(storage)[repoPath]
++  const marks = new Map<string, string>()
++  if (typeof own === 'object' && own !== null) {
++    for (const [path, signature] of Object.entries(own)) {
++      if (typeof signature === 'string') {
++        marks.set(path, signature)
++      }
++    }
++  }
++  return marks
++}
++
++/** Replaces one repository's marks. An empty set removes its entry. */
++export function writeMarks(
++  storage: IMarkStorage,
++  repoPath: string,
++  marks: ReadonlyMap<string, string>
++) {
++  const others = { ...readAll(storage) }
++  delete others[repoPath]
++  const kept = [...marks].slice(-maxMarksPerRepository)
++  storage.setItem(
++    storageKey,
++    JSON.stringify(
++      kept.length === 0
++        ? others
++        : { ...others, [repoPath]: Object.fromEntries(kept) }
++    )
++  )
++}
++
++export function reviewState(
++  mark: string | undefined,
++  current: string | null
++): ReviewState {
++  if (mark === undefined) {
++    return 'unreviewed'
++  }
++  return current === mark ? 'reviewed' : 'changed'
++}
++
++/**
++ * The next file that still needs a look, after `after` in list order and
++ * wrapping around. A file edited since it was reviewed needs a look again.
++ */
++export function nextUnreviewed(
++  paths: ReadonlyArray<string>,
++  states: ReadonlyMap<string, ReviewState>,
++  after: string | null
++): string | null {
++  const start = after === null ? -1 : paths.indexOf(after)
++  for (let step = 1; step <= paths.length; step++) {
++    const path = paths[(start + step + paths.length) % paths.length]
++    if (states.get(path) !== 'reviewed') {
++      return path
++    }
++  }
++  return null
++}
++
++export function countReviewed(
++  paths: ReadonlyArray<string>,
++  states: ReadonlyMap<string, ReviewState>
++) {
++  return paths.filter(path => states.get(path) === 'reviewed').length
++}
+diff --git a/app/src/lib/review-progress/signature.ts b/app/src/lib/review-progress/signature.ts
+new file mode 100644
+index 0000000..73ca306
+--- /dev/null
++++ b/app/src/lib/review-progress/signature.ts
+@@ -0,0 +1,89 @@
++import { createHash } from 'crypto'
++import { stat } from 'fs/promises'
++import { createReadStream } from 'fs'
++import { join } from 'path'
++import { git } from '../git/core'
++import {
++  AppFileStatusKind,
++  WorkingDirectoryFileChange,
++} from '../../models/status'
++
++const maxFileBytes = 64 * 1024 * 1024
++
++interface ICached {
++  readonly stamp: string
++  readonly signature: string
++}
++
++// A file is only read again when its size, modification time or HEAD moved.
++const cache = new Map<string, ICached>()
++
++async function hashFile(path: string, size: number) {
++  if (size > maxFileBytes) {
++    return `large:${size}`
++  }
++  const hash = createHash('sha256')
++  for await (const chunk of createReadStream(path)) {
++    hash.update(chunk)
++  }
++  return hash.digest('hex')
++}
++
++/**
++ * What the change to this file looks like right now: the bytes of its diff
++ * against HEAD, or the file itself when it is new to Git. Nothing is written
++ * to the repository, the index or the object database.
++ */
++export async function changeSignature(
++  repoPath: string,
++  file: WorkingDirectoryFileChange,
++  headSha: string
++): Promise<string> {
++  const full = join(repoPath, file.path)
++  const info = await stat(full).catch(() => null)
++  const stamp = `${headSha}:${info?.size ?? 'gone'}:${info?.mtimeMs ?? 0}`
++  const cacheKey = `${repoPath}\0${file.path}`
++  const cached = cache.get(cacheKey)
++  if (cached?.stamp === stamp) {
++    return cached.signature
++  }
++
++  let signature: string
++  const untracked =
++    file.status.kind === AppFileStatusKind.Untracked || headSha === ''
++  if (info?.isDirectory()) {
++    signature = `submodule:${headSha}`
++  } else if (untracked) {
++    signature =
++      info === null ? 'gone' : `file:${await hashFile(full, info.size)}`
++  } else {
++    const diff = await git(
++      [
++        'diff',
++        '--binary',
++        '--no-ext-diff',
++        '--no-textconv',
++        '--no-color',
++        'HEAD',
++        '--',
++        file.path,
++      ],
++      repoPath,
++      'reviewProgressDiff'
++    )
++    signature = `diff:${createHash('sha256').update(diff.stdout).digest('hex')}`
++  }
++  cache.set(cacheKey, { stamp, signature })
++  return signature
++}
++
++/** The commit the working tree is compared with, or '' before the first commit. */
++export async function currentHead(repoPath: string): Promise<string> {
++  const result = await git(
++    ['rev-parse', '--verify', 'HEAD'],
++    repoPath,
++    'reviewProgressHead',
++    { successExitCodes: new Set([0, 128]) }
++  )
++  return result.exitCode === 0 ? result.stdout.trim() : ''
++}
+diff --git a/app/src/ui/changes/changed-file.tsx b/app/src/ui/changes/changed-file.tsx
+index fce452f..fee23e9 100644
+--- a/app/src/ui/changes/changed-file.tsx
++++ b/app/src/ui/changes/changed-file.tsx
+@@ -9,6 +9,8 @@ import { TooltipDirection } from '../lib/tooltip'
+ import { TooltippedContent } from '../lib/tooltipped-content'
+ import { AriaLiveContainer } from '../accessibility/aria-live-container'
+ import { IMatches } from '../../lib/fuzzy-find'
++import { ReviewState } from '../../lib/review-progress/marks'
++import * as octicons from '../octicons/octicons.generated'
+ 
+ interface IChangedFileProps {
+   readonly file: WorkingDirectoryFileChange
+@@ -19,6 +21,8 @@ interface IChangedFileProps {
+   readonly focused: boolean
+   /** The characters in the file path to highlight */
+   readonly matches?: IMatches
++  /** Where this file stands in the person's review. */
++  readonly reviewState?: ReviewState
+   readonly onIncludeChanged: (
+     file: WorkingDirectoryFileChange,
+     include: boolean
+@@ -53,6 +57,7 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
+       checkboxTooltip,
+       focused,
+       matches,
++      reviewState,
+     } = this.props
+     const { status, path } = file
+     const fileStatus = mapStatus(status)
+@@ -76,9 +81,15 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
+         ? 'partially included'
+         : 'not included'
+ 
++    const reviewText =
++      reviewState === 'reviewed'
++        ? ', reviewed'
++        : reviewState === 'changed'
++        ? ', changed since reviewed'
++        : ''
+     const pathScreenReaderMessage = `${path} ${mapStatus(
+       status
+-    )} ${includedText}`
++    )} ${includedText}${reviewText}`
+ 
+     return (
+       <div className="file">
+@@ -107,6 +118,24 @@ export class ChangedFile extends React.Component<IChangedFileProps, {}> {
+         />
+ 
+         <AriaLiveContainer message={pathScreenReaderMessage} />
++        {reviewState === 'reviewed' || reviewState === 'changed' ? (
++          <TooltippedContent
++            tooltip={
++              reviewState === 'reviewed'
++                ? 'Reviewed'
++                : 'Changed since you reviewed it'
++            }
++            direction={TooltipDirection.EAST}
++            tagName="div"
++            className={`review-state review-state-${reviewState}`}
++          >
++            <Octicon
++              symbol={
++                reviewState === 'reviewed' ? octicons.check : octicons.dot
++              }
++            />
++          </TooltippedContent>
++        ) : null}
+         <TooltippedContent
+           ancestorFocused={focused}
+           openOnFocus={true}
+diff --git a/app/src/ui/changes/filter-changes-list.tsx b/app/src/ui/changes/filter-changes-list.tsx
+index ac6785b..7b24624 100644
+--- a/app/src/ui/changes/filter-changes-list.tsx
++++ b/app/src/ui/changes/filter-changes-list.tsx
+@@ -40,6 +40,19 @@ import {
+ import { getDefaultFileAction } from '../lib/default-file-action'
+ import { CommitMessage } from './commit-message'
+ import { ChangedFile } from './changed-file'
++import { ReviewProgressBar } from './review-progress-bar'
++import {
++  ReviewState,
++  countReviewed,
++  nextUnreviewed,
++  readMarks,
++  reviewState,
++  writeMarks,
++} from '../../lib/review-progress/marks'
++import {
++  changeSignature,
++  currentHead,
++} from '../../lib/review-progress/signature'
+ import { IAutocompletionProvider } from '../autocompletion'
+ import { showContextualMenu } from '../../lib/menu-item'
+ import { arrayEquals } from '../../lib/equality'
+@@ -280,6 +293,7 @@ interface IFilterChangesListState {
+   readonly selectedItems: ReadonlyArray<IChangesListItem>
+   readonly focusedRow: string | null
+   readonly groups: ReadonlyArray<IFilterListGroup<IChangesListItem>>
++  readonly reviewStates: ReadonlyMap<string, ReviewState>
+ }
+ 
+ function getSelectedItemsFromProps(
+@@ -322,6 +336,15 @@ function getCheckBoxValueFromIncludeAll(
+   return CheckboxValue.Mixed
+ }
+ 
++function sameReviewStates(
++  a: ReadonlyMap<string, ReviewState>,
++  b: ReadonlyMap<string, ReviewState>
++) {
++  return (
++    a.size === b.size && [...a].every(([path, state]) => b.get(path) === state)
++  )
++}
++
+ export class FilterChangesList extends React.Component<
+   IFilterChangesListProps,
+   IFilterChangesListState
+@@ -379,6 +402,10 @@ export class FilterChangesList extends React.Component<
+     }
+   )
+ 
++  private reviewRun = 0
++  private unmounted = false
++  private reviewTimer: number | null = null
++
+   public constructor(props: IFilterChangesListProps) {
+     super(props)
+ 
+@@ -392,6 +419,125 @@ export class FilterChangesList extends React.Component<
+       selectedItems: getSelectedItemsFromProps(props),
+       focusedRow: null,
+       groups,
++      reviewStates: new Map(),
++    }
++  }
++
++  public componentDidMount() {
++    void this.refreshReviewStates()
++    // Edits to a file that was already changed leave the change list as it was,
++    // so look again when the window is focused and while it stays focused.
++    window.addEventListener('focus', this.onReviewWindowFocus)
++    this.reviewTimer = window.setInterval(this.onReviewTick, 2000)
++  }
++
++  private onReviewWindowFocus = () => void this.refreshReviewStates()
++
++  private onReviewTick = () => {
++    if (document.hasFocus()) {
++      void this.refreshReviewStates()
++    }
++  }
++
++  public componentDidUpdate(prevProps: IFilterChangesListProps) {
++    if (
++      prevProps.workingDirectory !== this.props.workingDirectory ||
++      prevProps.repository.path !== this.props.repository.path
++    ) {
++      void this.refreshReviewStates()
++    }
++  }
++
++  public componentWillUnmount() {
++    this.unmounted = true
++    window.removeEventListener('focus', this.onReviewWindowFocus)
++    if (this.reviewTimer !== null) {
++      window.clearInterval(this.reviewTimer)
++    }
++  }
++
++  /**
++   * Compares each marked file with what it looks like now. Files that are no
++   * longer changed lose their mark. A newer run replaces an older one.
++   */
++  private async refreshReviewStates() {
++    const run = ++this.reviewRun
++    const { repository, workingDirectory } = this.props
++    const marks = readMarks(localStorage, repository.path)
++    const states = new Map<string, ReviewState>()
++    if (marks.size > 0) {
++      const head = await currentHead(repository.path)
++      const kept = new Map<string, string>()
++      for (const file of workingDirectory.files) {
++        const mark = marks.get(file.path)
++        if (mark === undefined) {
++          continue
++        }
++        const current = await changeSignature(
++          repository.path,
++          file,
++          head
++        ).catch(() => null)
++        states.set(file.path, reviewState(mark, current))
++        kept.set(file.path, mark)
++      }
++      if (run !== this.reviewRun || this.unmounted) {
++        return
++      }
++      if (kept.size !== marks.size) {
++        writeMarks(localStorage, repository.path, kept)
++      }
++    }
++    if (
++      run === this.reviewRun &&
++      !this.unmounted &&
++      !sameReviewStates(states, this.state.reviewStates)
++    ) {
++      this.setState({ reviewStates: states })
++    }
++  }
++
++  private get selectedFiles() {
++    const { workingDirectory, selectedFileIDs } = this.props
++    return selectedFileIDs.flatMap(
++      id => workingDirectory.findFileWithID(id) ?? []
++    )
++  }
++
++  private onToggleReviewed = async () => {
++    const files = this.selectedFiles
++    if (files.length === 0) {
++      return
++    }
++    const { repository } = this.props
++    const unmark = files.every(
++      f => this.state.reviewStates.get(f.path) === 'reviewed'
++    )
++    const head = await currentHead(repository.path)
++    const marks = new Map(readMarks(localStorage, repository.path))
++    for (const file of files) {
++      if (unmark) {
++        marks.delete(file.path)
++      } else {
++        marks.set(file.path, await changeSignature(repository.path, file, head))
++      }
++    }
++    writeMarks(localStorage, repository.path, marks)
++    void this.refreshReviewStates()
++  }
++
++  private onNextUnreviewed = () => {
++    const visible = this.props.workingDirectory.files.filter(f =>
++      this.state.filteredItems.has(f.id)
++    )
++    const paths = visible.map(f => f.path)
++    const current = this.selectedFiles.at(-1)?.path ?? null
++    const next = nextUnreviewed(paths, this.state.reviewStates, current)
++    const file = visible.find(f => f.path === next)
++    if (file) {
++      this.props.dispatcher.selectWorkingDirectoryFiles(this.props.repository, [
++        file,
++      ])
+     }
+   }
+ 
+@@ -504,6 +650,7 @@ export class FilterChangesList extends React.Component<
+         checkboxTooltip={checkboxTooltip}
+         focused={this.state.focusedRow === changeListItem.id}
+         matches={matches}
++        reviewState={this.state.reviewStates.get(file.path)}
+       />
+     )
+   }
+@@ -1463,6 +1610,7 @@ export class FilterChangesList extends React.Component<
+     return (
+       <>
+         <div className="changes-list-container file-list filtered-changes-list">
++          {this.renderReviewProgress()}
+           <AugmentedSectionFilterList<IChangesListItem>
+             ref={this.filterListRef}
+             id="changes-list"
+@@ -1499,6 +1647,7 @@ export class FilterChangesList extends React.Component<
+               workingDirectory: workingDirectory,
+               isCommitting: isCommitting,
+               focusedRow: this.state.focusedRow,
++              reviewStates: this.state.reviewStates,
+               showChangesFilter: this.props.showChangesFilter,
+               filterNewFiles: this.props.fileListFilter.isNewFile,
+               filterModifiedFiles: this.props.fileListFilter.isModifiedFile,
+@@ -1522,6 +1671,31 @@ export class FilterChangesList extends React.Component<
+     )
+   }
+ 
++  private renderReviewProgress() {
++    const files = this.props.workingDirectory.files
++    if (files.length === 0) {
++      return null
++    }
++    const { reviewStates } = this.state
++    const selected = this.selectedFiles
++    return (
++      <ReviewProgressBar
++        total={files.length}
++        reviewed={countReviewed(
++          files.map(f => f.path),
++          reviewStates
++        )}
++        selectedCount={selected.length}
++        selectionReviewed={
++          selected.length > 0 &&
++          selected.every(f => reviewStates.get(f.path) === 'reviewed')
++        }
++        onToggleSelected={this.onToggleReviewed}
++        onNext={this.onNextUnreviewed}
++      />
++    )
++  }
++
+   private renderHiddenChangesWarning = () => {
+     const { files } = this.props.workingDirectory
+     const filesSelected = files.filter(
+diff --git a/app/src/ui/changes/review-progress-bar.tsx b/app/src/ui/changes/review-progress-bar.tsx
+new file mode 100644
+index 0000000..5ee007f
+--- /dev/null
++++ b/app/src/ui/changes/review-progress-bar.tsx
+@@ -0,0 +1,57 @@
++import * as React from 'react'
++import { Octicon } from '../octicons'
++import * as octicons from '../octicons/octicons.generated'
++
++interface IReviewProgressBarProps {
++  readonly total: number
++  readonly reviewed: number
++  /** How many selected files the Mark button acts on, and whether they are all reviewed. */
++  readonly selectedCount: number
++  readonly selectionReviewed: boolean
++  readonly onToggleSelected: () => void
++  readonly onNext: () => void
++}
++
++/** A thin row above the changes list: how far the review is and where to go next. */
++export class ReviewProgressBar extends React.Component<IReviewProgressBarProps> {
++  public render() {
++    const {
++      total,
++      reviewed,
++      selectedCount,
++      selectionReviewed,
++      onToggleSelected,
++      onNext,
++    } = this.props
++    const done = total > 0 && reviewed === total
++
++    return (
++      <div
++        className="review-progress-bar"
++        role="group"
++        aria-label="Review progress"
++      >
++        <span className="review-progress-count" role="status">
++          {done ? <Octicon symbol={octicons.check} /> : null}
++          {reviewed} of {total} reviewed
++        </span>
++        <button
++          type="button"
++          className="review-progress-button"
++          disabled={selectedCount === 0}
++          onClick={onToggleSelected}
++        >
++          {selectionReviewed ? 'Unmark' : 'Mark reviewed'}
++        </button>
++        <button
++          type="button"
++          className="review-progress-button"
++          disabled={done}
++          onClick={onNext}
++        >
++          Next unreviewed
++        </button>
++      </div>
++    )
++  }
++}
+diff --git a/app/styles/ui/changes/_changes-list.scss b/app/styles/ui/changes/_changes-list.scss
+index 2b95dc8..0e11b0a 100644
+--- a/app/styles/ui/changes/_changes-list.scss
++++ b/app/styles/ui/changes/_changes-list.scss
+@@ -330,3 +330,59 @@
+     flex-shrink: 0;
+   }
+ }
++
++.review-progress-bar {
++  display: flex;
++  align-items: center;
++  gap: var(--spacing-half);
++  flex: 0 0 auto;
++  height: 29px;
++  padding: 0 var(--spacing);
++  border-bottom: 1px solid var(--box-border-color);
++  background: var(--box-alt-background-color);
++  font-size: var(--font-size-sm);
++
++  .review-progress-count {
++    flex: 1;
++    min-width: 0;
++    display: flex;
++    align-items: center;
++    gap: var(--spacing-third);
++    color: var(--text-secondary-color);
++
++    @include ellipsis;
++  }
++
++  .review-progress-button {
++    flex: 0 0 auto;
++    padding: 0 var(--spacing-half);
++    height: 21px;
++    border: 1px solid var(--box-border-color);
++    border-radius: var(--border-radius);
++    background: var(--box-background);
++    color: var(--text-color);
++    font-size: inherit;
++
++    &:hover:not(:disabled) {
++      background: var(--box-hover-background-color);
++    }
++
++    &:disabled {
++      opacity: 0.5;
++    }
++  }
++}
++
++.file .review-state {
++  flex: 0 0 auto;
++  margin-right: var(--spacing-half);
++  display: flex;
++
++  &.review-state-reviewed {
++    color: var(--color-new);
++  }
++
++  &.review-state-changed {
++    color: var(--color-modified);
++  }
++}
+diff --git a/app/test/unit/review-progress-test.ts b/app/test/unit/review-progress-test.ts
+new file mode 100644
+index 0000000..cedac70
+--- /dev/null
++++ b/app/test/unit/review-progress-test.ts
+@@ -0,0 +1,136 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import { writeFile } from 'fs/promises'
++import { join } from 'path'
++import { setupEmptyRepository } from '../helpers/repositories'
++import { makeCommit } from '../helpers/repository-scaffolding'
++import { git } from '../../src/lib/git/core'
++import {
++  AppFileStatusKind,
++  WorkingDirectoryFileChange,
++} from '../../src/models/status'
++import { DiffSelection, DiffSelectionType } from '../../src/models/diff'
++import {
++  IMarkStorage,
++  ReviewState,
++  countReviewed,
++  nextUnreviewed,
++  readMarks,
++  reviewState,
++  writeMarks,
++} from '../../src/lib/review-progress/marks'
++import {
++  changeSignature,
++  currentHead,
++} from '../../src/lib/review-progress/signature'
++
++function memoryStorage(): IMarkStorage {
++  const values = new Map<string, string>()
++  return {
++    getItem: key => values.get(key) ?? null,
++    setItem: (key, value) => void values.set(key, value),
++  }
++}
++
++const change = (path: string, kind: AppFileStatusKind) =>
++  new WorkingDirectoryFileChange(
++    path,
++    { kind } as WorkingDirectoryFileChange['status'],
++    DiffSelection.fromInitialSelection(DiffSelectionType.All)
++  )
++
++describe('review progress marks', () => {
++  it('keeps marks per repository and drops empty ones', () => {
++    const storage = memoryStorage()
++    writeMarks(storage, '/a', new Map([['x.ts', 'sig1']]))
++    writeMarks(storage, '/b', new Map([['y.ts', 'sig2']]))
++    assert.deepEqual([...readMarks(storage, '/a')], [['x.ts', 'sig1']])
++    writeMarks(storage, '/a', new Map())
++    assert.equal(readMarks(storage, '/a').size, 0)
++    assert.deepEqual([...readMarks(storage, '/b')], [['y.ts', 'sig2']])
++  })
++
++  it('treats unreadable storage as no marks', () => {
++    const storage = memoryStorage()
++    storage.setItem('agent-native-review-progress-v1', '{not json')
++    assert.equal(readMarks(storage, '/a').size, 0)
++    storage.setItem('agent-native-review-progress-v1', '[1]')
++    assert.equal(readMarks(storage, '/a').size, 0)
++  })
++
++  it('reports reviewed only while the signature still matches', () => {
++    assert.equal(reviewState(undefined, 's'), 'unreviewed')
++    assert.equal(reviewState('s', 's'), 'reviewed')
++    assert.equal(reviewState('s', 't'), 'changed')
++    assert.equal(reviewState('s', null), 'changed')
++  })
++
++  it('finds the next file that needs a look, wrapping around', () => {
++    const paths = ['a', 'b', 'c', 'd']
++    const states = new Map<string, ReviewState>([
++      ['a', 'reviewed'],
++      ['b', 'reviewed'],
++      ['c', 'changed'],
++    ])
++    assert.equal(nextUnreviewed(paths, states, null), 'c')
++    assert.equal(nextUnreviewed(paths, states, 'c'), 'd')
++    assert.equal(nextUnreviewed(paths, states, 'd'), 'c')
++    assert.equal(countReviewed(paths, states), 2)
++    const all = new Map<string, ReviewState>(paths.map(p => [p, 'reviewed']))
++    assert.equal(nextUnreviewed(paths, all, 'a'), null)
++  })
++})
++
++describe('review progress signature', () => {
++  it('changes when the file changes again and leaves the repository untouched', async t => {
++    const repo = await setupEmptyRepository(t)
++    await makeCommit(repo, {
++      entries: [
++        { path: 'a.txt', contents: 'one\n' },
++        { path: 'b.txt', contents: 'one\n' },
++      ],
++    })
++    const head = await currentHead(repo.path)
++    assert.match(head, /^[0-9a-f]{40}$/)
++    const objects = await git(['count-objects', '-v'], repo.path, 'count')
++
++    await writeFile(join(repo.path, 'a.txt'), 'one\ntwo\n')
++    const a = change('a.txt', AppFileStatusKind.Modified)
++    const first = await changeSignature(repo.path, a, head)
++    assert.equal(await changeSignature(repo.path, a, head), first)
++    // b.txt moving does not disturb a.txt
++    await writeFile(join(repo.path, 'b.txt'), 'one\nthree\n')
++    assert.equal(await changeSignature(repo.path, a, head), first)
++
++    // Same size, later time, different bytes
++    await writeFile(join(repo.path, 'a.txt'), 'one\ntwx\n')
++    const second = await changeSignature(repo.path, a, head)
++    assert.notEqual(second, first)
++
++    // Back to the reviewed bytes: reviewed again
++    await writeFile(join(repo.path, 'a.txt'), 'one\ntwo\n')
++    assert.equal(await changeSignature(repo.path, a, head), first)
++
++    // Reading signatures wrote no objects and staged nothing.
++    const after = await git(['count-objects', '-v'], repo.path, 'count')
++    assert.equal(after.stdout, objects.stdout)
++    const status = await git(['status', '--porcelain'], repo.path, 'status')
++    assert.equal(status.stdout.trim().split('\n').length, 2)
++  })
++
++  it('covers untracked and deleted files', async t => {
++    const repo = await setupEmptyRepository(t)
++    await makeCommit(repo, { entries: [{ path: 'a.txt', contents: 'one\n' }] })
++    const head = await currentHead(repo.path)
++
++    await writeFile(join(repo.path, 'new.txt'), 'hello\n')
++    const created = change('new.txt', AppFileStatusKind.Untracked)
++    const before = await changeSignature(repo.path, created, head)
++    await writeFile(join(repo.path, 'new.txt'), 'hellp\n')
++    assert.notEqual(await changeSignature(repo.path, created, head), before)
++
++    await git(['rm', '-q', '--', 'a.txt'], repo.path, 'rm')
++    const deleted = change('a.txt', AppFileStatusKind.Deleted)
++    assert.match(await changeSignature(repo.path, deleted, head), /^diff:/)
++  })
++})
