@@ -346,6 +346,7 @@ type Reply = Partial<SourceStatus> & {
     revision: string;
     isPrivate: boolean;
     update?: string;
+    retryUpdate?: boolean;
     pending?: string;
   };
   listings?: CommunityListing[];
