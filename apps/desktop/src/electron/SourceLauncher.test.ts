@@ -618,6 +618,14 @@ it("checks source drafts without setup, approval, or preview and never returns f
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;
   await expect(app.handle(request)).resolves.toEqual({ draftDigest: "" });
   expect(desktop.diff).toHaveBeenCalledWith("managed");
+  const folder = NodePath.join(app.root, ".agent-native-proposal");
+  await NodeFSP.mkdir(folder);
+  await NodeFSP.writeFile(NodePath.join(folder, "mod.json"), "private contents");
+  await expect(app.handle({ ...request, workspace: app.root })).resolves.toEqual({
+    draftDigest: "",
+    hasProposal: true,
+    proposalStamp: expect.any(String),
+  });
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -704,6 +712,7 @@ it("installs only the current team revision through the private review path and 
       true,
       undefined,
       undefined,
+      undefined,
       () => services(email),
     );
     return {
@@ -716,7 +725,22 @@ it("installs only the current team revision through the private review path and 
   let b = await launch("b@example.test");
   try {
     desktop.shareDiff.mockResolvedValue(v1.patch);
-    const first = await a.handle({ action: "teamSubmit", teamEnv: "env", mod: v1, listing });
+    const proposals = await import("./ModProposals.ts");
+    const { proposalHash } = await import("./CommunityModReview.ts");
+    const proposal = { mod: v1, listing: { ...listing, tags: [], screenshots: [], extras: {} } };
+    using _proposal = vi.spyOn(proposals, "readModProposal").mockResolvedValue(proposal);
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const request = {
+      action: "teamSubmit" as const,
+      teamEnv: "env",
+      id: "t3",
+      workspace: "managed",
+      reviewedDigest: proposalHash(proposal),
+    };
+    await expect(a.handle({ ...request, reviewedDigest: "a".repeat(64) }, owner)).rejects.toThrow(
+      "changed",
+    );
+    const first = await a.handle(request, owner);
     const firstKey = (first as { team: { submitted: { key: string } } }).team.submitted.key;
 
     // A draft that differs from the saved mod, or a resubmission of the same changes, is refused.

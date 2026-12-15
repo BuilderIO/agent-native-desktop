@@ -152,8 +152,8 @@ const ModContents = Schema.String.check(Schema.isMaxLength(CUSTOM_APP_MOD_MAX_BY
 const modLine = (max: number) =>
   Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(max));
 const modList = Schema.Array(modLine(280)).check(Schema.isMaxLength(12));
-export const CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS = 150_000;
-export const CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT = 3;
+const CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS = 150_000;
+const CUSTOM_APP_MOD_SCREENSHOT_MAX_COUNT = 3;
 const ModScreenshot = Schema.String.check(
   Schema.isPattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
   Schema.isMaxLength(CUSTOM_APP_MOD_SCREENSHOT_MAX_CHARS),

@@ -1,8 +1,10 @@
+import { Button } from "../ui/button";
+import { source } from "./sourceClient";
 import { useGT } from "gt-react";
 import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLibrary } from "./library";
-import { readSourceDigest, sourceBaseline } from "./sourceTurn";
+import { showModListing, useLibrary } from "./library";
+import { proposalChanged, sourceBaseline } from "./sourceTurn";
 
 type Props = {
   workspace: string;
@@ -34,17 +36,28 @@ export function SourceTurnStatus(props: Props) {
 
 function SourceResult({ id, workspace, messageId, failed }: Props & { id: string }) {
   const gt = useGT();
+  const [proposal, showProposal] = useState(false);
   const [after, setAfter] = useState<string | null>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
-    void readSourceDigest(id, workspace).then((digest) => {
-      if (current) setAfter(digest);
-    });
+    void source({ action: "sourceDraft", id, workspace }).then(
+      (result) => {
+        if (current) {
+          setAfter(result.draftDigest ?? null);
+          showProposal(!!result.hasProposal);
+          if (result.hasProposal && proposalChanged(messageId, workspace, result.proposalStamp))
+            showModListing(workspace, messageId);
+        }
+      },
+      () => {
+        if (current) setAfter(null);
+      },
+    );
     return () => {
       current = false;
     };
-  }, [id, workspace]);
+  }, [id, workspace, messageId]);
 
   const before = sourceBaseline(messageId, id, workspace);
   const Icon = after ? FileDiffIcon : InfoIcon;
@@ -67,7 +80,12 @@ function SourceResult({ id, workspace, messageId, failed }: Props & { id: string
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span>
         {failed && <strong>{gt("Turn failed.")} </strong>}
-        {label}
+        {proposal ? gt("Your mod listing is ready.") : label}
+        {proposal && (
+          <Button size="sm" variant="outline" onClick={() => showModListing(workspace, messageId)}>
+            {gt("Review mod listing")}
+          </Button>
+        )}
       </span>
     </div>
   );

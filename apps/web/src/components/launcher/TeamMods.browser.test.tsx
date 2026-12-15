@@ -3,7 +3,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import type { TeamEntry } from "./sourceClient";
-import { TeamBrowse } from "./TeamMods";
+import { TeamBrowse, TeamShare } from "./TeamMods";
 
 const mocks = vi.hoisted(() => ({ source: vi.fn() }));
 vi.mock("./sourceClient", () => ({ hasSource: true, source: mocks.source }));
@@ -89,4 +89,56 @@ it("renders nothing when the team service is unavailable", async () => {
   );
   await expect.poll(() => mocks.source.mock.calls.length).toBeGreaterThan(0);
   expect(screen.container.textContent).toBe("");
+});
+
+it("confirms immediate team sharing separately from public review and sends only a reviewed reference", async () => {
+  mocks.source
+    .mockReset()
+    .mockResolvedValueOnce({ team: { available: true, preview: false, items: [] } })
+    .mockResolvedValueOnce({
+      team: { available: true, preview: false, submitted: { revision: 1 } },
+    });
+  const digest = "a".repeat(64);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare workspace="/local/app" digest={digest} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Share with team" }).click();
+  expect(mocks.source).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Confirm team sharing" }).click();
+  await expect.element(screen.getByText("Shared with the team")).toBeVisible();
+  const request = mocks.source.mock.calls[1]?.[0];
+  expect(request).toMatchObject({
+    action: "teamSubmit",
+    id: "t3",
+    workspace: "/local/app",
+    reviewedDigest: digest,
+  });
+  expect(request).not.toHaveProperty("mod");
+  expect(mocks.source).toHaveBeenCalledTimes(2);
+});
+
+it("allows retry when the team service becomes unavailable after preview", async () => {
+  mocks.source
+    .mockReset()
+    .mockResolvedValueOnce({ team: { available: true, preview: false, items: [] } })
+    .mockResolvedValueOnce({ team: { available: false } })
+    .mockResolvedValueOnce({
+      team: { available: true, preview: false, submitted: { revision: 1 } },
+    });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TeamShare workspace="/local/app" digest={"b".repeat(64)} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Share with team" }).click();
+  const confirm = screen.getByRole("button", { name: "Confirm team sharing" });
+  await confirm.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The team service is not reachable right now.");
+  await expect.element(confirm).toBeEnabled();
+  await confirm.click();
+  await expect.element(screen.getByText("Shared with the team")).toBeVisible();
 });
