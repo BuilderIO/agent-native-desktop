@@ -1,5 +1,7 @@
 # Install T3 Code
 
+Looking for Agent-Native Desktop? [Install the Mac app](../../README.md#try-your-first-mod), then [connect a provider](#providers) when you want to use an agent. The installers below are for upstream T3 Code.
+
 T3 Code runs coding agents on your computer and lets you control them from its
 desktop, web, or mobile app. Set up the machine where the agents will work first.
 

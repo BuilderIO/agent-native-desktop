@@ -1,0 +1,98 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { create } from "zustand";
+
+// A mounted guest is a resource, not a tab. Several conversations can refer to
+// one guest without inheriting one another's tab strip or closing its document.
+export type LauncherTabKey = `editor:${string}` | `workspace:${string}`;
+export type LauncherThread = {
+  readonly name?: string;
+  readonly visitedAt?: number;
+  readonly tabs: readonly LauncherTabKey[];
+  readonly active: LauncherTabKey | null;
+  readonly chat: boolean;
+};
+
+// Like the editor mounts, these references are local to this window. Never
+// persist a temporary document ID or open a guest on a different machine.
+export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(() => new Map());
+
+export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
+  const threads = useLauncherThreads.getState();
+  const previous = threads.get(key);
+  if (previous?.active === tab && previous.chat === chat && (!name || previous.name)) return;
+  const tabs = previous?.tabs ?? [];
+  useLauncherThreads.setState(
+    new Map(threads).set(key, {
+      ...previous,
+      visitedAt: Date.now(),
+      ...(name && !previous?.name ? { name } : {}),
+      tabs: tabs.includes(tab) ? tabs : [...tabs, tab],
+      active: tab,
+      chat,
+    }),
+    true,
+  );
+}
+
+// Capture the strip at the click. The draft is created asynchronously.
+// A new chat gets the same open apps, but no messages or composer contents.
+export function copyTabsForNewChat(key: string | null, environmentId: EnvironmentId) {
+  const source = key && useLauncherThreads.getState().get(key);
+  if (!source || !source.active) return {};
+  return {
+    onFreshDraft(threadId: ThreadId) {
+      const destination = scopedThreadKey({ environmentId, threadId });
+      const threads = useLauncherThreads.getState();
+      useLauncherThreads.setState(
+        new Map(threads).set(destination, {
+          ...source,
+          visitedAt: Date.now(),
+          tabs: [...source.tabs],
+          chat: true,
+        }),
+        true,
+      );
+    },
+  };
+}
+
+export function visitThreadTabs(key: string) {
+  const threads = useLauncherThreads.getState();
+  const saved = threads.get(key);
+  if (saved)
+    useLauncherThreads.setState(
+      new Map(threads).set(key, { ...saved, visitedAt: Date.now() }),
+      true,
+    );
+}
+
+export function hideThreadTabs(key: string) {
+  const threads = useLauncherThreads.getState();
+  const previous = threads.get(key);
+  if (!previous?.active) return;
+  useLauncherThreads.setState(new Map(threads).set(key, { ...previous, active: null }), true);
+}
+
+export function tabUsedElsewhere(key: string, tab: LauncherTabKey) {
+  for (const [owner, thread] of useLauncherThreads.getState()) {
+    if (owner !== key && thread.tabs.includes(tab)) return true;
+  }
+  return false;
+}
+
+export function forgetThreadTab(key: string, tab: LauncherTabKey) {
+  const threads = useLauncherThreads.getState();
+  const previous = threads.get(key);
+  if (!previous?.tabs.includes(tab)) return;
+  const tabs = previous.tabs.filter((entry) => entry !== tab);
+  const next = new Map(threads);
+  if (!tabs.length) next.delete(key);
+  else
+    next.set(key, {
+      ...previous,
+      tabs,
+      active: previous.active === tab ? (tabs.at(-1) ?? null) : previous.active,
+    });
+  useLauncherThreads.setState(next, true);
+}

@@ -100,6 +100,27 @@ describe("handleAppShortcutOpen", () => {
     expect(acknowledge).toHaveBeenCalledWith({ requestId: "r1", appKey: "mail", opened: false });
   });
 
+  it("lets the launcher navigate out of a modal without returning to the previous chat", async () => {
+    const { deps, leaveModal, select, openApp, acknowledge } = await setup({ modalOpen: true });
+    const openThread = vi.fn(async (entry: ShellAppEntry) => {
+      select(entry.appId);
+      return true;
+    });
+    await handleAppShortcutOpen(request("mail"), { ...deps, openThread });
+    expect(openThread).toHaveBeenCalledWith(mail);
+    expect(openApp).not.toHaveBeenCalled();
+    expect(leaveModal).not.toHaveBeenCalled();
+    expect(acknowledge).toHaveBeenCalledWith({ ...request("mail"), opened: true });
+  });
+
+  it("does not acknowledge a superseded shortcut just because the other thread shows Mail", async () => {
+    const { deps, select, acknowledge } = await setup();
+    select("mail");
+    await handleAppShortcutOpen(request("mail"), { ...deps, openThread: async () => false });
+    expect(deps.focusApp).not.toHaveBeenCalled();
+    expect(acknowledge).toHaveBeenCalledWith({ ...request("mail"), opened: false });
+  });
+
   it("leaves a covering modal only when the app opened", async () => {
     const shown = await setup({ modalOpen: true });
     await handleAppShortcutOpen(request("mail"), shown.deps);

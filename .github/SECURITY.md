@@ -1,4 +1,8 @@
-# Security policy
+# Agent-Native Desktop security
+
+Report Desktop vulnerabilities privately to Builder. If **Security → Advisories → Report a vulnerability** is available in this repository, use that form. Otherwise, ask a maintainer for a private reporting channel without sharing the details. Keep reproduction steps, logs, and affected data out of public issues and pull requests.
+
+## Upstream T3 Code security policy
 
 Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
 [security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had

@@ -9,32 +9,22 @@ curl -fsSL https://vite.plus | bash
 # Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-On Windows, clone with long paths enabled so `.repos/` checks out cleanly:
-
-```powershell
-git clone -c core.longpaths=true https://github.com/pingdotgg/t3code.git
-```
-
-From the repository root:
+Clone [Agent-Native Desktop](https://github.com/BuilderIO/agent-native-desktop) with Git. On Windows, add `-c core.longpaths=true` after `git clone` for the vendored sources.
 
 ```sh
-vp i
-vp run dev
+git clone https://github.com/BuilderIO/agent-native-desktop.git
+cd agent-native-desktop
+vp i --frozen-lockfile
+vp run dev:desktop --no-seed
 ```
 
-Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
+The last command runs the Electron app. The flag skips copying existing T3 data into an empty worktree. For a local build without opening the app, run `vp run build:desktop`.
+
+For the server and web client alone, run `vp run dev --no-seed` and open the pairing URL printed by the dev runner. Prefer a container? See [Dev container](./01_devcontainer.md).
 
 ## Forge mirror (optional)
 
-GitHub is the source of truth; [source.tanstack.com/@pingdotgg/t3code](https://source.tanstack.com/@pingdotgg/t3code) is a two-way mirror for parallel agent work:
-
-```sh
-git remote set-url origin https://source.tanstack.com/@pingdotgg/t3code.git
-git remote add github https://github.com/pingdotgg/t3code.git
-src auth login --web && src auth setup-git
-```
-
-With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still merge on GitHub, and numbers can differ between forges—use the GitHub number in text that reaches GitHub.
+The [T3 Code mirror](https://source.tanstack.com/@pingdotgg/t3code) belongs to the upstream project. Keep `origin` pointed at your Desktop checkout’s repository and target `BuilderIO/agent-native-desktop` for Desktop pull requests.
 
 ## Running dev servers
 

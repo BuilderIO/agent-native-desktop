@@ -308,7 +308,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import { SidebarNeedsYou } from "./sidebar/SidebarNeedsYou";
-import { SidebarRecentApps } from "./sidebar/SidebarRecentApps";
+import { useLauncherThreads } from "~/launcherThreadTabs";
 import { shouldDismissWorkspaceAppForSidebarClick } from "./Sidebar.logic";
 import {
   SidebarProjectFolderHeader,
@@ -1217,6 +1217,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
+  const launcherThreads = useLauncherThreads();
   const visibleDraftSessionCount = useComposerDraftStore((store) => {
     let count = 0;
     for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
@@ -1224,6 +1225,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         continue;
       }
       if (
+        !launcherThreads.has(
+          scopedThreadKey({ environmentId: session.environmentId, threadId: session.threadId }),
+        ) &&
         draftTerminalLabel(session, draftTerminalLabels) === null &&
         !composerDraftHasUserContent(store.draftsByThreadKey[draftKey])
       ) {
@@ -3776,16 +3780,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 isDropTarget={dragTargetSection === "active"}
                               />,
                             );
-                            if (launcherPreview) {
-                              items.push(
-                                <SidebarRecentApps
-                                  key="recent-apps"
-                                  entries={shellAppEntries}
-                                  openWorkspaceApp={selectedWorkspaceApp}
-                                  onOpenWorkspaceApp={openAppWithItsChat}
-                                />,
-                              );
-                            }
                             break;
                           case "active-placeholder":
                             items.push(
