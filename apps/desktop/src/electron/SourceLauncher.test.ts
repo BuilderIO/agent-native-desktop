@@ -12,7 +12,7 @@ import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: 
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
-import { createDirectoryTeamService } from "./TeamModClient.ts";
+import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
   buildMac: vi.fn(async () => ({})),
@@ -877,6 +877,89 @@ it.each([
   },
 );
 
+it("deduplicates a reviewed Get during first open and retries a failed download without setup", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const opening = Promise.withResolvers<string>();
+  desktop.open.mockReturnValueOnce(opening.promise);
+  const download = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(download.promise);
+  const launch = app.handle({ action: "open" });
+  try {
+    await vi.waitFor(() => expect(desktop.open).toHaveBeenCalledOnce());
+    const get = () => app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await get();
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await expect(get()).resolves.toMatchObject({
+      reviewedStatus: {
+        busy: true,
+        items: expect.arrayContaining([expect.objectContaining({ id, phase: "preparing" })]),
+      },
+    });
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    download.reject(new Error("Source download failed (503)."));
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          canRetry: true,
+          items: expect.arrayContaining([
+            expect.objectContaining({ id, phase: "failed", operation: "install" }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+    await app.handle({ action: "reviewedRetry", ids: [id] }, owner);
+    await vi.waitFor(() => expect(desktop.applyReviewed).toHaveBeenCalledOnce());
+    expect(desktop.prepare).toHaveBeenCalledTimes(2);
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  } finally {
+    download.resolve("managed");
+    opening.resolve("stock");
+    await launch;
+  }
+  expect(desktop.open).toHaveBeenCalledOnce();
+});
+
+it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const { id } = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  const hold = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(hold.promise);
+  const edit = app.handle({ action: "prepare" });
+  try {
+    await vi.waitFor(() => expect(desktop.prepare).toHaveBeenCalledOnce());
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => {
+      expect(await app.handle({ action: "reviewedList" }, owner)).toMatchObject({
+        reviewedStatus: {
+          busy: false,
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              id,
+              phase: "failed",
+              error: "Finish the current T3 change first.",
+            }),
+          ]),
+        },
+      });
+    });
+    expect(desktop.prepare).toHaveBeenCalledOnce();
+    expect(desktop.applyReviewed).not.toHaveBeenCalled();
+  } finally {
+    hold.resolve("managed");
+    await edit;
+  }
+});
+
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1003,6 +1086,28 @@ it.each(["AGENT_NATIVE_ISOLATED", "AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TE
   },
 );
 
+function launchWithDirectoryTeam(root: string, service: TeamModService) {
+  // The launcher snapshots these flags at construction. Exercise the injected directory
+  // service even when the test runner itself was started in an isolated profile.
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", undefined);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", undefined);
+  try {
+    return createSourceLauncher(
+      root,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => service,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
 it.each([
   ["withdrawn", "not-found"],
   ["replaced", "not-found"],
@@ -1011,7 +1116,6 @@ it.each([
   ["wrong revision", "not-found"],
   ["lost connection", "offline"],
 ])("rejects a late Team publish reply when %s", async (change, failure) => {
-  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const { createSourceModStore } = await import("./SourceModStore.ts");
   await using dir = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "team-publish-"),
@@ -1043,16 +1147,7 @@ it.each([
     if (change === "wrong revision") return { ...sent, revision: sent.revision + 1 };
     return sent;
   });
-  const launcher = createSourceLauncher(
-    dir.path,
-    "t3code://app",
-    () => undefined,
-    true,
-    undefined,
-    undefined,
-    undefined,
-    () => ({ ...service, list, submit }),
-  );
+  const launcher = launchWithDirectoryTeam(dir.path, { ...service, list, submit });
   try {
     await expect(
       launcher.handle({ action: "teamSubmit", teamEnv: "primary", mod, listing }),
@@ -1071,7 +1166,6 @@ it.each([
 });
 
 it("installs only the current team revision through the private review path and never marks it reviewed", async () => {
-  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const { createSourceModStore } = await import("./SourceModStore.ts");
   const starter = createSourceModStore().list()[0]!;
   const pkg = (patch: string) => ({
@@ -1089,16 +1183,7 @@ it("installs only the current team revision through the private review path and 
     createDirectoryTeamService({ root: dir.path, identity: { email, name: email } });
   const launch = async (email: string) => {
     const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
-    const launcher = createSourceLauncher(
-      root.path,
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      () => services(email),
-    );
+    const launcher = launchWithDirectoryTeam(root.path, services(email));
     return {
       handle: launcher.handle,
       dispose: async () => (await launcher.dispose(), root.remove()),

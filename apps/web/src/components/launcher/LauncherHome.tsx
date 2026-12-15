@@ -540,7 +540,7 @@ function Detail({
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
                             })
-                          : app.id === posthogApp.id
+                          : app.id === posthogApp.id || (!app.url && canOpenSourceEdition(app))
                             ? gt("Built on this device")
                             : app.url
                               ? editionLabel
