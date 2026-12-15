@@ -20,6 +20,7 @@ import {
   parseWorkspaceDispatchCatalog,
   normalizeWorkspaceOrigin,
   connectedWorkspaceId,
+  isConnectedWorkspaceId,
   parseDispatchCatalog,
   resolveWorkspaceApps,
   type WorkspaceDescriptor,
@@ -460,6 +461,18 @@ const make = Effect.gen(function* () {
     const cached = descriptions.get(entry.profileId);
     return cached?.url === entry.mcpUrl ? cached : undefined;
   };
+  // A listing read with one credential must never be cached under the next one, even if it lands late.
+  const credentialEpochs = new Map<string, number>();
+  const credentialEpoch = (entry: AgentNativeAppEntry) =>
+    credentialEpochs.get(entry.profileId) ?? 0;
+  // An approval that finishes after its workspace was removed must not store a credential for it.
+  const approvalIsCurrent = (entry: AgentNativeAppEntry, approval: PendingApproval) =>
+    pending.get(entry.app) === approval &&
+    entries.some((candidate) => candidate.app === entry.app && candidate.mcpUrl === entry.mcpUrl);
+  const forgetListing = (entry: AgentNativeAppEntry) => {
+    credentialEpochs.set(entry.profileId, credentialEpoch(entry) + 1);
+    descriptions.delete(entry.profileId);
+  };
   const read = new Set<string>();
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const calendarResolutions = new Map<string, Effect.Effect<void>>();
@@ -548,7 +561,9 @@ const make = Effect.gen(function* () {
     request(run).pipe(
       Effect.tapError((error) =>
         error.kind === "unauthorized"
-          ? store.remove(secretName(entry.app)).pipe(Effect.ignore)
+          ? Effect.sync(() => forgetListing(entry)).pipe(
+              Effect.andThen(store.remove(secretName(entry.app)).pipe(Effect.ignore)),
+            )
           : Effect.void,
       ),
     );
@@ -572,8 +587,10 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const cached = cachedDescription(entry);
     if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
+    const epoch = credentialEpoch(entry);
     const value = yield* withConnection(entry, (signal) => describeApp(connection, fetch, signal));
-    descriptions.set(entry.profileId, { at: now, value, url: entry.mcpUrl });
+    if (credentialEpoch(entry) === epoch)
+      descriptions.set(entry.profileId, { at: now, value, url: entry.mcpUrl });
     return value;
   });
   const registrations = Effect.fn("AgentNativeApps.registrations")(function* () {
@@ -792,7 +809,9 @@ const make = Effect.gen(function* () {
         pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
       );
       if (result.status === "approved") {
+        if (!approvalIsCurrent(entry, approval)) return Option.none();
         pending.delete(entry.app);
+        forgetListing(entry);
         yield* store
           .set(secretName(entry.app), encoder.encode(encodeStoredConnection(result.connection)))
           .pipe(Effect.ignore);
@@ -821,7 +840,10 @@ const make = Effect.gen(function* () {
         pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
       );
       if (polled.status === "approved") {
+        if (!approvalIsCurrent(entry, approval))
+          return { status: "unavailable", reason: "workspace_removed" } satisfies AppConnectResult;
         pending.delete(entry.app);
+        forgetListing(entry);
         yield* store
           .set(secretName(entry.app), encoder.encode(encodeStoredConnection(polled.connection)))
           .pipe(Effect.ignore);
@@ -965,8 +987,29 @@ const make = Effect.gen(function* () {
     list: () => entries.filter((entry) => !entry.app.endsWith(":dispatch")),
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
       if (parseDispatchCatalog(input.apps) === null && input.workspaces === undefined) return;
-      workspaces = parseCatalogInput(input);
+      const next = parseCatalogInput(input);
+      // Only a workspace the desktop no longer lists is a disconnect. A refresh, a catalog that omits
+      // `workspaces`, or one fewer app in a connected workspace keeps the account signed in.
+      const removed =
+        input.workspaces === undefined
+          ? []
+          : workspaces
+              .filter(
+                (workspace) =>
+                  isConnectedWorkspaceId(workspace.workspaceId) &&
+                  !next.some((candidate) => candidate.workspaceId === workspace.workspaceId),
+              )
+              .map((workspace) => workspace.workspaceId + ":");
+      workspaces = next;
+      const previous = entries;
       entries = toEntries(workspaces);
+      for (const entry of previous.filter((candidate) =>
+        removed.some((prefix) => candidate.app.startsWith(prefix)),
+      )) {
+        pending.delete(entry.app);
+        forgetListing(entry);
+        yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
+      }
       yield* store.set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input))).pipe(Effect.ignore);
     }),
     connectQuietly: Effect.fn("AgentNativeApps.connectQuietly")(function* (app) {
