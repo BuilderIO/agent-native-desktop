@@ -386,6 +386,10 @@ it("only flags an open editor whose build changed and clears the warning when it
     const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
     await screen.getByRole("button", { name: "Add Batch compression" }).click();
     await expect.element(notice).toBeVisible();
+    const remove = screen.getByRole("button", { name: "Remove Batch compression" });
+    expect(notice.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      remove.element().getBoundingClientRect().bottom,
+    );
     await expect.element(screen.getByText(/close and reopen T3/)).not.toBeInTheDocument();
     await act(() => setTabEdition(app.id, "t3code://squoosh.artcraft.invalid/"));
     await expect.element(notice).not.toBeInTheDocument();
