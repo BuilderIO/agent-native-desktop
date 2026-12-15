@@ -1,4 +1,5 @@
 import {
+  EditorChartReadResult,
   EditorSelectionEdit,
   EditorContent,
   ActionReceipt,
@@ -322,7 +323,22 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SelectedChartTool = Tool.make("agent_native_selected_chart", {
+  ...shared,
+  description:
+    "Read the PostHog chart selected beside this discussion: its title and the details the mention shared, read live. selected=false once it is deselected or the app navigates, closes or signs out. Read only; never queries PostHog.",
+  parameters: Tool.EmptyParams,
+  success: EditorChartReadResult,
+})
+  .annotate(Tool.Title, "Read selected chart")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideAppDiscussions);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
+  SelectedChartTool,
   CreateContentTool,
   EditSelectionTool,
   AppsTool,

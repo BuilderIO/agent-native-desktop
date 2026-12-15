@@ -5,6 +5,7 @@ import { randomUUID } from "~/lib/utils";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
+  type EditorChartReadResult,
   type EditorContentRequest,
   type EditorSelectionRequest,
   decodeAlwaysOnDiscussionMention,
@@ -139,6 +140,54 @@ export async function createVisibleContent(
   }
   bridge.grant = undefined;
   return bridge.send({ ...input, target: canvas });
+}
+
+// A mention on a chart lets that discussion read the chart back, only while it stays selected.
+// Nothing outlives the guest frame, a new mention for the thread, or five minutes.
+const chartReadGrants = new Map<string, { key: string; source: string; expires: number }>();
+
+export function grantSelectedChartRead(
+  key: string,
+  threadId: string,
+  source: string,
+  signal: AbortSignal,
+) {
+  if (key !== "editor:posthog" || signal.aborted) return;
+  const grant = { key, source, expires: Date.now() + 300_000 };
+  chartReadGrants.set(threadId, grant);
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (chartReadGrants.get(threadId) === grant) chartReadGrants.delete(threadId);
+    },
+    { once: true },
+  );
+}
+
+const isGrantedChart = (source: string, item: SelectedItem | null) =>
+  item?.kind === "insight" && source.endsWith(":" + item.documentId + ":insight-" + item.id);
+
+// Deselecting or changing chart ends every grant for the old one; selecting it again needs a new mention.
+function revokeStaleChartReads(key: string) {
+  const item = currentAppSelection(key);
+  for (const [threadId, grant] of chartReadGrants)
+    if (grant.key === key && !isGrantedChart(grant.source, item)) chartReadGrants.delete(threadId);
+}
+
+export function readSelectedChart(threadId: string): EditorChartReadResult {
+  const grant = chartReadGrants.get(threadId);
+  if (grant && Date.now() > grant.expires) chartReadGrants.delete(threadId);
+  const item = grant && Date.now() <= grant.expires ? currentAppSelection(grant.key) : null;
+  if (
+    !grant ||
+    !item ||
+    activeEditor() !== "posthog" ||
+    editors.get("posthog")?.environment !== readPrimaryEnvironmentId() ||
+    !visibleEditorFrame(grant.key) ||
+    !isGrantedChart(grant.source, item)
+  )
+    return { selected: false };
+  return { selected: true, title: item.title, kind: "insight", metadata: item.metadata };
 }
 
 const pendingSelectionEdits = new WeakSet<SelectedItem>();
@@ -423,6 +472,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       } else {
         publishAppSelection(key, id, name, null);
       }
+      revokeStaleChartReads(key);
     }
     if (data?.type === "mention" && Number.isSafeInteger(data.id)) {
       void mention(data.mention)

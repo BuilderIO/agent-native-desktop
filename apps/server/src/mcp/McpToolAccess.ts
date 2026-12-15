@@ -438,6 +438,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.mainAssistantOnly,
   McpInvocationContext.hiddenWithoutBackgroundWait,
   McpInvocationContext.hiddenWithoutComputerUse,
+  McpInvocationContext.hiddenOutsideAppDiscussions,
 ]);
 
 /**

@@ -12,7 +12,10 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  ALWAYS_ON_DEFAULT_THREAD_ID,
+  isAssistantDiscussionThreadId,
+} from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -240,6 +243,17 @@ export const mainAssistantOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.thread?.threadId === ALWAYS_ON_DEFAULT_THREAD_ID;
+};
+
+/** Listed only to an app discussion chat whose credential may look at the app beside it. */
+export const hiddenOutsideAppDiscussions = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    isAssistantDiscussionThreadId(scope.thread.threadId) &&
+    scope.capabilities.has("preview")
+  );
 };
 
 /** `hiddenFromOutsideClients`, and hidden from a thread whose credential lacks computer use. */

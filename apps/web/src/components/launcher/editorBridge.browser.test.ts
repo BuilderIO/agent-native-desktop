@@ -17,6 +17,8 @@ import {
   editVisibleSelection,
   editorForSend,
   createVisibleContent,
+  grantSelectedChartRead,
+  readSelectedChart,
 } from "./editorBridge";
 import { subscribeSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
@@ -320,6 +322,103 @@ it("scopes a PostHog mention to the selected insight and rejects mismatches", as
   } finally {
     detach();
     stop();
+    port.close();
+    setEditor(null);
+  }
+});
+
+it("reads the selected PostHog chart back only for its own live mention discussion", async () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const guest = frame.contentWindow!;
+  let port!: MessagePort;
+  guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (ports?.[0] instanceof MessagePort) port = ports[0];
+  };
+  const clear = registerAppCaptureTarget({
+    key: "editor:posthog",
+    appId: "posthog",
+    appName: "PostHog",
+    token: "mounted",
+    kind: "editor-frame",
+    getElement: () => frame,
+  });
+  const detach = attachEditorBridge(
+    guest,
+    "posthog",
+    "PostHog",
+    location.protocol + "//posthog.artcraft.invalid/",
+  )!;
+  const select = (id: string | null) =>
+    port.postMessage({
+      type: "selection",
+      documentId: "7",
+      item:
+        id === null
+          ? null
+          : {
+              id,
+              documentId: "7",
+              title: "Chart " + id,
+              kind: "insight",
+              metadata: { interval: "week" },
+            },
+    });
+  const source = "session:7:insight-2";
+  const mentioned = new AbortController();
+  const start = new Date("2026-12-15T12:00:00Z");
+  vi.setSystemTime(start);
+  try {
+    setEditor("posthog");
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")).not.toBeNull());
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    grantSelectedChartRead("editor:posthog", "thread-a", source, mentioned.signal);
+    expect(readSelectedChart("thread-a")).toEqual({
+      selected: true,
+      title: "Chart 2",
+      kind: "insight",
+      metadata: { interval: "week" },
+    });
+    // Another chat and a grant for another editor read nothing.
+    expect(readSelectedChart("thread-b")).toEqual({ selected: false });
+    grantSelectedChartRead("editor:figcraft", "thread-c", source, mentioned.signal);
+    expect(readSelectedChart("thread-c")).toEqual({ selected: false });
+    // A hidden app is no longer the active PostHog app.
+    const rects = vi.spyOn(frame, "getClientRects").mockReturnValue([] as unknown as DOMRectList);
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    rects.mockRestore();
+    // Deselecting ends the grant: selecting the chart again needs a new mention.
+    select(null);
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")).toBeNull());
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    // Moving to another chart ends it as well.
+    grantSelectedChartRead("editor:posthog", "thread-a", source, mentioned.signal);
+    select("3");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("3"));
+    select("2");
+    await vi.waitFor(() => expect(currentAppSelection("editor:posthog")?.id).toBe("2"));
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    // The grant lapses after five minutes.
+    grantSelectedChartRead("editor:posthog", "thread-a", source, mentioned.signal);
+    expect(readSelectedChart("thread-a")).toMatchObject({ selected: true });
+    vi.setSystemTime(new Date(start.getTime() + 300_001));
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    vi.setSystemTime(start);
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+    // Closing the guest frame revokes the grant that was alive at that moment.
+    grantSelectedChartRead("editor:posthog", "thread-a", source, mentioned.signal);
+    expect(readSelectedChart("thread-a")).toMatchObject({ selected: true });
+    mentioned.abort();
+    expect(readSelectedChart("thread-a")).toEqual({ selected: false });
+  } finally {
+    vi.useRealTimers();
+    detach();
+    clear();
+    frame.remove();
     port.close();
     setEditor(null);
   }

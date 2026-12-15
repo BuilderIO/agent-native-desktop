@@ -42,6 +42,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
 import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
+import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
@@ -200,6 +201,8 @@ function useAppAssistantMentions(
         ),
       );
       if (appKey.startsWith("editor:")) {
+        if (source && response)
+          grantSelectedChartRead(appKey, threadId, source.conversationId, response.signal);
         if (response)
           watchEditorAnswer(
             { environmentId: activeEnvironmentId, threadId },
