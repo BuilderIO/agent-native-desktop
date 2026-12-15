@@ -176,13 +176,14 @@ it.each([
         environmentId: "local",
         input: expect.objectContaining({
           modelSelection: { instanceId: "chosen", model },
-          runtimeMode: "approval-required",
+          runtimeMode: "auto",
           message: expect.objectContaining({
             text: "Combine both goals and keep the local title.",
           }),
           bootstrap: {
             createThread: expect.objectContaining({
               projectId: "scratch",
+              runtimeMode: "auto",
               modelSelection: { instanceId: "chosen", model },
             }),
           },

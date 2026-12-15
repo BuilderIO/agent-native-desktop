@@ -123,7 +123,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
       ...projectRef,
       envMode: "local",
       environmentSelection: "manual",
-      runtimeMode: "approval-required",
+      runtimeMode: "auto",
       worktreePath: null,
     }),
   );
@@ -131,7 +131,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(first));
   expect(store.getComposerDraft(first)).toMatchObject({
     prompt: expect.stringContaining("labeled toolbar"),
-    runtimeMode: "approval-required",
+    runtimeMode: "auto",
   });
   expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
   store.setPrompt(first, "Keep these notes");
@@ -173,7 +173,7 @@ it("keeps the newest project when workspace creation finishes out of order", asy
     expect(store.getDraftSession(draftId)).toMatchObject({
       projectId: fixtures.projects.find((item) => item.workspaceRoot === "/work/second")?.id,
       environmentSelection: "manual",
-      runtimeMode: "approval-required",
+      runtimeMode: "auto",
     });
     store.clearDraftThread(draftId);
   } finally {
