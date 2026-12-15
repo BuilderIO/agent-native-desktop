@@ -10,6 +10,7 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { deliverGitRequest, useGitDesktopBridge } from "./gitDesktopBridge";
 import {
@@ -47,13 +48,10 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   const [error, setError] = useState("");
   const [shareSelection, setShareSelection] = useState(false);
   const [findings, setFindings] = useState<readonly GitDesktopFinding[]>([]);
-  const { assistantName } = useGitDesktopBridge(state, shareSelection, setState, (delivered) =>
-    setNotice(
-      delivered
-        ? gt("Sent the diff to the agent. Open the Agents tab to follow along.")
-        : gt("Connect an agent in the Agents tab, then ask again."),
-    ),
-  );
+  const [reviewAgent, setReviewAgent] = useState("");
+  const { recipients, delivery } = useGitDesktopBridge(state, shareSelection, setState);
+  // Never pick for the person: the review goes to the chosen agent or nowhere.
+  const chosenAgent = recipients.find((entry) => entry.handle === reviewAgent) ?? null;
   const bridge = state?.running ? state.bridge : null;
   const running = bridge !== null;
   const findingCount = bridge?.findingCount ?? 0;
@@ -126,13 +124,20 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
         setNotice(gt("Nothing has changed since the last agent pass."));
         return;
       }
-      const delivered = await deliverGitRequest(request, { signal: new AbortController().signal });
+      const outcome = await deliverGitRequest(request, {
+        signal: new AbortController().signal,
+        agentHandle: chosenAgent?.handle,
+      });
       setNotice(
-        delivered
+        outcome.delivered
           ? request.review?.mode === "since-last-pass"
-            ? gt("Sent only the changes since the last pass to the agent.")
-            : gt("Sent all current changes to the agent. This is the first pass.")
-          : gt("Connect an agent in the Agents tab, then try again."),
+            ? gt("Sent only the changes since the last pass to {name}.", {
+                name: chosenAgent?.name ?? "",
+              })
+            : gt("Sent all current changes to {name}. This is the first pass.", {
+                name: chosenAgent?.name ?? "",
+              })
+          : outcome.reason,
       );
       setState(await gitStatus());
     });
@@ -186,6 +191,23 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                   <T>Set up Agent Native Git</T>
                 )}
               </Button>
+            ) : state.outdated ? (
+              <Button
+                size="sm"
+                disabled={!!busy || state.running}
+                onClick={() =>
+                  void run("install", async () => {
+                    setState(await gitInstall());
+                    setNotice(gt("Rebuilt Agent Native Git from the pinned source."));
+                  })
+                }
+              >
+                {busy === "install" ? (
+                  <T>Building… this takes several minutes</T>
+                ) : (
+                  <T>Update Agent Native Git</T>
+                )}
+              </Button>
             ) : (
               <>
                 <Button
@@ -216,6 +238,19 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           </div>
         </header>
 
+        {state?.outdated ? (
+          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
+            <T>
+              This copy was built before the question box was added. Update it to ask agents about a
+              line or hunk.
+            </T>
+          </p>
+        ) : null}
+        {state?.outdated && state.running ? (
+          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
+            <T>Quit Agent Native Git, then update.</T>
+          </p>
+        ) : null}
         {state?.unavailable ? (
           <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
             {state.unavailable}
@@ -238,6 +273,17 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           </p>
         ) : null}
 
+        {delivery ? (
+          <p
+            role="status"
+            className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
+          >
+            {delivery.delivered
+              ? gt("Sent a question from Agent Native Git. Open the Agents tab to follow along.")
+              : delivery.reason}
+          </p>
+        ) : null}
+
         {bridge ? (
           <div className="space-y-4">
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
@@ -246,8 +292,24 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                 <span className="font-medium">
                   {bridge.repository ? bridge.repository.name : <T>No repository open</T>}
                 </span>
-                {assistantName ? (
-                  <Badge variant="outline">{gt("Sends to {name}", { name: assistantName })}</Badge>
+                {recipients.length > 0 ? (
+                  <Select
+                    value={chosenAgent?.handle ?? ""}
+                    onValueChange={(value) => setReviewAgent(value ?? "")}
+                  >
+                    <SelectTrigger aria-label={gt("Agent for reviews")} size="sm">
+                      <SelectValue>
+                        {chosenAgent ? chosenAgent.name : <T>Choose an agent</T>}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="start" alignItemWithTrigger={false}>
+                      {recipients.map((entry) => (
+                        <SelectItem key={entry.handle} value={entry.handle}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
                 ) : (
                   <Badge variant="outline">
                     <T>No agent connected</T>
@@ -267,7 +329,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!!busy || !bridge.repository}
+                  disabled={!!busy || !bridge.repository || !chosenAgent}
                   onClick={() => void reviewSinceLastPass()}
                 >
                   <ScanSearchIcon className="size-3.5" />
@@ -283,8 +345,9 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
               {shownFindings.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   <T>
-                    Right-click a line number or hunk in the diff and choose Ask Agent. Line
-                    findings appear here and on the diff, and stay on this computer.
+                    Right-click a line number or hunk in the diff and choose Ask Agent. Type your
+                    question and pick an agent. Line findings appear here and on the diff, and stay
+                    on this computer.
                   </T>
                 </p>
               ) : (

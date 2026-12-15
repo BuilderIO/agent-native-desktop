@@ -4,9 +4,11 @@ Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https
 
 ## What you get
 
-- Right-click a line number or hunk in a diff and choose **Ask Agent**. The connected assistant (Claude when available) receives the repository, branch, commit, file, line range and hunk text, and answers in the Agents tab.
-- **Review since last pass** sends only what changed in the working tree since the assistant last received a review. The first pass sends everything, and says so.
-- Line findings appear as badges on the exact diff lines and in the Agent Native Git tab. They are stored on this computer. Nothing is posted to GitHub.
+- Right-click a line number or hunk in a diff and choose **Ask Agent**. A private question box opens over the diff with the file, lines and exact revision (HEAD, branch and the file's object id, or the commit in History). Type your own question, and pick the agent from the list of connected local agents or type `@Claude` (or any listed name). Nothing is chosen for you, and if that agent is gone the question fails and says so instead of going to another one.
+- **Cancel** withdraws a question that is still on its way. A question that already reached the agent cannot be unsent, but cancelling discards its reply, so no findings are saved. If the file changed after you selected the lines, the question is refused so it is never asked about stale text.
+- Questions are delivered while the Agent Native window is open, even if the Agent Native Git tab is not showing. With the window closed the question box says so and cannot send.
+- **Review since last pass** sends only what changed in the working tree since the assistant last received a review, to the agent you pick in the tab. The first pass sends everything, and says so.
+- Line findings appear as badges on the exact diff lines and in the Agent Native Git tab, with the agent and the question they answer. They are stored on this computer. Nothing is posted to GitHub.
 
 ## How it is installed
 
@@ -31,5 +33,6 @@ The fork has no GitHub sign-in, no update check, no usage reporting and no URL s
 ## Known gaps
 
 - Apple silicon only, and the preview flag must be on.
-- Ask Agent sends a fixed review prompt. There is no custom question box yet.
+- A build made before this question box existed is marked outdated and must be set up again.
+- Questions longer than the assistant route allows are shortened in the diff text only, and the prompt says so.
 - Welcome artwork and the Windows icon still show upstream imagery.
