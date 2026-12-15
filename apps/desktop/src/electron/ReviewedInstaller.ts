@@ -148,8 +148,15 @@ export function createReviewedInstaller(driver: {
   function start() {
     if (closed) return;
     for (const [id, task] of tasks) {
-      const appId = find(id)?.appId;
-      if (!appId || running.has(appId) || task.phase !== "waiting") continue;
+      const row = find(id);
+      if (!row || running.has(row.appId) || task.phase !== "waiting") continue;
+      // A cancelled build can finish committing before it reports success. Never retarget
+      // an Undo queued for the old group to the newly committed change.
+      if (task.operation === "undo" && !row.canUndo) {
+        tasks.delete(id);
+        continue;
+      }
+      const { appId } = row;
       const batch = { ids: [id], operation: task.operation, controller: new AbortController() };
       if (task.operation === "install") {
         batch.ids = [...tasks]

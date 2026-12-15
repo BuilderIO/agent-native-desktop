@@ -206,3 +206,31 @@ it("keeps a cancelled Undo cancelled when another action starts while the aborte
     ["t3:b", true, "cancelled"],
   ]);
 });
+
+it("does not apply a queued group Undo to a removal that committed before cancellation", async () => {
+  const job = fixture();
+  await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const committed = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const apply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementationOnce(async (app, change) => {
+    await apply(app, change);
+    committed.resolve();
+    await release.promise;
+  });
+  await job.handle("reviewedRemove", ["t3:a"]);
+  await committed.promise;
+  await job.handle("reviewedCancel", ["t3:a"]);
+  await job.handle("reviewedUndo", ["t3"]);
+  // Stop a stale Undo from starting more batches if the regression returns.
+  job.apply.mockImplementationOnce(async () => job.close());
+  release.resolve();
+  await vi.waitFor(() => expect(!job.busy() || job.apply.mock.calls.length > 2).toBe(true));
+  expect(job.apply).toHaveBeenCalledTimes(2);
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items.slice(0, 2).map((item) => [item.installed, item.canUndo, item.phase])).toEqual([
+    [false, true, "idle"],
+    [true, false, "installed"],
+  ]);
+});
