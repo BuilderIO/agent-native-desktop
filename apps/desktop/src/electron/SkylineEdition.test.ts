@@ -2,7 +2,6 @@
 import { editorSourceById, skylineEditorSpec } from "@agent-native/shell/editorSources";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import {
-  readSkylineIdentity,
   skylineMaxEntries,
   skylinePublisher,
   skylineRelease,
@@ -25,7 +24,6 @@ import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const mods = NodePath.join(import.meta.dirname, "../../../../agent-native/mods/telegram");
-const fixtureIdentity = { id: "1", hash: "f".repeat(32) };
 
 const edit = (file: string, from: string, to: string) =>
   [
@@ -118,21 +116,6 @@ it("accepts the shipped base patches and refuses edits that touch sponsored mess
   ).toBe(true);
 });
 
-it("reads the Telegram API identity only when it is complete and well formed", () => {
-  const good = { TELEGRAM_API_ID: "12345", TELEGRAM_API_HASH: "0123456789abcdef0123456789abcdef" };
-  expect(readSkylineIdentity(good)).toEqual({ id: "12345", hash: good.TELEGRAM_API_HASH });
-  for (const bad of [
-    {},
-    { TELEGRAM_API_ID: "12345" },
-    { TELEGRAM_API_HASH: good.TELEGRAM_API_HASH },
-    { ...good, TELEGRAM_API_ID: "0" },
-    { ...good, TELEGRAM_API_ID: "12a" },
-    { ...good, TELEGRAM_API_HASH: "short" },
-  ]) {
-    expect(readSkylineIdentity(bad)).toBeUndefined();
-  }
-});
-
 async function fixture(tmp: string) {
   const source = NodePath.join(tmp, "remote");
   await NodeFSP.mkdir(source, { recursive: true });
@@ -204,7 +187,9 @@ node_modules/vite/bin/vite.js)
     if [ "$1" = --outDir ]; then out=$2; shift; fi
     shift
   done
-  test "$TELEGRAM_API_ID" = 1 && test "$APP_NAME" = Skyline && test "$APP_ENV" = production
+  test -z "\${TELEGRAM_API_ID:-}"
+  test -z "\${TELEGRAM_API_HASH:-}"
+  test "$APP_NAME" = Skyline && test "$APP_ENV" = test
   mkdir -p "$out/assets"
   cp -R src/. "$out/assets/"
   echo '<title>Skyline</title>' > "$out/index.html" ;;
@@ -222,13 +207,17 @@ it("builds, serves, keeps and rolls back an edited Skyline from a scratch tree w
   );
   const { source, revision, patches, bin, log } = await fixture(tmp.path);
   const spec = { ...skylineEditorSpec, source, revision };
-  let identity: typeof fixtureIdentity | undefined = fixtureIdentity;
+  let ready = true;
   const make = () =>
     createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
       resolveSpec: (id) => (id === "skyline" ? spec : undefined),
       basePatchesDir: () => patches,
-      identity: () => identity,
-      env: { PATH: bin + NodePath.delimiter + "/usr/bin:/bin" },
+      skylineIdentityReady: () => ready,
+      env: {
+        PATH: bin + NodePath.delimiter + "/usr/bin:/bin",
+        TELEGRAM_API_ID: "fixture",
+        TELEGRAM_API_HASH: "fixture",
+      },
     });
   let editions = make();
   const packages = createLauncherPackages(
@@ -254,12 +243,12 @@ it("builds, serves, keeps and rolls back an edited Skyline from a scratch tree w
     const review = await editions.diff("skyline");
     expect(review).toContain("+edited");
 
-    identity = undefined;
+    ready = false;
     expect(editions.blocked("skyline")).toBe("identity");
     await expect(editions.preview("skyline", review)).rejects.toThrow("Telegram API identity");
     expect((await serve("/")).status).toBe(404);
 
-    identity = fixtureIdentity;
+    ready = true;
     await editions.preview("skyline", review);
     const page = await serve("/");
     expect(await page.text()).toContain("Skyline");
@@ -271,10 +260,10 @@ it("builds, serves, keeps and rolls back an edited Skyline from a scratch tree w
     expect(await (await serve("/LICENSE")).text()).toBe("GPL");
     expect(await (await serve("/source-patches/001-brand.patch")).text()).toContain("Skyline");
     const calls = await NodeFSP.readFile(log, "utf8");
-    expect(calls).not.toContain(fixtureIdentity.hash);
+    expect(calls).not.toContain("TELEGRAM_API_");
     expect(
       await NodeFSP.readFile(NodePath.join(tmp.path, "store/skyline/editions.json"), "utf8"),
-    ).not.toContain(fixtureIdentity.hash);
+    ).not.toContain("TELEGRAM_API_");
 
     await editions.save("skyline");
     editions = make();
@@ -299,7 +288,7 @@ it("refuses a build that carries a Telegram logo or touches a sponsored surface"
   const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
     resolveSpec: () => spec,
     basePatchesDir: () => patches,
-    identity: () => fixtureIdentity,
+    skylineIdentityReady: () => true,
     env: { PATH: bin + NodePath.delimiter + "/usr/bin:/bin" },
   });
   await editions.ensureTools("skyline", async () => true);
@@ -331,7 +320,6 @@ it("tells the app Skyline is blocked on its identity before asking to set up any
     undefined,
     {
       resolveSpec: (id) => (id === "skyline" ? skylineEditorSpec : undefined),
-      identity: () => undefined,
     },
   );
   try {
@@ -453,7 +441,7 @@ it("serves the downloaded Skyline again after rolling back an edit or moving to 
     {
       resolveSpec: (id) => (id === "skyline" ? spec : undefined),
       basePatchesDir: () => patches,
-      identity: () => fixtureIdentity,
+      skylineIdentityReady: () => true,
       env: { PATH: bin + NodePath.delimiter + "/usr/bin:/bin" },
     },
   );

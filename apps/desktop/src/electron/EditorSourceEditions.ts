@@ -11,12 +11,7 @@ import {
   editorSourceSpecs,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
-import {
-  readSkylineIdentity,
-  skylineIdentityEnv,
-  skylineProtectedPaths,
-  skylineProtectedText,
-} from "@agent-native/shell/skylineSource";
+import { skylineProtectedPaths, skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -139,8 +134,7 @@ export interface EditorPackageStatusInfo {
 
 export interface EditorSourceEditionsOptions {
   readonly basePatchesDir?: (id: string) => string | undefined;
-  // Skyline's own Telegram API identity. Read at build time only and never passed as an argument.
-  readonly identity?: () => ReturnType<typeof readSkylineIdentity>;
+  readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
@@ -504,8 +498,7 @@ export function createEditorSourceEditions(
   };
 
   const tools = createEditorBuildTools(root, baseEnv);
-  const identity = options.identity ?? (() => readSkylineIdentity(process.env));
-  const identityMessage = `Skyline needs its own Telegram API identity. Set ${skylineIdentityEnv.id} and ${skylineIdentityEnv.hash} for this app, then try again.`;
+  const skylineIdentityReady = options.skylineIdentityReady ?? (() => false);
 
   function requireSpec(id: string): EditorSourceSpec {
     const spec = resolveSpec(id);
@@ -544,6 +537,10 @@ export function createEditorSourceEditions(
       ...opts.env,
       ...(opts.gitIndex ? { GIT_INDEX_FILE: opts.gitIndex } : {}),
     };
+    if (spec.kind === "npm-vite") {
+      delete mergedEnv.TELEGRAM_API_ID;
+      delete mergedEnv.TELEGRAM_API_HASH;
+    }
     // Squoosh resolves tsc with which() and passes its path through a shell. A
     // relative bin directory keeps spaces in the app data path out of the command.
     if (spec.kind === "node-rollup" && program === "node") {
@@ -1085,8 +1082,8 @@ export function createEditorSourceEditions(
       }
 
       async function build(before: string, latest?: string) {
-        const apiIdentity = spec.kind === "npm-vite" ? identity() : undefined;
-        if (spec.kind === "npm-vite" && !apiIdentity) throw new Error(identityMessage);
+        if (spec.kind === "npm-vite" && !skylineIdentityReady())
+          throw new Error("Skyline needs a runtime Telegram API identity.");
         const base = await baseTree();
         const text = await patch(base, before);
         const fontsDir = await ensureFonts();
@@ -1098,14 +1095,12 @@ export function createEditorSourceEditions(
         };
         const outDir = paths.dist(candidate);
         const buildEnv: NodeJS.ProcessEnv =
-          spec.kind === "npm-vite" && apiIdentity
+          spec.kind === "npm-vite"
             ? {
                 NODE_ENV: "production",
-                APP_ENV: "production",
+                APP_ENV: "test",
                 APP_NAME: spec.name,
                 APP_TITLE: spec.name,
-                [skylineIdentityEnv.id]: apiIdentity.id,
-                [skylineIdentityEnv.hash]: apiIdentity.hash,
               }
             : spec.kind === "node-vite"
               ? {
@@ -2143,7 +2138,7 @@ export function createEditorSourceEditions(
   return {
     supported: (id: string) => !!resolveSpec(id),
     blocked: (id: string) =>
-      resolveSpec(id)?.kind === "npm-vite" && !identity() ? "identity" : undefined,
+      resolveSpec(id)?.kind === "npm-vite" && !skylineIdentityReady() ? "identity" : undefined,
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
       serial(id, () => appManager(id).ensureTools(confirm)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
