@@ -135,6 +135,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly onFallback?: (name: string) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
@@ -769,6 +770,13 @@ export function createEditorSourceEditions(
       }
     }
 
+    async function hasNodeDeps(workspace: string) {
+      return (
+        (await exists(NodePath.join(workspace, "node_modules/.yarn-integrity")))?.isFile() &&
+        (await exists(NodePath.join(workspace, "node_modules/vite/bin/vite.js")))?.isFile()
+      );
+    }
+
     async function installNodeDeps(workspace: string) {
       const yarnCache = NodePath.join(root, "yarn-cache");
       await NodeFSP.mkdir(yarnCache, { recursive: true, mode: 0o700 });
@@ -1178,8 +1186,7 @@ export function createEditorSourceEditions(
       }
 
       async function ensureNodeDeps(before: string, stage: string) {
-        if ((await exists(NodePath.join(workspace, "node_modules/.yarn-integrity")))?.isFile())
-          return;
+        if (await hasNodeDeps(workspace)) return;
 
         // Yarn Classic installs every workspace, including the standalone Next.js example
         // and its platform binaries. Give Yarn only the pinned non-example manifests.
@@ -1193,11 +1200,6 @@ export function createEditorSourceEditions(
         const modules = manifests.map((file) =>
           NodePath.join(NodePath.dirname(file), "node_modules"),
         );
-        for (const dir of modules) {
-          // Let Yarn repair an interrupted install in place without replacing existing directories.
-          if (await exists(NodePath.join(workspace, dir))) return installNodeDeps(workspace);
-        }
-
         await using install = await NodeFSP.mkdtempDisposable(NodePath.join(stage, "install-"));
         await indexed([
           "checkout-index",
@@ -1207,11 +1209,32 @@ export function createEditorSourceEditions(
           ...manifests,
         ]);
         await installNodeDeps(install.path);
-        // Preserve Yarn's relative workspace links and publish the root integrity file last.
+        if (!(await hasNodeDeps(install.path))) {
+          throw new Error(
+            `${spec.name} build dependencies are incomplete. Retry setup to install Vite.`,
+          );
+        }
+        // Repair from the same filtered manifests, so an interrupted install
+        // never pulls in example apps. Keep old modules until Yarn succeeds.
+        // Publish the root integrity file last, preserving relative workspace links.
         for (const dir of modules) {
           const from = NodePath.join(install.path, dir);
-          if ((await exists(from))?.isDirectory())
-            await NodeFSP.rename(from, NodePath.join(workspace, dir));
+          if (!(await exists(from))?.isDirectory()) continue;
+          const dest = NodePath.join(workspace, dir);
+          if (!(await exists(dest))) {
+            await NodeFSP.rename(from, dest);
+            continue;
+          }
+          await checkDirectory(dest);
+          const previous = NodePath.join(install.path, "previous", dir);
+          await NodeFSP.mkdir(NodePath.dirname(previous), { recursive: true });
+          await NodeFSP.rename(dest, previous);
+          try {
+            await NodeFSP.rename(from, dest);
+          } catch (error) {
+            await NodeFSP.rename(previous, dest);
+            throw error;
+          }
         }
       }
 
@@ -1378,9 +1401,6 @@ export function createEditorSourceEditions(
           } else if (spec.kind === "node-vite") {
             await ensureNodeDeps(before, stage);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
-            if (!(await exists(viteBin))?.isFile()) {
-              throw new Error(`${spec.name} build dependencies are incomplete (missing Vite).`);
-            }
             await run(
               spec,
               webDir,
@@ -1540,9 +1560,7 @@ export function createEditorSourceEditions(
         const activeWorkspace = state
           ? checkout(state.active).workspace
           : NodePath.join(paths.appDir, "workspace");
-        return !(
-          await exists(NodePath.join(activeWorkspace, "node_modules/.yarn-integrity"))
-        )?.isFile();
+        return !(await hasNodeDeps(activeWorkspace));
       }
       if (spec.kind === "node-angular") {
         const state = await read();
@@ -2325,7 +2343,10 @@ export function createEditorSourceEditions(
     }
 
     async function activeDist(): Promise<EditorActiveDist | undefined> {
-      const state = await read().catch(() => undefined);
+      const state = await read().catch(() => {
+        options.onFallback?.(spec.name);
+        return undefined;
+      });
       if (!state) return undefined;
       const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
@@ -2341,6 +2362,7 @@ export function createEditorSourceEditions(
             ...(activeVersion ? { version: activeVersion } : {}),
           };
         }
+        options.onFallback?.(spec.name);
         previewing.delete(id);
       }
       const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
@@ -2357,6 +2379,7 @@ export function createEditorSourceEditions(
           () => true,
           () => false,
         );
+        if (!ok && edition === state.saved) options.onFallback?.(spec.name);
         if (ok) {
           return {
             dir: paths.dist(edition),

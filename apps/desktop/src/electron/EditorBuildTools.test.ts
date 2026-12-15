@@ -113,7 +113,11 @@ it("probes Node 22 and Yarn 1.22.22 for node-vite editors and requests missing t
   await NodeFSP.mkdir(bin, { recursive: true });
   await writeExe(bin, "git", `echo "git version 2.45.0"`);
   await writeExe(bin, "node", `echo "v22.24.0"`);
-  await writeExe(bin, "yarn", `echo "1.22.22"`);
+  await writeExe(
+    bin,
+    "yarn",
+    `if [ "$1" = "--version" ]; then echo 1.22.22; else exec node -v; fi`,
+  );
 
   const tools = createEditorBuildTools(
     NodePath.join(root.path, "managed"),
@@ -135,6 +139,39 @@ it("probes Node 22 and Yarn 1.22.22 for node-vite editors and requests missing t
       tools: ["Yarn 1.22.22"],
     }),
   );
+});
+
+it("skips a Yarn Classic launcher that ignores the selected Node 22", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-yarn-"),
+  );
+  const bin = NodePath.join(root.path, "default");
+  const compatible = NodePath.join(root.path, "compatible");
+  await NodeFSP.mkdir(bin);
+  await NodeFSP.mkdir(compatible);
+  await writeExe(bin, "git", `echo "git version 2.45.0"`);
+  await writeExe(bin, "node", `echo v24.14.0`);
+  await writeExe(compatible, "node", `echo v22.24.0`);
+  await writeExe(
+    bin,
+    "yarn",
+    `if [ "$1" = "--version" ]; then echo 1.22.22; else exec "${bin}/node" -v; fi`,
+  );
+  const tools = createEditorBuildTools(
+    root.path,
+    { PATH: [bin, compatible].join(NodePath.delimiter) },
+    { autoInstall: true },
+  );
+  const confirm = vi.fn(async () => false);
+  await expect(tools.ensure(excalidraw, false, confirm)).rejects.toThrow("cancelled");
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ tools: ["Yarn 1.22.22"] }));
+  await expect(tools.command(excalidraw, "yarn")).rejects.toThrow("Set up Excalidraw");
+  await writeExe(
+    compatible,
+    "yarn",
+    `if [ "$1" = "--version" ]; then echo 1.22.22; else exec node -v; fi`,
+  );
+  expect((await tools.command(excalidraw, "yarn")).program).toBe(NodePath.join(compatible, "yarn"));
 });
 
 it("probes Node 22 and Bun 1.4.x for bun-vite editors and requires explicit consent when missing", async () => {

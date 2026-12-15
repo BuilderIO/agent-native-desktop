@@ -9,12 +9,15 @@ import {
   type CommandRunner,
   type CommunityRequest,
 } from "./CommunityApps.ts";
+import { checkListing } from "./GitHubApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
+import { privateAppDrafts } from "./PrivateAppDraft.ts";
 
 const join = NodePath.join;
 const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "community apps "));
 const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const image = (size = 32) => Buffer.concat([signature, Buffer.alloc(size, 7)]);
+const end = Buffer.from("0000000049454e44ae426082", "hex");
+const image = (size = 32, fill = 7) => Buffer.concat([signature, Buffer.alloc(size, fill), end]);
 const revision = "a".repeat(40);
 
 async function setup(root: string, files: Record<string, string | Buffer> = {}) {
@@ -114,6 +117,44 @@ it("previews the agent's listing and refuses private repos, oversize, non-PNG an
     fakes(),
   );
   await expect(priv.preview(id)).rejects.toMatchObject({ code: "private" });
+});
+
+it("keeps a half-written, cleared or replaced screenshot away from review and publishing", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const fake = fakes();
+  const community = createCommunityApps(apps, noGitHub, fake);
+  const uploads: CommunityRequest[] = [];
+  const drafts = privateAppDrafts(apps, async (request) => {
+    uploads.push(request);
+    return uploads.length === 1
+      ? { status: 503, json: {} }
+      : { status: 200, json: { id: "one", status: "pending" } };
+  });
+  const tile = join(workspace, "tile-2.png");
+  const first = await community.preview(id);
+  const reviewed = (await drafts.snapshot(id, first)).digest;
+
+  await NodeFSP.writeFile(tile, image(64, 9).subarray(0, 40));
+  await expect(checkListing(workspace)).rejects.toThrow("tile-2.png");
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "invalid" });
+  await NodeFSP.rm(tile);
+  await expect(community.preview(id)).rejects.toMatchObject({ code: "missing" });
+
+  await NodeFSP.writeFile(tile, image(64, 9));
+  const replaced = await community.preview(id);
+  await expect(drafts.submit(id, replaced, reviewed)).rejects.toThrow("Your app changed");
+  expect(uploads).toEqual([]);
+
+  const digest = (await drafts.snapshot(id, replaced)).digest;
+  await expect(drafts.submit(id, replaced, digest)).rejects.toThrow("Could not confirm review");
+  await expect(drafts.verify(id, replaced, digest)).rejects.toThrow("private review first");
+  expect(await drafts.submit(id, replaced, digest)).toMatchObject({ status: "pending" });
+  expect(uploads[1]).toMatchObject({ method: "POST", body: { tiles: replaced.tiles } });
+  // Private review only: no git or gh command, and nothing sent to the public Store list.
+  expect(uploads).toHaveLength(2);
+  expect(fake.calls).toEqual([]);
+  expect(fake.requests).toEqual([]);
 });
 
 it("pushes only the saved snapshot and listing files, never the working tree", async () => {

@@ -68,6 +68,7 @@ const png = (size = 40) =>
   Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.alloc(size),
+    Buffer.from("0000000049454e44ae426082", "hex"),
   ]);
 
 it("parses only GitHub repositories", () => {
@@ -390,6 +391,8 @@ it("stages an update without advancing the kept revision and keeps edits and rol
     },
   });
   await expect(interrupted.save(id, preview)).rejects.toThrow("Interrupted");
+  await expect(NodeFSP.lstat(join(workspace, "source-previous"))).rejects.toThrow();
+  await expect(NodeFSP.lstat(join(workspace, "update.diff"))).rejects.toThrow();
   await setup(root.path).hub.discard(id);
   const saved = await local.open(id);
   const feature = new Request(new URL("feature.txt", saved));

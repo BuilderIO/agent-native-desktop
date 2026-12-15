@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+// The library is reimported with a fresh storage fixture for each test. Keep
+// the live shortcut dispatcher and composer state out of these Store tests.
+vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+vi.mock("~/lib/utils", () => {
+  let target = 0;
+  return { randomUUID: () => `00000000-0000-4000-8000-${String(++target).padStart(12, "0")}` };
+});
+
 const key = "agent-native:launcher-library:v1";
 
 afterEach(() => {
@@ -39,6 +47,19 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(saved().recent).toEqual([id]);
   expect(remove).not.toHaveBeenCalled();
   expect(ensure).not.toHaveBeenCalled();
+});
+
+it("lists Agent Native Git as a native Store app with no preview flag", async () => {
+  setup();
+  vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
+  const { editors, isNativeApp, canGet } = await import("./library");
+  const git = editors.find((app) => app.id === "agent-native-git");
+  expect(git).toBeDefined();
+  expect(isNativeApp(git!)).toBe(true);
+  expect(canGet(git!)).toBe(true);
+  expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(
+    editors.findIndex((app) => app.id === "appflowy"),
+  );
 });
 
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {

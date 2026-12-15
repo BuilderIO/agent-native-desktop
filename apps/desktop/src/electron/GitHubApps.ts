@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
+import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
 import type { createLocalApps, GitHubImport as Meta } from "./LocalApps.ts";
 
 const join = NodePath.join;
@@ -16,7 +16,6 @@ const maxPatch = 2 * 1024 * 1024;
 const maxYaml = 16 * 1024;
 const maxImage = 512 * 1024;
 const listingFiles = ["app.yaml", "icon.png", "tile-1.png", "tile-2.png", "listing.json"] as const;
-const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export type GitHubConnectCode = "gh-missing" | "gh-signed-out" | "no-access";
 
@@ -137,6 +136,10 @@ const realBuildRules = [
   "  the exact command and they have approved it in this conversation. Use the normal approval flow.",
   "  If the runtime cannot ask for approval, stop and say so.",
   "- Stay inside this workspace. Do not read or write outside it, and do not use the user's credentials or tokens.",
+  "- Compare the documented install with this build before choosing a target. Respect the pinned toolchain, public build defaults and production entry point.",
+  "  Check sign-in, deep links, saved data after relaunch, local files and network features that apply. Report differences and unverified features before Save.",
+  "  If the normal install requires Electron, Tauri, a native service or OAuth callbacks, do not substitute a browser preview silently.",
+  "  Use a supported native installer when available. If only a reduced web edition is possible, explain its limits and ask before proceeding.",
   "- Use the repository's real code and its real build. Copy the built static output into public/ with every asset bundled locally.",
   "  Never rewrite, approximate or recreate the app by hand from its source or screenshots.",
   "- The launcher serves only static files: no server, backend, database, native shell or build step at runtime.",
@@ -244,8 +247,7 @@ export async function checkListing(workspace: string) {
     throw new Error("Use the same name in app.json and listing.json.");
   text(await need("app.yaml", maxYaml), "app.yaml");
   for (const image of ["icon.png", "tile-1.png", "tile-2.png"]) {
-    if (!(await need(image, maxImage)).subarray(0, 8).equals(pngSignature))
-      throw new Error(`${image} must be a PNG.`);
+    if (!isPng(await need(image, maxImage))) throw new Error(`${image} must be a complete PNG.`);
   }
   return { name, description };
 }
@@ -473,23 +475,20 @@ export function createGitHubApps(
     }
   }
 
-  async function clearUpdate(workspace: string) {
-    for (const name of ["source-previous", "update.diff"])
-      await NodeFSP.rm(join(workspace, name), { recursive: true, force: true }).catch(() => {});
-  }
-
-  async function restoreSource(workspace: string, revision: string, apply: () => Promise<void>) {
-    await withStage(async (stage, move) => {
+  async function restoreSource(
+    workspace: string,
+    revision: string,
+    apply: (source: string) => Promise<void>,
+  ) {
+    await withStage(async (stage) => {
+      const source = join(stage, "source");
       await materialize(
         join(NodePath.dirname(workspace), "github", "repo.git"),
         revision,
-        join(stage, "source"),
+        source,
         stage,
       );
-      const current = join(workspace, "source");
-      if (await stat(current)) await move(current, join(stage, "stale"));
-      await move(join(stage, "source"), current);
-      await apply();
+      await apply(source);
     });
   }
 
@@ -669,9 +668,7 @@ export function createGitHubApps(
       locked(id, async () => {
         const meta = await readMeta(id);
         if (!meta?.pending) return apps.save(id, reviewedUrl);
-        const workspace = await apps.workspace(id);
-        await apps.save(id, reviewedUrl, meta);
-        await clearUpdate(workspace);
+        return apps.save(id, reviewedUrl, meta);
       }),
 
     rollback: (id: string) =>
@@ -683,7 +680,9 @@ export function createGitHubApps(
           if (!meta || meta.pinned) throw new Error("Cannot restore the GitHub source.");
           // Use the retained commit even when upstream was removed or rewritten.
           const update = meta.update === revision ? undefined : (meta.update ?? meta.revision);
-          await restoreSource(workspace, revision, () => apply({ ...meta, revision, update }));
+          await restoreSource(workspace, revision, (source) =>
+            apply({ ...meta, revision, update }, source),
+          );
         });
       }),
 
@@ -692,15 +691,18 @@ export function createGitHubApps(
         const meta = await readMeta(id);
         if (!meta?.pending) return apps.discard(id);
         const workspace = await apps.workspace(id);
-        await restoreSource(workspace, meta.revision, () =>
-          apps.discard(id, {
-            ...meta,
-            pending: undefined,
-            draftDigest: undefined,
-            update: meta.pending,
-          }),
+        await restoreSource(workspace, meta.revision, (source) =>
+          apps.discard(
+            id,
+            {
+              ...meta,
+              pending: undefined,
+              draftDigest: undefined,
+              update: meta.pending,
+            },
+            source,
+          ),
         );
-        await clearUpdate(workspace);
       }),
   };
 }

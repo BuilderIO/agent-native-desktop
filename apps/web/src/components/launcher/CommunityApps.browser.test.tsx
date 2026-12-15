@@ -645,3 +645,16 @@ it("keeps the offline retry button in view when another request fails", async ()
   expect(main.scrollTop).toBe(position);
   expect(trigger.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
 });
+
+it("routes a known desktop repository to the supported installer instead of cloning a web approximation", async () => {
+  const start = setup();
+  await using screen = await render(<Store />);
+  await screen.getByRole("button", { name: "Import from GitHub" }).click();
+  await page
+    .getByRole("textbox", { name: "GitHub repository URL" })
+    .fill("https://github.com/Blender/blender.git");
+  await page.getByRole("button", { name: "View Blender in Store" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Blender", exact: true })).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+});

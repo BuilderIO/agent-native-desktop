@@ -11,7 +11,6 @@ import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
-import { gitDesktopPreview } from "./gitDesktopClient";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -137,7 +136,7 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
-// Unofficial GitHub Desktop fork, built from pinned open source. Listed only in preview builds.
+// Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
   name: "Agent Native Git",
@@ -204,7 +203,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
-  ...(gitDesktopPreview ? [gitDesktopApp] : []),
+  gitDesktopApp,
   appflowyApp,
   mailspringApp,
   dbeaverApp,

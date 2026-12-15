@@ -76,7 +76,11 @@ function isText(bytes: Buffer) {
   }
 }
 
-const isPng = (bytes: Buffer) => bytes.subarray(0, pngSignature.length).equals(pngSignature);
+const pngEnd = Buffer.from("0000000049454e44ae426082", "hex");
+// The trailer rejects an image that is still being written, or whose write was cut off.
+export const isPng = (bytes: Buffer) =>
+  bytes.subarray(0, pngSignature.length).equals(pngSignature) &&
+  bytes.subarray(-pngEnd.length).equals(pngEnd);
 
 function label(value: unknown, max: number) {
   return typeof value === "string" && value.trim() && value.length <= max && !/\p{Cc}/u.test(value)

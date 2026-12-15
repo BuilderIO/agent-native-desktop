@@ -169,54 +169,87 @@ async function readState(dir: string): Promise<State> {
   return state;
 }
 
-async function publish(dir: string, old: State, next: State) {
-  const temp = join(dir, token());
-  await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
-  await NodeFSP.rename(temp, join(dir, "editions.json"));
+// The rename of next to editions.json commits the workspace swap. If the app quit
+// before that rename, put the displaced paths back before exposing the workspace.
+async function recoverEdition(dir: string) {
+  const stage = join(dir, "edition-change");
+  if (!(await stat(stage))) return;
+  await directory(stage);
+  const old = join(stage, "old");
+  if ((await stat(join(stage, "next"))) && (await stat(old))) {
+    await directory(old);
+    const workspace = await directory(join(dir, "workspace"));
+    for (const name of ["source", "app.json", "public", "source-previous", "update.diff"]) {
+      const backup = join(old, name);
+      if (!(await stat(backup))) continue;
+      const current = join(workspace, name);
+      if (await stat(current)) await NodeFSP.rename(current, join(stage, token()));
+      await NodeFSP.rename(backup, current);
+    }
+  }
+  await NodeFSP.rm(stage, { recursive: true, force: true });
+}
+
+interface WorkspaceChange {
+  restore?: Edition | undefined;
+  source?: string | undefined;
+  finishUpdate?: boolean | undefined;
+}
+
+async function swapEdition(dir: string, state: State, next: State, change: WorkspaceChange) {
+  const workspace = await directory(join(dir, "workspace"));
+  const stage = join(dir, "edition-change");
+  await NodeFSP.mkdir(stage, { mode: 0o700 });
+  const displaced = join(stage, "old");
+  const prepared = join(stage, "next");
+  const rollback = change.restore && change.restore.id === state.previous?.id;
+  async function checkClean(path: string) {
+    if (rollback && (await snapshot(path)).digest !== state.saved?.digest)
+      throw new Error("Discard or save your changes before rolling back.");
+  }
+  async function swap(name: string, replacement?: string) {
+    const current = join(workspace, name);
+    if (await stat(current)) await NodeFSP.rename(current, join(displaced, name));
+    if (replacement) await NodeFSP.rename(replacement, current);
+  }
+  try {
+    if (change.restore) {
+      const copy = await snapshot(join(dir, change.restore.id), stage);
+      if (copy.digest !== change.restore.digest) throw new Error("Stored app files changed.");
+      await checkClean(workspace);
+    }
+    await NodeFSP.mkdir(displaced);
+    await NodeFSP.writeFile(prepared, JSON.stringify(next), { flag: "wx", flush: true });
+    if (change.source) await swap("source", change.source);
+    if (change.restore) {
+      for (const name of ["app.json", "public"]) await swap(name, join(stage, name));
+      // An agent may still have been writing during the swap.
+      await checkClean(displaced);
+    }
+    if (change.finishUpdate) {
+      await swap("source-previous");
+      await swap("update.diff");
+    }
+    await NodeFSP.rename(prepared, join(dir, "editions.json"));
+  } catch (error) {
+    await recoverEdition(dir);
+    throw error;
+  }
+  await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
+}
+
+async function publish(dir: string, old: State, next: State, change?: WorkspaceChange) {
+  if (change) await swapEdition(dir, old, next, change);
+  else {
+    const temp = join(dir, token());
+    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
+    await NodeFSP.rename(temp, join(dir, "editions.json"));
+  }
   for (const edition of [old.preview, old.saved, old.previous]) {
     if (edition && ![next.preview, next.saved, next.previous].some((e) => e?.id === edition.id)) {
       await NodeFSP.rm(join(dir, edition.id), { recursive: true, force: true }).catch(() => {});
     }
   }
-}
-
-// Swap only the two managed paths so the agent's checkout and other source files stay intact.
-async function restore(dir: string, state: State, target: Edition, next: State) {
-  const workspace = await directory(join(dir, "workspace"));
-  const stage = await NodeFSP.mkdtemp(join(dir, "restore-"));
-  const undo: (() => Promise<void>)[] = [];
-  async function move(from: string, to: string) {
-    await NodeFSP.rename(from, to);
-    undo.push(() => NodeFSP.rename(to, from));
-  }
-  try {
-    const copy = await snapshot(join(dir, target.id), stage);
-    if (copy.digest !== target.digest) throw new Error("Stored app files changed.");
-    if (
-      target.id === state.previous?.id &&
-      (await snapshot(workspace)).digest !== state.saved?.digest
-    )
-      throw new Error("Discard or save your changes before rolling back.");
-    const displaced = join(stage, "old");
-    await NodeFSP.mkdir(displaced);
-    for (const name of ["app.json", "public"]) {
-      const path = join(workspace, name);
-      if (await stat(path)) await move(path, join(displaced, name));
-      await move(join(stage, name), path);
-    }
-    // The agent can still be writing while the launcher swaps the two paths.
-    if (
-      target.id === state.previous?.id &&
-      (await snapshot(displaced)).digest !== state.saved?.digest
-    )
-      throw new Error("Discard or save your changes before rolling back.");
-    await publish(dir, state, next);
-  } catch (error) {
-    for (const revert of undo.reverse()) await revert();
-    await NodeFSP.rm(stage, { recursive: true, force: true });
-    throw error;
-  }
-  await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
 }
 
 async function draftName(dir: string, state: State) {
@@ -262,9 +295,20 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     "sandbox allow-scripts allow-same-origin allow-forms",
   ].join("; ");
 
+  // Readers share first-open recovery and never unwind a live change in this launcher.
+  const opened = new Map<string, Promise<void>>();
   async function project(id: string) {
     if (!appId.test(id)) throw new Error("Unknown local app.");
     const dir = await directory(join(await directory(base), id));
+    let ready = opened.get(id);
+    if (!ready) {
+      ready = recoverEdition(dir).catch((error) => {
+        opened.delete(id);
+        throw error;
+      });
+      opened.set(id, ready);
+    }
+    await ready;
     const state = await readState(dir);
     if (state.removed) throw new Error("This app has been removed.");
     return { dir, state };
@@ -392,21 +436,26 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         if ((await snapshot(join(dir, folder))).digest !== preview.digest)
           throw new Error("App or preview changed. Preview again before saving.");
       }
-      await publish(dir, state, {
-        github: update?.pending
-          ? {
-              ...update,
-              revision: update.pending,
-              pending: undefined,
-              draftDigest: undefined,
-              update: undefined,
-            }
-          : state.github,
-        saved: preview,
-        previous: unchanged ? state.previous : saved,
-        rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
-        updatedAt: now(),
-      });
+      await publish(
+        dir,
+        state,
+        {
+          github: update?.pending
+            ? {
+                ...update,
+                revision: update.pending,
+                pending: undefined,
+                draftDigest: undefined,
+                update: undefined,
+              }
+            : state.github,
+          saved: preview,
+          previous: unchanged ? state.previous : saved,
+          rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
+          updatedAt: now(),
+        },
+        update?.pending ? { finishUpdate: true } : undefined,
+      );
     }),
 
     async open(id: string) {
@@ -419,10 +468,9 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return url(id, "saved");
     },
 
-    discard: change(async (dir, state, _id, github?: GitHubImport) => {
+    discard: change(async (dir, state, _id, github?: GitHubImport, source?: string) => {
       const next = { ...state, github: github ?? state.github, preview: undefined };
-      if (state.saved) await restore(dir, state, state.saved, next);
-      else await publish(dir, state, next);
+      await publish(dir, state, next, { restore: state.saved, source, finishUpdate: !!source });
     }),
 
     rollback: change(
@@ -432,13 +480,18 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         _id,
         restoreSource?: (
           revision: string,
-          apply: (github: GitHubImport) => Promise<void>,
+          apply: (github: GitHubImport, source: string) => Promise<void>,
         ) => Promise<void>,
       ) => {
         const { saved, previous } = state;
         if (!saved || !previous) throw new Error("There is no previous version.");
-        const apply = (github = state.github) =>
-          restore(dir, state, previous, { saved: previous, github, updatedAt: now() });
+        const apply = (github = state.github, source?: string) =>
+          publish(
+            dir,
+            state,
+            { saved: previous, github, updatedAt: now() },
+            { restore: previous, source },
+          );
         if (!state.rollbackRevision) return apply();
         if (!restoreSource) throw new Error("Restore the GitHub source with this version.");
         return restoreSource(state.rollbackRevision, apply);

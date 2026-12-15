@@ -2,6 +2,8 @@
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as NodeNet from "node:net";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -256,6 +258,21 @@ it.runIf(darwin)(
   },
 );
 
+it.runIf(darwin)(
+  "offers an explicit reinstall for earlier shells but keeps their shortcuts",
+  async () => {
+    const { appPath } = await fixture();
+    const contents = NodePath.join(appPath, "Contents");
+    await NodeFSP.mkdir(contents, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(contents, "Info.plist"),
+      JSON.stringify({ CFBundleIdentifier: t3StandaloneBundleId(), T3StandaloneBuild: "0.1.16" }),
+    );
+    expect(await isT3Standalone(appPath)).toBe(false);
+    expect(await isT3Standalone(appPath, undefined, "include-legacy")).toBe(true);
+  },
+);
+
 it.runIf(darwin)("never replaces a foreign app or follows a symlink", async () => {
   const spec = await fixture();
   const foreign = NodePath.join(temp, "Apps", "Other.app");
@@ -276,6 +293,114 @@ it.runIf(darwin)("never replaces a foreign app or follows a symlink", async () =
   expect(await isT3Standalone(NodePath.join(temp, "Apps", "Missing.app"))).toBe(false);
   expect(await isT3Standalone("relative.app")).toBe(false);
 });
+
+it.runIf(HostProcess.Platform.defaultValue() !== "win32")(
+  "reopens the saved edition and Undo on the same standalone process and origin",
+  async () => {
+    const { runtimeDir, editionsRoot, root, pin } = await fixture();
+    const first = NodePath.join(editionsRoot, "edition-aaaaaa", "dist");
+    const second = NodePath.join(editionsRoot, "edition-bbbbbb", "dist");
+    for (const [client, label] of [
+      [first, "Inbox"],
+      [second, "Inbox + Sidebar"],
+    ] as const) {
+      await NodeFSP.mkdir(client, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(client, "index.html"), label);
+    }
+    // The pinned server resolves client/index.html beside its executable on each request.
+    const executable = `#!${process.execPath}
+const port = Number(process.argv.at(-1));
+require("node:http").createServer((_, res) => {
+  res.end(require("node:fs").readFileSync(__dirname + "/client/index.html"));
+}).listen(port, "127.0.0.1", () => console.log("Pairing URL: http://127.0.0.1:" + port + "/pair#token=fixture"));
+`;
+    await NodeFSP.writeFile(NodePath.join(runtimeDir, "t3"), executable);
+    await NodeFSP.mkdir(NodePath.join(root, "profile/userdata"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(root, "profile/userdata/settings.json"), "{}");
+    await writeT3StandaloneConfig(root, { clientDir: first });
+    const reload = vi.fn();
+    const focus = vi.fn();
+    const app = new NodeEvents.EventEmitter();
+    const ready = Promise.withResolvers<string>();
+    const run = NodeVM.runInNewContext(
+      t3StandaloneMain.slice(
+        t3StandaloneMain.indexOf("function inside("),
+        t3StandaloneMain.indexOf("function openWindow()"),
+      ) +
+        `\n
+      function begin() {
+        return startServer().then((started) => {
+          server = started;
+          const origin = "http://" + host + ":" + server.port;
+          window = {focus, isMinimized: () => false, isDestroyed: () => false, webContents: {getURL: () => origin, reloadIgnoringCache: reload}};
+          ready.resolve(origin);
+        }, ready.reject);
+      }\n` +
+        t3StandaloneMain.slice(t3StandaloneMain.indexOf("if (!app.requestSingleInstanceLock()")) +
+        "\n({ stop: () => server.stop() })",
+      {
+        app: Object.assign(app, {
+          requestSingleInstanceLock: () => true,
+          whenReady: () => Promise.resolve(),
+        }),
+        require: () => ({ userInfo: () => ({ homedir: root }) }),
+        process: new NodeEvents.EventEmitter(),
+        host: "127.0.0.1",
+        profile: NodePath.join(root, "profile"),
+        workspace: NodePath.join(root, "workspace"),
+        temp: NodePath.join(root, "tmp"),
+        baked: { runtimeDir, editionsRoot, root, ...pin, executableHash: sha(executable) },
+        crypto: NodeCrypto,
+        fs: NodeFS,
+        path: NodePath,
+        childProcess: NodeChildProcess,
+        net: NodeNet,
+        setTimeout,
+        clearTimeout,
+        URL,
+        reload,
+        focus,
+        ready,
+      },
+    ) as { stop: () => Promise<void> };
+    const origin = await ready.promise;
+    try {
+      // @effect-diagnostics-next-line globalFetch:off -- Read the live loopback fixture across edition switches.
+      const read = async () => (await fetch(origin)).text();
+      const reopen = async (event: string) => {
+        await app.listeners(event)[0]!();
+      };
+      expect(await read()).toBe("Inbox");
+      await writeT3StandaloneConfig(root, { clientDir: second });
+      expect(await read()).toBe("Inbox");
+      await Promise.all([reopen("second-instance"), reopen("activate")]);
+      expect(await read()).toBe("Inbox + Sidebar");
+      await writeT3StandaloneConfig(root, { clientDir: NodePath.join(runtimeDir, "client") });
+      await reopen("activate");
+      expect(await read()).toBe("Inbox + Sidebar");
+      await NodeFSP.writeFile(NodePath.join(root, "standalone.json"), "[]");
+      await reopen("activate");
+      expect(await read()).toBe("Inbox + Sidebar");
+      expect(reload).toHaveBeenCalledTimes(1);
+      await writeT3StandaloneConfig(root, { clientDir: first });
+      await reopen("activate");
+      expect(await read()).toBe("Inbox");
+      await writeT3StandaloneConfig(root, {});
+      await reopen("activate");
+      expect(await read()).toBe("<html></html>");
+      await writeT3StandaloneConfig(root, { clientDir: second });
+      await reopen("second-instance");
+      expect(await read()).toBe("Inbox + Sidebar");
+      expect(reload).toHaveBeenCalledTimes(4);
+      expect(focus).toHaveBeenCalled();
+      expect(await NodeFSP.readFile(NodePath.join(runtimeDir, "client/index.html"), "utf8")).toBe(
+        "<html></html>",
+      );
+    } finally {
+      await run.stop();
+    }
+  },
+);
 
 it("routes the native Settings accelerator once inside the paired client", () => {
   let href = "";

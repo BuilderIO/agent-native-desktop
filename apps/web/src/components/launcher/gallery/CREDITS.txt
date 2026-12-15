@@ -1166,6 +1166,15 @@ Telegram is a trademark of its owner, and Skyline is not made or endorsed by Tel
 AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application icon, taken from the signed 0.15.3 release, identifies the app. https://github.com/AppFlowy-IO/AppFlowy
 Edited AppFlowy builds are labelled as modified. This listing is not made or endorsed by AppFlowy.
 
+Agent Native Git
+The tile icon is the rebranded icon of the Agent Native Git fork, unchanged. It ships in this repository as
+app/static/logos/prod/icon-logo-legacy.icns inside agent-native/mods/github-desktop/002-rebrand-and-gates.patch,
+released under the MIT license of this repository. It does not use GitHub's logo or mascot.
+The card artwork (previews/agent-native-git.webp) is an original illustration made for this project under the same
+license. It shows abstract added and removed lines and a comment bubble, not a capture of the app.
+Agent Native Git is an unofficial fork of GitHub Desktop (MIT, https://github.com/desktop/desktop). It is not made or
+endorsed by GitHub.
+
 Mailspring
 The Mailspring tile icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Mailspring's logo. The listing is an unofficial build of Mailspring
