@@ -7,6 +7,7 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   installed: boolean;
+  submitting?: boolean;
   operation?: "install" | "remove" | "undo";
   disabledReason?: string;
   canUndo: boolean;
@@ -74,9 +75,16 @@ function subscribe(notify: () => void) {
 }
 async function request(action: Command, ids: readonly string[] = []) {
   if (!hasSource) return;
+  if (
+    action === "reviewedInstall" &&
+    ids.length &&
+    ids.every((id) => state.items.some((item) => item.id === id && item.submitting))
+  )
+    return;
   const token = ++sequence;
   clearTimeout(timer);
   const wasBusy = state.busy;
+  const previousItems = state.items;
   if (action === "reviewedList" && !state.items.length && !state.loading)
     update({ ...state, loading: true });
   // An explicit install (or retry of a failed one) is a job with its own conversation.
@@ -89,14 +97,20 @@ async function request(action: Command, ids: readonly string[] = []) {
   if (job) void attachModJobChat(modJobStore, job.id, modJobGateway);
   if (action !== "reviewedList") {
     pollFailures = 0;
-    update({ ...state, busy: true });
+    const items =
+      action === "reviewedInstall"
+        ? previousItems.map((item) =>
+            ids.includes(item.id) ? { ...item, submitting: true } : item,
+          )
+        : previousItems;
+    update({ ...state, items, busy: true });
   }
   try {
     const { reviewedStatus } = await source({ action, ids });
     if (token !== sequence) return;
     pollFailures = 0;
     if (!reviewedStatus) {
-      if (state.loading) update({ ...state, loading: false });
+      update({ ...state, items: previousItems, busy: wasBusy, loading: false });
       return;
     }
     if (state.busy) {
@@ -114,22 +128,21 @@ async function request(action: Command, ids: readonly string[] = []) {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
   } catch (error) {
+    if (token !== sequence) return;
     if (job) {
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
     }
-    if (token === sequence) {
-      const keepPolling = wasBusy && (action !== "reviewedList" || ++pollFailures < 5);
-      update({
-        ...state,
-        loading: false,
-        busy: keepPolling,
-        error: String(error),
-      });
-      if (keepPolling) {
-        const delay =
-          action === "reviewedList" ? Math.min(600 * 2 ** (pollFailures - 1), 4800) : 600;
-        timer = setTimeout(() => void refresh(), delay);
-      }
+    const keepPolling = wasBusy && (action !== "reviewedList" || ++pollFailures < 5);
+    update({
+      ...state,
+      items: previousItems,
+      loading: false,
+      busy: keepPolling,
+      error: String(error),
+    });
+    if (keepPolling) {
+      const delay = action === "reviewedList" ? Math.min(600 * 2 ** (pollFailures - 1), 4800) : 600;
+      timer = setTimeout(() => void refresh(), delay);
     }
   }
 }

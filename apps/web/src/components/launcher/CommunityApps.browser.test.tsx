@@ -194,6 +194,16 @@ it("requires review of the selected change and shows a blocked submission", asyn
   });
   await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   await expect.element(submit).not.toBeInTheDocument();
+  source.mockRejectedValueOnce(new Error("Listing unavailable"));
+  await screen.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/other" />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Listing unavailable")).toBeVisible();
+  await expect.element(screen.getByText("Focus mode")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Remove private content/)).not.toBeInTheDocument();
+  await expect.element(submit).not.toBeInTheDocument();
 });
 
 it("keeps local drafts private until approval and a separate explicit GitHub action", async () => {

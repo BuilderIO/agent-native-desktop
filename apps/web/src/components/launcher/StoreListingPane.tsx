@@ -12,7 +12,13 @@ type Draft = { digest: string } & (
 type Props = { id: string; workspace?: string; close: () => void; generate?: ReactNode };
 export function StoreListingPane(props: Props) {
   const [key, reload] = useState(0);
-  return <Listing key={key} {...props} refresh={() => reload((n) => n + 1)} />;
+  return (
+    <Listing
+      key={JSON.stringify([props.id, props.workspace, key])}
+      {...props}
+      refresh={() => reload((n) => n + 1)}
+    />
+  );
 }
 function Listing({ id, workspace, close, generate, refresh }: Props & { refresh: () => void }) {
   const gt = useGT();
@@ -189,7 +195,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           {!draft && error && generate}
         </div>
       </div>
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+      <footer className="flex max-h-[65%] shrink-0 flex-wrap items-center justify-between gap-3 overflow-y-auto border-t px-4 py-3">
         <div className="flex-1 text-xs text-muted-foreground">
           {createRepo
             ? gt(
@@ -198,9 +204,9 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             : gt("Refine in chat. Submissions go to private review.")}
         </div>
         {draft && (
-          <details className="text-xs">
+          <details className="min-w-0 max-w-full text-xs">
             <summary className="cursor-pointer">{gt("What will be shared")}</summary>
-            <pre className="mt-2 max-h-44 max-w-lg overflow-auto whitespace-pre-wrap">
+            <pre className="mt-2 max-h-[min(11rem,18dvh)] max-w-lg overflow-auto whitespace-pre-wrap wrap-anywhere">
               {draft.kind === "mod"
                 ? JSON.stringify(
                     {

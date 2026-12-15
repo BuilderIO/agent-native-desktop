@@ -3,7 +3,8 @@ import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { createMemoryStorage } from "~/lib/storage";
+import { act, render, stubGlobal } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
 import { changeModStatus, type ModState } from "./modState";
 
@@ -113,13 +114,62 @@ it("submits an email to the Mod sharing waitlist", async () => {
   const field = input.element().getBoundingClientRect();
   expect(field.left - body.left).toBeGreaterThanOrEqual(16);
   expect(body.right - field.right).toBeGreaterThanOrEqual(16);
-  await dialog.getByRole("button", { name: "Join waitlist" }).click();
+  const pending = Promise.withResolvers<Response>();
+  fetchSpy.mockReturnValueOnce(pending.promise);
+  const join = dialog.getByRole("button", { name: "Join waitlist" });
+  await join.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Share your mod" }).click();
+  await input.fill("another@example.test");
+  await act(async () => pending.resolve(new Response()));
+  await expect.element(input).toHaveValue("another@example.test");
+  await join.click();
   await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
   expect(fetchSpy).toHaveBeenCalledWith(
     "/api/mod-sharing-waitlist",
     expect.objectContaining({
       method: "POST",
-      body: JSON.stringify({ email: "signed-in@example.com" }),
+      body: JSON.stringify({ email: "another@example.test" }),
     }),
   );
+});
+
+it("closes the waitlist on account change and retries only the current offline signup", async () => {
+  using _storage = stubGlobal("localStorage", createMemoryStorage());
+  const key = "t3:mod-sharing-waitlist:pending";
+  localStorage.setItem(key, JSON.stringify(["unrelated@example.test"]));
+  using request = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue(new Response());
+  const view = (email: string) => (
+    <ModsStore
+      state={{ enabledStarterMods: [], pausedStarterMods: [] }}
+      change={vi.fn()}
+      signedInEmail={email}
+    />
+  );
+  await using screen = await render(view("first@example.test"));
+  const open = screen.getByRole("button", { name: "Share your mod" });
+  await open.click();
+  const dialog = page.getByRole("dialog");
+  const input = dialog.getByRole("textbox", { name: "Email address" });
+  await input.fill("draft@example.test");
+  await screen.rerender(view("second@example.test"));
+  await expect.element(dialog).not.toBeInTheDocument();
+  await open.click();
+  await expect.element(input).toHaveValue("second@example.test");
+  await dialog.getByRole("button", { name: "Join waitlist" }).click();
+  await expect.element(dialog.getByText(/Saved on this device/)).toBeVisible();
+  await expect.element(input).toHaveValue("second@example.test");
+  expect(localStorage.getItem(key)).toBe(
+    JSON.stringify(["unrelated@example.test", "second@example.test"]),
+  );
+  await dialog.getByRole("button", { name: "Retry" }).click();
+  await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
+  expect(request.mock.calls.map(([, init]) => init?.body)).toEqual(
+    Array(2).fill(JSON.stringify({ email: "second@example.test" })),
+  );
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(["unrelated@example.test"]));
 });
