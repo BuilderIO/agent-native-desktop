@@ -172,3 +172,106 @@ it("requires the direct focused drawing and fresh shell input throughout clipboa
   expect(await allowed()).toBe(false);
   expect(executeJavaScript).toHaveBeenCalledTimes(3);
 });
+
+it.each(["scheduleCapture", "shouldCaptureIncrement"])(
+  "records only handled keyboard moves on the focused hosted board via %s",
+  (method) => {
+    const capture = vi.fn();
+    const item = { x: 0, y: 0 };
+    type Input = {
+      key: string;
+      target: object;
+      isTrusted: boolean;
+      defaultPrevented?: boolean;
+      repeat?: boolean;
+    };
+    const listeners = new Map<string, (event: Input) => void>();
+    const root = {
+      querySelector: () => ({}),
+      addEventListener: (name: string, listener: (event: Input) => void) =>
+        listeners.set(name, listener),
+    };
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: { selectedElementIds: { rect: true } },
+      scene: { getSelectedElements: () => [item] },
+      store: { [method]: capture },
+    };
+    const page = {
+      querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+      activeElement: root,
+      hidden: false,
+    };
+    const location = { href: url };
+    const install = (href: string) => {
+      listeners.clear();
+      location.href = href;
+      NodeVM.runInNewContext(excalidrawGuestScript(origin, href)!, {
+        window: Object.assign(new EventTarget(), { parent: { postMessage: vi.fn() } }),
+        document: page,
+        location,
+        crypto,
+        IntersectionObserver: class {
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            callback([{ isIntersecting: true }]);
+          }
+          observe() {}
+        },
+      });
+    };
+    const arrow = { key: "ArrowRight", target: root, isTrusted: true };
+    const down = (event: Input = arrow) => {
+      const press = { ...event, defaultPrevented: false };
+      listeners.get("keydown")?.(press);
+      press.defaultPrevented = true;
+    };
+    const up = () => listeners.get("keyup")?.(arrow);
+    install(url);
+    down();
+    item.x++;
+    up();
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    install("t3code-dev://excalidraw.artcraft.invalid/");
+    down();
+    item.x++;
+    up();
+    install(url);
+    for (const event of [
+      { ...arrow, isTrusted: false },
+      { ...arrow, target: new EventTarget() },
+    ]) {
+      down(event);
+      item.x++;
+      up();
+    }
+    down();
+    up();
+    listeners.get("keydown")?.(arrow);
+    item.x++;
+    up();
+    down();
+    item.x++;
+    listeners.get("blur")?.(arrow);
+    up();
+    down();
+    item.x++;
+    location.href += "#room=other";
+    up();
+    location.href = url;
+    up();
+    expect(capture).not.toHaveBeenCalled();
+
+    down();
+    item.x++;
+    down({ ...arrow, repeat: true });
+    item.x++;
+    expect(capture).not.toHaveBeenCalled();
+    up();
+    up();
+    expect(capture).toHaveBeenCalledOnce();
+    down();
+    item.x++;
+    up();
+    expect(capture).toHaveBeenCalledTimes(2);
+  },
+);
