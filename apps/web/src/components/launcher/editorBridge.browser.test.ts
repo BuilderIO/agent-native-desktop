@@ -290,12 +290,31 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(payload()).not.toHaveProperty("createTarget");
       setEditor(id, true);
       expect(sent).toEqual([]);
-      const fresh = payload()?.createTarget;
+      const earlier = editorForSend("thread", "local");
+      const original = appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
+        editor: editorForSend("thread", "local"),
+      })!;
+      const fresh = (original.record.payload as { createTarget: string }).createTarget;
+      // A failed send restores both the inline reference and its original record.
+      const retry = appViewContextForSend(
+        "Draw an orange circle\n\n" + original.reference,
+        null,
+        "test",
+        new Set([original.record.contextId]),
+        { editor: editorForSend("thread", "local") },
+      );
+      expect(retry).toBeNull();
+      // A delayed or abandoned send cannot replace a newer target either.
+      expect(
+        appViewContextForSend("Older send", null, "test", new Set(), { editor: earlier })?.record
+          .payload,
+      ).not.toHaveProperty("createTarget");
       vi.mocked(requestConfirmDialog).mockResolvedValueOnce(true);
       expect(await apply(fresh, true)).toBe(true);
       expect(await apply(fresh)).toBe(false);
       expect(sent).toEqual([expect.objectContaining({ type: "createContent", target, elements })]);
     } finally {
+      vi.mocked(requestConfirmDialog).mockReset();
       detach();
       clear();
       frame.remove();
