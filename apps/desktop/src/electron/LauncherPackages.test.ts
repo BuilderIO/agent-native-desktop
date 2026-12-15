@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real zip streams and atomic file replacement in a temporary cache.
+import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -116,15 +117,19 @@ it("opens the cached edition while a new pin downloads and keeps its assets unti
       (await packages.serve(new Request(installed.url + "editor.wasm"))).text();
     app.web = pin(second, "2");
     now += 8 * day;
+    expect(localModWorkActive()).toBe(false);
     expect(await packages.ensure(app.id, "weekly")).toEqual(installed);
+    expect(localModWorkActive()).toBe(true);
     expect(await packages.ensure(app.id, "daily")).toEqual(installed);
     expect(await readAsset()).toBe("original");
     expect(packages.version(app.id)).toEqual("1");
     expect(await packages.ensure(app.id, "manual")).toEqual(installed);
     const activation = packages.ensure(app.id, "now");
+    expect(localModWorkActive()).toBe(true);
     expect(await readAsset()).toBe("original");
     blocked.resolve(new Response(second));
     expect(await activation).toEqual({ ...installed, version: "2", checkedAt: now });
+    expect(localModWorkActive()).toBe(false);
     packages.close();
     expect(await packages.ensure(app.id, "weekly")).toEqual({
       ...installed,

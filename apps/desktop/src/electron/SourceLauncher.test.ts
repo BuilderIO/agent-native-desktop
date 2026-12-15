@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -788,4 +789,19 @@ it("installs only the current team revision through the private review path and 
     await b.dispose();
     await dir.remove();
   }
+});
+
+it("protects an in-flight launcher import and releases on cancel or rejection", async () => {
+  await using app = await fixture();
+  const dialog = Promise.withResolvers<{ canceled: boolean; filePaths: string[] }>();
+  desktop.showOpenDialog.mockReturnValueOnce(dialog.promise);
+  const importing = app.handle({ action: "localImport" });
+  const busy = localModWorkActive();
+  dialog.resolve({ canceled: true, filePaths: [] });
+  await importing;
+  expect(busy).toBe(true);
+  expect(localModWorkActive()).toBe(false);
+  desktop.showOpenDialog.mockRejectedValueOnce(new Error("cancelled"));
+  await expect(app.handle({ action: "localImport" })).rejects.toThrow("cancelled");
+  expect(localModWorkActive()).toBe(false);
 });

@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -365,6 +366,47 @@ describe("DesktopUpdates", () => {
         }),
       ).pipe(Effect.ensuring(Effect.sync(() => installer.close())), Effect.provide(harness.layer));
     });
+
+    it.effect.each(["pause", "marker", "stop"])(
+      "defers automatic restart when work starts during %s",
+      (stage) => {
+        let busy = false;
+        let first = true;
+        const release = trackLocalModWork(() => busy);
+        const begin = Effect.sync(() => {
+          if (first) {
+            busy = true;
+            first = false;
+          }
+        });
+        const harness = makeHarness({
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: stage === "pause" ? begin.pipe(Effect.as(true)) : Effect.succeed(true),
+          ...(stage === "marker" ? { beforeWriteInstallRecord: begin } : {}),
+          ...(stage === "stop" ? { stopBackend: begin } : {}),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+            yield* TestClock.adjust("1 minute");
+            assert.isTrue(busy);
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal(harness.updateRestartMarkers.size, 0);
+            assert.equal(harness.installRecords.size, 0);
+            assert.equal((yield* updates.getState).status, "downloaded");
+            if (stage === "stop") assert.include(harness.installSteps, "startBackend");
+            else assert.notInclude(harness.installSteps, "closeSshTunnels");
+            busy = false;
+            yield* TestClock.adjust("1 minute");
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(release)), Effect.provide(harness.layer));
+      },
+    );
 
     it.effect("still installs on request while local mod work is running", () => {
       const { installer, building } = startReviewedInstall();

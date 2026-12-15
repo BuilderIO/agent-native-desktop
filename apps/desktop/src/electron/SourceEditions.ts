@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import { withLocalModWork } from "./LocalModActivity.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -739,8 +740,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return result;
     };
   }
+  function mutation<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
+    const queued = serial(fn);
+    return (...args: A) => withLocalModWork(() => queued(...args));
+  }
   return {
-    adapt: serial(async (request: AdaptationRequest) => {
+    adapt: mutation(async (request: AdaptationRequest) => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
@@ -751,7 +756,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return result;
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: serial(async (change: ReviewedChange) => {
+    applyReviewed: mutation(async (change: ReviewedChange) => {
       const state = await read();
       if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
         throw new Error("The reviewed patch or T3 version changed.");
@@ -768,20 +773,20 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await refresh(repo.workspace);
       }
     }),
-    ensureTools: serial(ensureTools),
+    ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();
       return !!(await exists(checkout(active).workspace)) && !(await tools.hasGit());
     }),
-    prepare: serial(prepare),
-    upgrade: serial(upgrade),
+    prepare: mutation(prepare),
+    upgrade: mutation(upgrade),
     installedPatches: serial(installedPatches),
     shareDiff: serial(shareDiff),
-    apply: serial(apply),
-    preview: serial(preview),
-    save: serial(save),
-    rollback: serial(rollback),
-    discard: serial(discard),
+    apply: mutation(apply),
+    preview: mutation(preview),
+    save: mutation(save),
+    rollback: mutation(rollback),
+    discard: mutation(discard),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
     current: async () => {
       const { saved, previous } = await read();
