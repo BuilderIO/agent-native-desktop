@@ -38,6 +38,7 @@ import { AppMark } from "./AppIcon";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
+  appSessionProfileId,
   encodeAppProfileId,
   LABS_ORIGIN,
   LABS_WORKSPACE_ID,
@@ -823,7 +824,11 @@ type WorkspaceAppGuest = HTMLElement & {
 function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
   if (!entry || typeof document === "undefined") return null;
   for (const pane of document.querySelectorAll<HTMLElement>("[data-workspace-app]")) {
-    if (pane.dataset.workspaceApp === shellAppKey(entry)) return pane.querySelector("webview");
+    if (
+      pane.dataset.workspaceApp === shellAppKey(entry) &&
+      (pane.dataset.workspaceAppEnvironment ?? null) === cacheEnvironment
+    )
+      return pane.querySelector("webview");
   }
   return null;
 }
@@ -993,9 +998,10 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
   const guest = guestFor(entry);
   if (!guest?.getURL || !guest.executeJavaScript) return null;
   if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return null;
-  return guest.executeJavaScript(
+  const catalog = await guest.executeJavaScript(
     workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, new URL(entry.url).origin === LABS_ORIGIN),
   );
+  return guestFor(entry) === guest ? catalog : null;
 }
 
 const DISPATCH_STARTER_SETUP_URL = `${LABS_ORIGIN}/dispatch`;
@@ -1165,7 +1171,10 @@ export async function approveWorkspaceAppDevicePane(
 ): Promise<{ readonly approved: boolean }> {
   const entry = workspaceAppEntryFor(input.baseUrl, input.app);
   if (!entry || input.approvalUrl === undefined) return { approved: false };
-  if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl)) return { approved: true };
+  const environment = cacheEnvironment;
+  if (await authorizeWorkspaceAppDevice(entry, input.approvalUrl, environment))
+    return { approved: true };
+  if (environment !== cacheEnvironment) return { approved: false };
   if (!threadVisible || guestFor(entry)) return { approved: false };
   const opened = await readWorkspaceAppPane({
     app: input.app,
@@ -1174,7 +1183,7 @@ export async function approveWorkspaceAppDevicePane(
   });
   if ("status" in opened) return { approved: false };
   return {
-    approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl),
+    approved: await authorizeWorkspaceAppDevice(entry, input.approvalUrl, environment),
   };
 }
 
@@ -1189,15 +1198,10 @@ const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
 export async function authorizeWorkspaceAppDevice(
   entry: ShellAppEntry,
   approvalUrl: string,
+  environment: EnvironmentId | null = cacheEnvironment,
 ): Promise<boolean> {
-  return authorizeDeviceFromGuests(approvalUrl, new URL(entry.url).origin, guestFor(entry));
-}
-
-async function authorizeDeviceFromGuests(
-  approvalUrl: string,
-  appOrigin: string,
-  first: WorkspaceAppGuest | null,
-): Promise<boolean> {
+  if (environment === null || environment !== cacheEnvironment) return false;
+  const appOrigin = new URL(entry.url).origin;
   let approval: URL;
   try {
     approval = new URL(approvalUrl);
@@ -1207,19 +1211,31 @@ async function authorizeDeviceFromGuests(
   }
   const userCode = approval.searchParams.get("user_code") ?? "";
   if (!DEVICE_USER_CODE.test(userCode) || typeof document === "undefined") return false;
-  // The request runs inside a page of the same site, so the app sees the person's own session.
-  const guests = [first, ...document.querySelectorAll<WorkspaceAppGuest>("webview")];
+  // Sibling apps may share a signed-in session. A preview or another connection may not.
+  const profile = appSessionProfileId(entry.profileId);
+  const candidates = [
+    entry,
+    ...workspaceAppEntries().filter(
+      (other) =>
+        other.profileId !== entry.profileId &&
+        other.workspaceId === entry.workspaceId &&
+        appSessionProfileId(other.profileId) === profile,
+    ),
+  ];
   const script = `fetch(${JSON.stringify(`${approval.pathname.replace(/\/$/, "")}/device/authorize`)}, {
     method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
     body: ${JSON.stringify(JSON.stringify({ user_code: userCode }))},
   }).then((response) => response.ok, () => false)`;
-  for (const guest of guests) {
+  for (const candidate of candidates) {
+    if (environment !== cacheEnvironment) return false;
+    const guest = guestFor(candidate);
     if (!guest?.getURL || !guest.executeJavaScript) continue;
     try {
       if (new URL(guest.getURL()).origin !== approval.origin) continue;
-      if ((await guest.executeJavaScript(script)) === true) return true;
+      if ((await guest.executeJavaScript(script)) === true)
+        return environment === cacheEnvironment && guestFor(candidate) === guest;
     } catch {
       // A guest that is still loading cannot run the request; try the next one.
     }
@@ -1971,9 +1987,10 @@ export async function mintWorkspaceAppPaneTurnGrant(
     }
     const guest = guestFor(entry);
     if (!guest?.executeJavaScript) return { code: "pane_not_available" };
-    return (await guest.executeJavaScript(
+    const result = (await guest.executeJavaScript(
       `(${mintWorkspaceAppTurnGrant.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify({ ...TURN_GRANT_MINT, body: TURN_GRANT_MINT.body() })})`,
     )) as WorkspaceAppTurnGrantResult;
+    return guestFor(entry) === guest ? result : { code: "pane_not_available" };
   } catch {
     return { code: "pane_not_available" };
   }
@@ -2083,7 +2100,7 @@ async function readWorkspaceAppIdentity(
   const context = (await guest.executeJavaScript(
     `(${waitForWorkspaceAppContext.toString()})(() => (${workspaceAppContext.toString()})(${selectedCalendarOnly}), ${Math.max(0, deadline - performance.now())})`,
   )) as ReturnType<typeof workspaceAppContext>;
-  return environment === cacheEnvironment ? context : undefined;
+  return environment === cacheEnvironment && guestFor(entry) === guest ? context : undefined;
 }
 
 /** Reads the workspace guest, never the preview browser's cookie jar. */
@@ -2774,6 +2791,7 @@ function useRegisterGuest(
     };
     const ready = () => {
       register();
+      if (guestFor(entry) !== guest) return;
       for (const listener of guestReadyListeners) listener(entry);
     };
     register();

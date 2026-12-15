@@ -19,6 +19,7 @@ import {
   onWorkspaceAppGuestReady,
   readDispatchCatalog,
   readWorkspaceAppPane,
+  setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { createVisibleContent, editVisibleSelection } from "../launcher/editorBridge";
@@ -64,6 +65,8 @@ export function WorkspaceAppAutomation({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;
+    // Welcome mounts setup panes before the chat shell has selected a connection.
+    setWorkspaceAppEnvironment(environmentId);
     const clientId = `workspace-pane-${randomUUID()}`;
     const atom = previewEnvironment.workspaceAppRequests({ environmentId, input: { clientId } });
     let disposed = false;
@@ -193,7 +196,7 @@ export function WorkspaceAppAutomation({
           ? result.value
           : { status: "unavailable", reason: "request_failed" };
       },
-      approve: authorizeWorkspaceAppDevice,
+      approve: (entry, url) => authorizeWorkspaceAppDevice(entry, url, environmentId),
       now: () => Date.now(),
     });
     let lastConnectedWorkspaces = getConnectedWorkspaces();
@@ -203,7 +206,7 @@ export function WorkspaceAppAutomation({
       const nextOrigins = new Set(connected.map((workspace) => workspace.origin));
       for (const workspace of lastConnectedWorkspaces) {
         if (!nextOrigins.has(workspace.origin)) {
-          sync.forgetWorkspace(workspace.origin, workspace.workspaceId);
+          sync.forgetWorkspace(workspace.origin);
         }
       }
       lastConnectedWorkspaces = connected;
@@ -214,6 +217,7 @@ export function WorkspaceAppAutomation({
       disposed = true;
       unsubscribe();
       stopSync();
+      sync.dispose();
       stopPreferences();
     };
   }, [registry, environmentId]);
