@@ -135,7 +135,7 @@ export function StoreCapability({
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
       case "documents":
         return gt(
-          "AppFlowy opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+          "AppFlowy is built on this Mac, then opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
         );
       case "mailspring":
         return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");

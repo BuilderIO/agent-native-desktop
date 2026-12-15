@@ -802,7 +802,9 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Stays on this Mac"),
-      msg("Opens with its own local workspace. No account, server or sync is set up."),
+      msg(
+        "Built on this Mac from AppFlowy's open source, with its own local workspace. No account, server or sync is set up.",
+      ),
       msg(
         "Bring pages from Notion by importing its Markdown and CSV export. Notion sync is not included.",
       ),
@@ -810,7 +812,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     [
       msg("Ask an assistant about selected text"),
       msg(
-        "Select text in your own edition of AppFlowy and ask an assistant you choose to improve it.",
+        "Select text in the AppFlowy you build here and ask an assistant you choose to improve it.",
       ),
       msg("Only the selection and your question are sent. Nothing is edited for you."),
     ],

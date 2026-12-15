@@ -35,6 +35,18 @@ const BUILD_TIMEOUT_MS = 120 * 60_000;
 const BASE_TAG = "agent-native-base";
 const UPSTREAM_TAG = "agent-native-upstream";
 
+/** A build tool this Mac needs. The Store names and explains each one; Agent Native installs none. */
+export type AppFlowyTool = "xcode" | "flutter" | "rust" | "cargo-make" | "duckscript" | "cocoapods";
+
+const TOOL_NAMES: Record<AppFlowyTool, string> = {
+  xcode: "Xcode",
+  flutter: `Flutter ${APPFLOWY_SOURCE.flutterVersion}`,
+  rust: "Rust",
+  "cargo-make": "cargo-make",
+  duckscript: "duckscript",
+  cocoapods: "CocoaPods",
+};
+
 export interface AppFlowySetupPlan {
   readonly appId: "appflowy";
   readonly appName: "AppFlowy";
@@ -54,7 +66,7 @@ export interface AppFlowySourceStatus {
   readonly canRollback: boolean;
   readonly editableRoots: readonly string[];
   /** Build tools this Mac still needs. Setup downloads none of them. */
-  readonly missingTools: readonly string[];
+  readonly missingTools: readonly AppFlowyTool[];
 }
 
 interface EditionState {
@@ -239,23 +251,23 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       FLUTTER_SUPPRESS_ANALYTICS: "true",
       CI: "true",
     };
-    const missing: string[] = [];
-    if (!flutter) missing.push(`Flutter ${APPFLOWY_SOURCE.flutterVersion}`);
+    const missing: AppFlowyTool[] = [];
+    if (!flutter) missing.push("flutter");
     else {
+      // "/" exists before setup creates the data folder, so a Flutter that is there is never reported missing.
       const version = await exec
-        .run(flutter, ["--version"], { cwd: base, env, timeout: 120_000 })
+        .run(flutter, ["--version"], { cwd: "/", env, timeout: 120_000 })
         .then(
           (out) => /Flutter (\d+\.\d+\.\d+)/.exec(out.stdout)?.[1],
           () => undefined,
         );
-      if (version !== APPFLOWY_SOURCE.flutterVersion)
-        missing.push(`Flutter ${APPFLOWY_SOURCE.flutterVersion}`);
+      if (version !== APPFLOWY_SOURCE.flutterVersion) missing.push("flutter");
     }
-    if (!cargo) missing.push("Rust");
+    if (!cargo) missing.push("rust");
     if (!cargoMake) missing.push("cargo-make");
-    if (!duck) missing.push("duckscript (cargo install duckscript_cli)");
-    if (!pod) missing.push("CocoaPods");
-    if (!xcodebuild) missing.push("Xcode");
+    if (!duck) missing.push("duckscript");
+    if (!pod) missing.push("cocoapods");
+    if (!xcodebuild) missing.push("xcode");
     return { missing, env, cargo };
   }
 
@@ -371,7 +383,9 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   async function build(): Promise<string> {
     const tools = await probeTools();
     if (tools.missing.length) {
-      throw new Error(`Install ${tools.missing.join(", ")} to build AppFlowy.`);
+      throw new Error(
+        `Install ${tools.missing.map((tool) => TOOL_NAMES[tool]).join(", ")} to build AppFlowy.`,
+      );
     }
     await NodeFSP.mkdir(pubCache, { recursive: true, mode: 0o700 });
     await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
@@ -477,7 +491,10 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     });
   }
 
-  /** Returns to the edition before the active one, or to the official release when none is left. */
+  /**
+   * Returns to the edition before the active one. With none left, the source goes back to the reviewed
+   * starting point and there is no edition to open until you build again. Pages are not rolled back.
+   */
   async function rollback(): Promise<void> {
     return serialize(async () => {
       const editions = await readEditions();

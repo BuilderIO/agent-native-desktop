@@ -231,14 +231,22 @@ describe("AppFlowySource setup", () => {
     await NodeFSP.rm(NodePath.join(f.tools, "xcodebuild"));
     await fakeTools(f.tools, "3.19.0");
     await NodeFSP.rm(NodePath.join(f.tools, "pod"));
-    expect((await f.source.status()).missingTools).toEqual([
-      `Flutter ${APPFLOWY_SOURCE.flutterVersion}`,
-      "CocoaPods",
-    ]);
+    expect((await f.source.status()).missingTools).toEqual(["flutter", "cocoapods"]);
     await expect(f.source.preview("")).rejects.toThrow(
       /Install Flutter 3\.27\.4, CocoaPods to build/,
     );
     expect(f.builds).toHaveLength(0);
+  });
+
+  it("reports the right missing tools before setup has made the data folder", async () => {
+    const f = await fixture();
+    await expect(NodeFSP.stat(f.base)).rejects.toThrow();
+    expect(await f.source.status()).toMatchObject({ prepared: false, missingTools: [] });
+
+    await NodeFSP.rm(NodePath.join(f.tools, "duck"));
+    await NodeFSP.rm(NodePath.join(f.tools, "cargo"));
+    expect((await f.source.status()).missingTools).toEqual(["rust", "duckscript"]);
+    await expect(NodeFSP.stat(f.base)).rejects.toThrow();
   });
 });
 
@@ -285,6 +293,8 @@ describe("AppFlowySource edit, rebuild, keep and roll back", () => {
 
     await source.rollback();
     expect(await source.edition()).toBeNull();
+    // Nothing is left to open, and the official release is not what comes back.
+    expect(await source.status()).toMatchObject({ hasSaved: false, canRollback: false });
     await expect(
       NodeFSP.stat(NodePath.join(base, "editions", editionId, "AppFlowy.app")),
     ).rejects.toThrow();

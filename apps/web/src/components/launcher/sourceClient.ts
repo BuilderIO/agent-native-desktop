@@ -210,7 +210,6 @@ type Request = {
     | "blenderAction"
     | "blenderRemove"
     | "appflowyStatus"
-    | "appflowyInstall"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
