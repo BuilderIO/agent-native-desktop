@@ -26,6 +26,12 @@ final class AskDialog extends BaseDialog {
     private static final int SEND_ID = IDialogConstants.CLIENT_ID + 1;
     private static final int COPY_ID = IDialogConstants.CLIENT_ID + 2;
     private static final int INSERT_ID = IDialogConstants.CLIENT_ID + 3;
+    private static final long UNCLAIMED_NANOS = 20_000_000_000L;
+    private static final long NO_REPLY_NANOS = 600_000_000_000L;
+    private static final String UNCLAIMED_MESSAGE =
+        "Agent Native did not pick this question up. Open the DBeaver page in Agent Native and send it again.";
+    private static final String NO_REPLY_MESSAGE =
+        "No reply came back. Check Agent Native, then send the question again.";
 
     private final AssistantBridge bridge;
     private final ITextEditor editor;
@@ -38,6 +44,7 @@ final class AskDialog extends BaseDialog {
     private Text questionText;
     private Text replyText;
     private String deliveryId;
+    private long sentAt;
     private String reply = "";
 
     AskDialog(Shell shell, AssistantBridge bridge, ITextEditor editor, String sql, String dialect) {
@@ -108,6 +115,7 @@ final class AskDialog extends BaseDialog {
         createButton(parent, COPY_ID, "Copy reply", false).setEnabled(false);
         createButton(parent, INSERT_ID, "Insert below as comment", false).setEnabled(false);
         createButton(parent, IDialogConstants.CLOSE_ID, "Close", false);
+        getShell().getDisplay().timerExec(500, this::poll);
     }
 
     @Override
@@ -135,25 +143,50 @@ final class AskDialog extends BaseDialog {
             replyText.setText(e.getMessage());
             return;
         }
-        getButton(SEND_ID).setEnabled(false);
-        assistantCombo.setEnabled(false);
-        questionText.setEnabled(false);
+        sentAt = System.nanoTime();
+        setInputsEnabled(false);
         replyText.setText("Waiting for @" + roster.get(index).name() + "...");
-        poll();
     }
 
+    private void setInputsEnabled(boolean on) {
+        getButton(SEND_ID).setEnabled(on);
+        assistantCombo.setEnabled(on);
+        questionText.setEnabled(on);
+    }
+
+    /** Runs for as long as the dialog is open, so no state of the bridge can leave it waiting for nothing. */
     private void poll() {
         Control shell = getShell();
-        if (shell == null || shell.isDisposed() || deliveryId == null) return;
-        AssistantBridge.Reply next = bridge.reply(deliveryId);
-        if (next != null) {
-            reply = next.text();
-            replyText.setText(reply);
-            boolean ok = !next.error() && !reply.isBlank();
-            getButton(COPY_ID).setEnabled(ok);
-            getButton(INSERT_ID).setEnabled(ok);
+        if (shell == null || shell.isDisposed()) return;
+        if (deliveryId == null) {
+            if (!bridge.enabled()) {
+                setInputsEnabled(false);
+                replyText.setText(AssistantBridge.OFF_MESSAGE);
+                return;
+            }
+        } else {
+            AssistantBridge.Reply next = bridge.reply(deliveryId);
+            if (next != null) {
+                reply = next.text();
+                replyText.setText(reply);
+                boolean ok = !next.error() && !reply.isBlank();
+                getButton(COPY_ID).setEnabled(ok);
+                getButton(INSERT_ID).setEnabled(ok);
+                if (next.error()) return;
+            } else {
+                long waited = System.nanoTime() - sentAt;
+                if (!bridge.claimed(deliveryId) && waited > UNCLAIMED_NANOS) giveUp(UNCLAIMED_MESSAGE);
+                else if (waited > NO_REPLY_NANOS) giveUp(NO_REPLY_MESSAGE);
+            }
         }
         shell.getDisplay().timerExec(500, this::poll);
+    }
+
+    private void giveUp(String message) {
+        bridge.forget(deliveryId);
+        deliveryId = null;
+        setInputsEnabled(true);
+        replyText.setText(message);
     }
 
     private void copy() {
