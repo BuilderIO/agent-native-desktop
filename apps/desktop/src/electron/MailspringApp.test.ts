@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/mailspringLocalAgents";
 import {
   createMailspringApp,
+  MAILSPRING_RELEASE,
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
@@ -97,6 +98,7 @@ async function makeFixture() {
     syncCommit: "0".repeat(40),
     syncBinarySha256: sha(ENGINE),
     basePatchSha256: sha(patch),
+    supersededPatchSha256: [],
   };
   return { upstream, mods, release, patch };
 }
@@ -151,6 +153,32 @@ async function makeRunner(mods: string, overrides: Partial<MailspringRunner> = {
   };
   return { runner, calls, spawned };
 }
+
+const REVIEWED_PATCH = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/mailspring/001-standalone.patch",
+);
+
+describe("the reviewed Mailspring patch", () => {
+  it("matches the checksum the launcher pins", async () => {
+    expect(sha(await NodeFSP.readFile(REVIEWED_PATCH))).toBe(MAILSPRING_RELEASE.basePatchSha256);
+  });
+
+  it("keeps test emails, login items, link handlers and crash uploads off", async () => {
+    const added = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .join("\n");
+    expect(added).toContain("smtp_verification = 'login'");
+    expect(added).toContain("never register this app as a login item");
+    expect(added).toContain("} else if (process.platform !== 'darwin') {");
+    const removed = (await NodeFSP.readFile(REVIEWED_PATCH, "utf8"))
+      .split("\n")
+      .filter((line) => line.startsWith("-") && !line.startsWith("---"))
+      .join("\n");
+    expect(removed).toContain("this._startCrashReporter();");
+  });
+});
 
 describe("MailspringApp", () => {
   it("builds from the pinned commit, applies the reviewed patch and verifies the engine", async () => {
@@ -419,6 +447,46 @@ describe("MailspringApp", () => {
     await expect(
       NodeFSP.stat(NodePath.join(app.sourceDir, "app", "src", "extra.ts")),
     ).rejects.toThrow();
+  });
+
+  it("moves an untouched build of a superseded patch to the current patch when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner, spawned } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    const file = NodePath.join(app.sourceDir, "app", "src", "updater.ts");
+    expect((await app.status()).sourceChanged).toBe(true);
+
+    await app.launch();
+    expect(spawned).toHaveLength(1);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 0;\n");
+  });
+
+  it("leaves a build with the user's own edits alone when opened", async () => {
+    const { mods, release, patch } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    await createMailspringApp(root, true, runner, release).install();
+    const file = NodePath.join(root, "mailspring", "source", "app", "src", "updater.ts");
+    await NodeFSP.writeFile(file, "export const on = 'mine';\n");
+
+    const next = patch.replace("export const on = false;", "export const on = 0;");
+    await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), next);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      basePatchSha256: sha(next),
+      supersededPatchSha256: [sha(patch.trim())],
+    });
+    await app.launch();
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("export const on = 'mine';\n");
   });
 
   it("removes the build but keeps the mail profile unless asked to delete it", async () => {
