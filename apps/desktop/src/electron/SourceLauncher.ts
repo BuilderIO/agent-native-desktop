@@ -1536,7 +1536,11 @@ export function createSourceLauncher(
         return {
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
-          receipt: await modReview.status(proposal),
+          // The draft is local. A review status that cannot be read must not hide it.
+          ...(await modReview.status(proposal).then(
+            (receipt) => ({ receipt }),
+            (error: Error) => ({ receiptError: error.message }),
+          )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review the mod before submitting.");
