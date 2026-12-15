@@ -6252,6 +6252,66 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each(["direct", "retry"] as const)(
+    "explains a truncated Builder call without showing raw JSON on %s failure",
+    (route) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        const code = "builder_gateway_incomplete_tool_call";
+        const errorMessage = JSON.stringify({
+          type: "error",
+          error: { type: "api_error", code, message: "Raw upstream text" },
+        });
+        if (route === "direct") {
+          yield* fake.emit({
+            type: "message_end",
+            message: { role: "assistant", stopReason: "error", errorMessage },
+          });
+        } else {
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_end", messages: [], willRetry: true });
+          yield* fake.emit({
+            type: "auto_retry_start",
+            attempt: 1,
+            maxAttempts: 1,
+            delayMs: 500,
+            errorMessage,
+          });
+          const progress = yield* takeEvent(
+            (event) => event.type === "turn_item.updated" && event.turnItem.type === "error",
+          );
+          assert.isTrue(
+            progress.type === "turn_item.updated" &&
+              progress.turnItem.type === "error" &&
+              progress.turnItem.failure.code === code &&
+              progress.turnItem.failure.retryable === true,
+          );
+          yield* fake.emit({
+            type: "auto_retry_end",
+            success: false,
+            attempt: 1,
+            finalError: errorMessage,
+          });
+        }
+        yield* fake.emit({ type: "agent_settled" });
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        if (terminal.type !== "turn.terminal" || terminal.status !== "failed")
+          return assert.fail("Expected the interrupted turn to fail");
+        assert.equal(terminal.failure.code, code);
+        assert.equal(terminal.failure.retryable, route === "retry" ? false : null);
+        assert.include(terminal.failure.message, "smaller steps");
+        assert.notInclude(terminal.failure.message, "Raw upstream text");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("keeps the turn open and updates one retry row through final failure", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
