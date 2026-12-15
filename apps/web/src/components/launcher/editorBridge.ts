@@ -19,7 +19,13 @@ import {
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { activeCraftChat, activeEditor, activeEditorChat, openPhotoCopy } from "./library";
+import {
+  activeCraftChat,
+  activeEditor,
+  activeEditorChat,
+  openDrawingChat,
+  openPhotoCopy,
+} from "./library";
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
 type Creation = typeof EditorContentRequest.Type;
@@ -399,6 +405,24 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const connect = () =>
     guest.postMessage({ channel: "agent-native:editor" }, origin, [channel.port2]);
   if (drawing) {
+    if (origin === window.location.protocol + "//excalidraw.artcraft.invalid") {
+      window.addEventListener(
+        "message",
+        (event) => {
+          if (
+            event.source === guest &&
+            event.origin === origin &&
+            event.data?.channel === "excalidraw:diagram-chat" &&
+            editors.get(id) === bridge &&
+            navigator.userActivation?.isActive &&
+            document.activeElement instanceof HTMLIFrameElement &&
+            document.activeElement.contentWindow === guest
+          )
+            openDrawingChat();
+        },
+        { signal: lifetime.signal },
+      );
+    }
     // Electron installs the adapter after frame load. Either side can finish first.
     const ready = (event: MessageEvent) => {
       if (
