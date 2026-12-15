@@ -321,10 +321,15 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       getElement: () => frame,
     });
     const detach = attachEditorBridge(guest, id, app, origin + "/")!;
-    const payload = () =>
+    const prepare = () =>
       appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
         editor: editorForSend("thread", "local"),
-      })?.record.payload as { createTarget?: string } | undefined;
+      });
+    const payload = () => {
+      const context = prepare();
+      context?.markDelivered();
+      return context?.record.payload as { createTarget?: string } | undefined;
+    };
     const elements = [
       { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" },
     ] as const;
@@ -384,10 +389,20 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       setEditor(id, true);
       expect(sent).toEqual([]);
       const earlier = editorForSend("thread", "local");
-      const original = appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
-        editor: editorForSend("thread", "local"),
-      })!;
+      const delayed = prepare()!;
+      const original = prepare()!;
+      original.markDelivered();
+      delayed.markDelivered();
+      expect(await apply((delayed.record.payload as { createTarget: string }).createTarget)).toBe(
+        false,
+      );
       const fresh = (original.record.payload as { createTarget: string }).createTarget;
+      // A second message can fail attachment validation before it ever leaves the composer.
+      const abandoned = prepare()!;
+      const unused = (abandoned.record.payload as { createTarget: string }).createTarget;
+      expect(unused).toBeTruthy();
+      expect(unused).not.toBe(fresh);
+      expect(await apply(unused)).toBe(false);
       // A failed send restores both the inline reference and its original record.
       const retry = appViewContextForSend(
         "Draw an orange circle\n\n" + original.reference,
