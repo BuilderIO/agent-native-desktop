@@ -569,7 +569,11 @@ export function clearError() {
 }
 export function closeEditor(id: string, error = "") {
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
-  if (id === t3App.id) void source({ action: "close" }).catch(() => {});
+  if (id === t3App.id)
+    void source({ action: "close" }).then(
+      () => window.dispatchEvent(new Event("launcher-source-updated")),
+      () => {},
+    );
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
@@ -870,6 +874,7 @@ export async function acquire(
             ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
           })
         : null;
+    if (app.id === t3App.id) window.dispatchEvent(new Event("launcher-source-updated"));
     const nativeBlender =
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })

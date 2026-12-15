@@ -963,6 +963,70 @@ it("opens the desktop store without checking an account or requesting permission
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+function setupConnectedPlans() {
+  const bridge = setup();
+  appAtomRegistry.set(bridge.providers, [
+    { ...provider(codexId, "codex"), status: "ready", auth: { status: "authenticated" } },
+    { ...provider(claudeId, "claudeAgent"), status: "ready", auth: { status: "authenticated" } },
+  ]);
+  return bridge;
+}
+
+it("shows Continue on both connected plans and retries a failed store transition", async () => {
+  using _bridge = stubGlobal("desktopBridge", setupConnectedPlans());
+  const onDone = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("navigation failed"))
+    .mockResolvedValue(undefined);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  const chatgpt = screen.getByRole("button", { name: /ChatGPT plan.*Continue/ });
+  const claude = screen.getByRole("button", { name: /Claude plan.*Continue/ });
+  await expect.element(chatgpt.getByText("Continue")).toBeVisible();
+  await expect.element(claude.getByText("Continue")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Connect Builder" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Explore without AI" })).toBeVisible();
+
+  await chatgpt.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Setup did not finish. Please try again.");
+  await expect.element(claude).toBeEnabled();
+  await chatgpt.click();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(onDone.mock.calls).toEqual([["chatgpt"], ["chatgpt"]]);
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["chatgpt", "{Enter}"],
+  ["claude", " "],
+])("continues with the connected %s plan from the keyboard", async (plan, key) => {
+  using _bridge = stubGlobal("desktopBridge", setupConnectedPlans());
+  const onDone = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  const chatgpt = screen.getByRole("button", { name: /ChatGPT plan.*Continue/ });
+  const claude = screen.getByRole("button", { name: /Claude plan.*Continue/ });
+  await userEvent.tab();
+  await expect.element(chatgpt).toHaveFocus();
+  if (plan === "claude") {
+    await userEvent.tab();
+    await expect.element(claude).toHaveFocus();
+  }
+  await userEvent.keyboard(key);
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(plan);
+  await expect.element(chatgpt).toBeDisabled();
+  await expect.element(claude).toBeDisabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
 it("opens the store once after connecting ChatGPT without a second sign-in", async () => {
   const onDone = vi.fn();
   const bridge = setup();

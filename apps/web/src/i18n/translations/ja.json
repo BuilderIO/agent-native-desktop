@@ -6798,6 +6798,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "{name} を前のバージョンに戻しますか？",
+  "79af5e143e9b363b": "T3 で実行中の作業を終えてから、もう一度開いてください。",
+  "95d7ddb12a60ae81": "変更を保存しました。T3 を開き直すと反映されます。",
   "7dc4cf41c1d5d5c5": "保存済みのバージョン",
   "03d4b849932ce91f": "このプレビューを保存できませんでした。変更を確認し、もう一度ビルドしてください。",
   "3b597411abe427ec": "保存済みの編集を適用して {name} を更新できませんでした。現在のエディションは引き続き有効です。Mods で編集を更新またはロールバックしてからもう一度お試しください。",
