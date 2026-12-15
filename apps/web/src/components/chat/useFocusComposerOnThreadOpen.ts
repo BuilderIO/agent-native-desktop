@@ -20,7 +20,11 @@ export function useFocusComposerOnThreadOpen(
       focusComposer: () => {
         frame = window.requestAnimationFrame(() => {
           // Double-clicking a sidebar row opens its thread and its rename field in one gesture.
-          if (document.activeElement?.matches("[data-sidebar-row] input")) return;
+          const active = document.activeElement;
+          if (active?.matches("[data-sidebar-row] input")) return;
+          // A quick New tab click or the first keystroke can beat the scheduled focus.
+          if (active?.closest('[data-testid="app-pane-picker"], [data-testid="composer-editor"]'))
+            return;
           focusComposer();
         });
       },
