@@ -354,12 +354,12 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   }
 });
 
-const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
-  command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
-  resend: boolean,
+const sendTurnRequest = Effect.fn("EnvironmentCommands.sendTurnRequest")(function* <A, E, R>(
+  rpc: Effect.Effect<A, E, R>,
+  resend = true,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const attempt = dispatch(command).pipe(
+  const attempt = rpc.pipe(
     Effect.timeoutOrElse({
       duration: MESSAGE_DISPATCH_TIMEOUT,
       orElse: () =>
@@ -377,6 +377,11 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   );
   return yield* resend ? resendAfterSocketLoss(attempt) : attempt;
 });
+
+const dispatchMessage = (
+  command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+  resend: boolean,
+) => sendTurnRequest(dispatch(command), resend);
 
 const getProjection = (threadId: ThreadId) =>
   request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId });
@@ -852,7 +857,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         attachments,
       },
     });
-    return yield* resend ? resendAfterSocketLoss(launch) : launch;
+    return yield* sendTurnRequest(launch, resend);
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
@@ -1174,7 +1179,7 @@ export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(
 export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueue")(function* (
   input: ResumeThreadQueueInput,
 ) {
-  return yield* resendAfterSocketLoss(
+  return yield* sendTurnRequest(
     dispatch({
       ...(input.runId === undefined
         ? { type: "queue.resume" as const }
@@ -1188,7 +1193,7 @@ export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueu
 export const promoteQueuedRun = Effect.fn("EnvironmentCommands.promoteQueuedRun")(function* (
   input: PromoteQueuedRunInput,
 ) {
-  return yield* resendAfterSocketLoss(
+  return yield* sendTurnRequest(
     dispatch({
       type: "queued-message.promote-to-steer",
       commandId: yield* allocateCommandId(input),

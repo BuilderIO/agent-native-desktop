@@ -22,8 +22,13 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
-import { createVisibleContent, editVisibleSelection } from "../launcher/editorBridge";
 import {
+  createVisibleContent,
+  editVisibleSelection,
+  readSelectedChart,
+} from "../launcher/editorBridge";
+import {
+  EditorChartReadRequest,
   EditorContentRequest,
   EditorSelectionRequest,
   WorkspaceAppPaneInput,
@@ -40,6 +45,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     EditorContentRequest,
     EditorSelectionRequest,
+    EditorChartReadRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -101,6 +107,8 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "readSelection") {
+              response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
               response = {
                 applied: await editVisibleSelection(

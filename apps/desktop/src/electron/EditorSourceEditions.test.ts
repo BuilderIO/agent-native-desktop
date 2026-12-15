@@ -163,6 +163,7 @@ async function createTestHarness(basePath: string) {
 
   return {
     upstreamDir,
+    buildCommand,
     reviewedFile,
     revision: () => currentRev,
     extra,
@@ -363,6 +364,10 @@ it("shares only the saved edition and stages an import for review in a second cl
   await expect(reopened.stageImported("figcraft", shared!.patch, shared!.base)).rejects.toThrow(
     "Roll back",
   );
+  await expect(
+    reopened.stageImported("figcraft", shared!.patch, shared!.base, "0".repeat(64)),
+  ).rejects.toThrow("Roll back");
+  expect(await reopened.diff("figcraft")).toBe("");
   await reopened.rollback("figcraft");
   expect((await reopened.status("figcraft")).saved).toBe(false);
   expect(await reopened.activeDist("figcraft")).toBeUndefined();
@@ -1722,6 +1727,45 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect(await cold.activeDist(id)).toEqual(dist);
   await NodeFSP.appendFile(fixture.reviewedFile, "changed");
   await expect(cold.applyReviewed(id, change)).rejects.toThrow("changed");
+});
+
+it("keeps the running edition usable until the exact agent draft builds, then permits rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "draft-apply-"));
+  const fixture = await createTestHarness(tmp.path);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const mgr = fixture.makeManager(async (input) => {
+    started.resolve();
+    await finish.promise;
+    await fixture.buildCommand(input);
+  });
+  const id = "figcraft";
+  const initial = fixture.makeManager();
+  await initial.ensureTools(id, async () => true);
+  const workspace = await initial.prepare(id);
+  const first = await initial.stageReviewed(id);
+  await initial.preview(id, first);
+  await initial.save(id);
+  const previous = await mgr.activeDist(id);
+  const path = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.appendFile(path, "// new agent edit\n");
+  const patch = await mgr.diff(id);
+  await expect(mgr.applyDraft(id, workspace + "-stale", patch)).rejects.toThrow("workspace");
+  const building = mgr.applyDraft(id, workspace, patch);
+  await started.promise;
+  try {
+    expect(await mgr.activeDist(id)).toEqual(previous);
+    expect((await mgr.status(id)).building).toBe(true);
+  } finally {
+    finish.resolve();
+  }
+  await building;
+  expect((await mgr.status(id)).previewing).toBe(false);
+  expect(await mgr.diff(id)).toBe("");
+  const cold = fixture.makeManager();
+  expect(await cold.activeDist(id)).not.toEqual(previous);
+  await cold.rollback(id);
+  expect(await cold.activeDist(id)).toEqual(previous);
 });
 
 it("retains both reviewed editor listings over saved changes and protects an unsaved draft", async () => {

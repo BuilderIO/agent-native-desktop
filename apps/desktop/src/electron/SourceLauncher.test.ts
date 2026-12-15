@@ -1,10 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
+import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { validate, type SourceMod } from "./SourceModStore.ts";
@@ -34,6 +37,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  applyDraft: vi.fn(async () => {}),
   applyReviewed: vi.fn(async () => {}),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
@@ -43,6 +47,7 @@ const desktop = vi.hoisted(() => ({
   diff: vi.fn(async () => ""),
   apply: vi.fn(async () => "normalized Git diff"),
   shareDiff: vi.fn(async () => ""),
+  teamUpdatePatch: vi.fn(async (text: string) => text),
   proposalOnly: false,
   submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
@@ -160,6 +165,17 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
+it("builds AppFlowy from the pinned source with no edits, but never without a reviewed patch", async () => {
+  await using app = await fixture();
+  await expect(app.handle({ action: "appflowySourcePreview" })).rejects.toThrow(
+    "Review the changes before building.",
+  );
+  // An empty reviewed patch is a build with no edits. It reaches the builder, which has no checkout here.
+  await expect(app.handle({ action: "appflowySourcePreview", reviewedPatch: "" })).rejects.toThrow(
+    "Set up AppFlowy source editing first.",
+  );
+});
+
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -564,6 +580,23 @@ it("allows projects on other desktop platforms but blocks T3 before starting a C
   }
 });
 
+it("allows Intel tab teardown without opening the unsupported T3 guest", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "intel-tabs-"));
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
+  try {
+    for (const id of ["hyperframes", "plannotator", "opencode"])
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+    for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
+      await expect(launcher.handle({ action })).resolves.toEqual({});
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    expect(desktop.open).not.toHaveBeenCalled();
+  } finally {
+    await launcher.dispose();
+  }
+});
+
 it("keeps style drafts separate and refuses to apply one to a newly installed release", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "launcher-style-"),
@@ -686,6 +719,26 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   });
 });
 
+it("applies the authorized patch without reloading an open guest or swallowing a denied setup", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  desktop.load.mockClear();
+  const request = {
+    action: "applyDraft",
+    id: "t3",
+    workspace: "managed",
+    reviewedPatch: "exact diff",
+  } as const;
+  await expect(app.handle({ ...request, reviewedPatch: "" })).rejects.toThrow("Review");
+  desktop.ensureTools.mockRejectedValueOnce(new Error("denied"));
+  expect(await app.handle(request)).toEqual({ setupIssue: "failed" });
+  expect(desktop.applyDraft).not.toHaveBeenCalled();
+  expect(await app.handle(request)).toEqual({ applied: true });
+  expect(desktop.applyDraft).toHaveBeenCalledExactlyOnceWith("managed", "exact diff");
+  expect(desktop.load).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
+});
+
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {
   await using app = await fixture();
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;
@@ -732,6 +785,32 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   expect(desktop.buildMac).toHaveBeenCalledOnce();
   expect(desktop.popOut).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  "shows one Inbox and preserves the installed removal patch (old=%s)",
+  async (old) => {
+    desktop.cached.mockResolvedValueOnce([validate(previousInbox), validate(inbox)]);
+    const saved = old ? [previousInbox.patch] : [];
+    desktop.installedPatches.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+    await using app = await fixture();
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw Error("Expected reviewed mods");
+    const catalog = await app.handle({ action: "catalog" });
+    if (!("mods" in catalog)) throw Error("Expected catalog");
+    expect(
+      catalog.mods.filter((item) => item.name === inbox.name).map((item) => item.patch),
+    ).toEqual([old ? previousInbox.patch : inbox.patch]);
+    const rows = result.reviewedStatus.items.filter((item) => item.name === inbox.name);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      installed: old,
+      id: old
+        ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
+        : "t3:a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+    });
+  },
+);
 
 it.each([
   { cached: [previousSidebar], installed: false, undo: false },
@@ -943,6 +1022,8 @@ it("installs only the current team revision through the private review path and 
       b.handle({ action: "teamInstall", teamEnv: "env", teamKey: secondKey }),
     ).resolves.toMatchObject({ item: { patch: v2.patch } });
 
+    expect(desktop.teamUpdatePatch).toHaveBeenCalledWith(v2.patch, firstKey);
+
     // Withdrawing the current key removes it for B at once.
     await a.handle({ action: "teamWithdraw", teamEnv: "env", teamKey: secondKey });
     await expect(
@@ -959,7 +1040,6 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const runFile = promisify(execFile);
-  const { createDirectoryTeamService } = await import("./TeamModClient.ts");
   const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
   const upstreamDir = NodePath.join(tmp.path, "squoosh-upstream");
   const patchesDir = NodePath.join(tmp.path, "patches");
@@ -1036,25 +1116,32 @@ esac
     basePatchesDir: () => patchesDir,
     env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
   };
-  const services = (email: string) =>
-    createDirectoryTeamService({ root: teamDir, identity: { email, name: email } });
-  const launch = (profileDir: string, email: string) =>
-    createSourceLauncher(
-      profileDir,
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      () => services(email),
-      editorOpts,
-    );
+  const launch = (profileDir: string, email: string) => {
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", email);
+    try {
+      return createSourceLauncher(
+        profileDir,
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          throw new Error("An explicit preview must never contact live Team.");
+        },
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
 
   const profileA = NodePath.join(tmp.path, "alice");
   const profileB = NodePath.join(tmp.path, "bob");
-  const a = launch(profileA, "alice@builder.io");
-  let b = launch(profileB, "bob@builder.io");
+  const a = launch(profileA, "author@example.test");
+  let b = launch(profileB, "recipient@example.test");
   const listing = {
     title: "Compact Squoosh Label",
     summary: "Shortens the Squoosh compress header label.",
@@ -1117,6 +1204,7 @@ esac
       mod: modV1,
       listing,
     });
+    expect(sub1).toMatchObject({ team: { preview: true } });
     const key1 = (sub1 as { team: { submitted: { key: string; revision: number } } }).team.submitted
       .key;
 
@@ -1140,7 +1228,7 @@ esac
       id: "squoosh",
       teamEnv: "env",
     })) as { team: { items: Array<{ key: string; revision: number }> } };
-    expect(listedB.team.items.map((item) => item.key)).toEqual([key1]);
+    expect(listedB.team.items).toMatchObject([{ key: key1, isAuthor: false }]);
     await expect(
       b.handle({ action: "teamInstall", id: "squoosh", teamEnv: "env", teamKey: key1 }),
     ).rejects.toThrow("editor install action");
@@ -1174,9 +1262,9 @@ esac
     await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: staged.patch });
     await b.handle({ action: "editorSave", id: "squoosh" });
 
-    // Cold restart B -> kept edition survives -> rollback restores stock.
+    // Keep v1 installed across a cold restart and the next publication.
     await b.dispose();
-    b = launch(profileB, "bob@builder.io");
+    b = launch(profileB, "recipient@example.test");
     const coldStatus = (await b.handle({ action: "editorStatus", id: "squoosh" })) as {
       saved: boolean;
       canRollback: boolean;
@@ -1185,8 +1273,8 @@ esac
     expect(coldStatus.saved).toBe(true);
     expect(coldStatus.canRollback).toBe(true);
     expect(coldStatus.editionUrl).toContain("squoosh");
-    await b.handle({ action: "editorRollback", id: "squoosh" });
-    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(stockB);
+    const keptB = await NodeFSP.readFile(fileB, "utf8");
+    expect(keptB).toContain("Team Squoosh V1");
 
     // Author A publishes v2 via the reviewed proposal path -> supersedes v1 -> stale v1 key rejected -> withdraw hides v2.
     await NodeFSP.writeFile(fileA, 'export const LABEL = "Team Squoosh V2";\n');
@@ -1237,6 +1325,24 @@ esac
     await expect(
       b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
     ).rejects.toThrow("not-found");
+    const update = {
+      action: "editorStageTeam",
+      id: "squoosh",
+      teamEnv: "env",
+      teamKey: key2,
+    } as const;
+    await NodeFSP.writeFile(fileB, draftB);
+    await expect(b.handle(update)).rejects.toThrow("Discard or keep your Squoosh draft");
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(draftB);
+    await NodeFSP.writeFile(fileB, keptB);
+    const next = (await b.handle(update)) as { patch: string };
+    expect(next.patch).toContain('-export const LABEL = "Team Squoosh V1"');
+    expect(next.patch).toContain('+export const LABEL = "Team Squoosh V2"');
+    await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: next.patch });
+    await b.handle({ action: "editorSave", id: "squoosh" });
+    expect(await NodeFSP.readFile(fileB, "utf8")).toContain("Team Squoosh V2");
+    await b.handle({ action: "editorRollback", id: "squoosh" });
+    expect(await NodeFSP.readFile(fileB, "utf8")).toBe(keptB);
     await a.handle({ action: "teamWithdraw", id: "squoosh", teamEnv: "env", teamKey: key2 });
     await expect(
       b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key2 }),

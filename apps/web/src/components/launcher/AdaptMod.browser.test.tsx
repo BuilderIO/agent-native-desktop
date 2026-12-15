@@ -76,7 +76,9 @@ function fixture(driver: string, model: string, email?: string) {
       case "reviewedInspect":
         return { patch };
       case "reviewedStage":
-        return { staged: true };
+        return { staged: true, workspace: "/managed/t3" };
+      case "applyDraft":
+        return { applied: true };
       case "reviewedDiscard":
         return {};
       default:
@@ -178,7 +180,18 @@ it.each([
           modelSelection: { instanceId: "chosen", model },
           runtimeMode: "auto",
           message: expect.objectContaining({
-            text: "Combine both goals and keep the local title.",
+            text: expect.stringMatching(/^\[Inbox\]\(/),
+            context: {
+              version: 1,
+              records: [
+                expect.objectContaining({
+                  payload: {
+                    mod: true,
+                    instructions: "Combine both goals and keep the local title.",
+                  },
+                }),
+              ],
+            },
           }),
           bootstrap: {
             createThread: expect.objectContaining({
@@ -192,11 +205,17 @@ it.each([
     );
     await screen.getByRole("button", { name: "Review changes" }).click();
     expect(f.source).toHaveBeenCalledTimes(2);
-    await screen.getByRole("button", { name: "Use as draft" }).click();
-    expect(f.source).toHaveBeenLastCalledWith({
+    await screen.getByRole("button", { name: "Apply" }).click();
+    expect(f.source).toHaveBeenNthCalledWith(3, {
       action: "reviewedStage",
       id: f.id,
       workspace: f.workspace,
+      reviewedPatch: f.patch,
+    });
+    expect(f.source).toHaveBeenLastCalledWith({
+      action: "applyDraft",
+      id: "t3",
+      workspace: "/managed/t3",
       reviewedPatch: f.patch,
     });
     expect(f.controller.refresh).toHaveBeenCalledOnce();

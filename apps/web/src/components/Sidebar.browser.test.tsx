@@ -209,6 +209,10 @@ describe("sidebar project folder new thread", () => {
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
   it("numbers the unsent draft at the top before the threads below it", async () => {
+    // These fixture drafts would otherwise persist into the next browser file.
+    using _storage = vi
+      .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
+      .mockImplementation(() => {});
     using _drafts = emptyDraftStore();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();

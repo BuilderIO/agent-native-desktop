@@ -3282,7 +3282,6 @@ export default function ChatView(props: ChatViewProps) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    hasHeldQueuedRuns,
     canResume,
     isSendBusy,
     isRevertingCheckpoint,
@@ -4166,6 +4165,7 @@ export default function ChatView(props: ChatViewProps) {
                               messageId={sourceRun.userMessageId}
                               pending={pendingApprovals.length > 0}
                               settled={latestRunSettled && !isWorking}
+                              completed={sourceRun.status === "completed"}
                               failed={sourceRun.status === "failed"}
                             />
                           </Suspense>

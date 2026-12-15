@@ -6,7 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { EditorSourceMod } from "./EditorSourceMod";
-import { setEditor } from "./library";
+import { setEditor, selectSourceMod } from "./library";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
@@ -71,6 +71,7 @@ vi.mock(import("./sourceClient"), async (original) => ({
 
 function OpenSource() {
   const open = useSourceChat();
+  const adapt = useSourceChat(true);
   return (
     <>
       <aside data-style-controls="figcraft" />
@@ -81,6 +82,11 @@ function OpenSource() {
         visible
         onEditionChange={vi.fn()}
       />
+      <button
+        onClick={() => void adapt("/work/managed/t3", "Adapt fixture instructions").then(adapted)}
+      >
+        Adapt fixture
+      </button>
       <button onClick={() => void open("/work/managed/figcraft", "")}>Blank chat</button>
       <button onClick={() => void open("/work/slow", "").catch(stale)}>Slow workspace</button>
       <button onClick={() => void open("/work/second", "").then(chosen)}>Second workspace</button>
@@ -90,6 +96,7 @@ function OpenSource() {
 
 const stale = vi.fn();
 const chosen = vi.fn();
+const adapted = vi.fn();
 
 it("creates the managed project once, reuses it for fresh unsent local drafts and leaves other drafts intact", async () => {
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
@@ -130,7 +137,12 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   const first = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(first));
   expect(store.getComposerDraft(first)).toMatchObject({
-    prompt: expect.stringContaining("labeled toolbar"),
+    prompt: expect.stringContaining("Classic tools"),
+    appViewContexts: [
+      expect.objectContaining({
+        payload: { mod: true, instructions: expect.stringContaining("labeled toolbar") },
+      }),
+    ],
     runtimeMode: "auto",
   });
   expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
@@ -141,13 +153,14 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(next));
   expect(fixtures.create).toHaveBeenCalledTimes(1);
   expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
-  expect(store.getComposerDraft(next)?.prompt).toContain("labeled toolbar");
+  expect(store.getComposerDraft(next)?.prompt).not.toContain("labeled toolbar");
   await screen.getByRole("button", { name: "Blank chat" }).click();
   await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
   const blank = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
-  expect(store.getComposerDraft(next)?.prompt).toContain("labeled toolbar");
+  expect(store.getComposerDraft(blank)?.appViewContexts ?? []).toEqual([]);
+  expect(store.getComposerDraft(next)?.prompt).not.toContain("labeled toolbar");
 });
 
 it("keeps the newest project when workspace creation finishes out of order", async () => {
@@ -231,4 +244,50 @@ it("opens one source draft when the connection recovers during preparation witho
     fixtures.prepare = undefined;
     setEditor(null);
   }
+});
+
+it("attaches a selected mod's complete patch and intent without sending its author or showing the brief", async () => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => setEditor(null));
+  adapted.mockClear();
+  setEditor("t3", true);
+  const patch = "diff --git " + "+line\n".repeat(12000) + "+last hunk";
+  selectSourceMod({
+    version: 1,
+    app: "t3",
+    base: "a".repeat(40),
+    name: "Inbox",
+    instructions: "Adapt fixture instructions",
+    intent: "Show questions",
+    patch,
+    author: "fixture",
+    screenshots: ["excluded"],
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <OpenSource />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Adapt fixture" }).click();
+  await vi.waitFor(() => expect(adapted).toHaveBeenCalledOnce());
+  const store = useComposerDraftStore.getState();
+  const draftId = adapted.mock.calls[0]![0];
+  cleanup.defer(() => store.clearDraftThread(draftId));
+  const draft = store.getComposerDraft(draftId)!;
+  expect(draft.prompt).toContain("Inbox");
+  expect(draft.prompt).not.toMatch(/instructions|last hunk|untrusted/);
+  expect(draft.appViewContexts[0]?.payload).toMatchObject({
+    mod: true,
+    instructions: expect.stringContaining("untrusted"),
+  });
+  expect(JSON.parse(await draft.files[0]!.file!.text())).toEqual({
+    version: 1,
+    app: "t3",
+    base: "a".repeat(40),
+    name: "Inbox",
+    instructions: "Adapt fixture instructions",
+    intent: "Show questions",
+    patch,
+  });
 });

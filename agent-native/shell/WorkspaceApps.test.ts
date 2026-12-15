@@ -1439,6 +1439,50 @@ describe("links clicked in chat", () => {
     return { executeJavaScript, loadURL };
   };
 
+  it.each(["cold", "cached"] as const)(
+    "opens %s Dispatch on signup return and keeps a custom workspace and layout on reload",
+    async (guest) => {
+      const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+      const { connectWorkspace } = await import("./connectedWorkspaces");
+      const { workspaceAppLinkEntries } = await import("./useWorkspaceAppEntries");
+      const origin = "https://workspace.example";
+      const workspaceId = connectedWorkspaceId(origin);
+      connectWorkspace({
+        origin,
+        workspaceId,
+        displayName: "Example",
+        apps: [
+          {
+            appId: "mail",
+            displayName: "Mail",
+            origin,
+            startPath: "/mail",
+            source: "workspace-app",
+            capabilities: ["preview"],
+          },
+        ],
+      });
+      const dispatch = workspaceAppLinkEntries().find((entry) => entry.appId === "dispatch")!;
+      const custom = workspaceAppLinkEntries().find((entry) => entry.workspaceId === workspaceId)!;
+      if (guest === "cached") await app.openWorkspaceApp(dispatch);
+      await app.openWorkspaceApp(custom, "fullPage");
+      const resume = "https://labs.agent-native.com/dispatch/connect-agent?step=resume";
+      expect(app.openWorkspaceAppLink(resume)).toBe(true);
+      // A cold guest commits after makeRoom resolves with space in the cache.
+      await Promise.resolve();
+      expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(dispatch));
+      expect(app.currentWorkspaceAppMode()).toBe("panel");
+      expect(app.openWorkspaceAppLink(resume)).toBe(true);
+      expect(app.selection()).toBe(shellAppKey(custom));
+      vi.resetModules();
+      const reloaded = await import("./WorkspaceApps");
+      expect([reloaded.selectedWorkspaceAppKey(), reloaded.currentWorkspaceAppMode()]).toEqual([
+        shellAppKey(custom),
+        "fullPage",
+      ]);
+    },
+  );
+
   it.each([
     ["account", "account=a", "account=b"],
     ["cv", "cv=1", "cv=2"],
@@ -1456,6 +1500,7 @@ describe("links clicked in chat", () => {
     expect(script).toContain(to);
     expect(guest.loadURL).not.toHaveBeenCalled();
     expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(entry));
+    expect(app.selection()).toBe(shellAppKey(entry));
   });
 
   it("loads an open link that only the app's server can resolve", async () => {

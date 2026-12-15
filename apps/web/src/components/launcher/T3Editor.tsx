@@ -7,7 +7,6 @@ import { useLocalTab } from "./useLocalTab";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
 import {
-  ChevronLeftIcon,
   ChevronRightIcon,
   CheckIcon,
   FileUpIcon,
@@ -17,7 +16,6 @@ import {
   MessageSquareIcon,
   LoaderCircleIcon,
   SquareArrowOutUpRightIcon,
-  XIcon,
 } from "lucide-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -34,14 +32,7 @@ import {
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { formatLauncherError, isT3StartFailure, splitLauncherError } from "./launcherError";
 import { modDetails } from "./modDetails";
-import {
-  didReloadT3,
-  selectSourceMod,
-  setEditor,
-  t3App,
-  toggleDrawer,
-  useLibrary,
-} from "./library";
+import { didReloadT3, selectSourceMod, setEditor, t3App, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
 import {
   InstalledMod,
@@ -50,14 +41,14 @@ import {
   orderedT3Mods,
   T3ModArtwork,
   T3ModComparison,
-  T3ModCard,
+  reviewedT3Item,
 } from "./T3ModCard";
-import { T3AppearanceMod } from "./EditorModStore";
+import { EditorModStore } from "./EditorModStore";
 import { SourceUpdate } from "./SourceUpdate";
 import { SourceModIdeas } from "./SourceModIdeas";
 import { modPublish } from "./EditorModShare";
 import { TeamBrowse, TeamSourceLine } from "./TeamMods";
-import { ModReopenNotice } from "./ModReopenNotice";
+import { ModListing } from "./ModListing";
 import { useSourceChat } from "./useSourceChat";
 
 function SeparateWindow() {
@@ -380,318 +371,302 @@ export function T3Editor({
         {visible && separate ? <SeparateWindow /> : null}
       </div>
       {visible && drawer ? (
-        <aside className="w-(--launcher-pane) max-w-full shrink-0 overflow-y-auto border-l bg-background text-sm">
-          <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-3">
-            {requestedMod || review ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                disabled={!!busy}
-                aria-label={gt("Back to mods")}
-                onClick={() => choose(null)}
-              >
-                <ChevronLeftIcon />
-              </Button>
-            ) : null}
-            <h2 className="min-w-0 flex-1 font-semibold tracking-tight">
-              {review && !requestedMod ? gt("Review changes") : gt("T3 mods")}
-            </h2>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={gt("Close mods")}
-              onClick={toggleDrawer}
-            >
-              <XIcon />
-            </Button>
-          </header>
-          <div className="space-y-4 p-4">
-            <ModReopenNotice appId={t3App.id} />
-            {busy ? (
-              <p
-                role="status"
-                className="flex items-center gap-2 rounded-lg bg-muted p-3 text-xs font-medium"
-              >
-                <LoaderCircleIcon className="size-4 animate-spin" />
-                {busy}
-              </p>
-            ) : null}
-            {error ? (
-              <div role="alert" className="space-y-2 text-xs text-destructive">
-                <p>{error}</p>
-                <div className="text-muted-foreground">
-                  <LauncherErrorDetails
-                    summary={error}
-                    detail={startFailure.summary === error ? startFailure.detail : ""}
-                    subject="T3"
-                  />
+        <EditorModStore
+          t3={{
+            requested: requestedMod,
+            privateMod:
+              !!requestedMod &&
+              (imported === requestedMod.patch || teamSource?.patch === requestedMod.patch),
+            busy: !!busy,
+            review: !!review,
+            back: () => choose(null),
+          }}
+          renderTools={(reviewed) => (
+            <>
+              {busy ? (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg bg-muted p-3 text-xs font-medium"
+                >
+                  <LoaderCircleIcon className="size-4 animate-spin" />
+                  {busy}
+                </p>
+              ) : null}
+              {error ? (
+                <div role="alert" className="space-y-2 text-xs text-destructive">
+                  <p>{error}</p>
+                  <div className="text-muted-foreground">
+                    <LauncherErrorDetails
+                      summary={error}
+                      detail={startFailure.summary === error ? startFailure.detail : ""}
+                      subject="T3"
+                    />
+                  </div>
                 </div>
-              </div>
-            ) : null}
-            {note ? (
-              <p role="status" className="text-xs text-muted-foreground">
-                {note}
-              </p>
-            ) : null}
-            {catalog === "error" ? (
-              <div role="alert" className="space-y-2 text-xs text-muted-foreground">
-                <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
-                <Button variant="outline" size="sm" onClick={refresh}>
-                  {gt("Retry")}
-                </Button>
-              </div>
-            ) : !catalog ? (
-              <p role="status" className="text-xs text-muted-foreground">
-                {gt("Loading mods…")}
-              </p>
-            ) : (
-              <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
-                {status.updatePending && !status.previewing && (!review || requestedMod) ? (
-                  <SourceUpdate />
-                ) : null}
-                {requestedMod ? (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <T3ModArtwork kind={art} />
-                      <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
-                        {requestedMod.name}
-                      </h3>
-                    </div>
-                    {teamSource?.patch === requestedMod.patch ? (
-                      <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
-                    ) : imported === requestedMod.patch ? (
-                      <p role="status" className="text-xs text-muted-foreground">
-                        {gt("Imported from a file. The team has not reviewed it.")}
-                      </p>
-                    ) : null}
-                    {intentDetails ? (
-                      <ModIntent details={intentDetails} importing={false} />
-                    ) : (
-                      <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-                        {requestedMod.instructions}
-                      </p>
-                    )}
-                    {guestCrops.has(art) ? (
-                      <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
-                    ) : null}
-                    {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
-                    <ModCode patch={requestedMod.patch} />
-                    {incompatible ? (
-                      <p role="status" className="text-xs text-muted-foreground">
-                        {gt("This mod was made for another version of T3.")}
-                      </p>
-                    ) : installed ? (
-                      <InstalledMod />
-                    ) : (
-                      warning
-                    )}
-                    <div className="space-y-2">
-                      {!installed && !incompatible ? (
+              ) : null}
+              {note ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {note}
+                </p>
+              ) : null}
+              {catalog === "error" ? (
+                <div role="alert" className="space-y-2 text-xs text-muted-foreground">
+                  <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
+                  <Button variant="outline" size="sm" onClick={refresh}>
+                    {gt("Retry")}
+                  </Button>
+                </div>
+              ) : !catalog ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {gt("Loading mods…")}
+                </p>
+              ) : (
+                <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
+                  {status.updatePending && !status.previewing && (!review || requestedMod) ? (
+                    <SourceUpdate />
+                  ) : null}
+                  {requestedMod ? (
+                    <>
+                      <div className="flex items-center gap-3">
+                        <T3ModArtwork kind={art} />
+                        <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
+                          {requestedMod.name}
+                        </h3>
+                      </div>
+                      {teamSource?.patch === requestedMod.patch ? (
+                        <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
+                      ) : imported === requestedMod.patch ? (
+                        <p role="status" className="text-xs text-muted-foreground">
+                          {gt("Imported from a file. The team has not reviewed it.")}
+                        </p>
+                      ) : null}
+                      {intentDetails ? (
+                        <ModIntent details={intentDetails} importing={false} />
+                      ) : (
+                        <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+                          {requestedMod.instructions}
+                        </p>
+                      )}
+                      {guestCrops.has(art) ? (
+                        <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
+                      ) : null}
+                      {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
+                      <ModCode patch={requestedMod.patch} />
+                      {incompatible ? (
+                        <p role="status" className="text-xs text-muted-foreground">
+                          {gt("This mod was made for another version of T3.")}
+                        </p>
+                      ) : installed ? (
+                        <InstalledMod />
+                      ) : (
+                        warning
+                      )}
+                      <div className="space-y-2">
+                        {!installed && !incompatible ? (
+                          <Button
+                            className="w-full"
+                            disabled={status.updatePending}
+                            onClick={() => void build(requestedMod)}
+                          >
+                            {gt("Build preview")}
+                          </Button>
+                        ) : null}
                         <Button
                           className="w-full"
-                          disabled={status.updatePending}
-                          onClick={() => void build(requestedMod)}
+                          variant="outline"
+                          onClick={() => void edit(requestedMod)}
                         >
+                          <MessageSquareIcon />
+                          {gt("Adapt with agent")}
+                        </Button>
+                      </div>
+                      <StoreHighlights id={art} />
+                    </>
+                  ) : review ? (
+                    <>
+                      {busy ? null : <ModCode patch={review.patch} />}
+                      {warning}
+                      <div className="flex flex-wrap gap-2">
+                        <Button className="flex-1" onClick={() => void build()}>
                           {gt("Build preview")}
                         </Button>
-                      ) : null}
-                      <Button
-                        className="w-full"
-                        variant="outline"
-                        onClick={() => void edit(requestedMod)}
-                      >
-                        <MessageSquareIcon />
-                        {gt("Adapt with agent")}
-                      </Button>
-                    </div>
-                    <StoreHighlights id={art} />
-                  </>
-                ) : review ? (
-                  <>
-                    {busy ? null : <ModCode patch={review.patch} />}
-                    {warning}
-                    <div className="flex flex-wrap gap-2">
-                      <Button className="flex-1" onClick={() => void build()}>
-                        {gt("Build preview")}
-                      </Button>
-                      <Button variant="outline" onClick={() => void change("discard")}>
-                        {gt("Discard")}
-                      </Button>
-                    </div>
-                    {error ? (
-                      <Button variant="outline" className="w-full" onClick={() => void edit()}>
-                        <MessageSquareIcon />
-                        {gt("Edit with agent")}
-                      </Button>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    {status.previewing ? (
-                      <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <p className="font-medium">{gt("Preview")}</p>
-                          <Button
-                            size="compact"
-                            variant="ghost-muted"
-                            onClick={() => void inspect()}
-                          >
-                            {gt("Review changes")}
-                          </Button>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Button className="flex-1" onClick={() => void change("save")}>
-                            <CheckIcon />
-                            {gt("Keep")}
-                          </Button>
-                          <Button
-                            className="flex-1"
-                            variant="outline"
-                            onClick={() => void change("discard")}
-                          >
-                            {gt("Discard")}
-                          </Button>
-                        </div>
+                        <Button variant="outline" onClick={() => void change("discard")}>
+                          {gt("Discard")}
+                        </Button>
                       </div>
-                    ) : (
-                      <>
-                        {status.prepared ? (
-                          <Button
-                            variant={sideChat || status.preview ? "default" : "outline"}
-                            className="w-full"
-                            onClick={() => void inspect()}
-                          >
-                            {gt("Review changes")}
-                          </Button>
-                        ) : null}
-                        {status.saved ? (
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                      {error ? (
+                        <Button variant="outline" className="w-full" onClick={() => void edit()}>
+                          <MessageSquareIcon />
+                          {gt("Edit with agent")}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {status.previewing ? (
+                        <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <p className="font-medium">{gt("Preview")}</p>
                             <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={status.updatePending}
-                              onClick={() =>
-                                void edit({ instructions: modPublish.prompt(t3App.name) }, true)
-                              }
+                              size="compact"
+                              variant="ghost-muted"
+                              onClick={() => void inspect()}
                             >
-                              <ShareIcon />
-                              {gt("Share mod")}
+                              {gt("Review changes")}
                             </Button>
-                            {status.canRollback ? (
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button className="flex-1" onClick={() => void change("save")}>
+                              <CheckIcon />
+                              {gt("Keep")}
+                            </Button>
+                            <Button
+                              className="flex-1"
+                              variant="outline"
+                              onClick={() => void change("discard")}
+                            >
+                              {gt("Discard")}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {status.prepared ? (
+                            <Button
+                              variant={sideChat || status.preview ? "default" : "outline"}
+                              className="w-full"
+                              onClick={() => void inspect()}
+                            >
+                              {gt("Review changes")}
+                            </Button>
+                          ) : null}
+                          {status.saved ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <Button
                                 size="sm"
-                                variant="ghost-muted"
-                                onClick={() => void change("rollback")}
+                                variant="outline"
+                                disabled={status.updatePending}
+                                onClick={() =>
+                                  void edit({ instructions: modPublish.prompt(t3App.name) }, true)
+                                }
                               >
-                                <RotateCcwIcon />
-                                {gt("Roll back")}
+                                <ShareIcon />
+                                {gt("Share mod")}
                               </Button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        {!status.updatePending && (
-                          <SourceModIdeas
-                            appId="t3"
-                            appName={t3App.name}
-                            onChoose={(idea) => void edit(idea)}
-                          />
-                        )}
-                        {catalog.mods?.length ? (
-                          <h3 className="text-xs font-medium text-muted-foreground">
-                            {gt("Source patches")}
-                          </h3>
-                        ) : null}
-                        <div className="divide-y divide-border/70">
-                          {orderedT3Mods(catalog.mods ?? []).map(({ mod, kind }) => (
-                            <T3ModCard
-                              kind={kind}
-                              key={mod.name + mod.patch}
-                              mod={mod}
-                              installed={catalog.installedPatches?.includes(mod.patch) ?? false}
-                              onSelect={() => choose(mod)}
+                              {status.canRollback ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost-muted"
+                                  onClick={() => void change("rollback")}
+                                >
+                                  <RotateCcwIcon />
+                                  {gt("Roll back")}
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {!status.updatePending && (
+                            <SourceModIdeas
+                              appId="t3"
+                              appName={t3App.name}
+                              onChoose={(idea) => void edit(idea)}
                             />
-                          ))}
+                          )}
+                          <div className="divide-y divide-border/70">
+                            {orderedT3Mods(catalog.mods ?? [])
+                              .filter(({ mod }) => !reviewedT3Item(mod, reviewed))
+                              .map(({ mod, kind }) => (
+                                <ModListing
+                                  key={mod.name + mod.patch}
+                                  name={mod.name}
+                                  summary={mod.intent ?? mod.instructions}
+                                  icon={<T3ModArtwork kind={kind} />}
+                                  action={
+                                    catalog.installedPatches?.includes(mod.patch) ? (
+                                      <InstalledMod />
+                                    ) : (
+                                      <ChevronRightIcon className="size-4 text-muted-foreground" />
+                                    )
+                                  }
+                                  onSelect={() => choose(mod)}
+                                />
+                              ))}
+                          </div>
+                          <Button variant="outline" className="w-full" onClick={() => void edit()}>
+                            <PlusIcon />
+                            {gt("Make your own mod")}
+                          </Button>
+                        </>
+                      )}
+                      <TeamBrowse
+                        appId="t3"
+                        disabled={!!busy || !!status.updatePending}
+                        refreshKey={0}
+                        onInstall={installTeam}
+                      />
+                      <details className="group/advanced border-t pt-3">
+                        <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
+                          <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
+                          {gt("Advanced")}
+                        </summary>
+                        <div className="mt-2 flex flex-col items-start gap-1">
+                          {!status.previewing ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void run(gt("Opening mod…"), async () => {
+                                  const result = await source({ action: "import" });
+                                  if (!result.item) return;
+                                  request.current++;
+                                  setCatalog(result);
+                                  choose(result.item);
+                                  setImported(result.item.patch);
+                                  setTeamSource(undefined);
+                                })
+                              }
+                            >
+                              <FileUpIcon />
+                              {gt("Import file")}
+                            </Button>
+                          ) : null}
+                          {!separate ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void run(gt("Opening window…"), async () => {
+                                  await source({ action: "pop" });
+                                })
+                              }
+                            >
+                              <SquareArrowOutUpRightIcon />
+                              {gt("Open in separate window")}
+                            </Button>
+                          ) : null}
+                          {hasT3Shortcut ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void run(gt("Creating shortcut…"), async () => {
+                                  const { path } = await source({ action: "shortcut" });
+                                  if (path) setNote(gt("Mac app shortcut added."));
+                                })
+                              }
+                            >
+                              {gt("Add Mac app shortcut")}
+                            </Button>
+                          ) : null}
                         </div>
-                        <div className="border-t pt-3">
-                          <h3 className="text-xs font-medium text-muted-foreground">
-                            {gt("Built-in options")}
-                          </h3>
-                          <T3AppearanceMod />
-                        </div>
-                        <Button variant="outline" className="w-full" onClick={() => void edit()}>
-                          <PlusIcon />
-                          {gt("Make your own mod")}
-                        </Button>
-                      </>
-                    )}
-                    <TeamBrowse
-                      appId="t3"
-                      disabled={!!busy || !!status.updatePending}
-                      refreshKey={0}
-                      onInstall={installTeam}
-                    />
-                    <details className="group/advanced border-t pt-3">
-                      <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
-                        <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
-                        {gt("Advanced")}
-                      </summary>
-                      <div className="mt-2 flex flex-col items-start gap-1">
-                        {!status.previewing ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              void run(gt("Opening mod…"), async () => {
-                                const result = await source({ action: "import" });
-                                if (!result.item) return;
-                                request.current++;
-                                setCatalog(result);
-                                choose(result.item);
-                                setImported(result.item.patch);
-                                setTeamSource(undefined);
-                              })
-                            }
-                          >
-                            <FileUpIcon />
-                            {gt("Import file")}
-                          </Button>
-                        ) : null}
-                        {!separate ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              void run(gt("Opening window…"), async () => {
-                                await source({ action: "pop" });
-                              })
-                            }
-                          >
-                            <SquareArrowOutUpRightIcon />
-                            {gt("Open in separate window")}
-                          </Button>
-                        ) : null}
-                        {hasT3Shortcut ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              void run(gt("Creating shortcut…"), async () => {
-                                const { path } = await source({ action: "shortcut" });
-                                if (path) setNote(gt("Mac app shortcut added."));
-                              })
-                            }
-                          >
-                            {gt("Add Mac app shortcut")}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </fieldset>
-            )}
-          </div>
-        </aside>
+                      </details>
+                    </>
+                  )}
+                </fieldset>
+              )}
+            </>
+          )}
+        />
       ) : null}
     </div>
   );

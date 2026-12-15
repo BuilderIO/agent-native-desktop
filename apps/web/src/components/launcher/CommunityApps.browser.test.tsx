@@ -4,6 +4,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { GitHubGet, AppListingPane } from "./CommunityApps";
 import { LauncherHome } from "./LauncherHome";
@@ -205,6 +206,51 @@ it("requires review of the selected change and shows a blocked submission", asyn
   await expect.element(screen.getByText("Focus mode")).not.toBeInTheDocument();
   await expect.element(screen.getByText(/Remove private content/)).not.toBeInTheDocument();
   await expect.element(submit).not.toBeInTheDocument();
+});
+
+it("withdraws the displayed Store receipt only after confirmation and allows fresh review", async () => {
+  const digest = "d".repeat(64);
+  source
+    .mockReset()
+    .mockResolvedValueOnce({
+      modDraft: {
+        mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+        listing: {
+          title: "Focus mode",
+          summary: "Keep the current panel in view.",
+          screenshots: listing.tiles,
+          extras: { icon: "🎯" },
+        },
+      },
+      proposalDigest: digest,
+      receipt: { id: "one", status: "approved", repo: listing.repo, revision: listing.revision },
+    })
+    .mockResolvedValueOnce({ receipt: { id: "one", status: "withdrawn" } })
+    .mockResolvedValueOnce({ receipt: { id: "two", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+      <ConfirmDialogHost />
+    </GTProvider>,
+  );
+  const withdraw = screen.getByRole("button", { name: "Withdraw" });
+  await expect.element(screen.getByText("Published")).toBeVisible();
+  await withdraw.click();
+  await expect.element(page.getByText(/GitHub repository will stay public/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(source).toHaveBeenCalledTimes(1);
+  await withdraw.click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect.element(screen.getByText("Withdrawn")).toBeVisible();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "modWithdraw",
+    reviewedDigest: digest,
+    receiptId: "one",
+  });
+  await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Submit for review" }).click();
+  await expect.element(screen.getByText("Submitted for review")).toBeVisible();
+  await expect.element(withdraw).toBeEnabled();
 });
 
 it("keeps local drafts private until approval and a separate explicit GitHub action", async () => {

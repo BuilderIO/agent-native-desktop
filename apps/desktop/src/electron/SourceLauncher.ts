@@ -7,11 +7,17 @@ import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
+import { isIntelMac } from "./MacToolReleases.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createPlannotator } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
-import { createGitDesktopApp, defaultGitDesktopRunner } from "./GitDesktopApp.ts";
+import {
+  createGitDesktopApp,
+  defaultGitDesktopRunner,
+  gitDesktopUnavailable,
+} from "./GitDesktopApp.ts";
+import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
@@ -50,13 +56,7 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
-import {
-  reviewedT3Mods,
-  sidebar,
-  previousSidebar,
-  sidebarId,
-  previousSidebarId,
-} from "./ReviewedT3Mods.ts";
+import { reviewedT3Mods, reviewedRevisions } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
@@ -65,6 +65,7 @@ import {
   type TeamModService,
 } from "./TeamModClient.ts";
 import {
+  extractPatchFiles,
   validateSourceModPackage,
   type SourceModAppId,
   type SourceModPackage,
@@ -261,6 +262,7 @@ export const sourceRequest = Schema.Struct({
     "modProposal",
     "modSubmit",
     "modPublish",
+    "modWithdraw",
     "modDirectory",
     "modDownload",
     "githubImport",
@@ -286,6 +288,8 @@ export const sourceRequest = Schema.Struct({
     "editorReview",
     "sourceDraft",
     "editorStageReviewed",
+    "editorApplyDraft",
+    "applyDraft",
     "editorPreview",
     "editorSave",
     "editorDiscard",
@@ -335,8 +339,16 @@ export const sourceRequest = Schema.Struct({
     "gitLaunch",
     "gitAction",
     "gitRemove",
+    "gitLaunchPreview",
+    "gitSourceStatus",
+    "gitSourcePrepare",
+    "gitSourceReview",
+    "gitSourceMod",
+    "gitSourcePreview",
+    "gitSourceSave",
+    "gitSourceDiscard",
+    "gitSourceRollback",
     "appflowyStatus",
-    "appflowyInstall",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -389,6 +401,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -399,6 +412,7 @@ export const sourceRequest = Schema.Struct({
   gitAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   gitParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   gitRepo: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
+  gitMod: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -472,14 +486,26 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const gitRoot = NodePath.join(root, "agent-native-git");
+  const gitPatchesDir = () => resolveBundledEditorDir("editor-mods", "github-desktop");
+  // The edition hooks need the source module, and the source module needs the app's Node lookup.
+  const gitEditions: { source?: ReturnType<typeof createGitDesktopSource> } = {};
   const gitDesktop = createGitDesktopApp(
-    NodePath.join(root, "agent-native-git"),
+    gitRoot,
     {
       ...defaultGitDesktopRunner,
-      patchesDir: () => resolveBundledEditorDir("editor-mods", "github-desktop"),
+      patchesDir: gitPatchesDir,
+      edition: async () => (await gitEditions.source?.edition()) ?? null,
+      previewEdition: async () => (await gitEditions.source?.previewEdition()) ?? null,
     },
     t3Supported,
   );
+  const gitSource = (gitEditions.source = createGitDesktopSource({
+    root: NodePath.join(gitRoot, "source"),
+    findNode: gitDesktop.findNode,
+    patchesDir: gitPatchesDir,
+    unavailable: gitDesktopUnavailable(t3Supported, defaultGitDesktopRunner.enabled),
+  }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -553,7 +579,8 @@ export function createSourceLauncher(
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
-  if (t3Supported) {
+  const macToolsSupported = t3Supported || isIntelMac();
+  if (macToolsSupported) {
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
@@ -664,13 +691,16 @@ export function createSourceLauncher(
     const seen = new Set(mods.map((item) => item.patch));
     // Cached pages can contain either revision. Check both against the saved tree so
     // an existing installation keeps its exact removal patch until the user removes it.
-    let sidebarIndex = -1;
+    const revisions = new Map<number, (typeof reviewedRevisions)[number]>();
     for (const item of reviewed) {
       if (item.base === mods[0]!.base && !seen.has(item.patch)) {
-        if (item.patch === sidebar.patch || item.patch === previousSidebar.patch) {
-          sidebarIndex = mods.length;
-          seen.add(sidebar.patch);
-          seen.add(previousSidebar.patch);
+        const revision = reviewedRevisions.find(
+          ({ current, previous }) => item.patch === current.patch || item.patch === previous.patch,
+        );
+        if (revision) {
+          revisions.set(mods.length, revision);
+          seen.add(revision.current.patch);
+          seen.add(revision.previous.patch);
         }
         mods.push(item);
         seen.add(item.patch);
@@ -688,10 +718,8 @@ export function createSourceLauncher(
         ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
         : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
-    if (sidebarIndex !== -1) {
-      mods[sidebarIndex] = validate(
-        installedPatches.includes(previousSidebar.patch) ? previousSidebar : sidebar,
-      );
+    for (const [index, { current, previous }] of revisions) {
+      mods[index] = validate(installedPatches.includes(previous.patch) ? previous : current);
     }
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
@@ -713,9 +741,8 @@ export function createSourceLauncher(
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
         const installed = installedPatches.includes(mod.patch);
-        const approved = reviewedT3Mods.get(
-          hash === previousSidebarId && installed ? sidebarId : hash,
-        );
+        const prior = reviewedRevisions.find((entry) => entry.previousId === hash);
+        const approved = reviewedT3Mods.get(installed && prior ? prior.id : hash);
         const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
@@ -739,7 +766,9 @@ export function createSourceLauncher(
           installed,
           canUndo:
             !!undo?.includes(id) ||
-            (hash === sidebarId && !!undo?.includes("t3:" + previousSidebarId)),
+            reviewedRevisions.some(
+              (entry) => entry.id === hash && undo?.includes("t3:" + entry.previousId),
+            ),
           ...(!status.prepared ? { setupGB: 6 } : {}),
           ...(blocked ? { disabledReason: blocked } : {}),
         });
@@ -747,7 +776,7 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
-        if (!t3Supported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
+        if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
@@ -830,13 +859,12 @@ export function createSourceLauncher(
   }
   // Team mods come from verified teammates, not from review. They never carry a reviewed mark and
   // always continue through the same manual review a private import does.
-  // The live service needs the signed-in Labs session. Without one, an env-selected directory
-  // stands in and the reply says so ("preview"), so simulated data is never shown as real.
+  // An explicit directory preview must stay local even when the launcher has a Labs environment.
   const previewTeam = createPreviewTeamService(process.env);
-  const teamFor = (environmentId: string | undefined) => {
-    const live = teamServiceFor?.(environmentId);
-    return { service: live ?? previewTeam, preview: !live };
-  };
+  const teamFor = (environmentId: string | undefined) => ({
+    service: previewTeam ?? teamServiceFor?.(environmentId),
+    preview: !!previewTeam,
+  });
   async function submitTeam(
     service: TeamModService,
     preview: boolean,
@@ -931,8 +959,13 @@ export function createSourceLauncher(
     const key = input.key ?? "";
     const current = await service.list({ app, base });
     if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-    const { package: pkg } = await service.get(key);
-    const item = requireMod(pkg);
+    const { package: pkg, entry } = await service.get(key);
+    let item = requireMod(pkg);
+    if (entry.supersedesKey) {
+      const patch = await editions.teamUpdatePatch(item.patch, entry.supersedesKey);
+      if (patch !== item.patch)
+        item = requireMod({ ...item, patch, files: extractPatchFiles("t3", patch) });
+    }
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
@@ -982,6 +1015,7 @@ export function createSourceLauncher(
       case "modDirectory":
       case "blenderStatus":
       case "gitStatus":
+      case "gitSourceStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":
@@ -1014,6 +1048,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      receiptId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1023,6 +1058,7 @@ export function createSourceLauncher(
       gitAction,
       gitParams,
       gitRepo,
+      gitMod,
       appflowyAction,
       appflowyParams,
       dbeaverAction,
@@ -1132,7 +1168,7 @@ export function createSourceLauncher(
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
-        return { patch: result.patch, staged: result.staged };
+        return { patch: result.patch, staged: result.staged, workspace: result.workspace };
       } finally {
         adapting.delete(id);
       }
@@ -1222,12 +1258,53 @@ export function createSourceLauncher(
     if (action === "gitLaunch")
       return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
     if (action === "gitRemove") return { git: await gitDesktop.remove() };
+    if (action === "gitLaunchPreview")
+      return {
+        git: await gitDesktop.launch({ preview: true, ...(gitRepo ? { repo: gitRepo } : {}) }),
+      };
+    if (action === "gitSourceStatus") return { gitSource: await gitSource.status() };
+    if (action === "gitSourcePrepare") {
+      let cancelled = false;
+      try {
+        const ready = await gitSource.prepare(async () => {
+          const approved = !disposed && (await confirmGitDesktopSetup(owner));
+          cancelled = !approved || disposed;
+          return !cancelled;
+        });
+        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
+      } catch {
+        return { setupIssue: cancelled ? "cancelled" : "failed" };
+      }
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceReview") return { patch: await gitSource.diff() };
+    if (action === "gitSourceMod") {
+      if (!gitMod) throw new Error("Choose a mod.");
+      await gitSource.setMod(gitMod, enabled === true);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourcePreview") {
+      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      await gitSource.preview(reviewedPatch);
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceSave") {
+      await gitSource.save();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceDiscard") {
+      await gitSource.discard();
+      return { gitSource: await gitSource.status() };
+    }
+    if (action === "gitSourceRollback") {
+      await gitSource.rollback();
+      return { gitSource: await gitSource.status() };
+    }
     if (action === "gitAction") {
       if (!gitAction) throw new Error("Choose an Agent Native Git action.");
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "appflowyInstall") return { appflowy: await appflowy.install() };
     if (action === "appflowyLaunch")
       return {
         appflowy: await appflowy.launch(
@@ -1260,7 +1337,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
     if (action === "appflowySourcePreview") {
-      if (!reviewedPatch) throw new Error("Review the changes before building.");
+      // An empty reviewed patch is a build of the pinned source with no edits.
+      if (reviewedPatch === undefined) throw new Error("Review the changes before building.");
       await appflowySource.preview(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }
@@ -1344,6 +1422,11 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "modWithdraw") {
+      if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)
+        throw new Error("Review the current submission before withdrawing.");
+      return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
     if (action === "modDirectory")
       return {
@@ -1597,7 +1680,15 @@ export function createSourceLauncher(
             const ready = await prepareEditorSource();
             if (ready.setupIssue) return ready;
           }
-          return { patch: await editorEditions.diff(id) };
+          return { patch: await editorEditions.diff(id, expectedWorkspace) };
+        }
+        case "editorApplyDraft": {
+          if (!expectedWorkspace || !reviewedPatch || installer.active(id))
+            throw new Error("Review the changes before building.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch);
+          return { applied: true };
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
@@ -1645,13 +1736,18 @@ export function createSourceLauncher(
             base: editorBase.base,
           });
           if (!current.some((entry) => entry.key === key)) throw new TeamModError("not-found");
-          const { package: pkg } = await service.get(key);
+          const { package: pkg, entry } = await service.get(key);
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
-          const patch = await editorEditions.stageImported(id, pkg.patch, pkg.base);
+          const patch = await editorEditions.stageImported(
+            id,
+            pkg.patch,
+            pkg.base,
+            entry.supersedesKey,
+          );
           return { item: pkg, patch, source: "team" as const };
         }
         case "editorUpgrade": {
@@ -1672,13 +1768,16 @@ export function createSourceLauncher(
       else throw new Error("Invalid app tab request.");
       return {};
     }
-    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
-    if (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove") {
+    if (
+      macToolsSupported &&
+      (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove")
+    ) {
       await (
         action === "studioRemove" ? studio : action === "reviewRemove" ? review : opencode
       ).remove();
       return {};
     }
+    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
@@ -1783,7 +1882,11 @@ export function createSourceLauncher(
             const ready = await prepareEditor();
             if (ready.setupIssue) return ready;
           }
-          return { patch: await editions.diff(), savedPatch: await editions.shareDiff(), base };
+          return {
+            patch: await editions.diff(expectedWorkspace),
+            savedPatch: await editions.shareDiff(),
+            base,
+          };
         }
         case "apply": {
           const item = requireMod(mod);
@@ -1800,6 +1903,22 @@ export function createSourceLauncher(
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
             installing = { item, patch };
           return { patch, matchesMod: patch === expected };
+        }
+        case "applyDraft": {
+          if (
+            id !== "t3" ||
+            !expectedWorkspace ||
+            !reviewedPatch ||
+            previewing ||
+            installer.active("t3")
+          )
+            throw new Error("Review the changes before building.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          await editions.applyDraft(expectedWorkspace, reviewedPatch);
+          installing = undefined;
+          await refreshStandalone();
+          return { applied: true };
         }
         case "preview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");

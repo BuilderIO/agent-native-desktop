@@ -73,15 +73,23 @@ export function EditorSuggestions({
   onPick: (text: string) => void;
 }) {
   const gt = useGT();
-  const { active, tabs, styleWorkspace } = useLibrary();
+  const { active, tabs, styleWorkspace, sourceChat } = useLibrary();
   const app = tabs.find((t) => t.app.id === active)?.app;
   const hasDraft = useComposerDraftStore((store) =>
     composerDraftHasUserContent(store.getComposerDraft(target)),
   );
   if (hasDraft) return null;
-  if (app && app.id !== "t3" && !supportsCanvasRecipes(app.id)) return null;
-  const styling = !!app && !!styleWorkspace && styleWorkspace === workspaceRoot;
-  if ((styling || app?.id === "t3") && last?.role === "assistant" && !last.streaming) {
+  const isT3 = app?.id === "t3";
+  if (app && !isT3 && !supportsCanvasRecipes(app.id)) return null;
+  // Source checkouts also populate styleWorkspace. Only a canvas style chat owns these prompts.
+  const styling =
+    !!app &&
+    !isT3 &&
+    !sourceChat &&
+    !isLocalApp(app) &&
+    !!styleWorkspace &&
+    styleWorkspace === workspaceRoot;
+  if ((styling || isT3) && last?.role === "assistant" && !last.streaming) {
     return (
       <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
         <PuzzleIcon />
@@ -89,7 +97,7 @@ export function EditorSuggestions({
       </Button>
     );
   }
-  if (styling || !app || app.id === "t3" || isLocalApp(app)) {
+  if (styling || !app || isT3 || isLocalApp(app)) {
     if (last) return null;
     const editing = app && isLocalApp(app) && app.saved;
     const prompts = styling
@@ -104,7 +112,7 @@ export function EditorSuggestions({
             { Icon: Rows3Icon, label: gt("Make the layout more compact") },
             { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
           ]
-        : app?.id === "t3"
+        : isT3
           ? [
               { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
               { Icon: PinIcon, label: gt("Pin favorite projects") },
@@ -127,7 +135,7 @@ export function EditorSuggestions({
             ? gt("How should the canvas look?")
             : editing
               ? gt("What would you change in {name}?", { name: app.name })
-              : app?.id === "t3"
+              : isT3
                 ? gt("What would you change in T3?")
                 : gt("What would you like to build?")}
         </p>

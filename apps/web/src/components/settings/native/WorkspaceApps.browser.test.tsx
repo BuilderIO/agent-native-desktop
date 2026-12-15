@@ -14,6 +14,8 @@ import {
   shellAppKey,
   useWorkspaceApp,
   currentWorkspaceAppMode,
+  currentAppSelection,
+  peekWorkspaceAppView,
   openWorkspaceApp,
   reloadWorkspaceApp,
   rememberWorkspaceAppPage,
@@ -31,10 +33,13 @@ import {
   toggleWorkspaceAppChat,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
+import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { resolveReopenAppChat } from "~/lib/appChat.logic";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
+import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { DraftId } from "~/composerDraftStore";
 import { act, fakeTimers, render, stubGlobal } from "../../../../test/render";
 
@@ -628,6 +633,160 @@ it("keeps a preloaded surface hidden without probing paint until its first revea
   expect(loadedGuest(screen.container, entry)).toBe(guest);
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
+
+it("keeps the New tab picker clickable over a load failure and restores Retry on dismiss", async () => {
+  installBridge();
+  using _catalog = installBuilderCatalog();
+  const clips = entries.find((entry) => entry.catalogId === "clips")!;
+  const dismiss = vi.fn();
+  const pane = (picker: boolean) => (
+    <div className="relative h-96 w-full">
+      {picker ? (
+        <div className="absolute inset-0 z-10 bg-background">
+          <GTProvider translations={{ en: {} }} locale="en">
+            <AppPanePicker onDismiss={dismiss} />
+          </GTProvider>
+        </div>
+      ) : null}
+      <WorkspaceAppHost
+        showHeader={false}
+        environmentId={"env-1" as EnvironmentId}
+        getConfig={getConfig}
+        visible={!picker}
+      />
+    </div>
+  );
+  await using screen = await render(pane(false));
+  await act(async () => {
+    await openWorkspaceApp(clips);
+  });
+  const guest = loadedGuest(screen.container, clips);
+  const reload = vi.fn();
+  Object.assign(guest, { reload });
+  await act(async () => {
+    dispatchFail(guest, true, -106);
+  });
+  const retry = appSurface(screen.container, clips).querySelector<HTMLButtonElement>(
+    '[role="alert"] button',
+  )!;
+  expect(retry.textContent).toBe("Retry");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await screen.rerender(pane(true));
+    for (const name of ["Clips", "Design", "Docs"]) {
+      const tile = screen.getByRole("button", { name }).element();
+      const { x, y, width, height } = tile.getBoundingClientRect();
+      expect(tile.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
+    }
+    await userEvent.keyboard("{Escape}");
+    expect(dismiss).toHaveBeenCalledTimes(attempt + 1);
+    expect(retry.closest("[inert]")).not.toBeNull();
+    await screen.rerender(pane(false));
+    expect(loadedGuest(screen.container, clips)).toBe(guest);
+    expect(retry.closest("[inert]")).toBeNull();
+  }
+  await act(async () => {
+    retry.click();
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+});
+
+it.each(["reload", "switch", "back", "aborted"] as const)(
+  "drops the previous screen on %s even at the same address",
+  async (change) => {
+    installBridge();
+    using _catalog = installBuilderCatalog();
+    const design = entries.find((e) => e.catalogId === "design")!;
+    const clips = entries.find((e) => e.catalogId === "clips")!;
+    await using screen = await render(
+      <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+      { router: false },
+    );
+    await act(async () => {
+      await openWorkspaceApp(design, "panel");
+    });
+    const guest = loadedGuest(screen.container, design);
+    const url = guest.getAttribute("src")!;
+    let token = "";
+    let snapshot: unknown;
+    Object.defineProperty(guest, "executeJavaScript", {
+      value: async (code: string) => {
+        if (code.includes("__agentNativeLivePane.take()")) return snapshot;
+        const next = code.match(/"(agent-native:live-pane:[a-f0-9-]+)"/)?.[1];
+        if (next && code.startsWith("(")) token = next;
+        return true;
+      },
+    });
+    const publish = async (value: unknown) => {
+      snapshot = value;
+      await act(async () => {
+        guest.dispatchEvent(Object.assign(new Event("console-message"), { message: token }));
+      });
+    };
+    const view = (text: string) => ({
+      url,
+      title: text,
+      selection: "",
+      highlight: text,
+      liveState: text,
+      tabId: text,
+    });
+    await act(async () => {
+      guest.dispatchEvent(new Event("dom-ready"));
+    });
+    await publish(view("old-design"));
+    expect(peekWorkspaceAppView()?.liveState).toContain("old-design");
+    expect(currentAppSelection(shellAppKey(design))?.title).toBe("old-design");
+    const held = Promise.withResolvers<unknown>();
+    await publish(held.promise);
+    if (change === "switch") {
+      await act(async () => {
+        await openWorkspaceApp(clips, "panel");
+      });
+      await act(async () => {
+        loadedGuest(screen.container, clips).dispatchEvent(new Event("dom-ready"));
+      });
+      expect(peekWorkspaceAppView()?.appId).toBe("clips");
+      await act(async () => {
+        await openWorkspaceApp(design, "panel");
+      });
+    } else if (change === "reload" || change === "aborted") {
+      await act(async () => {
+        dispatchStartNavigation(guest, { url, isMainFrame: true, isInPlace: false });
+        if (change === "aborted") dispatchStopLoading(guest);
+        else dispatchNavigation(guest, url, 200);
+      });
+    } else {
+      await act(async () => {
+        for (const dest of [url + "/other", url]) {
+          guest.setAttribute("src", dest);
+          guest.dispatchEvent(
+            Object.assign(new Event("did-navigate-in-page"), { url: dest, isMainFrame: true }),
+          );
+        }
+      });
+    }
+    expect(peekWorkspaceAppView()?.liveState).toBeUndefined();
+    expect(peekWorkspaceAppView()?.tabId).toBeUndefined();
+    expect(currentAppSelection(shellAppKey(design))).toBeNull();
+    if (change === "reload")
+      await act(async () => {
+        guest.dispatchEvent(new Event("dom-ready"));
+      });
+    await publish(view("new-design"));
+    expect(peekWorkspaceAppView()?.liveState).toContain("new-design");
+    await act(async () => {
+      held.resolve(view("late-design"));
+    });
+    expect(peekWorkspaceAppView()?.liveState).toBe("new-design");
+    expect(currentAppSelection(shellAppKey(design))?.title).toBe("new-design");
+    await act(async () => {
+      await closeSelectedWorkspaceApp();
+    });
+  },
+);
 
 it("keeps a ready guest mounted without replaying loading on an away/back switch", async () => {
   installBridge();

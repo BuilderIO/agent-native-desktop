@@ -31,7 +31,7 @@ import {
   syncModAgentFiles,
   type ModProposalHost,
 } from "./ModProposals.ts";
-import type { SourceModAppId } from "./SourceModPackage.ts";
+import { sourceModKey, type SourceModAppId } from "./SourceModPackage.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
@@ -1084,9 +1084,9 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
-      async function stageReviewedPatch(state: State, text: string) {
-        const before = await assertClean();
-        await indexed(["read-tree", before]);
+      async function stageReviewedPatch(state: State, text: string, before: string) {
+        // Shared revisions are complete patches against stock. Review only the change from the kept tree.
+        await indexed(["read-tree", state.saved ? await baseTree() : before]);
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         const after = await tree();
         const review = await patch(before, after);
@@ -1801,7 +1801,8 @@ export function createEditorSourceEditions(
         throw new Error("This source patch requires the current stock edition.");
       }
       const state = await recoverPending(existing);
-      return checkout(state.active).stageReviewedPatch(state, text);
+      const repo = checkout(state.active);
+      return repo.stageReviewedPatch(state, text, await repo.assertClean());
     }
 
     async function diff(expectedWorkspace?: string) {
@@ -1861,7 +1862,7 @@ export function createEditorSourceEditions(
 
     // An imported recipe is never applied across source revisions. It lands in the draft only,
     // so the person reviews, builds and keeps it like any change of their own.
-    async function stageImported(text: string, importBase: string) {
+    async function stageImported(text: string, importBase: string, supersedesKey?: string) {
       if (importBase !== spec.revision) {
         throw new Error(`This mod targets another version of ${spec.name}.`);
       }
@@ -1877,25 +1878,38 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.saved || state.preview) {
+      if (state.preview || (state.saved && !supersedesKey)) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       const recovered = await recoverPending(state);
       const repo = checkout(recovered.active);
       // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
-      await repo.assertClean();
+      const before = await repo.assertClean(recovered.saved);
+      if (recovered.saved) {
+        const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
+        if (sourceModKey({ app: spec.id, base: importBase, patch }) !== supersedesKey)
+          throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
+      }
       try {
-        return await repo.stageReviewedPatch(recovered, text);
+        return await repo.stageReviewedPatch(recovered, text, before);
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
     }
 
-    async function preview(reviewedPatch: string) {
+    async function preview(reviewedPatch: string, applyWorkspace?: string) {
       await prepare();
       const state = await read();
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
+      if (
+        applyWorkspace !== undefined &&
+        (state.preview ||
+          state.pendingTree ||
+          active.workspace !== applyWorkspace ||
+          !reviewedPatch)
+      )
+        throw new Error("The workspace or preview changed. Review your changes again.");
       await verify(state.saved);
       const before = await active.snapshot();
       const latest = await active.patch(await active.savedTree(state.saved), before);
@@ -1905,8 +1919,15 @@ export function createEditorSourceEditions(
       if (!latest) throw new Error("No source changes found to preview.");
       const candidate = await trackJob("preview", () => active.build(before, latest));
       try {
-        await publish(state, { ...state, preview: candidate });
-        previewing.add(id);
+        if (applyWorkspace !== undefined) {
+          await verify(candidate);
+          if (before !== (await active.snapshot()))
+            throw new Error("The draft changed during the build.");
+          await keep(state, candidate);
+        } else {
+          await publish(state, { ...state, preview: candidate });
+          previewing.add(id);
+        }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
         await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
@@ -1952,6 +1973,12 @@ export function createEditorSourceEditions(
       ) {
         throw new Error("Draft or preview changed. Build preview again before keeping.");
       }
+      await keep(state, shown);
+      previewing.delete(id);
+      return status();
+    }
+    async function keep(state: State, shown: Edition) {
+      const active = checkout(state.active);
       await publish(state, {
         active: state.active,
         ...(state.stock ? { stock: state.stock } : {}),
@@ -1961,8 +1988,6 @@ export function createEditorSourceEditions(
       });
       await remember(shown, state.active);
       await refresh(active.workspace);
-      previewing.delete(id);
-      return status();
     }
 
     async function discard(reviewedPatch?: string) {
@@ -2442,10 +2467,12 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).diff(expectedWorkspace)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
-    stageImported: (id: string, text: string, base: string) =>
-      serial(id, () => appManager(id).stageImported(text, base)),
+    stageImported: (id: string, text: string, base: string, supersedesKey?: string) =>
+      serial(id, () => appManager(id).stageImported(text, base, supersedesKey)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
+    applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
+      serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
     installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>

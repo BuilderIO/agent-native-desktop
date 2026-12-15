@@ -186,9 +186,13 @@ export function modJobTitle(job: ModJob): string {
   return (m(msg("Mods")) + " · " + names).slice(0, 80);
 }
 
-/** The only text sent to a model, and only after the user asks: summary plus their question. */
-export function jobPrompt(job: ModJob, question: string): string {
-  return `${jobSummary(job)} (job ${job.id})\n\n${question.trim()}`;
+export function jobPrompt(job: ModJob): string {
+  return JSON.stringify({
+    job: job.id,
+    status: job.status,
+    summary: jobSummary(job),
+    items: job.items.map(({ id, appId, phase }) => ({ id, appId, phase })),
+  });
 }
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;

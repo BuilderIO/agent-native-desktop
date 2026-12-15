@@ -735,7 +735,7 @@ export function applyWorkspaceAppLayout(
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode?: WorkspaceAppMode,
-  options?: { persist?: boolean; canCommit?: () => boolean },
+  options?: { persist?: boolean; persistSelection?: boolean; canCommit?: () => boolean },
 ): Promise<WorkspaceAppSelectionReceipt | null> {
   // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
   // layout wins unless the caller names one explicitly.
@@ -764,7 +764,7 @@ export async function openWorkspaceApp(
       // A retained guest is already mounted: select it synchronously and paint.
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
       rememberRecentWorkspaceApp(validated);
-      setSelected(validated);
+      setSelected(validated, options?.persistSelection);
       notify();
       return { appId: validated.appId, generation: request };
     }
@@ -778,7 +778,7 @@ export async function openWorkspaceApp(
         : app,
     );
     rememberRecentWorkspaceApp(validated);
-    setSelected(validated);
+    setSelected(validated, options?.persistSelection);
     notify();
     return { appId: validated.appId, generation: request };
   }
@@ -788,7 +788,7 @@ export async function openWorkspaceApp(
   }
   applyWorkspaceAppLayout(mode, options);
   rememberRecentWorkspaceApp(validated);
-  setSelected(validated);
+  setSelected(validated, options?.persistSelection);
   return { appId: validated.appId, generation: request };
 }
 
@@ -1893,7 +1893,12 @@ export async function showWorkspaceAppBesideChat(
   };
   // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
   if (target && !guestFor(entry)) initialAppUrls.set(key, target);
-  const receipt = await openWorkspaceApp(entry, "panel", canCommit ? { canCommit } : undefined);
+  const receipt = await openWorkspaceApp(entry, "panel", {
+    ...(canCommit ? { canCommit } : {}),
+    persist: false,
+    // The signup callback opens Dispatch temporarily. Reload should restore the app the user chose.
+    persistSelection: requestedUrl !== `${LABS_ORIGIN}/dispatch/connect-agent?step=resume`,
+  });
   if (!receipt || receipt.generation !== selectionRequest) {
     if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
     finishNavigation();
@@ -3102,7 +3107,8 @@ export function WorkspaceAppSurface({
   useLayoutEffect(() => {
     const guest = guestRef.current as WorkspaceAppGuest | null;
     if (!active || !visible || !current?.partition || !guest) return;
-    const onNavigate = () => {
+    const onNavigate = (event: Event) => {
+      if ((event as Event & { isMainFrame?: boolean }).isMainFrame === false) return;
       publishHighlightedText(appKey, workspaceRpcAppId(entry), entry.displayName, "");
       setCaptureNavRevision((n) => n + 1);
     };
@@ -3173,7 +3179,7 @@ export function WorkspaceAppSurface({
     if (settingsMounted || foreignSignInKey === key) return;
     const updateHighlight = (text: string) =>
       publishHighlightedText(appKey, workspaceRpcAppId(entry), entry.displayName, text);
-    const detach = attachLivePaneView(
+    return attachLivePaneView(
       guest as Parameters<typeof attachLivePaneView>[0],
       entry.url,
       "() => (" + workspaceAppScreen.toString() + ")(" + JSON.stringify(entry.url) + ", 4500)",
@@ -3182,11 +3188,11 @@ export function WorkspaceAppSurface({
         liveWorkspaceViews.set(guest, view);
         updateHighlight(highlight);
       },
+      () => {
+        liveWorkspaceViews.delete(guest);
+        updateHighlight("");
+      },
     );
-    return () => {
-      detach();
-      updateHighlight("");
-    };
   }, [entry, appKey, current?.partition, active, visible, settingsMounted, foreignSignInKey, key]);
 
   useLayoutEffect(() => {
@@ -3695,8 +3701,8 @@ export function WorkspaceAppSurface({
   };
   return (
     <div
-      className="relative flex h-full min-h-0 flex-col"
-      inert={!active}
+      className="relative isolate flex h-full min-h-0 flex-col"
+      inert={!active || !visible}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
       data-workspace-app-environment={environmentId ?? undefined}
@@ -3968,7 +3974,8 @@ export function WorkspaceAppHost({
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
   });
   return (
-    <div className="relative h-full min-h-0 min-w-0">
+    // Keep errors, progress and settings below the sibling New tab picker.
+    <div className="relative isolate h-full min-h-0 min-w-0" inert={!visible}>
       {error ? (
         <div
           role="alert"

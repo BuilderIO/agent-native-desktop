@@ -444,6 +444,11 @@ it("routes one external stdio connector to the scoped Desktop authority and rech
     });
     expect(result.result.structuredContent).toMatchObject({ status: "ok", version: "0.20.0" });
     expect(client.progress).toEqual(["Waiting for approval on this Mac", "Verifying"]);
+    const update = () => tool("desktop_app", { appId, operation: "update" });
+    expect((await update()).status).toBe("up_to_date");
+    version = "0.19.0";
+    expect((await update()).status).toBe("unsupported_capability");
+    version = "0.20.0";
     expect(installs).toBe(1);
     expect((await tool("open_app", { appId })).requiredScope).toBe("launch");
     expect(await tool("app_get_context", { appId, expectedEditionId: editionId })).toMatchObject({

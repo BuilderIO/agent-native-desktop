@@ -328,6 +328,24 @@ it.each(editors)("%s keeps the first document request through overlapping submis
   ]);
 });
 
+it("fits Japanese text into the PhotoCraft type box without shrinking a Latin neighbor", () => {
+  const { api, receive, postMessage } = editor("photocraft").connect();
+  api.takeContent("home");
+  const box = { type: "text", x: 0, y: 0, width: 180, height: 120, color: "#ffffff" };
+  receive({
+    type: "createContent",
+    target: postMessage.mock.calls.at(-1)![0].target,
+    expires: Number.MAX_SAFE_INTEGER,
+    elements: [
+      { ...box, text: "春の花" },
+      { ...box, y: 120, text: "Sun" },
+    ],
+  });
+  const [japanese, latin] = JSON.parse(api.takeContent("home")!);
+  expect(japanese.fontSize * 3).toBeLessThanOrEqual(box.width);
+  expect(latin.fontSize).toBe(90);
+});
+
 it.each(editors)("%s admits one bounded creation for the current visible document", (id) => {
   const e = editor(id);
   const { api, receive, postMessage, visibility } = e.connect();

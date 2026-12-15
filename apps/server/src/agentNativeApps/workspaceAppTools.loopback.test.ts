@@ -315,10 +315,19 @@ it.live("forgets credentials only when the whole workspace is removed", () =>
       expect(listedTools(yield* tool("agent_native_app_tools", {}))).toEqual(["epoch-1-only"]);
       // A refresh with the same workspace, or one that does not mention workspaces, keeps the sign-in.
       yield* catalog(true);
-      yield* apps.setCatalog({ apps: [] });
+      yield* apps.setCatalog({ apps: [{ path: "/design", name: "Design" }] });
+      expect(apps.find("design")?.name).toBe("Design");
       expect(signedIn()).toBe(true);
       expect(listedTools(yield* tool("agent_native_app_tools", {}))).toEqual(["epoch-1-only"]);
       expect(app.listings).toHaveLength(1);
+      yield* Effect.gen(function* () {
+        expect(listedTools(yield* tool("agent_native_app_tools", {}))).toEqual(["epoch-1-only"]);
+        expect(
+          (yield* tool("agent_native_app_call", { tool: app.toolName() })).structuredContent,
+        ).toMatchObject({ status: "ok" });
+        expect(app.calls).toBe(1);
+        expect(app.deviceStarts).toBe(0);
+      }).pipe(Effect.provide(Layer.fresh(harness)));
       // Removing the workspace is a disconnect: a different account at the same origin starts over.
       yield* catalog(false);
       expect(signedIn()).toBe(false);
@@ -389,7 +398,7 @@ it.live.each([200, 401])("ignores a late %i from the previous account", (status)
   ),
 );
 
-it.live("requires a new description and approval after reconnecting to the same workspace", () =>
+it.live.each(["reconnect", "account change"])("renews approvals after %s", (change) =>
   withNotesApp(({ app, apps, key, catalog, tool }) =>
     Effect.gen(function* () {
       app.writable = true;
@@ -409,10 +418,15 @@ it.live("requires a new description and approval after reconnecting to the same 
       const [pending] = yield* apps.listActionApprovals({ threadId }, environment);
       const entry = apps.list().find((item) => item.app === key)!;
       const saved = Option.getOrThrow(yield* apps.storedConnection(entry));
-      yield* catalog(false);
-      expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
+      const oldTool = app.toolName();
       app.epoch++;
-      yield* catalog(true);
+      if (change === "reconnect") {
+        yield* catalog(false);
+        yield* catalog(true);
+      } else {
+        expect((yield* tool("agent_native_app_call", { tool: oldTool })).isError).toBe(true);
+      }
+      expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
       yield* tool("agent_native_app_tools", {});
       expect((yield* apps.describe(entry, saved).pipe(Effect.flip)).kind).toBe("unavailable");
       expect(

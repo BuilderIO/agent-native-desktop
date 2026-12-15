@@ -108,10 +108,14 @@ it("uses installed Mac agents without a prompt, preserving existing settings", a
   }
   expect(providers.codex.config.homePath).toBe(NodePath.join(homedir, ".codex"));
 
-  await NodeFSP.writeFile(file, '{"userChoice":true}');
+  const disabled = JSON.stringify({
+    defaultRuntimeMode: "approval-required",
+    providerInstances: { codex: { enabled: false }, claudeAgent: { enabled: false } },
+  });
+  await NodeFSP.writeFile(file, disabled);
   await offer();
   expect(showMessageBox).not.toHaveBeenCalled();
-  expect(await NodeFSP.readFile(file, "utf8")).toBe('{"userChoice":true}');
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(disabled);
 });
 
 it("writes a valid asar whose header hash is what Electron checks", () => {

@@ -1,4 +1,7 @@
 import * as Schema from "effect/Schema";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { modContext } from "~/lib/appViewContext";
+import { applySourceDraft } from "./applySourceDraft";
 import { formatLauncherError } from "./launcherError";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { choices, startSourceAgent } from "./sourceAgent";
@@ -9,12 +12,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import type { ProviderInstanceEntry } from "~/providerInstances";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
 import { ModPatchReview } from "./ModPatchReview";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
@@ -49,12 +51,23 @@ async function submitAdaptation(
   if (!workspace || !prompt) throw new Error("Could not prepare a proposal.");
   let submitted = false;
   try {
+    const record = modContext(item.name, prompt);
     await startSourceAgent(
-      host,
+      {
+        ...host,
+        start: ({ input, environmentId }) =>
+          host.start({
+            environmentId,
+            input: {
+              ...input,
+              message: { ...input.message, context: { version: 1, records: [record] } },
+            },
+          }),
+      },
       platform,
       { selection, name, auth },
       workspace,
-      prompt,
+      formatComposerContextReference(record),
       item.name,
       (ref) => {
         submitted = true;
@@ -112,6 +125,7 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
   }
   const running =
     !thread ||
+    !thread.latestRun ||
     threadRuntimeIsActive(thread.runtime) ||
     thread?.hasPendingApprovals ||
     thread?.hasPendingUserInput;
@@ -180,6 +194,9 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
               <div className="w-full min-w-0">
                 <ModPatchReview patch={patch} />
               </div>
+              <p>
+                <T>This package contains runnable code. Only install mods from people you trust.</T>
+              </p>
               <Button
                 size="sm"
                 disabled={busy}
@@ -191,18 +208,19 @@ export function AdaptMod({ item, controller }: { item: ReviewedMod; controller: 
                       reviewedPatch: patch,
                       workspace: run.workspace,
                     });
-                    if (!reply.staged) throw new Error("Review the suggestion again.");
-                    toastManager.add({
-                      title: gt("Open Mods in the app to preview this draft."),
-                      type: "success",
-                    });
-                    remember(id);
-                    setPatch("");
-                    await controller.refresh();
+                    if (!reply.staged || !reply.workspace)
+                      throw new Error("Review the suggestion again.");
+                    await applySourceDraft(item.appId, reply.workspace, patch, source).finally(
+                      async () => {
+                        remember(id);
+                        setPatch("");
+                        await controller.refresh();
+                      },
+                    );
                   })
                 }
               >
-                {gt("Use as draft")}
+                {busy ? gt("Working…") : gt("Apply")}
               </Button>
             </div>
           )}

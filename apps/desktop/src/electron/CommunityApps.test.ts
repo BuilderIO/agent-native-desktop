@@ -192,6 +192,44 @@ it("retries a failed push and a failed submission without recreating or rebuildi
   expect(fake.requests.filter((request) => request.method === "POST")).toHaveLength(2);
 });
 
+it("recovers an interrupted submission after restart only for the exact public upload", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const fake = fakes({ failPost: 1 });
+  const first = createCommunityApps(apps, noGitHub, fake);
+  await first.preview(id);
+  await expect(first.publish(id, "planner")).rejects.toMatchObject({ code: "unavailable" });
+
+  const tree = "b".repeat(40);
+  let remoteTree = "c".repeat(40);
+  let remoteName = "steve/planner";
+  let visibility = "public";
+  const run: CommandRunner = async (file, args, cwd) => {
+    if (file === "git" && args[0] === "write-tree") return tree;
+    if (file === "gh") {
+      if (args.includes("create")) throw new Error("Repository already exists");
+      if (args.includes("user")) return "steve";
+      if (args.includes("repos/steve/planner")) return remoteName + "\n" + visibility;
+      if (args.includes("repos/steve/planner/commits/HEAD")) return revision + "\n" + remoteTree;
+    }
+    return fake.run(file, args, cwd);
+  };
+  const retry = createCommunityApps(apps, noGitHub, { run, transport: fake.transport });
+  await retry.preview(id);
+  await expect(retry.publish(id)).rejects.toMatchObject({ code: "repo-exists" });
+  remoteTree = tree;
+  remoteName = "other/planner";
+  await expect(retry.publish(id)).rejects.toMatchObject({ code: "repo-exists" });
+  remoteName = "steve/planner";
+  visibility = "private";
+  await expect(retry.publish(id)).rejects.toMatchObject({ code: "private" });
+  expect(fake.requests).toHaveLength(1);
+  visibility = "public";
+  await expect(retry.publish(id)).resolves.toEqual({ repo: "steve/planner", status: "pending" });
+  expect(fake.requests[1]?.body).toEqual(fake.requests[0]?.body);
+  expect(fake.calls.filter((call) => call.includes(" push "))).toHaveLength(1);
+});
+
 it("never substitutes a previous upload after a different listing was previewed", async () => {
   await using root = await temp();
   const { apps, id, workspace } = await setup(root.path);
