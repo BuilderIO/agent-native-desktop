@@ -1,8 +1,11 @@
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
+  LABS_ORIGIN,
   desktopWorkspaces,
+  reportWorkspaceAccount,
   resolveWorkspaceApps,
   withDispatchPane,
+  workspaceAccountKey,
 } from "@agent-native/shell";
 import type { DesktopPreviewAccount, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -63,6 +66,11 @@ export function OnboardingAccountStep({
     const finish = (next: DesktopPreviewAccount) => {
       if (!current) return;
       if (next.status === "unavailable") setSigningIn(false);
+      if (next.status === "signed-in") {
+        reportWorkspaceAccount(LABS_ORIGIN, workspaceAccountKey(next.email));
+      } else if (next.status === "signed-out") {
+        reportWorkspaceAccount(LABS_ORIGIN, null);
+      }
       setResult({ check: checkCount, account: next });
     };
     bridge
@@ -84,6 +92,7 @@ export function OnboardingAccountStep({
       if (logout.status === "signed-out") {
         const next = await bridge.readAgentNativeAccount(environmentId, profileId, url);
         if (next.status === "signed-out") {
+          reportWorkspaceAccount(LABS_ORIGIN, null);
           setResult({ check: checkCount, account: next });
           setSwitchState("idle");
           setSigningIn(true);

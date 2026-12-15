@@ -54,6 +54,8 @@ import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
 import { buildCustomCommitMessage, parseInstalledModsFromGitLog } from "./modTrailers.ts";
 
+type PreviewPresentation = "show" | "background";
+
 const StoredRecord = Schema.Struct({
   ...CustomAppRecord.mapFields(Struct.omit(["localPreview", "installedMods"])).fields,
   autoSelect: Schema.optionalKey(Schema.Boolean),
@@ -195,6 +197,7 @@ export class CustomApps extends Context.Service<
     readonly prepare: (
       appId: string,
       previewMode?: CustomAppPreviewMode,
+      presentation?: PreviewPresentation,
     ) => Effect.Effect<CustomAppPrepareResult, CustomAppError>;
     readonly stop: (appId: string) => Effect.Effect<CustomAppRecord, CustomAppError>;
     readonly fork: (appId: string) => Effect.Effect<CustomAppForkResult, CustomAppError>;
@@ -215,6 +218,7 @@ export class CustomApps extends Context.Service<
     readonly installMod: (
       appId: string,
       modId: string,
+      presentation?: PreviewPresentation,
     ) => Effect.Effect<CustomAppInstallModResult, CustomAppError>;
     readonly revertMod: (
       appId: string,
@@ -855,12 +859,11 @@ const make = Effect.gen(function* () {
     record: typeof StoredRecord.Type,
   ) {
     const sha = (yield* git(["rev-parse", "HEAD"], worktree(appId), "read commit")).stdout.trim();
+    // Saving the branch preserves the pane selection, including a return to production.
     const { deployedUrl: _unused, ...rest } = record;
     const next = {
       ...rest,
       url: "",
-      autoSelect: true,
-      mode: previews.running().has(appId) ? ("custom" as const) : record.mode,
       conflicts: [],
       build: { sha, state: "success" as const, updatedAt: yield* timestamp },
     };
@@ -1597,9 +1600,16 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("CustomApps.prepare")(function* (
     appId: string,
     requestedMode?: CustomAppPreviewMode,
+    presentation: PreviewPresentation = "show",
   ) {
     const result = yield* forkUnlocked(appId);
-    const previewMode = requestedMode ?? recordFor(appId)?.previewMode ?? "labs";
+    const current = yield* requireRecord(appId);
+    const visibleMode = current.mode === "custom" ? previews.running().get(appId)?.mode : undefined;
+    // Starting the dev server says nothing about whether the edit or even its
+    // first render is ready. Keep the current pane live while the agent works.
+    const background = presentation === "background";
+    const previewMode = requestedMode ?? (background ? visibleMode : current.previewMode) ?? "labs";
+    const show = !background || visibleMode === previewMode;
     yield* Effect.gen(function* () {
       yield* ensureLocalPreviewUnlocked(appId, result.path, result.appPath, previewMode);
       const { previewMode: _, ...record } = yield* requireRecord(appId);
@@ -1608,7 +1618,8 @@ const make = Effect.gen(function* () {
         ...state.apps,
         [appId]: {
           ...record,
-          mode: "custom",
+          mode: show ? "custom" : "prod",
+          autoSelect: show,
           ...(previewMode === "local-server" ? { previewMode } : {}),
         },
       });
@@ -1635,7 +1646,11 @@ const make = Effect.gen(function* () {
       return Effect.fail(new CustomAppError({ operation: "install mod", reason: "wrong_app" }));
     return Effect.succeed(recipe);
   };
-  const installMod = Effect.fn("CustomApps.installMod")(function* (appId: string, modId: string) {
+  const installMod = Effect.fn("CustomApps.installMod")(function* (
+    appId: string,
+    modId: string,
+    presentation?: PreviewPresentation,
+  ) {
     yield* decodeInstallMod({ appId, modId }).pipe(
       Effect.mapError(
         (cause) =>
@@ -1661,7 +1676,7 @@ const make = Effect.gen(function* () {
       clone,
       "read mod revision",
     )).stdout.trim();
-    const prepared = yield* prepare(appId);
+    const prepared = yield* prepare(appId, undefined, presentation);
     return { ...prepared, mod, modTrailer: `${modId}@${revision}` };
   });
   // The custom branch never leaves this desktop, so a recipe shared with Labs is drafted on its

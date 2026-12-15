@@ -315,14 +315,18 @@ export const AppCatalogRow = Schema.Struct({
   name: Schema.String.check(Schema.isMaxLength(60)),
   icon: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
 });
+/** Opaque non-PII account fingerprint for a workspace session, or null when explicitly signed out. */
+export const AppCatalogAccount = Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)));
 export const AppCatalogSetInput = Schema.Struct({
   apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+  account: Schema.optional(AppCatalogAccount),
   workspaces: Schema.optional(
     Schema.Array(
       Schema.Struct({
         origin: Schema.String.check(Schema.isMaxLength(2048)),
         workspaceId: Schema.String.check(Schema.isMaxLength(20)),
         displayName: Schema.String.check(Schema.isMaxLength(60)),
+        account: Schema.optional(AppCatalogAccount),
         apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
       }),
     ).check(Schema.isMaxLength(50)),

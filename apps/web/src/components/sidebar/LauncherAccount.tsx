@@ -1,3 +1,4 @@
+import { LABS_ORIGIN, reportWorkspaceAccount, workspaceAccountKey } from "@agent-native/shell";
 import { markStoreStep } from "~/lib/storeMilestones";
 import type { DesktopPreviewAccount } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -33,7 +34,12 @@ export function LauncherAccount({
       void bridge.readAgentNativeAccount(id, entry.profileId, entry.url).then(
         (next) => {
           if (version === request) {
-            if (next.status === "signed-in") markStoreStep("signed-in-session");
+            if (next.status === "signed-in") {
+              markStoreStep("signed-in-session");
+              reportWorkspaceAccount(LABS_ORIGIN, workspaceAccountKey(next.email));
+            } else if (next.status === "signed-out") {
+              reportWorkspaceAccount(LABS_ORIGIN, null);
+            }
             setAccount(next);
             setBroken(false);
           }
@@ -62,7 +68,10 @@ export function LauncherAccount({
         DISPATCH_ENTRY.url,
       );
       setFailed(result.status !== "signed-out");
-      if (result.status === "signed-out") setAccount(result);
+      if (result.status === "signed-out") {
+        reportWorkspaceAccount(LABS_ORIGIN, null);
+        setAccount(result);
+      }
     } catch {
       setFailed(true);
     }
