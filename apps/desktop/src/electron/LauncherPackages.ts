@@ -458,6 +458,7 @@ async function download(
 export interface LauncherEditionOverride {
   readonly dir: string;
   readonly id: string;
+  readonly bundledFonts?: string | undefined;
 }
 
 function isSafePdfcraftModelPath(name: string): boolean {
@@ -959,6 +960,9 @@ export function createLauncherPackages(
         let data = await readEditionFile(edition.dir, name);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
           data = await readEditionFile(edition.dir, name.slice(4));
+        }
+        if (!data && id === "photocraft" && edition.bundledFonts && name.startsWith("fonts/")) {
+          data = await readEditionFile(edition.bundledFonts, name.slice("fonts/".length));
         }
         if (data) {
           let content: Uint8Array<ArrayBuffer> | string | null = null;
