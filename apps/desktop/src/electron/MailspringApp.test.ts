@@ -192,6 +192,50 @@ describe("MailspringApp", () => {
     await expect(app.install()).rejects.toThrow(/reviewed checksum/);
   });
 
+  it("never builds stock Mailspring when the bundled patch or mod is missing", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const missing = await tempDir("ms-no-mods");
+    const none = createMailspringApp(
+      root,
+      true,
+      (await makeRunner(missing, { modsDir: () => undefined })).runner,
+      release,
+    );
+    await expect(none.install()).rejects.toThrow(/patch is missing/);
+    const empty = createMailspringApp(
+      await tempDir("ms-root"),
+      true,
+      (await makeRunner(missing)).runner,
+      release,
+    );
+    await expect(empty.install()).rejects.toThrow(/patch is missing/);
+    expect((await empty.status()).installed).toBe(false);
+
+    const app = createMailspringApp(
+      await tempDir("ms-root"),
+      true,
+      (await makeRunner(mods)).runner,
+      release,
+    );
+    await app.install();
+    await NodeFSP.writeFile(
+      NodePath.join(app.sourceDir, "app", "src", "updater.ts"),
+      "local edit\n",
+    );
+    const gone = createMailspringApp(
+      NodePath.dirname(NodePath.dirname(app.sourceDir)),
+      true,
+      (await makeRunner(missing)).runner,
+      release,
+    );
+    await expect(gone.revertSource()).rejects.toThrow(/patch is missing/);
+    expect(
+      await NodeFSP.readFile(NodePath.join(app.sourceDir, "app", "src", "updater.ts"), "utf8"),
+    ).toBe("local edit\n");
+    await expect(gone.setMod(true)).rejects.toThrow(/mod is missing/);
+  });
+
   it("refuses an engine binary that does not match the pin", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");

@@ -13,7 +13,7 @@ versions of Mailspring.
 - Upstream sync engine, Mailspring-Sync: https://github.com/Foundry376/Mailspring-Sync
 - Pinned engine revision: `5396658b17cf45ec5ab14a62c51527ea894f2c5e`. The engine is the prebuilt binary the pinned
   app downloads for that revision. Agent Native checks its sha256 and its macOS code signature before opening it.
-  Its source, including the libraries it vendors, is at the revision above.
+  Its source is at the revision above. The libraries it vendors keep their own licenses.
 - Changes: `001-standalone.patch` in this folder, and the `keyboard-triage` package, a plugin that Agent Native
   copies into your Mailspring profile only while the mod is on.
 
@@ -25,7 +25,9 @@ contact for a source request.
 ## What the patch changes
 
 - Removes Mailspring's own Google and Microsoft sign-in identities and its client secret. Gmail and Microsoft 365
-  cards appear only when you supply your own OAuth client IDs. IMAP and SMTP sign-in work without any.
+  sign-in need OAuth client IDs that this build does not have, so only the environment variables `MS_GMAIL_CLIENT_ID`,
+  `MS_GMAIL_CLIENT_SECRET` and `MS_O365_CLIENT_ID` can turn them on, and the Store sets none. IMAP and SMTP sign-in
+  work without any.
 - Starts at the account chooser and skips the paid-plan upsell.
 - Turns off crash reporting and the in-app update feed.
 

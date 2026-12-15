@@ -10,7 +10,7 @@ Mailspring in the Store is an unofficial build of the open-source Mailspring mai
 
 ## Signing in
 
-IMAP and SMTP accounts work out of the box. Mailspring's own Google and Microsoft sign-in identities are removed, so Gmail and Microsoft 365 cards appear only when you provide your own OAuth client IDs.
+IMAP and SMTP accounts work out of the box. Mailspring's own Google and Microsoft sign-in identities are removed from this build, so Gmail and Microsoft 365 sign-in are not available yet. Use an IMAP account, or another provider that offers IMAP.
 
 ## Keyboard palette
 

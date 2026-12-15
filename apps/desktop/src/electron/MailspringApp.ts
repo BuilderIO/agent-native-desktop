@@ -609,8 +609,12 @@ export function createMailspringApp(
       const state = await readState();
       if (await isRunning(state)) throw new Error("Close Mailspring before reverting its source.");
       if (!(await installedSource())) throw new Error("Get Mailspring first.");
-      const patch = runner.modsDir() ? NodePath.join(runner.modsDir()!, BASE_PATCH) : undefined;
-      if (!patch) throw new Error("The Mailspring patch is missing from this build.");
+      const dir = runner.modsDir();
+      const patch = dir ? NodePath.join(dir, BASE_PATCH) : undefined;
+      if (!patch || !(await exists(patch)))
+        throw new Error("The Mailspring patch is missing from this build.");
+      if ((await sha256File(patch)) !== release.basePatchSha256)
+        throw new Error("The Mailspring patch does not match its reviewed checksum.");
       await run("git", ["checkout", "--", "app/src", "app/internal_packages"], { cwd: sourceDir });
       await run("git", ["clean", "-fd", "--", "app/src", "app/internal_packages"], {
         cwd: sourceDir,
