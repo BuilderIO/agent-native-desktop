@@ -2,8 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, type ProviderReplayEntry } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
@@ -19,8 +24,10 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import {
   claudeBackgroundWakeResultLabel,
   ClaudeOrchestratorReplayHarness,
+  makeClaudeRestartReplayHarness,
 } from "../Adapters/ClaudeAdapterV2.testkit.ts";
 import { CodexOrchestratorReplayHarness } from "../Adapters/CodexAdapterV2.testkit.ts";
+import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
@@ -343,6 +350,241 @@ describe("automatic restart around a native background agent", () => {
             layerRestartCheck(layerDatabase),
           ),
         ),
+      );
+    }).pipe(
+      provideDeterministicTestRuntime,
+      Effect.provide(
+        Layer.merge(IdAllocator.layer, Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  );
+});
+
+const AGENT_TASK_ID = "a2995bfced8019363";
+
+/** Claude's recorded run up to the agent's finished notice, with its process left alive. */
+const readFinishedAgentTranscript = Effect.gen(function* () {
+  const recorded = yield* readProviderReplayTranscript(
+    new URL(`./fixtures/${SCENARIO}/claude_transcript.ndjson`, import.meta.url),
+  ).pipe(Effect.provide(NodeServices.layer));
+  const finished = recorded.entries.findIndex((entry) => {
+    const frame = (entry.type === "emit_inbound" ? entry.frame : {}) as Record<string, unknown>;
+    return frame.subtype === "task_notification" && frame.task_id === AGENT_TASK_ID;
+  });
+  assert.isAtLeast(finished, 0, "transcript shape changed");
+  return yield* ClaudeOrchestratorReplayHarness.decodeTranscript(
+    materializeReplayTranscriptRuntimeInstructions(
+      {
+        ...recorded,
+        entries: [
+          ...recorded.entries.slice(0, finished + 1),
+          // Never sent, so the replayed process neither continues nor exits.
+          {
+            type: "expect_outbound",
+            label: "keeps-the-process-alive",
+            frame: { type: "query.open", options: {} },
+          },
+        ],
+      },
+      {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        model: CLAUDE_MODEL_SELECTION.model,
+      },
+    ),
+  );
+});
+
+/**
+ * Holds ProviderContinuationService at the first thing it does for a request, before its dispatch
+ * reaches a thread lock. Only that service reads exactly these records.
+ */
+const holdFollowUp =
+  (reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  (store: ProjectionStore.ProjectionStoreV2Shape): ProjectionStore.ProjectionStoreV2Shape => ({
+    ...store,
+    getThreadRecords: (threadId, fields, filter) =>
+      Effect.gen(function* () {
+        if (fields.join() === "messages,runs,providerTurns") {
+          yield* Deferred.succeed(reached, undefined);
+          yield* Deferred.await(release);
+        }
+        return yield* store.getThreadRecords(threadId, fields, filter);
+      }),
+  });
+
+const until = <E, R>(label: string, condition: Effect.Effect<boolean, E, R>) =>
+  Effect.gen(function* () {
+    const deadline = performance.now() + 60_000;
+    while (!(yield* condition)) {
+      assert.isBelow(performance.now(), deadline, `timed out waiting until ${label}`);
+      yield* Effect.yieldNow;
+      yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    }
+  });
+
+describe("automatic restart while an agent's follow-up is not yet saved", () => {
+  // The invariant: a restart is refused, or the follow-up still happens after it.
+  it.effect.each([
+    ["reaches the command lock during the pause", true],
+    ["has not reached the command lock at confirmation", false],
+  ] as const)("keeps an agent's follow-up that %s", ([, arrivesDuringPause]) =>
+    Effect.gen(function* () {
+      const transcript = yield* readFinishedAgentTranscript;
+      const workspace = yield* checkpointWorkspace(SCENARIO);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* Effect.acquireRelease(
+        fs.makeTempDirectory({ prefix: "t3-update-idle-follow-up-" }),
+        (directory) => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.orDie),
+      );
+      const databaseAt = (file: string) =>
+        SqlitePersistence.layerFromPath(path.join(tempDir, file)).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        );
+      const materialized = yield* materializeFixtureInput({
+        scenario: SCENARIO,
+        fixtureInput: {
+          steps: [{ type: "message", text: CLAUDE_BACKGROUND_SUBAGENT_AFTER_ROOT_PROMPT }],
+        },
+        driver: ProviderDriverKind.make("claudeAgent"),
+        modelSelection: CLAUDE_MODEL_SELECTION,
+      });
+      const threadId = materialized.projectionThreadIds[0];
+      if (threadId === undefined) {
+        return yield* Effect.die("update idle scenario has no projection thread");
+      }
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const rootRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { harness } = makeClaudeRestartReplayHarness(transcript);
+      const scenario = {
+        name: `${SCENARIO}:update-idle-follow-up`,
+        transcript,
+        commands: materialized.commands,
+        projectionThreadIds: materialized.projectionThreadIds,
+        runtimePolicyOverride: { cwd: workspace },
+      };
+      const layerDatabase = databaseAt("state.sqlite");
+      const snapshot = path.join(tempDir, "restart-state.sqlite");
+
+      const restarted = yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const advance = (steps: ReadonlyArray<OrchestratorV2ScenarioStep>) =>
+          runOrchestratorV2Scenario({ ...scenario, steps });
+        const projection = orchestrator.getThreadProjection(threadId);
+
+        yield* advance([
+          ...materialized.steps.filter((step) => step.type === "dispatch"),
+          { type: "await_run_status", threadId, runId: rootRunId, status: "completed" },
+        ]);
+        yield* Deferred.await(reached);
+        yield* advance([{ type: "await_no_background_work", threadId }]);
+        yield* worker.drain();
+        const saved = yield* projection;
+        assert.deepEqual(
+          saved.runs.map((run) => run.status),
+          ["completed"],
+        );
+        assert.deepEqual(
+          saved.subagents.map((agent) => agent.status),
+          ["completed"],
+        );
+
+        // No command is mid-flight, so a refusal below can only come from what counts as busy.
+        const idle = yield* executor.tryPause;
+        assert.isTrue(Option.isSome(idle));
+        if (Option.isSome(idle)) yield* idle.value;
+
+        const token = yield* safety.prepare;
+        if (arrivesDuringPause && token !== null) {
+          assert.isFalse(yield* executor.pauseHeldWork);
+          yield* Deferred.succeed(release, undefined);
+          // The real dispatch is now waiting at the real lock.
+          yield* until("the follow-up waits on the pause", executor.pauseHeldWork);
+        }
+        const allowed = token !== null && (yield* safety.confirm(token));
+        if (arrivesDuringPause) {
+          assert.isFalse(allowed, "a follow-up waiting on the lock refuses the restart");
+        } else {
+          assert.isFalse(
+            yield* executor.pauseHeldWork,
+            "nothing reached the lock, so the held follow-up is all that is outstanding",
+          );
+        }
+
+        if (allowed) {
+          // What is on disk when the backend stops; the held request only ever lived in memory.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`VACUUM INTO ${snapshot}`;
+          return true;
+        }
+        if (token !== null) yield* safety.cancel(token);
+        yield* Deferred.succeed(release, undefined);
+        yield* until(
+          "the follow-up run is saved",
+          Effect.map(projection, (current) => current.runs.length === 2),
+        );
+        return false;
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ProviderReplayHarness.layerWithRegistry(
+              scenario,
+              harness.makeProviderAdapterRegistryLayer(transcript),
+              {
+                databaseLayer: layerDatabase,
+                runContinuationWorker: true,
+                wrapProjectionStore: holdFollowUp(reached, release),
+              },
+            ),
+            // The same executor as the replay runtime: one pause and one command lock.
+            DesktopUpdateSafety.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+                  ThreadCommandExecutor.layer,
+                  AppActionApprovalState.layer,
+                  NodeCrypto.layer,
+                ),
+              ),
+            ),
+            ThreadCommandExecutor.layer,
+            layerDatabase,
+          ),
+        ),
+        Effect.scoped,
+      );
+      if (!restarted) return;
+
+      const snapshotDatabase = databaseAt("restart-state.sqlite");
+      const recovered = yield* Effect.gen(function* () {
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* worker.drain();
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        return yield* orchestrator.getThreadProjection(threadId);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerProviderReplay(scenario, harness, {
+            databaseLayer: snapshotDatabase,
+            recoverOnStartup: true,
+            runContinuationWorker: true,
+          }),
+        ),
+        Effect.scoped,
+      );
+      assert.deepEqual(
+        recovered.subagents.map((agent) => agent.status),
+        ["completed"],
+        "the agent's result survived the restart",
+      );
+      assert.lengthOf(
+        recovered.runs,
+        2,
+        "the restart was allowed and the saved result lost its follow-up",
       );
     }).pipe(
       provideDeterministicTestRuntime,
