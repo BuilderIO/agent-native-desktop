@@ -452,9 +452,11 @@ function ChatRouteLayout() {
     threadSelection.shortcut = key;
     try {
       await navigate({ to: "/$environmentId/$threadId", params: match.target.threadRef });
-    } finally {
+    } catch {
       threadSelection.shortcut = null;
+      return false;
     }
+    threadSelection.shortcut = null;
     const current = () =>
       threadSelection.current === key &&
       readPrimaryEnvironmentId() === environmentId &&
