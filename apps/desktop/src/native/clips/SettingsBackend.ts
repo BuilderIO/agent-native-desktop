@@ -91,6 +91,8 @@ export type NativeOperation =
   | "whisper_downloaded_models"
   | "whisper_model_download"
   | "whisper_model_delete";
+/** The provider the person chose on the sign-in panel; the hosted sign-in page starts that provider on arrival. */
+export type SignInProvider = "google" | "chatgpt";
 export interface BackendOptions {
   stateDir: string;
   /** Clips app base URL; auth paths are at its origin root, actions are app-prefixed. */
@@ -100,7 +102,7 @@ export interface BackendOptions {
   // Broker must honor the signal and call assertCurrent immediately before any session write.
   openSignIn: (
     session: Session,
-    context: { signal: AbortSignal; assertCurrent(): void },
+    context: { signal: AbortSignal; assertCurrent(): void; provider?: SignInProvider },
   ) => Promise<void>;
   // Read-only: reject unless the token belongs to expectedEmail in this session; never install it.
   validateAuthToken?: (session: Session, token: string, expectedEmail: string) => Promise<void>;
@@ -1032,7 +1034,7 @@ export function createSettingsBackend(options: BackendOptions) {
       authFlow = undefined;
       if (magicAccepting > 0) throw new SettingsError("outcome_uncertain");
     },
-    openBrowserSignIn: async () => {
+    openBrowserSignIn: async (provider?: SignInProvider) => {
       abortBrowser();
       const generation = ++authGeneration;
       authFlow = undefined;
@@ -1045,7 +1047,11 @@ export function createSettingsBackend(options: BackendOptions) {
           throw new SettingsError("session_changed");
       };
       try {
-        await options.openSignIn(s, { signal: controller.signal, assertCurrent });
+        await options.openSignIn(s, {
+          signal: controller.signal,
+          assertCurrent,
+          ...(provider ? { provider } : {}),
+        });
         assertCurrent();
       } catch (error) {
         try {
