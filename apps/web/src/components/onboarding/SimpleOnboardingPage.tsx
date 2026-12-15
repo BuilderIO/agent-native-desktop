@@ -659,13 +659,14 @@ function BuilderConnectStep({
     }
   };
 
+  const connected = summary.status === "connected";
   const kickOff = useEffectEvent(() => {
     void runConnect(false);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins Builder connection immediately when the user clicks Builder
   useEffect(() => {
-    if (summary.status !== "connected") {
+    if (!connected) {
       // oxlint-disable-next-line react/set-state-in-effect -- Dispatches an async server command and updates state only after it settles.
       kickOff();
     }
@@ -673,9 +674,9 @@ function BuilderConnectStep({
       attemptRef.current += 1;
       clearTimeout(expiryRef.current);
     };
-  }, [summary.status]);
+  }, [connected]);
 
-  if (summary.status === "connected") {
+  if (connected) {
     return (
       <StepCardFrame plan="builder" onBack={onBack} showBack={false}>
         <ConnectedConfirmation plan="builder" email={summary.email} onStart={onConnected} />
