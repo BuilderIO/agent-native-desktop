@@ -1,4 +1,16 @@
 /* Fixed artwork colors remain the same across workspace themes. */
+.cover[data-art="mail-2"] {
+  background: linear-gradient(125deg, #dbefff, #8fbcff);
+  color: #092858;
+}
+.cover[data-art="content-2"] {
+  background: linear-gradient(125deg, #c6f1e6, #79d1b8);
+  color: #103b30;
+}
+.cover[data-art="calendar-2"] {
+  background: linear-gradient(120deg, #ffe5cb, #ffae9b);
+  color: #581b21;
+}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,
@@ -68,12 +80,16 @@
   text-wrap: pretty;
   opacity: 0.89;
 }
+.previewLink,
 .action {
   position: absolute;
   bottom: 11%;
   left: 5%;
 }
+.previewLink,
 .action button {
+  display: inline-flex;
+  align-items: center;
   border: 0;
   background: #ffffffeb;
   color: #1c2953;
@@ -107,10 +123,16 @@
     padding: 16px 16px 0;
     min-height: 0;
   }
+  .coverName {
+    padding-right: 4rem;
+  }
   .screen,
   .cover[data-art="orca"] .screen {
     position: relative;
     inset: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: top left;
     width: 100%;
     margin: 14px 0 -8px;
   }
@@ -120,6 +142,12 @@
     bottom: auto;
     left: auto;
   }
+  .previewLink {
+    position: static;
+    align-self: flex-start;
+    margin-top: 12px;
+  }
+  .previewLink,
   .action button {
     font-size: 11px;
     padding: 0 9px;

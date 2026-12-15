@@ -185,7 +185,7 @@ function AppTab({
   name,
   visible,
 }: {
-  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb";
+  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode";
   name: string;
   visible: boolean;
 }) {
@@ -196,7 +196,9 @@ function AppTab({
       id,
       id === "hyperframes"
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
-        : gt("Could not open this app. Try again."),
+        : id === "opencode"
+          ? gt("OpenCode stopped. Reopen it to continue.")
+          : gt("Could not open this app. Try again."),
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
@@ -219,7 +221,8 @@ function AppTab({
       appId: id,
       appName: name,
       kind: "app-tab",
-      routeKind: id === "hyperframes" || id === "plannotator" ? "local" : "hosted",
+      routeKind:
+        id === "hyperframes" || id === "plannotator" || id === "opencode" ? "local" : "hosted",
       token: `${id}:open`,
     });
   }, [visible, id, name, feedback, closedReason]);
@@ -262,13 +265,18 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEdition = async (id: string) => {
-    if (id === "hyperframes") {
+    if (id === "hyperframes" || id === "opencode") {
       try {
-        await source({ action: "close", id: "hyperframes" });
-        const reply = await source({ action: "open", id: "hyperframes" });
-        if (reply.version) setTabEdition("hyperframes", "", reply.version);
+        await source({ action: "close", id });
+        const reply = await source({ action: "open", id });
+        if (reply.version) setTabEdition(id, "", reply.version);
       } catch {
-        closeEditor("hyperframes", gt("HyperFrames stopped. Reopen it to continue editing."));
+        closeEditor(
+          id,
+          id === "opencode"
+            ? gt("OpenCode stopped. Reopen it to continue.")
+            : gt("HyperFrames stopped. Reopen it to continue editing."),
+        );
         return;
       }
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
@@ -416,11 +424,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     key={editions[app.id] ?? 0}
                     id={app.id}
                     name={app.name}
-                    visible={show && !listing && active === app.id}
+                    visible={show && !listing && !pickerOpen && active === app.id}
                   />
                 ) : app.id === "t3" ? (
                   <T3Editor
-                    visible={show && !listing && active === app.id}
+                    visible={show && !listing && !pickerOpen && active === app.id}
                     drawer={drawer}
                     appearance={
                       enabled && !library.installed.t3?.mods.includes("independent-theme")

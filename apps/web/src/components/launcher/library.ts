@@ -97,6 +97,18 @@ const plannotator: ArtcraftApp = {
   url: "",
   source: "https://github.com/backnotprop/plannotator",
 };
+const opencodeApp: ArtcraftApp = {
+  id: "opencode",
+  name: "OpenCode",
+  get summary() {
+    return m(msg("Connect your own AI provider and let OpenCode work on a local project."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/anomalyco/opencode",
+};
 const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
@@ -134,6 +146,7 @@ export const editors = [
   studioApp,
   plannotator,
   skylineApp,
+  opencodeApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -160,7 +173,13 @@ export const designMods = [
   },
 ] as const;
 export function isAppTab(id: string) {
-  return id === "hyperframes" || id === "plannotator" || id === "worldmonitor" || id === "drawdb";
+  return (
+    id === "hyperframes" ||
+    id === "plannotator" ||
+    id === "opencode" ||
+    id === "worldmonitor" ||
+    id === "drawdb"
+  );
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
@@ -181,7 +200,8 @@ export function canGet(app: ArtcraftApp) {
     app.id === t3App.id ||
     isNativeApp(app) ||
     app.id === studioApp.id ||
-    app.id === plannotator.id
+    app.id === plannotator.id ||
+    app.id === opencodeApp.id
   )
     return hasT3;
   return canOpenSourceEdition(app);
@@ -405,6 +425,15 @@ export function setEditor(
     error: "",
   });
 }
+export function restoreEditorTab(id: string, chat: boolean) {
+  // A Store launch can open its review before the scratch draft finishes routing.
+  if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
+    patch({ sideChat: true });
+    return;
+  }
+  setEditor(id, true);
+  if (!chat) toggleEditorChat();
+}
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
   if (session.active === app.id) patch({ panel: "mods" });
@@ -437,6 +466,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false });
 }
 export function setPickerOpen(open: boolean) {
+  if (session.pickerOpen && !open && session.busy) selection++;
   if (session.pickerOpen !== open) patch({ pickerOpen: open });
 }
 export function clearError() {
@@ -470,6 +500,7 @@ export async function localAppUrl(action: "localOpen" | "localPreview", id: stri
 
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
+  const requestedFrom = selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
     patch({ busy: app.id, error: "" });
     try {
@@ -480,6 +511,7 @@ export async function openLocalApp(app: LocalApp) {
             return "";
           })
         : "";
+      if (requestedFrom !== selection) return patch({ busy: null });
       patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
     } catch {
       patch({ busy: null, error: m(msg("Could not open this app. Try again.")) });
@@ -749,6 +781,7 @@ export async function acquire(
       openTab(app, result);
     }
   } catch (error) {
+    if (requestedFrom !== selection) return patch({ busy: null });
     patch({
       busy: null,
       error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
@@ -912,6 +945,7 @@ export async function removeEditor(app: ArtcraftApp) {
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
+    else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);

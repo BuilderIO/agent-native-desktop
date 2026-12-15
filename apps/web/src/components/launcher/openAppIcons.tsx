@@ -11,6 +11,7 @@ import marimo from "./icons/hosted/marimo.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
 import notecraft from "./icons/hosted/notecraft.svg";
+import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
 import pixelorama from "./icons/hosted/pixelorama.png";
 import plannotator from "./icons/hosted/plannotator.png";
@@ -42,6 +43,7 @@ const artwork = new Map([
   ["markmap", markmap],
   ["mermaid", mermaid],
   ["notecraft", notecraft],
+  ["opencode", opencode],
   ["opencut", opencut],
   ["plannotator", plannotator],
   ["solidcraft", solidcraft],

@@ -1,6 +1,14 @@
-# T3 Code docs
+# Agent-Native Desktop guides
 
-## Using T3 Code
+- [Install Desktop and try a mod](../README.md#try-your-first-mod)
+- [Install, make, and roll back mods](./user/launcher-mods.md)
+- [Use workspace apps with your agent](./user/workspace-apps.md)
+- [Connect an agent](./user/install.md#providers)
+- [Run Desktop from source](./operations/00_development.md#first-checkout)
+
+## T3 Code guides
+
+Desktop builds on [T3 Code](https://github.com/pingdotgg/t3code). The upstream installers and update instructions below apply to T3 Code. For Agent-Native releases, use the [Desktop download](https://www.agent-native.com/download/).
 
 - [Install T3 Code](./user/install.md)
 - [Messages and context](./user/composer.md)
@@ -36,7 +44,7 @@
 
 ---
 
-## Working on T3 Code
+## Working on Agent-Native Desktop
 
 Start with the [development runbook](./operations/00_development.md),
 [contribution policy](../CONTRIBUTING.md), and [trademark policy](../TRADEMARK.md).

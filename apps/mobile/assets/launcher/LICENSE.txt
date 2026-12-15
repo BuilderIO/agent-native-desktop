@@ -100,7 +100,8 @@ https://github.com/OpenCut-app/opencut-classic/blob/cf5e79e919144200294fb9fed22a
 
 Workspace icons come from agent-native/shell/artwork. The T3 guest uses the
 original guestIcon artwork from agent-native/shell/t3Guest.ts. Plannotator
-uses the desktop launcher PNG. All other hosted app icons are derived from
+uses the desktop launcher PNG. OpenCode uses the unmodified light square logo
+from https://opencode.ai/brand. All other hosted app icons are derived from
 the corresponding desktop artwork.
 
 appflowy.png
