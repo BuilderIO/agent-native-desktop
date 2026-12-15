@@ -40,6 +40,7 @@ import {
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
+import { AppFlowySurface } from "./AppFlowySurface";
 import { BlenderSurface } from "./BlenderSurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
@@ -415,7 +416,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     chatVisible={active === app.id && panel === "chat"}
                   />
                 ) : isNativeApp(app) ? (
-                  app.id === "mailspring" ? (
+                  app.id === "appflowy" ? (
+                    <AppFlowySurface visible={show && !listing && active === app.id} />
+                  ) : app.id === "mailspring" ? (
                     <MailspringSurface visible={show && !listing && active === app.id} />
                   ) : app.id === "dbeaver" ? (
                     <DBeaverSurface visible={show && !listing && active === app.id} />

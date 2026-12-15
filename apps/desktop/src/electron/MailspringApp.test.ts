@@ -435,6 +435,74 @@ describe("MailspringApp", () => {
     await expect(NodeFSP.stat(app.profileDir)).rejects.toThrow();
   });
 
+  it("removes only its own build directories and never follows symlinks out of them", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const outside = await tempDir("ms-outside");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    const keep = NodePath.join(outside, "keep.txt");
+    await NodeFSP.writeFile(keep, "keep");
+    await NodeFSP.symlink(outside, NodePath.join(app.sourceDir, "link-to-dir"));
+    await NodeFSP.symlink(keep, NodePath.join(app.sourceDir, "link-to-file"));
+    await NodeFSP.mkdir(NodePath.join(root, "mailspring", "source-staging"), { recursive: true });
+    await NodeFSP.symlink(outside, NodePath.join(root, "mailspring", "source-staging", "link"));
+    await NodeFSP.mkdir(app.profileDir, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(app.profileDir, "mail.sqlite"), "mail");
+
+    await app.remove();
+
+    await expect(NodeFSP.stat(app.sourceDir)).rejects.toThrow();
+    await expect(
+      NodeFSP.stat(NodePath.join(root, "mailspring", "source-staging")),
+    ).rejects.toThrow();
+    expect(await NodeFSP.readFile(keep, "utf8")).toBe("keep");
+    expect(await NodeFSP.readFile(NodePath.join(app.profileDir, "mail.sqlite"), "utf8")).toBe(
+      "mail",
+    );
+  });
+
+  it("refuses to delete through a profile folder that is a symlink to elsewhere", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const outside = await tempDir("ms-outside");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    const keep = NodePath.join(outside, "keyboard-triage", "keep.txt");
+    await NodeFSP.mkdir(NodePath.dirname(keep), { recursive: true });
+    await NodeFSP.writeFile(keep, "keep");
+    await NodeFSP.mkdir(app.profileDir, { recursive: true });
+    await NodeFSP.symlink(outside, NodePath.join(app.profileDir, "packages"));
+
+    await expect(app.setMod(false)).rejects.toThrow(/outside the Mailspring folder/);
+
+    expect(await NodeFSP.readFile(keep, "utf8")).toBe("keep");
+  });
+
+  it("clears staging after a failed build and reports the build error", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const base = await makeRunner(mods);
+    const runner: MailspringRunner = {
+      ...base.runner,
+      execFile: async (file, args, options) => {
+        const result = await base.runner.execFile(file, args, options);
+        if (file.endsWith("/npm")) throw new Error("npm exploded");
+        return result;
+      },
+    };
+    const app = createMailspringApp(root, true, runner, release);
+
+    await expect(app.install()).rejects.toThrow(/npm exploded/);
+
+    await expect(
+      NodeFSP.stat(NodePath.join(root, "mailspring", "source-staging")),
+    ).rejects.toThrow();
+    expect((await app.status()).installed).toBe(false);
+  });
+
   it("reports unsupported hosts and refuses to install there", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");

@@ -1,0 +1,329 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests run real Git on temp repositories with fake build tools.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  APPFLOWY_SOURCE,
+  createAppFlowySource,
+  isEditableAppFlowyPath,
+  readReviewedPatches,
+  type AppFlowySourceExec,
+} from "./AppFlowySource.ts";
+import { APPFLOWY_EDITION_BUNDLE_ID } from "./AppFlowyApp.ts";
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+const cleanupDirs: string[] = [];
+const LIB = "frontend/appflowy_flutter/lib";
+
+async function temp() {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "appflowy-source-test-"));
+  cleanupDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (cleanupDirs.length) {
+    await NodeFSP.rm(cleanupDirs.pop()!, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+const gitIn = (cwd: string, ...args: string[]) =>
+  execFile("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
+
+async function fakeTools(dir: string, flutterVersion: string = APPFLOWY_SOURCE.flutterVersion) {
+  await NodeFSP.mkdir(dir, { recursive: true });
+  const script = (name: string, body: string) =>
+    NodeFSP.writeFile(NodePath.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  await script("flutter", `echo "Flutter ${flutterVersion} • channel stable"`);
+  for (const name of ["cargo", "cargo-make", "duck", "pod", "xcodebuild"]) await script(name, "");
+}
+
+/** A local repository standing in for upstream, with the reviewed patch for it. */
+async function upstream() {
+  const root = await temp();
+  const repo = NodePath.join(root, "upstream");
+  await NodeFSP.mkdir(NodePath.join(repo, LIB), { recursive: true });
+  await gitIn(repo, "init", "-q");
+  await NodeFSP.writeFile(NodePath.join(repo, LIB, "home.dart"), "const home = 'stock';\n");
+  // Upstream ignores build output and generated Dart, so a build never shows up as an edit.
+  await NodeFSP.writeFile(
+    NodePath.join(repo, "frontend", "appflowy_flutter", ".gitignore"),
+    "/build/\n*.g.dart\n",
+  );
+  await gitIn(repo, "add", "-A");
+  await gitIn(repo, "commit", "-q", "-m", "upstream");
+  const commit = (await gitIn(repo, "rev-parse", "HEAD")).stdout.trim();
+  const patches = NodePath.join(root, "patches");
+  await NodeFSP.mkdir(patches);
+  const patch = [
+    `diff --git a/${LIB}/bridge.dart b/${LIB}/bridge.dart`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ b/${LIB}/bridge.dart`,
+    "@@ -0,0 +1 @@",
+    "+const bridge = 'reviewed';",
+    "",
+  ].join("\n");
+  await NodeFSP.writeFile(NodePath.join(patches, "001-bridge.patch"), patch);
+  const digest = NodeCrypto.createHash("sha256").update(patch).update("\n").digest("hex");
+  return { repo, commit, patches, digest };
+}
+
+async function fixture() {
+  const up = await upstream();
+  const base = NodePath.join(await temp(), "source");
+  const tools = NodePath.join(base, "..", "tools");
+  await fakeTools(tools);
+  const builds: string[] = [];
+  const signed: string[] = [];
+  const exec: AppFlowySourceExec = {
+    run: async (file, args, options) => {
+      if (NodePath.basename(file) === "cargo") {
+        builds.push(args.join(" "));
+        const app = NodePath.join(options.cwd, "..", APPFLOWY_SOURCE.productApp);
+        await NodeFSP.mkdir(NodePath.join(app, "Contents", "MacOS"), { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(app, "Contents", "MacOS", "AppFlowy"),
+          `build ${builds.length}`,
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(app, "Contents", "Info.plist"),
+          `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.appflowy.appflowy.flutter</string><key>CFBundleName</key><string>AppFlowy</string><key>CFBundleShortVersionString</key><string>0.11.4</string><key>CFBundleVersion</key><string>0.11.4</string></dict></plist>`,
+        );
+        return { stdout: "", stderr: "" };
+      }
+      // macOS-only tools are simulated so the suite also runs on Linux CI.
+      if (file === "/usr/bin/ditto") {
+        await NodeFSP.cp(args[0]!, args[1]!, { recursive: true });
+        return { stdout: "", stderr: "" };
+      }
+      if (file === "/usr/libexec/PlistBuddy") {
+        const [, key, ...value] = /^Set :(\S+) (.*)$/.exec(args[1]!) ?? [];
+        const plist = args[2]!;
+        const text = await NodeFSP.readFile(plist, "utf8");
+        const pattern = new RegExp(`(<key>${key}</key><string>)[^<]*(</string>)`);
+        await NodeFSP.writeFile(plist, text.replace(pattern, `$1${value.join(" ")}$2`));
+        return { stdout: "", stderr: "" };
+      }
+      if (file === "/usr/bin/codesign") {
+        signed.push(args.at(-1)!);
+        return { stdout: "", stderr: "" };
+      }
+      return execFile(file, [...args], {
+        cwd: options.cwd,
+        env: { ...process.env, ...options.env },
+      });
+    },
+  };
+  const source = createAppFlowySource({
+    root: base,
+    env: { ...process.env, PATH: "" },
+    findGit: async () => ({ program: "git", env: process.env }),
+    installGit: async () => {},
+    gitDownload: { title: "Git", bytes: 1 },
+    patchesDir: () => up.patches,
+    upstream: { url: up.repo, commit: up.commit },
+    reviewedPatchesSha256: up.digest,
+    toolDirs: [tools],
+    exec,
+  });
+  const repo = NodePath.join(base, "src");
+  return { base, repo, source, builds, signed, up, tools };
+}
+
+async function prepared() {
+  const f = await fixture();
+  expect(await f.source.prepare(async () => true)).toEqual({});
+  return f;
+}
+
+async function editAndReview(
+  repo: string,
+  source: Awaited<ReturnType<typeof fixture>>["source"],
+  text: string,
+) {
+  await NodeFSP.writeFile(NodePath.join(repo, LIB, "home.dart"), text);
+  return source.diff();
+}
+
+describe("AppFlowySource pin", () => {
+  it("pins the upstream commit and the reviewed patch set bundled with the app", async () => {
+    expect(APPFLOWY_SOURCE.commit).toMatch(/^[a-f0-9]{40}$/);
+    expect(APPFLOWY_SOURCE.url).toBe("https://github.com/AppFlowy-IO/AppFlowy.git");
+    const dir = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/appflowy");
+    const patches = await readReviewedPatches(dir);
+    expect(patches.map((patch) => patch.name)).toEqual([
+      "001-agent-bridge.patch",
+      "002-macos-deployment-target.patch",
+    ]);
+    await expect(readReviewedPatches(dir, "0".repeat(64))).rejects.toThrow(/reviewed version/);
+  });
+
+  it("ships the license and corresponding-source notes beside the patch", async () => {
+    const dir = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/appflowy");
+    expect(await NodeFSP.readFile(NodePath.join(dir, "LICENSE"), "utf8")).toContain(
+      "GNU AFFERO GENERAL PUBLIC LICENSE",
+    );
+    const notes = await NodeFSP.readFile(NodePath.join(dir, "SOURCE.md"), "utf8");
+    expect(notes).toContain(APPFLOWY_SOURCE.commit);
+    expect(notes).toContain("is not made,\nendorsed or supported");
+  });
+
+  it("only lets edits touch hand-written Dart under the app's lib folder", () => {
+    expect(isEditableAppFlowyPath(`${LIB}/plugins/document/editor_page.dart`)).toBe(true);
+    expect(isEditableAppFlowyPath(`${LIB}/agent_native/new_file.dart`)).toBe(true);
+    expect(isEditableAppFlowyPath(`${LIB}/generated/locale_keys.g.dart`)).toBe(false);
+    expect(isEditableAppFlowyPath(`${LIB}/user/user_bloc.freezed.dart`)).toBe(false);
+    expect(isEditableAppFlowyPath("frontend/appflowy_flutter/pubspec.yaml")).toBe(false);
+    expect(isEditableAppFlowyPath("frontend/rust-lib/flowy-core/src/lib.rs")).toBe(false);
+    expect(isEditableAppFlowyPath("frontend/appflowy_flutter/macos/Runner/AppDelegate.swift")).toBe(
+      false,
+    );
+    expect(isEditableAppFlowyPath(`${LIB}/../../pubspec.dart`)).toBe(false);
+  });
+});
+
+describe("AppFlowySource setup", () => {
+  it("asks before fetching and stops when the user declines", async () => {
+    const { source } = await fixture();
+    let asked = 0;
+    const result = await source.prepare(async (plan) => {
+      asked += 1;
+      expect(plan.checkout).toBe(true);
+      expect(plan.tools).toEqual([]);
+      return false;
+    });
+    expect(asked).toBe(1);
+    expect(result.setupIssue).toMatch(/cancelled/);
+    expect((await source.status()).prepared).toBe(false);
+  });
+
+  it("checks out the pinned commit, applies the reviewed mod and does not ask again", async () => {
+    const { source, repo, up } = await prepared();
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "bridge.dart"), "utf8")).toContain(
+      "reviewed",
+    );
+    expect((await gitIn(repo, "rev-parse", "agent-native-upstream")).stdout.trim()).toBe(up.commit);
+    const status = await source.status();
+    expect(status).toMatchObject({
+      prepared: true,
+      changed: false,
+      hasSaved: false,
+      missingTools: [],
+    });
+    expect(await source.prepare(async () => false)).toEqual({});
+  });
+
+  it("refuses a bundled mod that is not the reviewed one", async () => {
+    const f = await fixture();
+    await NodeFSP.appendFile(NodePath.join(f.up.patches, "001-bridge.patch"), "+tampered\n");
+    await expect(f.source.prepare(async () => true)).rejects.toThrow(/reviewed version/);
+    expect((await f.source.status()).prepared).toBe(false);
+  });
+
+  it("lists the build tools the Mac still lacks and never builds without them", async () => {
+    const f = await prepared();
+    await NodeFSP.rm(NodePath.join(f.tools, "pod"));
+    await NodeFSP.rm(NodePath.join(f.tools, "xcodebuild"));
+    await fakeTools(f.tools, "3.19.0");
+    await NodeFSP.rm(NodePath.join(f.tools, "pod"));
+    expect((await f.source.status()).missingTools).toEqual([
+      `Flutter ${APPFLOWY_SOURCE.flutterVersion}`,
+      "CocoaPods",
+    ]);
+    await expect(f.source.preview("")).rejects.toThrow(
+      /Install Flutter 3\.27\.4, CocoaPods to build/,
+    );
+    expect(f.builds).toHaveLength(0);
+  });
+});
+
+describe("AppFlowySource edit, rebuild, keep and roll back", () => {
+  it("builds the reviewed mod, renames and re-signs the edition, keeps it and rolls it back", async () => {
+    const { repo, source, builds, signed, base } = await prepared();
+    expect(await source.edition()).toBeNull();
+    expect(await source.diff()).toBe("");
+
+    const { editionId } = await source.preview("");
+    expect(builds).toEqual(["make --profile production-mac-arm64 appflowy"]);
+    const preview = await source.previewEdition();
+    expect(preview?.appPath).toContain(editionId);
+    const plist = await NodeFSP.readFile(
+      NodePath.join(preview!.appPath, "Contents", "Info.plist"),
+      "utf8",
+    );
+    expect(plist).toContain(APPFLOWY_EDITION_BUNDLE_ID);
+    expect(plist).toContain("AppFlowy (modified)");
+    expect(plist).toContain(APPFLOWY_SOURCE.version);
+    expect(plist).not.toContain("0.11.4");
+    expect(signed).toEqual([preview!.appPath]);
+    expect(await source.edition()).toBeNull();
+
+    await source.save();
+    const first = (await source.edition())!.appPath;
+    expect(first).toContain(editionId);
+
+    const patch = await editAndReview(repo, source, "const home = 'edited';\n");
+    expect(patch).toContain("+const home = 'edited';");
+    await expect(source.preview("stale")).rejects.toThrow(/Review them again/);
+    await source.preview(patch);
+    await source.save();
+    expect((await source.edition())!.appPath).not.toBe(first);
+
+    await source.rollback();
+    expect((await source.edition())!.appPath).toBe(first);
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
+      "const home = 'stock';\n",
+    );
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "bridge.dart"), "utf8")).toContain(
+      "reviewed",
+    );
+
+    await source.rollback();
+    expect(await source.edition()).toBeNull();
+    await expect(
+      NodeFSP.stat(NodePath.join(base, "editions", editionId, "AppFlowy.app")),
+    ).rejects.toThrow();
+  });
+
+  it("refuses to review or build edits outside editable source", async () => {
+    const { repo, source, builds } = await prepared();
+    await NodeFSP.writeFile(NodePath.join(repo, "frontend", "pubspec.lock"), "evil\n");
+    await expect(source.diff()).rejects.toThrow(/outside AppFlowy's editable source/);
+    await expect(source.preview("anything")).rejects.toThrow(/outside AppFlowy's editable source/);
+    expect(builds).toHaveLength(0);
+  });
+
+  it("includes new Dart files in the diff", async () => {
+    const { repo, source } = await prepared();
+    await NodeFSP.writeFile(NodePath.join(repo, LIB, "added.dart"), "const added = 1;\n");
+    expect(await source.diff()).toContain("added.dart");
+  });
+
+  it("will not keep a preview whose source changed after the build", async () => {
+    const { repo, source } = await prepared();
+    const patch = await editAndReview(repo, source, "const home = 'a';\n");
+    await source.preview(patch);
+    await NodeFSP.writeFile(NodePath.join(repo, LIB, "home.dart"), "const home = 'b';\n");
+    await expect(source.save()).rejects.toThrow(/moved after the preview/);
+    expect(await source.edition()).toBeNull();
+  });
+
+  it("discard drops unsaved edits and the preview but keeps the saved edition", async () => {
+    const { repo, source } = await prepared();
+    await source.preview(await editAndReview(repo, source, "const home = 'a';\n"));
+    await source.save();
+    await source.preview(await editAndReview(repo, source, "const home = 'unsaved';\n"));
+    await source.discard();
+    const status = await source.status();
+    expect(status).toMatchObject({ changed: false, previewReady: false, hasSaved: true });
+    expect(await source.previewEdition()).toBeNull();
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
+      "const home = 'a';\n",
+    );
+  });
+});
