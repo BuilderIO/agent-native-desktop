@@ -65,6 +65,7 @@ export function LocalAppEditor({
   );
   const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
+  const [canSave, setCanSave] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -128,9 +129,16 @@ export function LocalAppEditor({
   }
 
   function inspect() {
-    return run(async () => {
-      setPreview(await localAppUrl("localPreview", id));
-    }, gt("Could not preview this app. Ask the agent to check public/index.html and try again."));
+    return run(
+      async () => {
+        setCanSave(false);
+        setPreview(await localAppUrl("localPreview", id));
+        setCanSave(true);
+      },
+      preview
+        ? gt("Could not build this preview. Check your changes with your agent and try again.")
+        : gt("Could not preview this app. Ask the agent to check public/index.html and try again."),
+    );
   }
 
   function change(action: Change) {
@@ -149,6 +157,7 @@ export function LocalAppEditor({
     return run(
       async () => {
         if (question && !(await requestConfirmDialog(question, { variant: "destructive" }))) return;
+        if (action === "localSave") setCanSave(false);
         await source(
           action === "localSave"
             ? { action, id, reviewedUrl: preview }
@@ -248,7 +257,11 @@ export function LocalAppEditor({
           {preview ? gt("Refresh preview") : gt("Preview")}
         </Button>
         {preview ? (
-          <Button size="sm" disabled={busy || writing} onClick={() => void change("localSave")}>
+          <Button
+            size="sm"
+            disabled={busy || writing || !canSave}
+            onClick={() => void change("localSave")}
+          >
             {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
           </Button>
         ) : null}

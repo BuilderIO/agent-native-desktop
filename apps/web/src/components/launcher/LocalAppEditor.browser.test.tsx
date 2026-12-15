@@ -135,6 +135,19 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   doc.body.append(form);
   form.requestSubmit();
   expect(submitted).toHaveBeenCalledOnce();
+  const input = doc.createElement("input");
+  form.append(input);
+  input.value = "unsaved";
+  const refresh = Promise.withResolvers<Record<string, unknown>>();
+  mocks.source.mockReturnValueOnce(refresh.promise);
+  await button("Refresh preview").click();
+  await expect.element(button("Keep in My Apps")).toBeDisabled();
+  refresh.reject(new Error("Invalid metadata"));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(frame()?.contentDocument?.querySelector("input")?.value).toBe("unsaved");
+  await expect.element(button("Keep in My Apps")).toBeDisabled();
+  await button("Refresh preview").click();
+  await expect.element(button("Keep in My Apps")).toBeEnabled();
   fixture.state.changed = true;
   await button("Keep in My Apps").click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
@@ -144,6 +157,7 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
     reviewedUrl: "about:blank#preview",
   });
   expect(fixture.state.saved).toBe(0);
+  await expect.element(button("Keep in My Apps")).toBeDisabled();
   await act(() => closeEditor("local:reading"));
   await button("Reading list").click();
   expect(mocks.source).not.toHaveBeenCalledWith({ action: "localOpen", id: "reading" });
