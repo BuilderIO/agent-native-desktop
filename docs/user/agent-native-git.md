@@ -9,6 +9,7 @@ Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https
 - Questions are delivered while the Agent Native window is open, even if the Agent Native Git tab is not showing. With the window closed the question box says so and cannot send.
 - **Review since last pass** sends only what changed in the working tree since the assistant last received a review, to the agent you pick in the tab. The first pass sends everything, and says so.
 - Line findings appear as badges on the exact diff lines and in the Agent Native Git tab, with the agent and the question they answer. They are stored on this computer. Nothing is posted to GitHub.
+- The chat opened by Ask Agent or Review since last pass can read the full text of that one diff through a read-only tool, `agent_native_git_context`, which exists only in that chat. It returns the shared hunk or changes with their repository and revision, and nothing else from the repository. The share ends the moment you change repository, selection or revision (a new commit or checkout), edit the working tree of a Review since last pass or the hunk you shared, start another Ask Agent, close the Agent Native Git tab, or after ten minutes. The tool then answers revoked. Other chats never see the tool. The Agents tab on the app's Store page says the same.
 
 ## How it is installed
 
