@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
@@ -18,6 +19,8 @@ const desktop = vi.hoisted(() => ({
   buildMac: vi.fn(async () => ({})),
   macExists: vi.fn(async () => false),
   syncMac: vi.fn(async () => {}),
+  workActive: vi.fn(() => false),
+  closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
   activeVersion: vi.fn((): string | undefined => undefined),
@@ -25,7 +28,7 @@ const desktop = vi.hoisted(() => ({
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   showMessageBox: vi.fn(async () => ({ response: 0 })),
   stop: vi.fn(async () => {}),
-  load: vi.fn(async (_url: string) => {}),
+  load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
   dispose: vi.fn(),
   popOut: vi.fn(),
@@ -34,12 +37,17 @@ const desktop = vi.hoisted(() => ({
   onOpen: vi.fn<(onDue: () => Promise<boolean>) => void>(),
   ensureTools: vi.fn(async () => {}),
   reviewNeedsTools: vi.fn(async () => false),
-  status: vi.fn(async () => ({ saved: false, updatePending: false })),
+  status: vi.fn(
+    async (): Promise<{ saved: boolean; updatePending: boolean; reopenRequired?: boolean }> => ({
+      saved: false,
+      updatePending: false,
+    }),
+  ),
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
   applyDraft: vi.fn(async () => {}),
-  applyReviewed: vi.fn(async () => {}),
+  applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
@@ -873,6 +881,7 @@ it("serves T3 progress and the last verified patches while the saved workspace i
   desktop.applyReviewed.mockImplementationOnce(async () => {
     started.resolve();
     await finish.promise;
+    return undefined;
   });
   const initial = await app.handle({ action: "catalog" });
   if (!("mods" in initial)) throw new Error("Missing T3 patches");
@@ -909,6 +918,55 @@ it("serves T3 progress and the last verified patches while the saved workspace i
     desktop.installedPatches.mockResolvedValue([]);
   }
   await expect(app.handle({ action: "catalog" })).resolves.toMatchObject({ installedPatches: [] });
+});
+
+it("keeps Picker pending through busy work, a close veto and a failed load until its client runs", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  desktop.cached.mockResolvedValueOnce([validate(sidebar), validate(picker)]);
+  desktop.current.mockResolvedValueOnce("sidebar");
+  await app.handle({ action: "open" }, owner);
+  const list = async () => {
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+    return result.reviewedStatus;
+  };
+  const reopen = () => app.handle({ action: "reopenT3" }, owner);
+  desktop.installedPatches.mockResolvedValueOnce([sidebar.patch]);
+  const id = (await list()).items.find((item) => item.name === picker.name)!.id;
+  desktop.applyReviewed.mockResolvedValueOnce("combined");
+  desktop.installedPatches.mockResolvedValue([sidebar.patch, picker.patch]);
+  try {
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => expect((await list()).busy).toBe(false));
+    const pending = async () =>
+      (await list()).items.filter((item) => "reopenRequired" in item).map((item) => item.id);
+    expect(await pending()).toEqual([id]);
+    desktop.status.mockResolvedValueOnce({
+      saved: true,
+      updatePending: false,
+      reopenRequired: true,
+    });
+    await expect(reopen()).rejects.toThrow("saved T3 edition is unavailable");
+    desktop.current.mockResolvedValue("combined");
+    desktop.workActive.mockReturnValueOnce(true);
+    await expect(reopen()).resolves.toMatchObject({ reopenBlocked: true });
+    expect(desktop.closeForReopen).not.toHaveBeenCalled();
+    desktop.closeForReopen.mockResolvedValueOnce(false);
+    await expect(reopen()).resolves.toMatchObject({ reopened: false });
+    expect(desktop.load.mock.calls).toEqual([["sidebar"]]);
+    desktop.load.mockRejectedValueOnce(new Error("Client failed"));
+    await expect(reopen()).rejects.toThrow("Client failed");
+    expect(desktop.load.mock.calls).toEqual([["sidebar"], ["combined", "combined"], ["sidebar"]]);
+    expect(desktop.rollback).not.toHaveBeenCalled();
+    expect(await pending()).toEqual([id]);
+    await expect(reopen()).resolves.toMatchObject({ reopened: true });
+    expect(desktop.load).toHaveBeenLastCalledWith("combined", "combined");
+    expect(await pending()).toEqual([]);
+  } finally {
+    desktop.current.mockResolvedValue(undefined);
+    desktop.installedPatches.mockResolvedValue([]);
+  }
 });
 
 it("limits drift proposals to exact trusted packages and the workspace returned for this item", async () => {

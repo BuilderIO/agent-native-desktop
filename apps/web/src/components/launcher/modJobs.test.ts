@@ -41,6 +41,20 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs", () => {
+  it("records the saved version without announcing a live install for a stale guest", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const picker = item({ id: "t3:picker", name: "Browser Element Picker" });
+    const job = store.begin([picker.id], [picker])!;
+    store.observe({
+      busy: false,
+      items: [{ ...picker, installed: true, phase: "installed", reopenRequired: true }],
+    });
+    expect(jobSummary(createModJobStore(storage).get(job.id)!)).toBe(
+      "Saved version · Browser Element Picker",
+    );
+  });
+
   it("shares one job between repeats of a running request and tells updates from installs", () => {
     const store = createModJobStore(memory());
     const items = [item({ id: "mail:a" }), item({ id: "cal:b", installed: true })];

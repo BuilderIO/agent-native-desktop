@@ -6815,6 +6815,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "Restore the previous version of {name}?",
+  "79af5e143e9b363b": "Finish active work in T3 before reopening.",
+  "95d7ddb12a60ae81": "Changes saved. Reopen T3 to apply them.",
   "7dc4cf41c1d5d5c5": "Saved version",
   "03d4b849932ce91f": "Could not keep this preview. Review changes and build again.",
   "3b597411abe427ec": "Could not update {name} with your saved edits. Your current edition is still active; update or roll back your edits in Mods, then try again.",

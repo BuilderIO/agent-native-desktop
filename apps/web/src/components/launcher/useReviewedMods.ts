@@ -7,6 +7,7 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   installed: boolean;
+  reopenRequired?: boolean;
   submitting?: boolean;
   operation?: "install" | "remove" | "undo";
   disabledReason?: string;

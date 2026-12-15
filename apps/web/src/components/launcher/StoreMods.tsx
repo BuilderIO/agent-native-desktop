@@ -132,7 +132,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
-      <ModReopenNotice appId={t3App.id} />
+      <ModReopenNotice appId={t3App.id} items={reviewed.items} />
       {picks.some(({ mod }) => reviewedT3Item(mod, reviewed)) && <ModPreviewNote />}
       <fieldset
         disabled={!!busy || !!reviewed.error}
@@ -286,7 +286,7 @@ function SourceList({
             {gt("No results found.")}
           </p>
         ) : null}
-        {!embedded && <ModReopenNotice appId={t3App.id} />}
+        {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
         {showT3Preview && <ModPreviewNote />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">

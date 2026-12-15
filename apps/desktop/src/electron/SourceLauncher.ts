@@ -310,6 +310,7 @@ export const sourceRequest = Schema.Struct({
     "upgrade",
     "create",
     "open",
+    "reopenT3",
     "close",
     "prepare",
     "status",
@@ -679,12 +680,16 @@ export function createSourceLauncher(
   let disposed = false;
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
+  // The installer describes the saved edition. Keep the open guest's original
+  // membership across successive builds so undoing a change cancels its notice.
+  let pendingClient: { clientDir: string | undefined; running: ReadonlySet<string> } | undefined;
   let loaded: { clientDir: string | undefined } | undefined;
-  let busy = false;
+  let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
     loaded = undefined;
+    pendingClient = undefined;
     const closing = view?.dispose();
     view = undefined;
     previewing = false;
@@ -706,8 +711,11 @@ export function createSourceLauncher(
     });
     if (closeRequested) return;
     try {
-      await view.load(url);
+      if (path && pendingClient?.clientDir === path) await view.load(url, path);
+      else await view.load(url);
+      if (closeRequested || disposed) return;
       loaded = { clientDir: path };
+      if (pendingClient && pendingClient.clientDir === path) pendingClient = undefined;
     } catch (error) {
       await host.stop();
       if (onClientFailure) return onClientFailure(error);
@@ -723,6 +731,7 @@ export function createSourceLauncher(
       const previous = await editions.rollback(path).catch(() => undefined);
       await refreshStandalone();
       await load(previous, { deferMacAgents: options.deferMacAgents === true });
+      if (loaded && !previous) pendingClient = { clientDir: path, running: new Set() };
       updateError = "Could not open the saved edition.";
     });
   }
@@ -901,7 +910,20 @@ export function createSourceLauncher(
     },
     async apply(appId, change) {
       if (appId === "t3") {
-        await editions.applyReviewed(change);
+        const clientDir = await editions.applyReviewed(change);
+        if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
+        else if (loaded || busy === "open") {
+          // Capture the pre-commit IDs only once. An update can replace one
+          // installed ID with another while both rows have installed=true.
+          const running =
+            pendingClient?.running ??
+            new Set(
+              [...(installer.activePatches("t3") ?? [])].flatMap(([patch, installed]) =>
+                installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
+              ),
+            );
+          pendingClient = { clientDir, running };
+        }
         await refreshStandalone();
         installing = undefined;
       } else await editorEditions.applyReviewed(appId, change);
@@ -1275,7 +1297,20 @@ export function createSourceLauncher(
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
-      return installer.handle(action, ids);
+      const result = await installer.handle(action, ids);
+      const running = pendingClient?.running;
+      if (!running) return result;
+      const { reviewedStatus } = result;
+      return {
+        reviewedStatus: {
+          ...reviewedStatus,
+          items: reviewedStatus.items.map((item) =>
+            item.appId === "t3" && running.has(item.id) !== item.installed
+              ? { ...item, reopenRequired: true }
+              : item,
+          ),
+        },
+      };
     }
     if (
       installer.active(id ?? "t3") &&
@@ -1903,7 +1938,7 @@ export function createSourceLauncher(
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
-    busy = true;
+    busy = action;
     async function setup(): Promise<"cancelled" | "failed" | undefined> {
       let cancelled = false;
       try {
@@ -1951,6 +1986,49 @@ export function createSourceLauncher(
           if (setupIssue) return { setupIssue };
           await upgrade(false);
           break;
+        }
+        case "reopenT3": {
+          if (
+            !owner ||
+            owner.isDestroyed() ||
+            (shellWindow && shellWindow !== owner) ||
+            !view ||
+            !loaded ||
+            previewing
+          )
+            throw new Error("T3 cannot reopen right now.");
+          if (installer.active("t3")) return { reopenBlocked: true };
+          const prior = loaded;
+          const clientDir = await editions.current();
+          // current() may have recovered a previous build. Never acknowledge
+          // that fallback as the requested edition or close the working tab.
+          if (
+            (await editions.status({ clientDir })).reopenRequired ||
+            closeRequested ||
+            disposed ||
+            !view ||
+            owner.isDestroyed()
+          )
+            throw new Error("The saved T3 edition is unavailable.");
+          if (prior.clientDir === clientDir) {
+            pendingClient = undefined;
+            return { reopened: true };
+          }
+          if (host.workActive()) return { reopenBlocked: true };
+          if (!(await view.closeForReopen())) return { reopened: false };
+          try {
+            await appearance.drain();
+            await load(clientDir, { deferMacAgents: true });
+          } catch (error) {
+            // Keep the saved build for retry. Restore the old guest without
+            // rolling back the user's checkout, mods or unsent composer.
+            if (!disposed && !closeRequested) await load(prior.clientDir, { deferMacAgents: true });
+            throw error;
+          }
+          if (!loaded || loaded.clientDir !== clientDir || disposed || closeRequested)
+            throw new Error("T3 was closed.");
+          pendingClient = undefined;
+          return { reopened: true };
         }
         case "open":
           if (owner) shellWindow = owner;
@@ -2096,7 +2174,7 @@ export function createSourceLauncher(
         pendingWindow = undefined;
         const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
-        busy = false;
+        busy = undefined;
         if (!cancelled && request?.()) {
           if (view && loaded) view.popOut();
           else if (action !== "open") openWindow(request);

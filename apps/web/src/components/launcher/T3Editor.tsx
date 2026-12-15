@@ -385,6 +385,11 @@ export function T3Editor({
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
   }
+  const savedBadge = status.reopenRequired ? (
+    <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
+  ) : (
+    <InstalledMod />
+  );
   const warning = (
     <p className="text-xs leading-relaxed text-muted-foreground">
       {gt("Preview runs this code locally. Only build changes you trust.")}
@@ -483,7 +488,7 @@ export function T3Editor({
                           {gt("This mod was made for another version of T3.")}
                         </p>
                       ) : installed ? (
-                        <InstalledMod />
+                        savedBadge
                       ) : (
                         warning
                       )}
@@ -613,7 +618,7 @@ export function T3Editor({
                                   icon={<T3ModArtwork kind={kind} />}
                                   action={
                                     catalog.installedPatches?.includes(mod.patch) ? (
-                                      <InstalledMod />
+                                      savedBadge
                                     ) : (
                                       <ChevronRightIcon className="size-4 text-muted-foreground" />
                                     )

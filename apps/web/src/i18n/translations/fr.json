@@ -6814,6 +6814,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "Restaurer la version précédente de {name} ?",
+  "79af5e143e9b363b": "Terminez les tâches en cours dans T3 avant de le rouvrir.",
+  "95d7ddb12a60ae81": "Modifications enregistrées. Rouvrez T3 pour les appliquer.",
   "7dc4cf41c1d5d5c5": "Version enregistrée",
   "03d4b849932ce91f": "Impossible de conserver cet aperçu. Vérifiez vos modifications et recréez l’aperçu.",
   "3b597411abe427ec": "Impossible de mettre à jour {name} avec vos modifications enregistrées. Votre édition actuelle reste active ; mettez à jour ou annulez vos modifications dans Mods, puis réessayez.",

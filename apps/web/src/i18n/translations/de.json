@@ -6814,6 +6814,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "Vorherige Version von {name} wiederherstellen?",
+  "79af5e143e9b363b": "Beende laufende Aufgaben in T3, bevor du die App erneut öffnest.",
+  "95d7ddb12a60ae81": "Änderungen gespeichert. Öffne T3 erneut, um sie anzuwenden.",
   "7dc4cf41c1d5d5c5": "Gespeicherte Version",
   "03d4b849932ce91f": "Diese Vorschau konnte nicht übernommen werden. Prüfe die Änderungen und erstelle sie erneut.",
   "3b597411abe427ec": "Konnte {name} nicht mit deinen gespeicherten Änderungen aktualisieren. Deine aktuelle Version bleibt aktiv; aktualisiere deine Änderungen in Mods oder setze sie zurück und versuche es erneut.",

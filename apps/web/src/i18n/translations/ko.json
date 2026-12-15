@@ -6796,6 +6796,8 @@
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
   "e084c4ba7fb1389e": "Discard or keep your unsaved edits before rolling back.",
   "8206f7192ec128d3": "{name} 앱을 이전 버전으로 복원할까요?",
+  "79af5e143e9b363b": "T3에서 진행 중인 작업을 마친 후 다시 여세요.",
+  "95d7ddb12a60ae81": "변경 사항을 저장했습니다. 적용하려면 T3를 다시 여세요.",
   "7dc4cf41c1d5d5c5": "저장된 버전",
   "03d4b849932ce91f": "이 미리 보기를 저장할 수 없습니다. 변경 사항을 검토하고 다시 빌드하세요.",
   "3b597411abe427ec": "저장된 편집 내용으로 {name}을(를) 업데이트할 수 없습니다. 현재 에디션은 계속 활성 상태입니다. Mods에서 편집 내용을 업데이트하거나 되돌린 뒤 다시 시도하세요.",
