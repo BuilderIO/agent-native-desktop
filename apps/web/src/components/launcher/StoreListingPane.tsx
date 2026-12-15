@@ -66,21 +66,21 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           : gt("Withdraw this mod from review? You can submit it again later."),
         { variant: "destructive" },
       );
-      if (!confirmed || !button.isConnected) return;
-      setError("");
-      const result = await source({
-        action: "modWithdraw",
-        reviewedDigest: draft.digest,
-        receiptId: receipt.id,
-      });
-      if (result.receipt?.status !== "withdrawn" || result.receipt.id !== receipt.id)
-        throw new Error(gt("Could not confirm withdrawal. Try again."));
-      setReceipt(result.receipt);
+      if (confirmed && button.isConnected) {
+        setError("");
+        const result = await source({
+          action: "modWithdraw",
+          reviewedDigest: draft.digest,
+          receiptId: receipt.id,
+        });
+        if (result.receipt?.status === "withdrawn" && result.receipt.id === receipt.id)
+          setReceipt(result.receipt);
+        else setError(gt("Could not confirm withdrawal. Try again."));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : gt("Could not withdraw this mod."));
-    } finally {
-      setOperation(undefined);
     }
+    setOperation(undefined);
   }
   async function submit() {
     if (!draft || busy) return;
@@ -169,21 +169,23 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           ) : null}
           {state && (
             <div role="status" className="space-y-2 rounded-xl border p-4 text-sm">
-              <p className="flex items-center gap-2 font-medium">
+              <div className="flex items-center gap-2 font-medium">
                 {(state === "pending" || state === "approved") && (
                   <CircleCheckIcon className="size-4" />
                 )}
-                {state === "pending"
-                  ? gt("Submitted for review")
-                  : state === "approved"
-                    ? receipt.repo
-                      ? gt("Published")
-                      : gt("Approved")
-                    : state === "withdrawn"
-                      ? gt("Withdrawn")
-                      : state === "blocked"
-                        ? gt("Blocked by scan")
-                        : gt("Rejected")}
+                <span>
+                  {state === "pending"
+                    ? gt("Submitted for review")
+                    : state === "approved"
+                      ? receipt.repo
+                        ? gt("Published")
+                        : gt("Approved")
+                      : state === "withdrawn"
+                        ? gt("Withdrawn")
+                        : state === "blocked"
+                          ? gt("Blocked by scan")
+                          : gt("Rejected")}
+                </span>
                 {draft?.kind === "mod" && (state === "pending" || state === "approved") && (
                   <Button
                     className="ml-auto"
@@ -195,7 +197,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     {gt("Withdraw")}
                   </Button>
                 )}
-              </p>
+              </div>
               <p>
                 {receipt?.reason ??
                   (state === "pending"
