@@ -10,6 +10,7 @@ import {
   decodeAlwaysOnDiscussionMention,
 } from "@t3tools/contracts";
 import {
+  type SelectedItem,
   publishAppSelection,
   currentAppSelection,
   currentAppCaptureTarget,
@@ -115,6 +116,8 @@ export async function createVisibleContent(
   return bridge.send({ ...input, target: canvas });
 }
 
+const pendingSelectionEdits = new WeakSet<SelectedItem>();
+
 export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
   const id = activeEditorChat();
   if (!id || !visible()) return false;
@@ -129,29 +132,35 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   )
     return false;
   if (input.fill !== undefined && id !== "figcraft") return false;
-  if (input.confirm) {
-    const expires = Date.now() + 50000;
-    const details = [
-      input.name !== undefined ? item.title + " → " + input.name : item.title,
-      input.fill,
-      input.opacity !== undefined ? Math.round(input.opacity * 100) + "%" : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const approved = await requestConfirmDialog(item.appName + "\n" + details);
-    if (!approved || Date.now() > expires) return false;
+  if (pendingSelectionEdits.has(item)) return false;
+  pendingSelectionEdits.add(item);
+  try {
+    if (input.confirm) {
+      const expires = Date.now() + 50000;
+      const details = [
+        input.name !== undefined ? item.title + " → " + input.name : item.title,
+        input.fill,
+        input.opacity !== undefined ? Math.round(input.opacity * 100) + "%" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const approved = await requestConfirmDialog(item.appName + "\n" + details);
+      if (!approved || Date.now() > expires) return false;
+    }
+    if (
+      !visible() ||
+      id !== activeEditorChat() ||
+      send !== editors.get(id)?.send ||
+      !hasSelectionChip(item) ||
+      item !== currentAppSelection(item.key)
+    )
+      return false;
+    const applied = await send(input);
+    if (applied) markStoreStep("selection-applied");
+    return applied;
+  } finally {
+    pendingSelectionEdits.delete(item);
   }
-  if (
-    !visible() ||
-    id !== activeEditorChat() ||
-    send !== editors.get(id)?.send ||
-    !hasSelectionChip(item) ||
-    item !== currentAppSelection(item.key)
-  )
-    return false;
-  const applied = await send(input);
-  if (applied) markStoreStep("selection-applied");
-  return applied;
 }
 
 export function attachEditorBridge(guest: Window, id: string, name: string, url: string) {
