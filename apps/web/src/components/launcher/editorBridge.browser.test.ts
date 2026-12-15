@@ -14,7 +14,7 @@ import {
   editorForSend,
   createVisibleContent,
 } from "./editorBridge";
-import { setEditor, toggleEditorChat } from "./library";
+import { setAppPaneHidden, setEditor, toggleEditorChat } from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
 
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
@@ -57,6 +57,18 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       location.protocol + "//" + app + ".artcraft.invalid/",
     )!;
     let unbind: (() => void) | undefined;
+    const frame = document.createElement("div");
+    document.body.append(frame);
+    const showFrame = () =>
+      registerAppCaptureTarget({
+        key: "editor:" + id,
+        appId: id,
+        appName: app,
+        token: "mounted",
+        kind: "editor-frame",
+        getElement: () => frame,
+      });
+    let hideFrame = showFrame();
     const select = async (doc: string, token: string) => {
       port.postMessage(
         {
@@ -87,9 +99,30 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       expect(await editVisibleSelection(edit, visible)).toBe(false);
       setEditor(id, true);
       const confirm = vi.mocked(requestConfirmDialog).mockClear();
+      const supervised = { ...edit, confirm: true };
+      setAppPaneHidden(true);
+      hideFrame();
+      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+      setAppPaneHidden(false);
+      hideFrame = showFrame();
+      confirm.mockImplementationOnce(async () => {
+        hideFrame();
+        hideFrame = showFrame();
+        return true;
+      });
+      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      confirm.mockImplementationOnce(async () => {
+        frame.hidden = true;
+        return true;
+      });
+      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      frame.hidden = false;
+      expect(delivered).toEqual([]);
+      confirm.mockClear();
       const decision = Promise.withResolvers<boolean>();
       confirm.mockReturnValueOnce(decision.promise);
-      const supervised = { ...edit, confirm: true };
       const pending = editVisibleSelection(supervised, visible);
       const duplicate = editVisibleSelection(supervised, visible);
       const concurrent = editVisibleSelection(edit, visible);
@@ -128,6 +161,9 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
         }
       }
     } finally {
+      hideFrame();
+      frame.remove();
+      setAppPaneHidden(false);
       unbind?.();
       detach();
       port.close();
