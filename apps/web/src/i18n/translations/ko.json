@@ -7062,6 +7062,7 @@
   "c7902d95bd57a25f": "제거 중…",
   "d5161033ace44d3e": "실행 취소 중…",
   "a553be36e93303cd": "준비 완료",
+  "ededf542a806ae87": "Build {mod} on this Mac? {mod} changes how {app} itself works, and Desktop has no finished copy of it to download. Adding it downloads the {app} source code and any missing helper tools that turn that code into a working app, then builds the modified app on this Mac. First setup needs about {size} GB of free space. Your current {app} stays unchanged until the build finishes. Cancel now and nothing is downloaded.",
   "0783ca0855fb0939": "마지막 변경 실행 취소",
   "5c36b448d7a563ea": "응답 필요",
   "1f676d506c57f61e": "대기 중인 탭",

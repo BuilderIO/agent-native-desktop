@@ -188,6 +188,11 @@ async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebCon
     type: "question",
     message: m(msg("Set up {name} for source editing?"), { name: plan.appName }),
     detail: [
+      m(
+        msg(
+          "Mods change the app itself, so Desktop builds a modified copy on this Mac from the app's source code. There is no finished copy to download.",
+        ),
+      ),
       tools,
       plan.checkout
         ? m(msg("The source checkout and build cache need about 5 GB of free space during setup."))

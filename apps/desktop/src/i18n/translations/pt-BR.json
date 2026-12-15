@@ -35,6 +35,7 @@
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
   "3dbc5b2e4c522896": "Set up {name} for source editing?",
+  "669c35e769d197e7": "Mods change the app itself, so Desktop builds a modified copy on this Mac from the app's source code. There is no finished copy to download.",
   "9077fa9f2a4dcebc": "The source checkout and build cache need about 5 GB of free space during setup.",
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
   "6574442caf8bfd15": "Configurar Gravação de Tela",

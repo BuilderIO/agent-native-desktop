@@ -17,6 +17,8 @@ vi.mock("./sourceClient", () => ({
   hasSource: true,
   subscribeToT3Update: vi.fn(),
 }));
+const confirm = vi.hoisted(() => vi.fn(async (_message: string, _options?: unknown) => true));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: {}, resumeModJobs: vi.fn() }));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
@@ -125,6 +127,33 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   expect(job.actions).not.toContain("prepare");
   expect(job.actions).not.toContain("editorPrepare");
   await act(() => job.finish());
+});
+
+it("explains the first local build before downloading and installs nothing on Cancel", async () => {
+  await page.viewport(1180, 780);
+  await using job = fixture();
+  await using screen = await render(<Store />);
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
+  await expect.element(dialog(), { timeout: 3000 }).toBeVisible();
+  confirm.mockResolvedValueOnce(false);
+  await action("Get Simple Sidebar").click();
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+  const message = String(confirm.mock.calls.at(-1)?.[0]);
+  expect(message).toContain("Build Simple Sidebar on this Mac?");
+  expect(message).toContain("changes how T3 itself works");
+  expect(message).toContain("no finished copy of it to download");
+  expect(message).toContain("about 6 GB of free space");
+  expect(message).toContain("Cancel now and nothing is downloaded");
+  expect(job.added.size).toBe(0);
+  await action("Get Simple Sidebar").click();
+  await vi.waitFor(() => expect(job.added.size).toBe(1));
+  await action("Continue").click();
+  await expect.element(dialog()).not.toBeInTheDocument();
+  await act(async () => {
+    job.opening.resolve({ version: "1" });
+    await job.opening.promise;
+  });
+  await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
 });
 
 it("keeps the choice open if both app and mod finish first and bypasses it for an existing install", async () => {

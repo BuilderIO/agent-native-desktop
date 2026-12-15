@@ -7086,6 +7086,7 @@
   "c7902d95bd57a25f": "正在移除…",
   "d5161033ace44d3e": "正在撤销…",
   "a553be36e93303cd": "就绪",
+  "ededf542a806ae87": "Build {mod} on this Mac? {mod} changes how {app} itself works, and Desktop has no finished copy of it to download. Adding it downloads the {app} source code and any missing helper tools that turn that code into a working app, then builds the modified app on this Mac. First setup needs about {size} GB of free space. Your current {app} stays unchanged until the build finishes. Cancel now and nothing is downloaded.",
   "0783ca0855fb0939": "撤销上次更改",
   "5c36b448d7a563ea": "需要你处理",
   "1f676d506c57f61e": "等待中的标签页",

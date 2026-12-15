@@ -1,5 +1,7 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { lazy, Suspense, useId } from "react";
 import { useGT } from "gt-react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
@@ -29,7 +31,21 @@ export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods)
     return { label: phase === "building" ? gt("Adding…") : gt("Preparing…"), pending: true };
   }
   if (item.installed) return { label: gt("Ready") };
-  return { label: gt("Add"), run: () => void controller.install([id]) };
+  const install = async () => {
+    // First setup downloads tools and source, so say why before anything downloads.
+    if (item.setupGB) {
+      const app = editorSourceById(item.appId)?.name ?? (item.appId === "t3" ? "T3" : item.appId);
+      const confirmed = await requestConfirmDialog(
+        gt(
+          "Build {mod} on this Mac? {mod} changes how {app} itself works, and Desktop has no finished copy of it to download. Adding it downloads the {app} source code and any missing helper tools that turn that code into a working app, then builds the modified app on this Mac. First setup needs about {size} GB of free space. Your current {app} stays unchanged until the build finishes. Cancel now and nothing is downloaded.",
+          { mod: item.name, app, size: item.setupGB },
+        ),
+      );
+      if (!confirmed) return;
+    }
+    await controller.install([id]);
+  };
+  return { label: gt("Add"), run: () => void install() };
 }
 
 // Undo targets an app's entire last change, even when search hides some of its mods.

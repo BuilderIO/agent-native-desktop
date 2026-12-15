@@ -7079,6 +7079,7 @@
   "c7902d95bd57a25f": "Quitando…",
   "d5161033ace44d3e": "Deshaciendo…",
   "a553be36e93303cd": "Listo",
+  "ededf542a806ae87": "Build {mod} on this Mac? {mod} changes how {app} itself works, and Desktop has no finished copy of it to download. Adding it downloads the {app} source code and any missing helper tools that turn that code into a working app, then builds the modified app on this Mac. First setup needs about {size} GB of free space. Your current {app} stays unchanged until the build finishes. Cancel now and nothing is downloaded.",
   "0783ca0855fb0939": "Deshacer el último cambio",
   "5c36b448d7a563ea": "Requieren tu atención",
   "1f676d506c57f61e": "Pestañas en espera",

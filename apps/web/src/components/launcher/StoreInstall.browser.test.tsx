@@ -28,7 +28,7 @@ vi.mock("./sourceClient", () => ({
   source,
 }));
 
-const confirmRemoval = vi.hoisted(() => vi.fn());
+const confirmRemoval = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 // The library captures its runtime during import. Restore the global before any tests.
