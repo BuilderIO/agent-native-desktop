@@ -195,6 +195,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   const dataRootDir = NodePath.join(profileDir, "data");
   const secureDir = NodePath.join(dataRootDir, "DBeaverData", "secure");
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
+  const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const signatureCache = new Map<
     string,
     { mtimeMs: number; verified: boolean; teamId: string | null }
@@ -302,6 +303,33 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         return null;
       }
       return parsed as BridgeDescriptor;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The DBeaver this app started and that is still running on the private workspace, if any. */
+  async function readRunningLaunch(): Promise<{
+    readonly execPath: string;
+    readonly assistant: boolean;
+  } | null> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(launchedFilePath, "utf8")) as {
+        pid?: unknown;
+        execPath?: unknown;
+        assistant?: unknown;
+      };
+      if (typeof parsed.pid !== "number" || typeof parsed.execPath !== "string") return null;
+      if (!isProcessAlive(parsed.pid)) return null;
+      const { stdout } = await runner.execFile("/bin/ps", [
+        "-p",
+        String(parsed.pid),
+        "-o",
+        "command=",
+      ]);
+      return stdout.includes(workspaceDir)
+        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        : null;
     } catch {
       return null;
     }
@@ -559,9 +587,17 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         await writeState({ ...state, assistantEnabled });
       }
 
+      // A second process on the same workspace would also wipe the configuration the first one is using.
+      const running = await readRunningLaunch();
+      if (running && running.execPath !== detected.execPath) {
+        throw new Error("Quit DBeaver before launching a different edition.");
+      }
       const live = assistantEnabled ? await queryBridge("GET", "/health", undefined, 800) : null;
-      if (live?.ok) {
+      if (running || live?.ok) {
         await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        if (running && assistantEnabled && !running.assistant) {
+          throw new Error("Quit DBeaver, then launch again to add the assistant.");
+        }
         return statusImpl();
       }
 
@@ -578,7 +614,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         env.AGENT_NATIVE_DBEAVER_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
         env.AGENT_NATIVE_DBEAVER_BRIDGE_FILE = bridgeFilePath;
       }
-      runner.spawn(
+      const child = runner.spawn(
         detected.execPath,
         [
           ...(detected.vm ? ["-vm", detected.vm] : []),
@@ -590,6 +626,17 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         ],
         env,
       );
+      if (child.pid) {
+        await NodeFSP.writeFile(
+          launchedFilePath,
+          JSON.stringify({
+            pid: child.pid,
+            execPath: detected.execPath,
+            assistant: assistantEnabled,
+          }),
+          { mode: 0o600 },
+        );
+      }
 
       if (assistantEnabled) {
         // DBeaver's own first-run wizard can keep the bridge down for a while; status polling picks it up.
