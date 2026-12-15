@@ -1,3 +1,4 @@
+import * as NodeFS from "node:fs";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -43,6 +44,12 @@ export interface UpdatesHarnessOptions {
   readonly startBackend?: Effect.Effect<void>;
   readonly idleSeconds?: number;
   readonly pauseBackends?: Effect.Effect<boolean>;
+  readonly confirmPause?: Effect.Effect<boolean>;
+  /**
+   * Persists to this directory on the real disk, so a second harness is a relaunch. Writes are
+   * synchronous so TestClock never runs ahead of them.
+   */
+  readonly home?: string;
   readonly backendDesiredRunning?: boolean;
   readonly backendInstances?: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>;
   readonly env?: Record<string, string | undefined>;
@@ -60,6 +67,7 @@ export interface UpdatesHarnessOptions {
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
+  const home = options.home ?? `/tmp/t3-desktop-updates-test-${process.pid}`;
   let checkCount = 0;
   let quitAndInstallCount = 0;
   let downloadCount = 0;
@@ -212,7 +220,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Layer.mergeAll(
         NodeServices.layer,
         DesktopConfig.layerTest({
-          T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
+          T3CODE_HOME: home,
           T3CODE_DESKTOP_MOCK_UPDATES: "true",
           T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
           ...options.env,
@@ -318,6 +326,25 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
   });
 
+  const layerDiskFileSystem = FileSystem.layerNoop({
+    readFileString: (path) =>
+      Effect.try({
+        try: () => NodeFS.readFileSync(path, "utf8"),
+        catch: () =>
+          PlatformError.systemError({
+            module: "FileSystem",
+            method: "readFileString",
+            _tag: "NotFound",
+            pathOrDescriptor: path,
+          }),
+      }),
+    exists: (path) => Effect.sync(() => NodeFS.existsSync(path)),
+    makeDirectory: (path) => Effect.sync(() => void NodeFS.mkdirSync(path, { recursive: true })),
+    writeFileString: (path, data) => Effect.sync(() => NodeFS.writeFileSync(path, data)),
+    rename: (from, to) => Effect.sync(() => NodeFS.renameSync(from, to)),
+    remove: (path) => Effect.sync(() => NodeFS.rmSync(path, { force: true })),
+  });
+
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(
       Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
@@ -327,9 +354,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provide(
       Layer.succeed(DesktopUpdateSafety.DesktopUpdateSafety, {
         pauseBackends: options.pauseBackends ?? Effect.succeed(false),
+        confirmPause: options.confirmPause ?? Effect.succeed(true),
       }),
     ),
-    Layer.provide(layerFileSystem),
+    Layer.provide(options.home === undefined ? layerFileSystem : layerDiskFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerWindow),
@@ -339,7 +367,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provideMerge(layerSettings),
     Layer.provideMerge(
       DesktopConfig.layerTest({
-        T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
+        T3CODE_HOME: home,
         T3CODE_DESKTOP_MOCK_UPDATES: "true",
         T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
         ...options.env,

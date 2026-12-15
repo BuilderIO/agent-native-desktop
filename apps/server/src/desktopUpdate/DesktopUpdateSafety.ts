@@ -15,6 +15,8 @@ export class DesktopUpdateSafety extends Context.Service<
   DesktopUpdateSafety,
   {
     readonly prepare: Effect.Effect<string | null>;
+    /** False once the pause has lapsed or new work is waiting on it. */
+    readonly confirm: (token: string) => Effect.Effect<boolean>;
     readonly cancel: (token: string) => Effect.Effect<void>;
   }
 >()("t3/desktopUpdate/DesktopUpdateSafety") {}
@@ -36,6 +38,15 @@ export const layer = Layer.effect(
     );
     yield* Effect.addFinalizer(() => cancel);
     return DesktopUpdateSafety.of({
+      confirm: Effect.fn("DesktopUpdateSafety.confirm")((token: string) =>
+        mutex.withPermit(
+          Effect.gen(function* () {
+            const current = yield* Ref.get(release);
+            if (Option.isNone(current) || current.value.token !== token) return false;
+            return !(yield* executor.pauseHeldWork);
+          }),
+        ),
+      ),
       cancel: Effect.fn("DesktopUpdateSafety.cancel")((token: string) =>
         mutex.withPermit(
           Ref.get(release).pipe(
