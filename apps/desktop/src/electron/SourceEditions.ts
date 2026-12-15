@@ -10,6 +10,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { sourceModKey } from "./SourceModPackage.ts";
+import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import { validPatch } from "./SourceModStore.ts";
 import {
   createModHistory,
@@ -726,12 +727,17 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return installed;
   }
-  async function teamUpdatePatch(input: string, supersedesKey: string) {
-    const verified = await verifiedSaved();
+  async function teamUpdatePatch(input: string, team: TeamUpdate) {
+    const revisions = createTeamRevisions(NodePath.join(root, "team-revisions.json"));
+    const next = sourceModKey({ app: "t3", base: pin, patch: input });
+    await revisions.add(team, next);
+    // A first revision replaces nothing, so it never needs to read the checkout.
+    const verified = team.supersedesKey ? await verifiedSaved() : undefined;
     if (!verified) return input;
     const { repo, saved } = verified;
     const patch = await NodeFSP.readFile(changes(saved), "utf8");
-    if (sourceModKey({ app: "t3", base: pin, patch }) !== supersedesKey) return input;
+    const kept = sourceModKey({ app: "t3", base: pin, patch });
+    if (!(await revisions.canReplace(team, kept, next))) return input;
     // Build the replacement against stock in the temporary index. Only Apply may touch the draft.
     const before = await repo.tree();
     await repo.indexed(["read-tree", pin]);

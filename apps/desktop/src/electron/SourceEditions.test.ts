@@ -172,8 +172,11 @@ it("replaces a kept team revision through review and restores it on rollback", a
   const reopened = createSourceEditions(root.path, pin);
   const second = addition().replace("First", "Second");
   const key = sourceModKey({ app: "t3", base: pin, patch: first });
-  expect(await reopened.teamUpdatePatch(second, "0".repeat(64))).toBe(second);
-  const review = await reopened.teamUpdatePatch(second, key);
+  const lineage = "author@example.test\ntitle";
+  expect(await reopened.teamUpdatePatch(second, { lineage, supersedesKey: "0".repeat(64) })).toBe(
+    second,
+  );
+  const review = await reopened.teamUpdatePatch(second, { lineage, supersedesKey: key });
   expect(await reopened.diff()).toBe("");
   const change = await reopened.apply(review, true);
   expect(change).toBe(review);
@@ -184,6 +187,30 @@ it("replaces a kept team revision through review and restores it on rollback", a
   expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Second");
   await reopened.rollback();
   expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
+});
+
+it("reviews a team release after a skipped one against the revision actually kept", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-skip-"));
+  const { engine, pin } = await setup(root.path);
+  const lineage = "author@example.test\ntitle";
+  const first = addition();
+  expect(await engine.teamUpdatePatch(first, { lineage })).toBe(first);
+  const kept = await engine.apply(first, true);
+  await engine.preview(kept);
+  await engine.save();
+  const reopened = createSourceEditions(root.path, pin);
+  const third = addition().replace("First", "Third");
+  const skipped = sourceModKey({ app: "t3", base: pin, patch: addition().replace("First", "2nd") });
+  // Another mod never inherits this one's history.
+  expect(
+    await reopened.teamUpdatePatch(third, {
+      lineage: "author@example.test\nother",
+      supersedesKey: skipped,
+    }),
+  ).toBe(third);
+  const review = await reopened.teamUpdatePatch(third, { lineage, supersedesKey: skipped });
+  expect(review).toContain('-export const title = "First"');
+  expect(review).toContain('+export const title = "Third"');
 });
 
 it("rejects mixed, out-of-scope and link edits before writing files or executing the builder", async () => {
