@@ -56,6 +56,7 @@ export const BUILDER_RUNTIME_LAUNCHER_MARKER =
 export const renderBuilderRuntimeLauncher = (input: {
   readonly executable: string;
   readonly entry: string;
+  readonly searchBin?: string | undefined;
 }): string =>
   [
     "#!/bin/sh",
@@ -70,6 +71,15 @@ export const renderBuilderRuntimeLauncher = (input: {
     "export ELECTRON_RUN_AS_NODE",
     `NODE_PATH=${shellWord(builderRuntimeDepsPath(input.entry))}\${NODE_PATH:+:$NODE_PATH}`,
     "export NODE_PATH",
+    ...(input.searchBin
+      ? [
+          `search_bin=${shellWord(input.searchBin)}`,
+          'if [ -f "$search_bin/rg" ] && [ -x "$search_bin/rg" ] &&',
+          '   [ ! -f "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/bin/rg" ] && ! command -v rg >/dev/null 2>&1; then',
+          '  export PATH="${PATH:+$PATH:}$search_bin"',
+          "fi",
+        ]
+      : []),
     'exec "$executable" "$entry" "$@"',
     "",
   ].join("\n");
