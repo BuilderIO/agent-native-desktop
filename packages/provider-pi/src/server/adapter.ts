@@ -212,22 +212,32 @@ export interface PiAdapterV2Options {
   };
 }
 
-// Pi reports mid-stream Builder failures as serialized Anthropic error events.
+// Pi prefixes HTTP failures with the status. Mid-stream failures are bare Anthropic error events.
 function piRequestFailure(message: string, retryable: boolean | null = null) {
-  const code = "builder_gateway_incomplete_tool_call";
-  if (message.includes(code)) {
+  const rejected = message.startsWith("400 ");
+  if (rejected || message.includes("builder_gateway_")) {
     try {
-      const event: unknown = JSON.parse(message);
-      if (
-        recordString(event, "type") === "error" &&
-        recordString(recordField(event, "error"), "code") === code
-      ) {
+      const event: unknown = JSON.parse(rejected ? message.slice(4) : message);
+      const error = recordField(event, "error");
+      const code = recordString(error, "code");
+      const nestedRejection =
+        rejected &&
+        code === "http_400" &&
+        recordString(event, "request_id")?.startsWith("req_bgp_") &&
+        recordString(error, "type") === "invalid_request_error" &&
+        recordString(error, "message")?.trimStart().startsWith("{");
+      const interrupted =
+        code === "builder_gateway_incomplete_tool_call" ||
+        code === "builder_gateway_stream_ended" ||
+        code === "builder_gateway_stream_interrupted";
+      if (recordString(event, "type") === "error" && (interrupted || nestedRejection)) {
         return makeProviderFailure({
           class: "provider_error",
           code,
           retryable,
-          message:
-            "Builder stopped before finishing a tool call. Check any earlier changes, then ask the agent to continue in smaller steps.",
+          message: nestedRejection
+            ? "Builder rejected the request. Check any earlier changes, then try a shorter request or continue in smaller steps."
+            : "Builder stopped before finishing the response. Check any earlier changes, then ask the agent to continue in smaller steps.",
         });
       }
     } catch {

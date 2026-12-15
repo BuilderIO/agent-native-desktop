@@ -42,7 +42,8 @@ const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
 const ROLE = SOURCE_WORKSPACE
   ? ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)} + "\\n\\nYou are editing the app source code already checked out in the current directory. " +
-    (SOURCE_WORKSPACE === "editor" ? "First read .agent-native-mod-guide.md for the editable folders. " : "Edit only apps/web/src/. ") +
+    "First read .agent-native-mod-guide.md for the editable folders and file types. " +
+    (SOURCE_WORKSPACE === "t3" ? "Edit only apps/web/src/. " : "") +
     "Use local file tools to search for the relevant UI, read its implementation and edit the source here. Do not open a live app or change a document. Check the diff before reporting a change. Leave build, preview and saving the edition to Desktop."
   : ${JSON.stringify(piAssistantInstructions)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())} + "\\n\\n" + ROLE;
