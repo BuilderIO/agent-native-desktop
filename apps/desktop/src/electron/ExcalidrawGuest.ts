@@ -27,6 +27,7 @@ function installDrawing(origin: string, url: string) {
     startBinding?: { elementId: string } | null;
     endBinding?: { elementId: string } | null;
     points?: readonly (readonly [number, number])[];
+    fileId?: string | null;
     customData?: { drawingBatch?: string } | undefined;
   };
   let batchTag: string | undefined;
@@ -87,7 +88,9 @@ function installDrawing(origin: string, url: string) {
       actionManager?: { actions?: Record<string, Shortcut> };
       setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
+      files?: Record<string, unknown>;
       state: {
+        isLoading?: boolean;
         zoom: { value: number };
         scrollX: number;
         scrollY: number;
@@ -101,6 +104,9 @@ function installDrawing(origin: string, url: string) {
       };
       addElementsFromPasteOrLibrary?(options: {
         elements: SceneElement[];
+        files?: Record<string, unknown>;
+        fitToContent?: boolean;
+        retainSeed?: boolean;
         position: "cursor" | "center" | { clientX: number; clientY: number };
       }): void;
       store: { scheduleCapture?(): void; shouldCaptureIncrement?(): void };
@@ -189,6 +195,57 @@ function installDrawing(origin: string, url: string) {
       if (state === "cancelled") editor.setToast?.({ message: format + " export canceled." });
       if (state === "interrupted")
         editor.setToast?.({ message: "Couldn't save " + format + ". Try again." });
+    });
+
+    // Only the shell can initiate a one-way copy from the retained website frame.
+    window.addEventListener("message", (event) => {
+      const reply = event.ports?.[0];
+      if (
+        event.source !== window.parent ||
+        event.origin !== origin ||
+        event.data?.channel !== "excalidraw:preview" ||
+        !reply ||
+        location.href !== url ||
+        board() !== root
+      )
+        return;
+      const respond = (result: boolean | string) => reply.postMessage(result, []);
+      try {
+        if (editor.state.isLoading || document.querySelector(".Modal, .excalidraw-wysiwyg"))
+          return respond(false);
+        const elements = editor.scene.getNonDeletedElements();
+        if (url === "https://excalidraw.com/") {
+          if (event.data.action !== "read" || !elements.length) return respond(false);
+          const files = new Map<string, unknown>();
+          for (const { fileId } of elements) {
+            if (!fileId) continue;
+            const file = editor.files?.[fileId];
+            if (!file) return respond(false);
+            files.set(fileId, file);
+          }
+          respond(JSON.stringify({ elements, files: Object.fromEntries(files) }));
+          return;
+        }
+        if (!available() || typeof insert !== "function") return respond(false);
+        if (event.data.action === "empty") return respond(elements.length ? "occupied" : true);
+        if (event.data.action !== "insert") return respond(false);
+        const drawing = JSON.parse(event.data.drawing);
+        if (!Array.isArray(drawing?.elements) || !drawing.elements.length) return respond(false);
+        // The user may have drawn while deciding. Check and insert in one synchronous turn.
+        if (editor.scene.getNonDeletedElements().length) return respond("occupied");
+        insert.call(editor, {
+          elements: drawing.elements,
+          files: drawing.files,
+          position: "center",
+          fitToContent: true,
+          retainSeed: true,
+        });
+        respond(editor.scene.getNonDeletedElements().length > 0);
+      } catch {
+        respond(false);
+      } finally {
+        reply.close();
+      }
     });
 
     if (url !== "https://excalidraw.com/") return;

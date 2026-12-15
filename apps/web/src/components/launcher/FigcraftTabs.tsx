@@ -101,6 +101,7 @@ function declined() {
 }
 
 type FrameProps = {
+  suspended?: boolean;
   visible: boolean;
   editorId: string;
   photo?: File | undefined;
@@ -111,6 +112,7 @@ type FrameProps = {
 };
 
 export function EditorFrame({
+  suspended,
   visible,
   editorId,
   photo,
@@ -131,7 +133,7 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer a fresh port only to the current loaded guest.
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
-    if (!load || !guest) return;
+    if (suspended || !load || !guest) return;
     const disconnect =
       editorId === SKYLINE_ID
         ? attachSkylineBridge(guest, url, () => activeEditor() === editorId)
@@ -140,7 +142,7 @@ export function EditorFrame({
       forgetEditorChats(editorId);
       disconnect?.();
     };
-  }, [load, editorId, name, url]);
+  }, [load, editorId, name, url, suspended]);
   const tabs = useFigcraftTabs();
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
