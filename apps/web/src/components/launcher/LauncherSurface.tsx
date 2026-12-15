@@ -1,3 +1,5 @@
+import type { LauncherControl } from "@agent-native/shell/launcherControl";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { lazy, Suspense, useLayoutEffect, useState, useEffect, type ReactNode } from "react";
@@ -12,6 +14,7 @@ import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
+  subscribeLauncherControl,
   supportsCanvasRecipes,
   canMatchTheme,
   isAppTab,
@@ -216,6 +219,16 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   // Keep the workspace mounted when the first editor opens or the last one closes.
   const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
   const show = enabled && !!tab && (home || sideChat);
+  const allowControl = useStableCallback(
+    (command: LauncherControl) =>
+      enabled &&
+      !listing &&
+      document.visibilityState === "visible" &&
+      readPrimaryEnvironmentId() === command.environmentId &&
+      (command.action === "open" ? home : show && active === command.appId),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher may receive Desktop commands.
+  useLayoutEffect(() => subscribeLauncherControl(allowControl), [allowControl]);
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
       <div

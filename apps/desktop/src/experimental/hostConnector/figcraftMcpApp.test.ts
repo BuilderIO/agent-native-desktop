@@ -4,6 +4,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
+import { listenDesktop } from "./desktopSocket.ts";
+import {
+  createHostConnectorCore,
+  MCP_APP_EXTENSION_ID,
+  MCP_APP_MIME_TYPE,
+} from "./mcpAppsServer.ts";
 import { createFigcraftMcpApp } from "./figcraftMcpApp.ts";
 
 const id = "edition-ABC123";
@@ -135,4 +141,86 @@ it("refuses stale, malformed and out of range requests, links, tampering and fal
   expect(await read(uri)).not.toBeNull();
   await NodeFSP.appendFile(file, "changed");
   expect(await read(part + "0")).toBeNull();
+});
+
+it("registers the saved view only on negotiated Desktop stdio and rechecks the active target on every read", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "view-registration-"),
+  );
+  const { uri, part } = await fixture(tmp.path);
+  let active = id;
+  const close = await listenDesktop(tmp.path, async () => ({
+    status: "ok",
+    editionId: active,
+    verified: true,
+    version: "1",
+  }));
+  const hostId = "claude-desktop";
+  const appId = "figcraft";
+  const make = (figcraftView: boolean) =>
+    createHostConnectorCore({
+      hostId,
+      launcherRoot: tmp.path,
+      consentFilePath: NodePath.join(tmp.path, "host-consent.json"),
+      desktop: true,
+      figcraftView,
+      blenderSupported: false,
+    });
+  const core = make(true);
+  const initialize = (ui: unknown, client = core) =>
+    client.handleMessage({
+      id: 1,
+      method: "initialize",
+      params: { capabilities: { extensions: { [MCP_APP_EXTENSION_ID]: ui } } },
+    });
+  const name = "open_figcraft_view";
+  const list = async (client = core) => {
+    const result = (await client.handleMessage({ id: 2, method: "tools/list" }))?.result as {
+      tools: { name: string }[];
+    };
+    expect(result.tools.some((t) => t.name === "desktop_catalog")).toBe(true);
+    return result.tools.find((t) => t.name === name);
+  };
+  const read = (uri: string) =>
+    core.handleMessage({ id: 3, method: "resources/read", params: { uri } });
+  const open = (expectedEditionId: string) =>
+    core.handleMessage({
+      id: 4,
+      method: "tools/call",
+      params: { name, arguments: { expectedEditionId } },
+    });
+  try {
+    const supported = { mimeTypes: [MCP_APP_MIME_TYPE] };
+    await core.consent.grant({ appId, hostId, scopes: ["read", "embed"] });
+    const disabled = make(false);
+    await initialize(supported, disabled);
+    expect(await list(disabled)).toBeUndefined();
+    for (const ui of [{}, { mimeTypes: ["text/html"] }, { ...supported, serverResources: false }]) {
+      await initialize(ui);
+      expect(await list()).toBeUndefined();
+      expect(await open(id)).toMatchObject({
+        result: { isError: true, structuredContent: { status: "unsupported_capability" } },
+      });
+      expect(await read(uri)).toHaveProperty("error");
+    }
+    await initialize(supported);
+    expect(await list()).toMatchObject({ _meta: { ui: { resourceUri: uri } } });
+    expect(await open("edition-stale1")).toMatchObject({ result: { isError: true } });
+    expect(await open(id)).toMatchObject({
+      result: { structuredContent: { appId, editionId: id } },
+    });
+    expect(await read(uri)).toMatchObject({
+      result: { contents: [{ uri, mimeType: MCP_APP_MIME_TYPE }] },
+    });
+    expect(await read(part + "0")).toHaveProperty("result.contents.0.blob");
+    active = "edition-other1";
+    expect(await read(part + "1")).toHaveProperty("error");
+    expect(await list()).toBeUndefined();
+    active = id;
+    await core.consent.grant({ appId, hostId, scopes: ["read"] });
+    expect(await read(uri)).toHaveProperty("error");
+    expect(await list()).toBeUndefined();
+  } finally {
+    await close();
+  }
 });

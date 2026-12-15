@@ -130,6 +130,14 @@
   "202e13f15a3dcd30": "Copiar enlace",
   "8af79268f2349f4c": "Copiar dirección de correo",
   "a9f9254d458e49fe": "Copiar imagen",
+  "29f4f1e09b04dced": "¿Descargar {name} en este Mac?",
+  "7ab5b3b1a07fc87c": "¿Actualizar a {name} en este Mac?",
+  "b5157731215b2cb9": "¿Abrir {name} en el lanzador?",
+  "4c4defcda17eaed6": "¿Usar el tema del lanzador en {name}?",
+  "28eae7b4ce78f898": "¿Dejar de usar el tema del lanzador en {name}?",
+  "4aa27d48a9c910b5": "¿Deshacer el último cambio de tema del conector en {name}?",
+  "1d160d4ad1e53219": "Permitir una vez",
+  "83ba8980ee48938f": "Un proceso local solicitó este cambio mediante el conector de Claude Desktop.",
   "9c1b20fbc881de5d": "Configuración de escritorio",
   "1b14230874f19eb9": "Imágenes"
 }

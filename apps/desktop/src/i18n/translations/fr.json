@@ -130,6 +130,14 @@
   "202e13f15a3dcd30": "Copier le lien",
   "8af79268f2349f4c": "Copier l’adresse e-mail",
   "a9f9254d458e49fe": "Copier l’image",
+  "29f4f1e09b04dced": "Télécharger {name} sur ce Mac ?",
+  "7ab5b3b1a07fc87c": "Mettre à jour vers {name} sur ce Mac ?",
+  "b5157731215b2cb9": "Ouvrir {name} dans le lanceur ?",
+  "4c4defcda17eaed6": "Utiliser le thème du lanceur dans {name} ?",
+  "28eae7b4ce78f898": "Ne plus utiliser le thème du lanceur dans {name} ?",
+  "4aa27d48a9c910b5": "Annuler le dernier changement de thème du connecteur dans {name} ?",
+  "1d160d4ad1e53219": "Autoriser une fois",
+  "83ba8980ee48938f": "Un processus local a demandé cette modification via le connecteur Claude Desktop.",
   "9c1b20fbc881de5d": "Configuration du bureau",
   "1b14230874f19eb9": "Images"
 }

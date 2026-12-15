@@ -1,3 +1,5 @@
+import type { LauncherControl, LauncherResult } from "@agent-native/shell/launcherControl";
+import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -11,6 +13,7 @@ import { useSyncExternalStore } from "react";
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
+  onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
   status?(id: string): Promise<{
     version?: string;
@@ -321,7 +324,7 @@ export function activeEditor() {
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
-function patch(next: Partial<Session>) {
+function patch(next: Partial<Session>, options?: { requireSave: true }) {
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
@@ -329,17 +332,18 @@ function patch(next: Partial<Session>) {
     next.sourceChat ??= false;
     next.proposalMessage = undefined;
   }
-  session = { ...session, ...next };
   if (next.library) {
     try {
-      localStorage.setItem(key, JSON.stringify(next.library));
+      const value = JSON.stringify(next.library);
+      localStorage.setItem(key, value);
+      if (options?.requireSave && localStorage.getItem(key) !== value)
+        throw new Error("Launcher preferences were not saved");
     } catch {
-      session = {
-        ...session,
-        error: m(msg("Could not save your app preferences on this device.")),
-      };
+      if (options?.requireSave) delete next.library;
+      next.error = m(msg("Could not save your app preferences on this device."));
     }
   }
+  session = { ...session, ...next };
   for (const fn of subscribers) fn();
 }
 export function showModListing(workspace: string, messageId?: string) {
@@ -468,14 +472,140 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
   const library = session.library,
     prev = library.installed[id];
   if (prev)
-    patch({
-      library: { ...library, installed: { ...library.installed, [id]: { ...prev, ...change } } },
-    });
+    patch(
+      {
+        library: { ...library, installed: { ...library.installed, [id]: { ...prev, ...change } } },
+      },
+      { requireSave: true },
+    );
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }
+function rememberInstall(app: ArtcraftApp, result: Edition) {
+  const library = session.library;
+  const latest = library.installed[app.id];
+  const saved: Install = {
+    version: result.version,
+    checkedAt: result.checkedAt,
+    schedule: latest?.schedule ?? "weekly",
+    mods: latest?.mods ?? [],
+  };
+  patch({
+    library: { ...library, installed: { ...library.installed, [app.id]: saved } },
+    busy: null,
+  });
+}
+
+function openTab(app: ArtcraftApp, result: Edition) {
+  recordLaunch(app.id);
+  patch({
+    tabs: [...session.tabs, { app, url: result.url, version: result.version }],
+    active: app.id,
+    requestedMod: null,
+    panel: app.id === t3App.id ? "mods" : null,
+    sideChat: false,
+  });
+}
+
+export function subscribeLauncherControl(visible: (command: LauncherControl) => boolean) {
+  let previous:
+    | {
+        target: string;
+        tab: Tab;
+        install: Install;
+        selection: number;
+        editionId: string;
+        generation: number;
+        environmentId: string;
+        undo: boolean | undefined;
+      }
+    | undefined;
+  return runtime?.onControl?.((command) => {
+    const { appId, version, editionId, action, generation, environmentId } = command;
+    const app = artcraftCatalog.find((entry) => entry.id === appId);
+    const tab = session.tabs.find((entry) => entry.app.id === appId);
+    const url = window.location.protocol + "//" + appId + ".artcraft.invalid/";
+    if (
+      !app?.web ||
+      session.busy ||
+      !visible(command) ||
+      command.expires <= Date.now() ||
+      (tab && (tab.version !== version || tab.url !== url || tab.pendingMods?.size))
+    )
+      return { status: "stale_target" };
+    if (action === "open") {
+      if (tab) {
+        if (!generation) return { status: "stale_target" };
+        recordLaunch(appId);
+        setEditor(appId);
+      } else {
+        const installed = { url, version, checkedAt: command.checkedAt };
+        rememberInstall(app, installed);
+        openTab(app, installed);
+      }
+      return { status: "opened" };
+    }
+    const install = session.library.installed[appId];
+    if (
+      !tab ||
+      !install ||
+      session.active !== appId ||
+      install.version !== version ||
+      !canMatchTheme(tab)
+    )
+      return { status: "unavailable" };
+    if (
+      previous?.tab !== tab ||
+      previous.install !== install ||
+      previous.selection !== selection ||
+      previous.editionId !== editionId ||
+      previous.generation !== generation ||
+      previous.environmentId !== environmentId
+    )
+      previous = undefined;
+    const matches = !install.mods.includes("independent-theme");
+    if (action !== "inspect") {
+      if (!previous || command.target !== previous.target) return { status: "stale_target" };
+      const next = action === "undo" ? previous.undo : command.enabled;
+      if (typeof next !== "boolean" || next === matches) return { status: "stale_target" };
+      toggleMod(appId, "independent-theme", !next);
+      const saved = session.library.installed[appId];
+      if (!saved || saved.mods.includes("independent-theme") === next) {
+        previous = { ...previous, target: randomUUID() };
+        return { status: "save_failed" };
+      }
+      previous = {
+        target: randomUUID(),
+        tab,
+        install: saved,
+        selection,
+        editionId,
+        generation,
+        environmentId,
+        undo: action === "undo" ? undefined : matches,
+      };
+    }
+    previous ??= {
+      target: randomUUID(),
+      tab,
+      install,
+      selection,
+      editionId,
+      generation,
+      environmentId,
+      undo: undefined,
+    };
+    return {
+      status: "ok",
+      target: previous.target,
+      canUndo: previous.undo !== undefined,
+      matchTheme: !previous.install.mods.includes("independent-theme"),
+    };
+  });
+}
+
 export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check", modId?: string) {
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
@@ -535,18 +665,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
                 checkedAt: Date.now(),
               }
             : { url: app.url, version: "web", checkedAt: Date.now() };
-    const library = session.library;
-    const latest = library.installed[app.id];
-    const saved: Install = {
-      version: result.version,
-      checkedAt: result.checkedAt,
-      schedule: latest?.schedule ?? "weekly",
-      mods: latest?.mods ?? [],
-    };
-    patch({
-      library: { ...library, installed: { ...library.installed, [app.id]: saved } },
-      busy: null,
-    });
+    rememberInstall(app, result);
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
       await source({ action: "close", id: app.id });
@@ -555,14 +674,7 @@ export async function acquire(app: ArtcraftApp, action: "get" | "open" | "check"
     const openAfterGet =
       action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
-      recordLaunch(app.id);
-      patch({
-        tabs: [...session.tabs, { app, url: result.url, version: result.version }],
-        active: app.id,
-        requestedMod: null,
-        panel: app.id === t3App.id ? "mods" : null,
-        sideChat: false,
-      });
+      openTab(app, result);
     }
   } catch (error) {
     patch({

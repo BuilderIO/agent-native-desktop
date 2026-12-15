@@ -19,6 +19,13 @@ import {
 import { photoImportScript } from "./PhotoImport.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 
+export interface LauncherRequest {
+  readonly signal: AbortSignal;
+  readonly expectedVersion: string | null;
+  readonly beforeApply?: () => Promise<void>;
+  readonly onProgress: (message: string) => void;
+}
+
 export interface LauncherPackageRelease {
   readonly version: string;
   readonly sha256: string;
@@ -491,6 +498,11 @@ export function createLauncherPackages(
   hooks?: LauncherPackageHooks,
 ) {
   const mounted = new Map<string, Mounted>();
+  const served = new Map<
+    string,
+    { editionId: string; generation: number; archive: Mounted; theme: boolean }
+  >();
+  let generation = 0;
   const pending = new Map<string, Promise<unknown>>();
   const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
   const scheme = new URL(origin).protocol;
@@ -592,6 +604,12 @@ export function createLauncherPackages(
   }
 
   return {
+    servedEditor(id: string) {
+      const entry = served.get(id);
+      if (entry && entry.archive === mounted.get(id))
+        return { editionId: entry.editionId, generation: entry.generation, theme: entry.theme };
+      return undefined;
+    },
     version(id: string) {
       return mounted.get(id)?.version;
     },
@@ -613,11 +631,21 @@ export function createLauncherPackages(
         }
       });
     },
-    ensure(id: string, frequency: Frequency) {
+    ensure(id: string, frequency: Frequency, request?: LauncherRequest) {
       return serialize(id, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
+        request?.signal.throwIfAborted();
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
+        if (
+          request &&
+          ((current?.version ?? null) !== request.expectedVersion ||
+            (frequency === "now" && mounted.has(id)))
+        ) {
+          if (current && !mounted.has(id)) current.zip.close();
+          throw new Error("The package changed or is in use.");
+        }
         if (current) mounted.set(id, current);
+        request?.signal.throwIfAborted();
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
         const stagingJob = staging.get(id);
@@ -660,7 +688,17 @@ export function createLauncherPackages(
           return existing;
         }
         if (!current) await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
-        const next = staged ?? (await download(directory, release, id, hooks?.verifyArchive));
+        if (!staged) request?.onProgress("Downloading and verifying the pinned release");
+        const next =
+          staged ?? (await download(directory, release, id, hooks?.verifyArchive, request?.signal));
+        try {
+          await request?.beforeApply?.();
+          request?.signal.throwIfAborted();
+        } catch (error) {
+          if (next !== current) next.zip.close();
+          throw error;
+        }
+        request?.onProgress("Applying the verified package");
         const upgrading = Boolean(current && current !== next && current.sha256 !== sha256);
         if (upgrading && current && hooks?.onBeforeUpgrade) {
           try {
@@ -844,6 +882,7 @@ export function createLauncherPackages(
         await job?.done;
         mounted.get(id)?.zip.close();
         mounted.delete(id);
+        served.delete(id);
         await NodeFSP.rm(directory, { recursive: true, force: true });
       });
     },
@@ -874,9 +913,18 @@ export function createLauncherPackages(
           "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
       };
       const injectIndex = (html: string) => {
+        const theme = app ? editorThemeScript(url, app, origin) : "";
+        if (app && !url.searchParams.has("photoCopy"))
+          served.set(id, {
+            editionId: edition?.id ?? "stock",
+            generation: ++generation,
+            archive: app,
+            theme: !!theme && /<\/body>/i.test(html),
+          });
+        else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
           editorStylesScript(origin) +
-          (app ? editorThemeScript(url, app, origin) : "") +
+          theme +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
@@ -944,6 +992,7 @@ export function createLauncherPackages(
       for (const job of staging.values()) job.controller.abort();
       for (const app of mounted.values()) app.zip.close();
       mounted.clear();
+      served.clear();
     },
   };
 }
