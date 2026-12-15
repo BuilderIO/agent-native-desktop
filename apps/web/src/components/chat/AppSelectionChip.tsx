@@ -39,6 +39,8 @@ export function AppSelectionChip({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind only the chip painted in this composer, including after route changes.
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
   if (!visible) return null;
+  const highlighted = visible.kind === "text" && visible.id === "highlight";
+  const label = highlighted ? gt("Selected text") : visible.title;
   const Icon =
     visible.kind === "text"
       ? TextCursorIcon
@@ -55,16 +57,16 @@ export function AppSelectionChip({
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
             <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate font-medium">{visible.title}</span>
+            <span className="truncate font-medium">{label}</span>
           </TooltipTrigger>
           <TooltipPopup>
-            {visible.appName} · {visible.kind} · {visible.title}
+            {visible.appName} · {highlighted ? label : `${visible.kind} · ${label}`}
           </TooltipPopup>
         </Tooltip>
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Remove {name} from context", { name: visible.title })}
+          aria-label={gt("Remove {name} from context", { name: label })}
           onClick={() => remove(visible)}
         >
           <XIcon className="size-3" />
