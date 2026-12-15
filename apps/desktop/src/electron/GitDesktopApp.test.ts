@@ -429,7 +429,10 @@ describe("install", () => {
       "git rev-parse HEAD",
       "git submodule update --init --quiet --depth 1",
     ]);
-    expect(steps.filter((step) => step.startsWith("git apply"))).toHaveLength(4);
+    expect(steps.filter((step) => step.startsWith("git apply"))).toEqual([
+      "git apply --check <stage>/.002-rebrand-and-gates.patch",
+      "git apply <stage>/.002-rebrand-and-gates.patch",
+    ]);
     expect(steps.at(-2)).toBe("npm ci --no-audit --no-fund");
     expect(steps.at(-1)).toBe("npm run build:prod");
     for (const env of envs) expect(env.AGENT_NATIVE_TEST_SECRET).toBeUndefined();
