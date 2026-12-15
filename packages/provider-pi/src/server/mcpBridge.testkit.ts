@@ -64,6 +64,7 @@ export async function loadMcpBridge(
     readonly modern?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
+    readonly localTools?: ReadonlyArray<{ name: string; sourceInfo: { path: string } }>;
     readonly toolSearchDisabled?: boolean;
     // Pi activates direct and model-only tools when they are registered.
     readonly activatesOnRegistration?: boolean;
@@ -176,6 +177,7 @@ export async function loadMcpBridge(
         activeTools = names.filter((name) => options.allowsTool?.(name) ?? true);
       },
       getAllTools: () => [
+        ...(options.localTools ?? []),
         ...tools.map((tool) => ({ name: tool.name, sourceInfo: { path: bridgeSourcePath } })),
         ...(options.toolSearchAvailable &&
         !options.toolSearchDisabled &&

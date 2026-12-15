@@ -336,6 +336,10 @@ describe("Pi MCP tool exposure", () => {
       ];
       const bridge = await loadMcpBridge({
         sourceWorkspace,
+        localTools: ["ls", "grep"].map((name) => ({
+          name,
+          sourceInfo: { path: "builtin:" + name },
+        })),
         workspaceAppsFile: "/must-not-read/workspace-apps.txt",
         modern: true,
         activatesOnRegistration: true,
@@ -360,7 +364,7 @@ describe("Pi MCP tool exposure", () => {
         );
         assert.include(instructions, PULL_REQUEST_LINKING_INSTRUCTIONS);
       }
-      assert.include(bridge.getActiveTools(), "read");
+      assert.includeMembers(bridge.getActiveTools(), ["read", "ls", "grep"]);
       assert.include(bridge.declaredTools(), "mcp__t3-code__orchestrator_capabilities");
       assert.include(bridge.declaredTools(), "mcp__t3-code__agent_native_screenshot");
       for (const tool of bridge.tools) {
@@ -380,14 +384,41 @@ describe("Pi MCP tool exposure", () => {
         event: { toolName: string; input: unknown },
         ctx: { ui: { confirm: () => Promise<boolean> } },
       ) => Promise<{ block: true } | undefined>;
-      const decline = { ui: { confirm: async () => false } };
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "pi-source-"),
+      );
+      const cwd = NodePath.join(tmp.path, "workspace");
+      await NodeFSP.mkdir(NodePath.join(cwd, "src"), { recursive: true });
+      await NodeFSP.symlink(tmp.path, NodePath.join(cwd, "link"), "junction");
+      const decline = { cwd, ui: { confirm: async () => false } };
       assert.isUndefined(await gate({ toolName: "read", input: {} }, decline));
-      assert.isTrue((await gate({ toolName: "edit", input: {} }, decline))?.block);
+      for (const toolName of ["ls", "grep"]) {
+        assert.isUndefined(await gate({ toolName, input: {} }, decline));
+        assert.isUndefined(await gate({ toolName, input: { path: "src" } }, decline));
+        for (const path of ["..", "link", "~", "@/"]) {
+          assert.isTrue((await gate({ toolName, input: { path } }, decline))?.block);
+        }
+      }
+      for (const toolName of ["bash", "edit", "write"]) {
+        assert.isTrue((await gate({ toolName, input: {} }, decline))?.block);
+      }
     },
   );
 
+  it("leaves disabled and replaced source search tools inactive", async () => {
+    const bridge = await loadMcpBridge({
+      sourceWorkspace: "editor",
+      modern: true,
+      localTools: [{ name: "ls", sourceInfo: { path: "/extension.ts" } }],
+    });
+    await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
+    assert.notInclude(bridge.getActiveTools(), "ls");
+    assert.notInclude(bridge.getActiveTools(), "grep");
+  });
+
   it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
     const bridge = await loadMcpBridge({
+      localTools: [{ name: "ls", sourceInfo: { path: "builtin:ls" } }],
       modern: true,
       toolSearchAvailable: true,
       activatesOnRegistration: true,
