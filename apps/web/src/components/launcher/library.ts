@@ -10,6 +10,7 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
+import { gitDesktopPreview } from "./gitDesktopClient";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -97,8 +98,24 @@ const blenderApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/blender/blender",
 };
+// Unofficial GitHub Desktop fork, built from pinned open source. Listed only in preview builds.
+export const gitDesktopApp: ArtcraftApp = {
+  id: "agent-native-git",
+  name: "Agent Native Git",
+  get summary() {
+    return m(msg("Ask an agent about any diff hunk or line, then review only what changed."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/desktop/desktop",
+};
+export function isGitDesktopApp(app: { readonly id: string }) {
+  return app.id === gitDesktopApp.id;
+}
 export function isNativeApp(app: ArtcraftApp) {
-  return app.id === blenderApp.id;
+  return app.id === blenderApp.id || isGitDesktopApp(app);
 }
 export const editors = [
   artcraftCatalog[0]!,
@@ -106,6 +123,7 @@ export const editors = [
   excalidraw,
   t3App,
   blenderApp,
+  ...(gitDesktopPreview ? [gitDesktopApp] : []),
   studioApp,
   plannotator,
   ...openApps,
@@ -141,7 +159,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (app.id === t3App.id || app.id === blenderApp.id || isAppTab(app.id)) return hasT3;
+  if (app.id === t3App.id || isNativeApp(app) || isAppTab(app.id)) return hasT3;
   return Boolean((runtime && app.web) || app.url);
 }
 export function localPackage(app: ArtcraftApp) {
@@ -153,7 +171,7 @@ export function canGet(app: ArtcraftApp) {
   if (localPackage(app)) return true;
   if (
     app.id === t3App.id ||
-    app.id === blenderApp.id ||
+    isNativeApp(app) ||
     app.id === studioApp.id ||
     app.id === plannotator.id
   )
@@ -673,6 +691,9 @@ export async function acquire(
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
         : null;
+    const nativeGit = isGitDesktopApp(app)
+      ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
+      : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && sourceEditable) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
@@ -695,7 +716,9 @@ export async function acquire(
             version: nativeBlender.blender?.version ?? "5.3.1",
             checkedAt: Date.now(),
           }
-        : app.web && runtime
+        : nativeGit
+          ? { url: "", version: nativeGit.git?.version ?? "", checkedAt: Date.now() }
+          : app.web && runtime
           ? await runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly"))
           : managedSourceEdition?.editionUrl
             ? {
@@ -881,6 +904,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
+    else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

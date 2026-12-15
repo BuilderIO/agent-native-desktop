@@ -32,7 +32,8 @@
     "./icons": "./icons.tsx",
     "./appTags": "./appTags.ts",
     "./modAdaptationModel": "./modAdaptationModel.ts",
-    "./editorSources": "./editorSources.ts"
+    "./editorSources": "./editorSources.ts",
+    "./githubDesktopSource": "./githubDesktopSource.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

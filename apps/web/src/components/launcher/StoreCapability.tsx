@@ -3,7 +3,14 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import { Badge } from "../ui/badge";
-import { canLaunch, canOpenSourceEdition, isNativeApp, localPackage, t3App } from "./library";
+import {
+  canLaunch,
+  canOpenSourceEdition,
+  isGitDesktopApp,
+  isNativeApp,
+  localPackage,
+  t3App,
+} from "./library";
 import { hasSource } from "./sourceClient";
 import { publisherLink } from "./StoreArt";
 
@@ -16,6 +23,7 @@ function scope(app: Listing) {
   if (publisherLink(app)) return "publisher";
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
+  if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) return "native";
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
@@ -110,6 +118,8 @@ export function StoreCapability({
         );
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+      case "git":
+        return gt("Opens in its own window. Diffs go to your agent; nothing is posted to GitHub.");
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
       case "stock":

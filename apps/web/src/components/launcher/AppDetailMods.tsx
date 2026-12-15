@@ -18,6 +18,7 @@ import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./Review
 import {
   canLaunch,
   canMatchTheme,
+  isGitDesktopApp,
   isNativeApp,
   localPackage,
   t3App,
@@ -289,7 +290,12 @@ export function AppDetailMods({
     );
   }
 
-  if (isNativeApp(app) && canLaunch(app)) return <BlenderDetailMods />;
+  if (isNativeApp(app) && canLaunch(app))
+    return isGitDesktopApp(app) ? (
+      <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
+    ) : (
+      <BlenderDetailMods />
+    );
   const included = fig || photo ? <CommentPreview photo={photo} /> : null;
   if (!reviewed && !included && !theme)
     return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;

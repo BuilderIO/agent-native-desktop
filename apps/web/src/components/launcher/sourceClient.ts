@@ -1,5 +1,6 @@
 import type { ModListing } from "./submitListing";
 import type { BlenderStatus } from "./blenderClient";
+import type { GitDesktopStatus } from "./gitDesktopClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -202,6 +203,11 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
+    | "gitStatus"
+    | "gitInstall"
+    | "gitLaunch"
+    | "gitAction"
+    | "gitRemove"
     | "captureView";
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -222,6 +228,9 @@ type Request = {
   reviewedDigest?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
+  gitAction?: string;
+  gitParams?: Record<string, unknown>;
+  gitRepo?: string;
   mod?: SourceMod;
   teamKey?: string;
   teamBase?: string;
@@ -316,6 +325,8 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   blenderResult?: Record<string, unknown>;
+  git?: GitDesktopStatus;
+  gitResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";

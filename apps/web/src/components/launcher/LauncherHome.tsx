@@ -46,6 +46,7 @@ import {
   selectLauncherPage,
   editors,
   isLocalApp,
+  isGitDesktopApp,
   isNativeApp,
   openLocalApp,
   readLocalApps,
@@ -515,7 +516,7 @@ function Detail({
                   : nativeApp
                     ? canLaunch(app)
                       ? gt("Native desktop app · {version}", {
-                          version: installed?.version ?? "5.3.1",
+                          version: installed?.version ?? (isGitDesktopApp(app) ? "4.0.0" : "5.3.1"),
                         })
                       : gt("Requires Agent Native on an Apple silicon Mac")
                     : localPackage(app)

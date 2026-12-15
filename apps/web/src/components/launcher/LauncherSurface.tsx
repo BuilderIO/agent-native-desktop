@@ -33,6 +33,7 @@ import {
   canMatchTheme,
   isAppTab,
   isLocalApp,
+  isGitDesktopApp,
   isNativeApp,
   setPickerOpen,
   setTabEdition,
@@ -41,6 +42,7 @@ import {
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
 import { BlenderSurface } from "./BlenderSurface";
+import { GitDesktopSurface } from "./GitDesktopSurface";
 import { EditorModStore } from "./EditorModStore";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
@@ -404,6 +406,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     visible={show && !listing && active === app.id}
                     chatVisible={active === app.id && panel === "chat"}
                   />
+                ) : isGitDesktopApp(app) ? (
+                  <GitDesktopSurface visible={show && !listing && active === app.id} />
                 ) : isNativeApp(app) ? (
                   <BlenderSurface visible={show && !listing && active === app.id} />
                 ) : isAppTab(app.id) ? (
