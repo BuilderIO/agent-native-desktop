@@ -7,7 +7,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  BUILDER_RUNTIME_ENTRY,
   BUILDER_RUNTIME_PACKAGE,
   BUILDER_RUNTIME_VERSION,
   builderRuntimeBinaryPath,
@@ -87,6 +89,43 @@ function installRuntime(
   });
 }
 
+// The SDK also ships other executables. Give only the packaged Builder launcher
+// a private fallback for rg, without writing to the signed app or Pi's tool cache.
+async function bundledSearchBin(runtimeDir: string, entry: string): Promise<string | undefined> {
+  const resources = NodePath.dirname(entry.slice(0, -BUILDER_RUNTIME_ENTRY.length));
+  const sdkTool = NodePath.join(
+    "node_modules",
+    "@cursor",
+    `sdk-darwin-${HostProcess.Architecture.defaultValue()}`,
+    "bin",
+    "rg",
+  );
+  const rg = NodePath.join(resources, sdkTool);
+  const bin = NodePath.join(runtimeDir, "search-bin");
+  if (bin.includes(NodePath.delimiter)) return undefined;
+  const link = NodePath.join(bin, "rg");
+  try {
+    if (!(await NodeFSP.stat(rg)).isFile()) return undefined;
+    await NodeFSP.access(rg, NodeFSP.constants.X_OK);
+    await NodeFSP.mkdir(bin, { recursive: true, mode: 0o700 });
+    if (!(await NodeFSP.lstat(bin)).isDirectory()) return undefined;
+    const files = await NodeFSP.readdir(bin);
+    if (files.length > 0) {
+      if (files.length !== 1 || files[0] !== "rg") return undefined;
+      // The app may have moved since the previous launch. Never replace a regular file.
+      const previous = await NodeFSP.readlink(link);
+      if (previous === rg) return bin;
+      if (!previous.endsWith(NodePath.sep + sdkTool)) return undefined;
+      await NodeFSP.unlink(link);
+    }
+    await NodeFSP.symlink(rg, link);
+    return bin;
+  } catch {
+    // Missing or inaccessible SDK tools must not stop the runtime from starting.
+    return undefined;
+  }
+}
+
 /** Writes a launcher that runs the bundled runtime entry on the app's own Node. */
 async function installBundledBuilderRuntime(
   runtimeDir: string,
@@ -95,9 +134,10 @@ async function installBundledBuilderRuntime(
 ): Promise<string> {
   const binary = builderRuntimeBinaryPath(runtimeDir, platform);
   await NodeFSP.mkdir(NodePath.dirname(binary), { recursive: true });
+  const searchBin = await bundledSearchBin(runtimeDir, entry);
   await NodeFSP.writeFile(
     binary,
-    renderBuilderRuntimeLauncher({ executable: process.execPath, entry }),
+    renderBuilderRuntimeLauncher({ executable: process.execPath, entry, searchBin }),
     { mode: 0o755 },
   );
   await NodeFSP.chmod(binary, 0o755);
