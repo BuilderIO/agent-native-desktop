@@ -52,6 +52,37 @@ const origin = "t3code-dev://app";
 const day = 86_400_000;
 const tempCache = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
 
+it("reclaims interrupted downloads before retry while leaving live transfers and other files alone", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "ready" });
+  const app = { id: "editor", web: pin(data, "1") };
+  const directory = NodePath.join(cache.path, app.id);
+  await NodeFSP.mkdir(directory);
+  const name = (pid: number) => `download-${pid}-${NodeCrypto.randomUUID()}.tmp`;
+  const abandoned = name(2147483647);
+  const keep = [name(process.pid), "draft.tmp", "download-123-notes.tmp"];
+  for (const file of [abandoned, ...keep]) {
+    await NodeFSP.writeFile(NodePath.join(directory, file), file);
+  }
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(new Response(data));
+  try {
+    await expect(packages.ensure(app.id, "daily")).rejects.toThrow("offline");
+    expect((await NodeFSP.readdir(directory)).sort()).toEqual([...keep].sort());
+    const { url } = await packages.ensure(app.id, "daily");
+    expect(await (await packages.serve(new Request(url))).text()).toBe("ready");
+    expect(download).toHaveBeenCalledTimes(2);
+    for (const file of keep) {
+      expect(await NodeFSP.readFile(NodePath.join(directory, file), "utf8")).toBe(file);
+    }
+  } finally {
+    packages.close();
+  }
+});
+
 it("retries a blocked install without exposing the local path or replacing the file", async () => {
   await using cache = await tempCache();
   const data = zip({ "index.html": "installed" });

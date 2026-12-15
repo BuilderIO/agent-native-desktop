@@ -406,6 +406,26 @@ async function cached(
   return undefined;
 }
 
+// A forced quit skips finally. Another Desktop process can still be writing to the same cache.
+async function pruneInterruptedDownloads(directory: string) {
+  const entries = await NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const match =
+      /^download-([1-9]\d{0,9})-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/.exec(
+        entry.name,
+      );
+    if (!match) continue;
+    try {
+      process.kill(Number(match[1]), 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+        await NodeFSP.unlink(NodePath.join(directory, entry.name)).catch(() => {});
+      }
+    }
+  }
+}
+
 async function download(
   directory: string,
   release: Release,
@@ -422,7 +442,7 @@ async function download(
   });
   if (!response.ok || !response.body)
     throw new Error(`Package download failed (${response.status})`);
-  const temp = NodePath.join(directory, NodeCrypto.randomUUID() + ".tmp");
+  const temp = NodePath.join(directory, `download-${process.pid}-${NodeCrypto.randomUUID()}.tmp`);
   try {
     let bytes = 0;
     await NodeStreamPromises.pipeline(
@@ -699,6 +719,7 @@ export function createLauncherPackages(
                 version,
                 verifyArchive: hooks?.verifyArchive,
               }));
+        if (!staged) await pruneInterruptedDownloads(directory);
         if (!staged && existing && frequency !== "now") {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
