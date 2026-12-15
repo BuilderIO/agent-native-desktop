@@ -73,12 +73,17 @@ export function divertGoogleConsent(url: string, webContentsId: number): boolean
   )
     return false;
   const now = config.now?.() ?? performance.now();
-  for (const [key, entry] of pending) if (entry.expiresAt <= now) pending.delete(key);
-  pending.set(state, {
-    webContentsId,
-    redirectUri: `${redirectUri.origin}${redirectUri.pathname}`,
-    expiresAt: now + PENDING_TTL_MS,
-  });
+  const callback = `${redirectUri.origin}${redirectUri.pathname}`;
+  // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
+  // that attempt's late return cannot navigate or focus the pane over the new one.
+  for (const [key, entry] of pending) {
+    if (
+      entry.expiresAt <= now ||
+      (entry.webContentsId === webContentsId && entry.redirectUri === callback)
+    )
+      pending.delete(key);
+  }
+  pending.set(state, { webContentsId, redirectUri: callback, expiresAt: now + PENDING_TTL_MS });
   void config.openExternal(parsed.href).catch(() => pending.delete(state));
   return true;
 }
