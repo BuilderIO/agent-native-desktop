@@ -222,6 +222,18 @@ export function createModHistory(dir: string, identity: { app: string; version: 
     async unstage() {
       await NodeFSP.rm(NodePath.join(dir, "staged"), { force: true });
     },
+    // Marks the draft before a mod's files land in it, so quitting in between never leaves them
+    // counting as the user's own change. `land` must change nothing when it fails.
+    async staging(land: () => Promise<void>) {
+      const marked = await missing(NodeFSP.lstat(NodePath.join(dir, "staged")));
+      await this.stage();
+      try {
+        await land();
+      } catch (error) {
+        if (!marked) await this.unstage().catch(() => undefined);
+        throw error;
+      }
+    },
     // An older build's Keep could quit after saving an added mod and leave its marker behind. With
     // nothing waiting to be kept, it would only mark the user's next change as installed.
     async settle(assertNothingPending: () => Promise<unknown>) {

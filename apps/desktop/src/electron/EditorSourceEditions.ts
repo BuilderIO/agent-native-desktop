@@ -1098,8 +1098,7 @@ export function createEditorSourceEditions(
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         const after = await tree();
         const review = await patch(before, after);
-        await replace(before, after, state);
-        await history.stage().catch(() => undefined);
+        await history.staging(() => replace(before, after, state));
         return review;
       }
 
@@ -1623,10 +1622,12 @@ export function createEditorSourceEditions(
 
     async function prepare() {
       await initialize(paths.appDir);
-      const state = await read();
+      let state = await read();
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
+        // Takes a half-installed mod back out before the workspace is edited again.
+        state = await recoverPending(state).catch(() => state!);
         if (!state.preview && !state.pendingTree)
           await history.settle(() => repo.assertClean(state.saved)).catch(() => undefined);
         if (spec.kind === "node-angular") {
@@ -2414,9 +2415,11 @@ export function createEditorSourceEditions(
         }
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
-        const result = await adaptSource(state, repo, state.active.revision, original, request);
-        if (result.staged) await history.stage().catch(() => undefined);
-        return result;
+        const marked: typeof repo = {
+          ...repo,
+          replace: (...args) => history.staging(() => repo.replace(...args)),
+        };
+        return adaptSource(state, marked, state.active.revision, original, request);
       },
       batchPatch,
       applyReviewed,
