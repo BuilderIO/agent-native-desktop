@@ -240,6 +240,13 @@ export function createReviewedInstaller(driver: {
       for (const id of ids) if (tasks.get(id)?.phase === "failed") tasks.delete(id);
     },
     active: (id: string) => running.has(id),
+    // A batch commits its rows together only after the saved edition succeeds.
+    activePatches(appId: string) {
+      if (!running.has(appId)) return;
+      return new Map(
+        items.filter((row) => row.appId === appId).map((row) => [row.patch, row.installed]),
+      );
+    },
     close() {
       closed = true;
       untrack();

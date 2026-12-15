@@ -191,11 +191,20 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
 });
 
+function mockLocalCatalog() {
+  // A returning Store can read live progress before the catalog resolves.
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) =>
+    action === "reviewedList"
+      ? { reviewedStatus: { items: [], busy: false, canRetry: false } }
+      : {
+          mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
+          editorPatches: ["squoosh", "pdfcraft"],
+        },
+  );
+}
+
 it("narrows the Store to one source app from the app dropdown without syncing", async () => {
-  source.mockResolvedValueOnce({
-    mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
-    editorPatches: ["squoosh", "pdfcraft"],
-  });
+  mockLocalCatalog();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <StoreMods query="" onManage={vi.fn()} />
@@ -215,7 +224,11 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
-  expect(source.mock.calls.every(([call]) => call.action === "catalog")).toBe(true);
+  expect(
+    source.mock.calls.every(
+      ([call]) => call.action === "catalog" || call.action === "reviewedList",
+    ),
+  ).toBe(true);
 });
 
 it("places installed apps before other downloads without starting setup", async () => {
@@ -225,11 +238,7 @@ it("places installed apps before other downloads without starting setup", async 
   await acquire({ ...hosted, url: "about:blank" }, "open");
   closeEditor(app.id);
   try {
-    source.mockClear();
-    source.mockResolvedValueOnce({
-      mods: [{ name: "Welcome question", instructions: "Change the heading.", patch: "diff" }],
-      editorPatches: ["squoosh", "pdfcraft"],
-    });
+    mockLocalCatalog();
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <StoreMods query="" onManage={vi.fn()} />
@@ -242,7 +251,11 @@ it("places installed apps before other downloads without starting setup", async 
     expect(mine.element().closest("section")?.textContent).toContain("Batch compression");
     expect(more.element().closest("section")?.textContent).toContain("Compare OCR");
     expect(more.element().closest("section")?.textContent).toContain("Welcome question");
-    expect(source.mock.calls.every(([call]) => call.action === "catalog")).toBe(true);
+    expect(
+      source.mock.calls.every(
+        ([call]) => call.action === "catalog" || call.action === "reviewedList",
+      ),
+    ).toBe(true);
   } finally {
     await removeEditor(app);
   }

@@ -30,6 +30,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  applyReviewed: vi.fn(async () => {}),
   reviewedUndo: vi.fn(async () => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
@@ -686,6 +687,52 @@ it("installs the kept edition separately and never replaces a missing app on Ope
   expect(desktop.openPath).toHaveBeenCalledWith("/fixture/Applications/T3 (Custom).app");
   expect(desktop.buildMac).toHaveBeenCalledOnce();
   expect(desktop.popOut).not.toHaveBeenCalled();
+});
+
+it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  desktop.applyReviewed.mockImplementationOnce(async () => {
+    started.resolve();
+    await finish.promise;
+  });
+  const initial = await app.handle({ action: "catalog" });
+  if (!("mods" in initial)) throw new Error("Missing T3 patches");
+  const kept = initial.mods[0]!;
+  desktop.installedPatches.mockResolvedValueOnce([kept.patch]);
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing reviewed mods");
+  const next = list.reviewedStatus.items.find((row) => row.appId === "t3" && !row.installed)!;
+  try {
+    await app.handle({ action: "reviewedInstall", ids: [next.id] }, owner);
+    await started.promise;
+    // The real saved-patch reader shares the serial build queue. Reject any
+    // attempt to enqueue another read before the build can release it.
+    desktop.installedPatches.mockRejectedValue(new Error("T3 build owns the workspace"));
+    await expect(app.handle({ action: "catalog" })).resolves.toMatchObject({
+      mods: initial.mods,
+      installedPatches: [kept.patch],
+    });
+    await expect(app.handle({ action: "reviewedList" }, owner)).resolves.toMatchObject({
+      reviewedStatus: {
+        busy: true,
+        items: expect.arrayContaining([
+          expect.objectContaining({ id: next.id, phase: "building" }),
+        ]),
+      },
+    });
+  } finally {
+    desktop.installedPatches.mockResolvedValue([kept.patch, "newly verified"]);
+    finish.resolve();
+    await vi.waitFor(async () => {
+      const result = await app.handle({ action: "reviewedList" }, owner);
+      expect(result).toMatchObject({ reviewedStatus: { busy: false } });
+    });
+    desktop.installedPatches.mockResolvedValue([]);
+  }
+  await expect(app.handle({ action: "catalog" })).resolves.toMatchObject({ installedPatches: [] });
 });
 
 it("limits drift proposals to exact trusted packages and the workspace returned for this item", async () => {

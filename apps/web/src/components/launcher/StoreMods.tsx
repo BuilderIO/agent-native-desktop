@@ -29,17 +29,38 @@ import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { ModPreviewNote } from "./StoreCapability";
 import { AppTile } from "./StoreArt";
+type LocalCatalog = Awaited<ReturnType<typeof source>>;
+// Window-local artwork and copy only. Never replay cached actions or installation state.
+let lastMods: LocalCatalog["mods"];
+function remember(result: LocalCatalog) {
+  if (result.base) lastMods = result.mods;
+  return result;
+}
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
-  const reviewed = useReviewedMods(!!(enabled && catalog && catalog !== "error" && catalog.base));
-  const loading = catalog === null;
+  const [previous] = useState(() => lastMods);
+  const [current, setCatalog] = useState<LocalCatalog | "error" | null>(null);
+  const installer = useReviewedMods(
+    enabled && !!(previous || (current && current !== "error" && current.base)),
+  );
+  const loading = current === null;
+  const failed = current === "error";
+  // An idle snapshot from a previous visit cannot authorize actions during a read.
+  const reviewed = (loading || failed) && !installer.busy ? { ...installer, items: [] } : installer;
+  // Resume the installer's own polling independently of a delayed local catalog.
+  // Only exact base + patch matches can use that live snapshot.
+  const resumed =
+    (loading || failed) && reviewed.busy
+      ? previous?.filter((mod) => reviewedT3Item(mod, reviewed))
+      : undefined;
+  const catalog: LocalCatalog | null =
+    current && current !== "error" ? current : resumed?.length ? { mods: resumed } : null;
   const latest = useRef(0);
   const [syncing, setSyncing] = useState(false);
   const [offline, setOffline] = useState(false);
   function refresh(page?: "next" | "previous") {
     if (syncing || busy || loading) return;
-    if (catalog === "error") {
+    if (failed) {
       setCatalog(null);
       return;
     }
@@ -47,7 +68,7 @@ function useSourceCatalog(enabled: boolean) {
     setOffline(false);
     void source({ action: "sync", ...(page && { page }) }).then(
       (result) => {
-        setCatalog(result);
+        setCatalog(remember(result));
         if (result.base) void reviewed.refresh();
         setSyncing(false);
       },
@@ -65,7 +86,7 @@ function useSourceCatalog(enabled: boolean) {
       const request = ++latest.current;
       void source({ action: "catalog" }).then(
         (result) => {
-          if (request === latest.current) setCatalog(result);
+          if (request === latest.current) setCatalog(remember(result));
         },
         () => {
           if (request === latest.current) setCatalog("error");
@@ -81,19 +102,18 @@ function useSourceCatalog(enabled: boolean) {
       window.removeEventListener("launcher-source-updated", read);
     };
   }, [loading, enabled]);
-  return { catalog, busy, library, refresh, offline, syncing, loading, reviewed };
+  return { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed };
 }
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({ children }: { children: ReactNode }) {
-  const { catalog, busy, reviewed } = useSourceCatalog(hasT3);
+  const { catalog, busy, reviewed, failed } = useSourceCatalog(hasT3);
   const gt = useGT();
-  const picks = orderedT3Mods(catalog && catalog !== "error" ? (catalog.mods ?? []) : [])
+  const picks = orderedT3Mods(catalog?.mods ?? [])
     .filter(({ kind }) => guestCrops.has(kind) || kind === "agent-inbox")
     .slice(0, 3);
   const loading =
-    hasT3 &&
-    (!catalog || (catalog !== "error" && !!catalog.base && !!picks.length && !!reviewed.loading));
+    hasT3 && ((!catalog && !failed) || (!!catalog?.base && !!picks.length && !!reviewed.loading));
   // Never insert Add buttons over a visible app row. If local reads stall,
   // let people browse and keep the late section below the rows for this visit.
   const [appsFirst, setAppsFirst] = useState(false);
@@ -105,7 +125,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
   }, [loading]);
   const featured = loading ? (
     <T3CatalogStatus loading />
-  ) : catalog && catalog !== "error" && picks.length ? (
+  ) : catalog && picks.length ? (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <AppTile app={t3App} small />
@@ -114,7 +134,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
       <ModReopenNotice appId={t3App.id} />
       {picks.some(({ mod }) => reviewedT3Item(mod, reviewed)) && <ModPreviewNote />}
       <fieldset
-        disabled={!!busy}
+        disabled={!!busy || !!reviewed.error}
         className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
       >
         {picks.map(({ mod, kind }) => (
@@ -130,11 +150,13 @@ export function StoreListings({ children }: { children: ReactNode }) {
           </div>
         ))}
       </fieldset>
-      <ReviewedGroupUndo
-        controller={reviewed}
-        appId={t3App.id}
-        hasVisibleMember={() => picks.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)}
-      />
+      {!reviewed.error && (
+        <ReviewedGroupUndo
+          controller={reviewed}
+          appId={t3App.id}
+          hasVisibleMember={() => picks.some(({ mod }) => reviewedT3Item(mod, reviewed)?.canUndo)}
+        />
+      )}
     </section>
   ) : null;
   if (loading && !appsFirst) return featured;
@@ -187,26 +209,22 @@ function SourceList({
   query: string;
   active: string;
 }) {
-  const { catalog, busy, library, refresh, offline, syncing, loading, reviewed } = state;
+  const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
   const gt = useGT();
   const m = useMessages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
-  const results =
-    catalog && catalog !== "error"
-      ? (catalog.mods ?? []).filter((mod) =>
-          [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
-        )
-      : [];
-  const paged = catalog && catalog !== "error" && (catalog.nextPage || catalog.previousPage);
+  const results = (catalog?.mods ?? []).filter((mod) =>
+    [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
+  );
+  const paged = catalog?.nextPage || catalog?.previousPage;
   const ordered = orderedT3Mods(results);
   const showT3Preview =
     !embedded &&
     (active === "all" || active === "t3") &&
     ordered.some(({ mod }) => reviewedT3Item(mod, reviewed));
   const paired = ordered.filter(({ kind }) => guestCrops.has(kind)).length > 1;
-  const editorIds =
-    active !== "t3" && catalog && catalog !== "error" ? catalog.editorPatches : undefined;
+  const editorIds = catalog?.editorPatches;
   const patches = editors.flatMap<{
     app: (typeof editors)[number];
     name: string;
@@ -229,7 +247,7 @@ function SourceList({
     if (![app.name, name, summary].join(" ").toLowerCase().includes(query)) return [];
     return [{ app, name, summary: summary ?? "", item: undefined }];
   });
-  const noMatches = !!query && !results.length && catalog !== "error" && !offline;
+  const noMatches = !!query && !results.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = !!library.installed[t3App.id];
@@ -259,8 +277,8 @@ function SourceList({
             {gt("Get downloads T3 and opens the selected mod for review.")}
           </p>
         ) : null}
-        {!embedded && !offline && catalog !== "error" && (
-          <T3CatalogStatus loading={loading || syncing} />
+        {!embedded && !offline && !failed && (
+          <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
         {noMatches && !loading && !syncing ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -274,13 +292,14 @@ function SourceList({
             {gt("Could not refresh team mods. Check your connection and try again.")}
           </p>
         ) : null}
-        {catalog === "error" ? (
+        {failed && (
           <p role="status" className="text-sm text-muted-foreground">
             <T>Could not load T3 mods. Refresh to try again.</T>
           </p>
-        ) : (
+        )}
+        {catalog && (
           <fieldset
-            disabled={!!busy || syncing}
+            disabled={!!busy || syncing || !!reviewed.error}
             className="grid min-w-0 gap-x-9 @2xl:grid-cols-2 disabled:opacity-60"
           >
             {ordered.map(({ mod, kind }) => {
@@ -303,7 +322,7 @@ function SourceList({
             })}
           </fieldset>
         )}
-        {!embedded && (
+        {!embedded && !reviewed.error && (
           <ReviewedGroupUndo
             controller={reviewed}
             appId={t3App.id}
@@ -312,7 +331,7 @@ function SourceList({
             }
           />
         )}
-        {catalog && catalog !== "error" && paged ? (
+        {catalog && paged ? (
           <div className="flex justify-end gap-2">
             <Button
               size="sm"
@@ -339,7 +358,7 @@ function SourceList({
     return (
       <>
         {!showT3Preview && items.some(({ item }) => item) && <ModPreviewNote />}
-        <div className="grid gap-x-9 @2xl:grid-cols-2">
+        <fieldset disabled={!!reviewed.error} className="grid min-w-0 gap-x-9 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item }) => (
             <article key={item?.id ?? app.id} className="flex min-w-0 items-center gap-3 py-3">
               <AppTile app={app} small />
@@ -368,18 +387,19 @@ function SourceList({
               )}
             </article>
           ))}
-        </div>
-        {Array.from(
-          new Set(items.filter(({ item }) => item?.canUndo).map(({ app }) => app)),
-          (app) => (
-            <ReviewedGroupUndo
-              key={app.id}
-              controller={reviewed}
-              appId={app.id}
-              appName={app.name}
-            />
-          ),
-        )}
+        </fieldset>
+        {!reviewed.error &&
+          Array.from(
+            new Set(items.filter(({ item }) => item?.canUndo).map(({ app }) => app)),
+            (app) => (
+              <ReviewedGroupUndo
+                key={app.id}
+                controller={reviewed}
+                appId={app.id}
+                appName={app.name}
+              />
+            ),
+          )}
       </>
     );
   }
@@ -446,19 +466,18 @@ export function BuiltInMods({
   if (hasT3) {
     apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
-    if (catalog && catalog !== "error")
-      for (const app of editors) {
-        if (app.id === t3App.id) continue;
-        if (
-          (catalog.editorPatches?.includes(app.id) ||
-            sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
-          canLaunch(app) &&
-          editorPatchIdea(app.id)
-        ) {
-          apps.set(app.id, app.name);
-          sourceApps.set(app.id, app);
-        }
+    for (const app of editors) {
+      if (app.id === t3App.id) continue;
+      if (
+        (catalog?.editorPatches?.includes(app.id) ||
+          sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
+        canLaunch(app) &&
+        editorPatchIdea(app.id)
+      ) {
+        apps.set(app.id, app.name);
+        sourceApps.set(app.id, app);
       }
+    }
   }
   const active = catalogId ?? (apps.has(filter) ? filter : "all");
   const catalog = discoverMods(active, available).filter((item) =>
@@ -498,7 +517,8 @@ export function BuiltInMods({
           )}
         </p>
       ) : null}
-      {mods.error ? (
+      {mods.error &&
+      !(mods.error === "sign-in-required" && store && showSource && active === "all") ? (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
