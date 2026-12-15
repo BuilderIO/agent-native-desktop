@@ -363,8 +363,7 @@ function loopbackPort() {
 // Only a new T3 profile may be seeded. T3 owns all subsequent provider settings.
 export async function configureFirstLaunch(
   profile: string,
-  choose: () => Promise<boolean>,
-  account: () => { homedir: string; username: string; shell: string | null },
+  account?: () => { homedir: string; username: string; shell: string | null },
 ) {
   const dir = NodePath.join(profile, "userdata");
   const file = NodePath.join(dir, "settings.json");
@@ -378,26 +377,12 @@ export async function configureFirstLaunch(
     )
   )
     return;
-  const providerInstances = (await choose()) ? macProviders(account()) : undefined;
+  const providerInstances = account ? macProviders(account()) : undefined;
   await NodeFSP.mkdir(dir, { mode: 0o700 });
   await NodeFSP.writeFile(file, JSON.stringify({ providerInstances, defaultRuntimeMode: "auto" }), {
     flag: "wx",
     mode: 0o600,
   });
-}
-
-async function offerAgents() {
-  const { dialog } = await import("electron");
-  const result = await dialog.showMessageBox({
-    type: "question",
-    message: "Use Claude and Codex on this Mac?",
-    detail:
-      "T3 can use your installed agents, sign-ins and tools. Your chats stay in a separate T3 profile. You can change this in T3 Settings under Providers.",
-    buttons: ["Use Mac agents", "Set up later"],
-    cancelId: 1,
-    defaultId: 0,
-  });
-  return result.response === 0;
 }
 
 async function launch(
@@ -418,9 +403,7 @@ async function launch(
       (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
     !process.argv.includes("--agent-native-desktop-smoke")
   ) {
-    await configureFirstLaunch(profile, deferMacAgents ? async () => false : offerAgents, () =>
-      NodeOS.userInfo(),
-    );
+    await configureFirstLaunch(profile, deferMacAgents ? undefined : () => NodeOS.userInfo());
   }
   const directory = client ? await NodeFSP.mkdtemp(NodePath.join(temp, "client-")) : runtime;
   const cleanup = async () => {
