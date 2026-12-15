@@ -3735,6 +3735,17 @@ export default function ChatView(props: ChatViewProps) {
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
+  // Keep editor actions and panel toggles in one row so the title yields to both.
+  const inlineChatControls = compactComposer || (editorPaneHidden && !rightPanelPresent);
+  const appChatActions = launcherChat
+    ? {
+        onNewChatBesideApp: handleNewThreadInActiveProjectStable,
+        onCloseChatBesideApp: editorPaneHidden ? undefined : toggleEditorChat,
+        onOpenAppPane: editorPaneHidden ? () => setAppPaneHidden(false) : undefined,
+      }
+    : workspaceCompact
+      ? { onNewChatBesideApp: startNewChatBesideApp, onCloseChatBesideApp: toggleWorkspaceAppChat }
+      : {};
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
@@ -3743,25 +3754,10 @@ export default function ChatView(props: ChatViewProps) {
       }
       showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
       showRightPanelControl={!compactComposer && !browserApp}
+      {...appChatActions}
+      newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty}
     />
   );
-  const chatBesideAppControls =
-    workspaceCompact || launcherChat ? (
-      <PanelLayoutControls
-        {...panelToggleControlProps}
-        showThreadPanelControl={false}
-        showTerminalControl={false}
-        showRightPanelControl={false}
-        onNewChatBesideApp={
-          launcherChat ? handleNewThreadInActiveProjectStable : startNewChatBesideApp
-        }
-        newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty}
-        onCloseChatBesideApp={
-          launcherChat ? (editorPaneHidden ? undefined : toggleEditorChat) : toggleWorkspaceAppChat
-        }
-        onOpenAppPane={editorPaneHidden ? () => setAppPaneHidden(false) : undefined}
-      />
-    ) : null;
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const browserChatCloseControl = (
     <ThreadPanelHeaderControl
@@ -3847,7 +3843,7 @@ export default function ChatView(props: ChatViewProps) {
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
-            {!compactComposer && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
+            {!inlineChatControls && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
               ? panelLayoutControls
               : null}
             {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
@@ -3874,7 +3870,7 @@ export default function ChatView(props: ChatViewProps) {
                 parentThreadLink={headerParentThreadLink}
                 onOpenThread={onOpenRelatedThreadStable}
                 rightPanelOpen={inlineRightPanelOwnsTitleBar}
-                besideApp={compactComposer}
+                besideApp={inlineChatControls}
                 onNewThreadInProject={handleNewThreadInActiveProjectStable}
                 {...(activeDraftLogicalProjectKey && !IS_AGENT_NATIVE
                   ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
@@ -3882,7 +3878,7 @@ export default function ChatView(props: ChatViewProps) {
                 {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               />
             ) : null}
-            {chatBesideAppControls}
+            {inlineChatControls ? panelToggleControls : null}
           </header>
         )}
 
