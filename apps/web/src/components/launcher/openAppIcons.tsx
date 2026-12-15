@@ -21,6 +21,8 @@ import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
 
+// For each new listing, check redistribution terms for the build we deliver, artwork
+// permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
 const artwork = new Map([
   ["super-productivity", superproductivity],
   ["pixelorama", pixelorama],

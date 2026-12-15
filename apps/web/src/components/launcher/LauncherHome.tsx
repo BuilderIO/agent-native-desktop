@@ -529,6 +529,15 @@ function Detail({
                           : gt("Source only")}
           </span>
         </div>
+        {localPackage(app) && app.id === "figcraft" ? (
+          <p className="text-xs text-muted-foreground">
+            <T>Agent Native adds document tabs to FigCraft.</T>
+          </p>
+        ) : localPackage(app) && app.id === "photocraft" ? (
+          <p className="text-xs text-muted-foreground">
+            <T>Agent Native adds image import to PhotoCraft.</T>
+          </p>
+        ) : null}
         <AppPreview app={app} />
         <ProjectLinks app={app} />
         {installed && !sourceApp ? (
@@ -1154,6 +1163,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ) : null}
             </>
           )}
+          {inStore && !detail ? (
+            <footer className="pt-2 text-center text-xs text-muted-foreground">
+              <T>
+                All trademarks belong to their respective owners. Listings do not imply affiliation
+                or endorsement.
+              </T>
+            </footer>
+          ) : null}
         </div>
       </main>
     </div>

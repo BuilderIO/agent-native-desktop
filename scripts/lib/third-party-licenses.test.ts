@@ -79,6 +79,19 @@ afterEach(async () => {
 });
 
 describe("third-party license generation", () => {
+  it.each(["desktop", "web"])("ships the full Store credits in the %s manifest", async (bundle) => {
+    const fixture = await createFixture();
+    const manifest = await generateThirdPartyLicenseManifest({
+      configFile: NodePath.join(REPOSITORY_ROOT, "third-party-licenses.config.json"),
+      packageManifests: [{ bundle, path: fixture.appManifest }],
+    });
+    const credits = await NodeFSP.readFile(
+      NodePath.join(REPOSITORY_ROOT, "apps/web/src/components/launcher/gallery/CREDITS.txt"),
+      "utf8",
+    );
+    expect(manifest.entries.some((entry) => entry.noticeText.includes(credits.trim()))).toBe(true);
+  });
+
   it.each(["web", "mobile"])(
     "uses installer pins for device tool notices in the %s manifest",
     async (bundle) => {

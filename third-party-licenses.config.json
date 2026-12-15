@@ -15,6 +15,12 @@
       "noticeFile": "apps/web/src/components/launcher/icons/LICENSE.txt"
     },
     {
+      "name": "Store screenshots and app icons",
+      "bundles": ["desktop", "web"],
+      "license": "MIT, BSD-3-Clause, Apache-2.0, AGPL-3.0 and trademark notices",
+      "noticeFile": "apps/web/src/components/launcher/gallery/CREDITS.txt"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",
