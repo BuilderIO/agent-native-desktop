@@ -10,6 +10,8 @@ export interface HostConnectorSpec {
 }
 
 export function buildHostConnectorManifests(options: {
+  // Absolute, because GUI hosts on macOS start servers without the login shell PATH.
+  readonly nodePath: string;
   readonly cliScriptPath: string;
   readonly desktop?: boolean;
   readonly figcraftView?: boolean;
@@ -37,7 +39,7 @@ export function buildHostConnectorManifests(options: {
           {
             mcpServers: {
               "agent-native-apps": {
-                command: "node",
+                command: options.nodePath,
                 args: [
                   ...baseArgs,
                   "--desktop",
@@ -54,7 +56,7 @@ export function buildHostConnectorManifests(options: {
           2,
         ),
         proofNotes:
-          "Requires the macOS launcher and AGENT_NATIVE_DESKTOP_MCP=claude-desktop on the running Desktop process. Use its launcher-packages directory and exact host-consent.json grants. No grants or host settings are written.",
+          "Requires the macOS launcher and AGENT_NATIVE_DESKTOP_MCP=claude-desktop on the running Desktop process. Use its launcher-packages directory. Grant, list and revoke exact app access with --grant, --list-grants and --revoke. Printing writes no grants or host settings.",
       },
     ];
   return [
@@ -69,7 +71,7 @@ export function buildHostConnectorManifests(options: {
         {
           mcpServers: {
             "agent-native-apps": {
-              command: "node",
+              command: options.nodePath,
               args: [...baseArgs, "--host", "claude-desktop", "--transport", "stdio"],
             },
           },
@@ -89,7 +91,7 @@ export function buildHostConnectorManifests(options: {
       configPathHint: "claude mcp add --transport stdio agent-native-apps -- node ...",
       snippet: [
         "claude mcp add --transport stdio agent-native-apps --",
-        "node",
+        options.nodePath,
         ...baseArgs,
         "--host",
         "claude-code",
@@ -108,7 +110,7 @@ export function buildHostConnectorManifests(options: {
       configPathHint: "~/.codex/config.toml",
       snippet: [
         "[mcp_servers.agent_native_apps]",
-        'command = "node"',
+        `command = ${JSON.stringify(options.nodePath)}`,
         `args = ${JSON.stringify([...baseArgs, "--host", "codex", "--transport", "stdio"])}`,
       ].join("\n"),
       proofNotes:
