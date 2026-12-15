@@ -193,10 +193,10 @@ it("reviews a team release after a skipped one against the revision actually kep
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-skip-"));
   const { engine, pin } = await setup(root.path);
   const lineage = "author@example.test\ntitle";
-  const first = addition();
+  // A shared package carries the author's normalized diff, so install that exact text.
+  const first = await engine.apply(addition(), true);
   expect(await engine.teamUpdatePatch(first, { lineage })).toBe(first);
-  const kept = await engine.apply(first, true);
-  await engine.preview(kept);
+  await engine.preview(first);
   await engine.save();
   const reopened = createSourceEditions(root.path, pin);
   const third = addition().replace("First", "Third");

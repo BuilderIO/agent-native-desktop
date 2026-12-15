@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A small record kept beside each managed checkout.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -13,6 +14,9 @@ export interface TeamUpdate {
  * of their own changes, so a later revision of that mod may replace it even after skipped releases.
  */
 export function createTeamRevisions(file: string) {
+  // Hashed, so a teammate's address is never written into the recipient's profile.
+  const record = (update: TeamUpdate, key: string) =>
+    NodeCrypto.hash("sha256", JSON.stringify([update.lineage, key]));
   async function read(): Promise<string[]> {
     try {
       const stored: unknown = JSON.parse(await NodeFSP.readFile(file, "utf8"));
@@ -25,10 +29,10 @@ export function createTeamRevisions(file: string) {
   return {
     async canReplace(update: TeamUpdate, kept: string, next: string) {
       if (kept === update.supersedesKey) return true;
-      return kept !== next && (await read()).includes(JSON.stringify([update.lineage, kept]));
+      return kept !== next && (await read()).includes(record(update, kept));
     },
     async add(update: TeamUpdate, key: string) {
-      const entry = JSON.stringify([update.lineage, key]);
+      const entry = record(update, key);
       const stored = await read();
       if (stored.includes(entry)) return;
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true, mode: 0o700 });
