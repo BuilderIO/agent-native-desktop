@@ -2,6 +2,7 @@
 // @effect-diagnostics globalDate:off -- Bounded polling for a leftover server runs outside any Effect fiber.
 // @effect-diagnostics globalTimers:off -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
 import * as NodeSqlite from "node:sqlite";
+import { macProviders } from "./T3MacAgents.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
@@ -369,28 +370,6 @@ export async function configureFirstLaunch(
     JSON.stringify({ providerInstances, defaultRuntimeMode: "approval-required" }),
     { flag: "wx", mode: 0o600 },
   );
-}
-
-function macProviders({
-  homedir,
-  username,
-  shell,
-}: Pick<NodeOS.UserInfo<string>, "homedir" | "username" | "shell">) {
-  const environment = [
-    { name: "HOME", value: homedir },
-    { name: "USER", value: username },
-    { name: "LOGNAME", value: username },
-    { name: "SHELL", value: shell || "/bin/zsh" },
-  ];
-  return {
-    codex: {
-      driver: "codex",
-      enabled: true,
-      environment,
-      config: { homePath: NodePath.join(homedir, ".codex") },
-    },
-    claudeAgent: { driver: "claudeAgent", enabled: true, environment },
-  };
 }
 
 async function offerAgents() {
