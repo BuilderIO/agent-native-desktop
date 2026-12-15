@@ -24,10 +24,34 @@ function installDrawing(origin: string, url: string) {
     width: number;
     height: number;
     angle: number;
+    startBinding?: { elementId: string } | null;
+    endBinding?: { elementId: string } | null;
     points?: readonly (readonly [number, number])[];
     customData?: { drawingBatch?: string } | undefined;
   };
   let batchTag: string | undefined;
+
+  function restoreBoundPoints(item: SceneElement): SceneElement {
+    const { points } = item;
+    if (
+      url === "https://excalidraw.com/" ||
+      !item.startBinding ||
+      !item.endBinding ||
+      points?.length !== 2
+    )
+      return item;
+    // Managed paste insets both endpoints by half a pixel after computing
+    // binding gaps. Restore the original span so Redo doesn't stretch the line.
+    const [start, end] = points;
+    if (!start || !end || !start.every((n) => n === 0 || Math.abs(n) === 0.5)) return item;
+    return {
+      ...item,
+      points: [
+        [0, 0],
+        [end[0] + start[0], end[1] + start[1]],
+      ],
+    };
+  }
 
   function bounds(element: SceneElement) {
     const { x, y, width, height, angle, points } = element;
@@ -95,7 +119,9 @@ function installDrawing(origin: string, url: string) {
       editor.addElementsFromPasteOrLibrary = (options) => {
         const first = options.elements[0];
         if (!first || first.customData?.drawingBatch !== tag) return insert.call(editor, options);
-        const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)];
+        const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
+          restoreBoundPoints,
+        );
         const existing = editor.scene.getNonDeletedElements();
         if (!existing.length) return insert.call(editor, { ...options, elements });
         const batch = elements.map(bounds);

@@ -468,6 +468,24 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     expect(insert).toHaveBeenCalledTimes(2);
     const manual = { ...box, customData: { drawingBatch: "outside" } };
     expect(paste([manual])).toEqual({ elements: [manual], position: "cursor" });
+    // Managed conversion insets the points after calculating each link's gap.
+    const inset = [
+      [-0.5, 0],
+      [-99.5, 0],
+    ];
+    const linked = {
+      ...arrow,
+      points: inset,
+      startBinding: { elementId: "right" },
+      endBinding: { elementId: "left" },
+    };
+    expect(paste([linked]).elements).toEqual([linked]);
+    expect(paste([{ ...linked, customData: marker }]).elements[0].points).toEqual(
+      href === url ? inset : arrow.points,
+    );
+    expect(paste([{ ...arrow, points: inset, customData: marker }]).elements[0].points).toEqual(
+      inset,
+    );
     windows.length = 0;
     expect(paste([{ ...box, customData: marker }])).toEqual({
       elements: [box],
