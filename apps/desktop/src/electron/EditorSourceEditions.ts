@@ -647,10 +647,7 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function ensureNodeDeps(workspace: string) {
-      if (spec.kind !== "node-vite") return;
-      const integrity = NodePath.join(workspace, "node_modules/.yarn-integrity");
-      if ((await exists(integrity))?.isFile()) return;
+    async function installNodeDeps(workspace: string) {
       const yarnCache = NodePath.join(root, "yarn-cache");
       await NodeFSP.mkdir(yarnCache, { recursive: true, mode: 0o700 });
       await run(
@@ -964,6 +961,44 @@ export function createEditorSourceEditions(
         }
       }
 
+      async function ensureNodeDeps(before: string, stage: string) {
+        if ((await exists(NodePath.join(workspace, "node_modules/.yarn-integrity")))?.isFile())
+          return;
+
+        // Yarn Classic installs every workspace, including the standalone Next.js example
+        // and its platform binaries. Give Yarn only the pinned non-example manifests.
+        await indexed(["read-tree", before]);
+        const manifests = (
+          await indexed(["ls-files", "-z", "--", "*/package.json", ":!examples/**"])
+        )
+          .split("\0")
+          .filter(Boolean);
+        manifests.push("package.json");
+        const modules = manifests.map((file) =>
+          NodePath.join(NodePath.dirname(file), "node_modules"),
+        );
+        for (const dir of modules) {
+          // Let Yarn repair an interrupted install in place without replacing existing directories.
+          if (await exists(NodePath.join(workspace, dir))) return installNodeDeps(workspace);
+        }
+
+        await using install = await NodeFSP.mkdtempDisposable(NodePath.join(stage, "install-"));
+        await indexed([
+          "checkout-index",
+          "--prefix=" + install.path + NodePath.sep,
+          "--",
+          "yarn.lock",
+          ...manifests,
+        ]);
+        await installNodeDeps(install.path);
+        // Preserve Yarn's relative workspace links and publish the root integrity file last.
+        for (const dir of modules) {
+          const from = NodePath.join(install.path, dir);
+          if ((await exists(from))?.isDirectory())
+            await NodeFSP.rename(from, NodePath.join(workspace, dir));
+        }
+      }
+
       async function build(before: string, latest?: string) {
         const base = await baseTree();
         const text = await patch(base, before);
@@ -1040,7 +1075,7 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(output, outDir);
             await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            await ensureNodeDeps(workspace);
+            await ensureNodeDeps(before, stage);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             if (!(await exists(viteBin))?.isFile()) {
               throw new Error(`${spec.name} build dependencies are incomplete (missing Vite).`);
@@ -1049,7 +1084,17 @@ export function createEditorSourceEditions(
               spec,
               webDir,
               "node",
-              [viteBin, "build", "--base", "./", "--outDir", outDir, "--emptyOutDir"],
+              [
+                viteBin,
+                "build",
+                "--base",
+                "./",
+                "--sourcemap",
+                "false",
+                "--outDir",
+                outDir,
+                "--emptyOutDir",
+              ],
               { env: buildEnv, timeout: 300_000 },
             );
           } else if (spec.kind === "bun-vite") {
