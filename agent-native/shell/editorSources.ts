@@ -43,7 +43,7 @@ export interface NodeRollupEditorSourceSpec extends Omit<
 
 export interface BunViteEditorSourceSpec {
   readonly kind: "bun-vite";
-  readonly id: "hyperframes";
+  readonly id: "hyperframes" | "opencode";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -210,7 +210,22 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       "@hyperframes/core",
       "@hyperframes/{player,shader-transitions,sdk}",
     ],
-  }, // Editing rolls back to the published download, so it exists only once that download does.
+  },
+  {
+    kind: "bun-vite",
+    id: "opencode",
+    name: "OpenCode",
+    source: "https://github.com/anomalyco/opencode",
+    version: "2.5.1",
+    revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
+    reviewedPatchSha256: "12ac70ef1f6ebad4fbf371d049ad869442c626dff55ead82bc9e271cf6a6946d",
+    webDir: "packages/app",
+    nodeMajor: 22,
+    bunVersion: "1.4.5",
+    entryMarker: "opencode",
+    editableRoots: ["packages/app/src/", "packages/gui-plugins/src/review/"],
+    workspacePrereqFilters: [],
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
 ];
 
@@ -232,6 +247,8 @@ export const editorPatchIntents = {
     "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.",
   hyperframes:
     "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
+  opencode:
+    "In the review panel, let me mark each file the agent changed as reviewed. Show how many of the changed files I have reviewed. Marking a file moves to the next unreviewed file. Keep my marks for each session across restarts, and clear a file's mark when the agent changes it again. Leave the diff, comments and file tree as they are.",
   squoosh:
     "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
   excalidraw:

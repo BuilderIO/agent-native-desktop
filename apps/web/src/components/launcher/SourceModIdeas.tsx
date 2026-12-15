@@ -9,6 +9,7 @@ import {
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
+  ListChecksIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   RefreshCwIcon,
@@ -90,6 +91,14 @@ const ideas = new Map(
         patchSummary: msg("Audition a new take and replace a caption and its audio together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
+      },
+    ],
+    opencode: [
+      {
+        name: msg("Review progress"),
+        patchSummary: msg("Mark each changed file reviewed and jump to the next one."),
+        icon: ListChecksIcon,
+        instructions: editorPatchIntents.opencode,
       },
     ],
     squoosh: [

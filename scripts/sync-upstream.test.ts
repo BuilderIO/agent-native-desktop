@@ -11,6 +11,7 @@ import {
   hoursBehind,
   issueBody,
   landing,
+  mergeBatch,
   parseArgs,
   parseUnmerged,
   prTitle,
@@ -237,5 +238,43 @@ describe("landing", () => {
     ).toBe("blocked");
     expect(landing({ mergeable: "CONFLICTING", isDraft: false, checks: [ok] })).toBe("blocked");
     expect(landing({ mergeable: "MERGEABLE", isDraft: true, checks: [ok] })).toBe("blocked");
+  });
+});
+
+describe("mergeBatch", () => {
+  it("narrows a large backlog without skipping the conflicting commit", () => {
+    const sequence = Array.from({ length: 6310 }, (_, i) => String(i + 1));
+    const probes: string[] = [];
+    const result = mergeBatch(sequence, (sha) => {
+      probes.push(sha);
+      return Number(sha) < 23;
+    });
+    expect(result).toEqual({ through: "22", next: "23" });
+    expect(probes).toContain("22");
+    expect(probes.length).toBeLessThanOrEqual(13);
+    const body = issueBody(range, ["a.ts"], undefined, result);
+    expect(body).toContain("git merge --no-ff 23");
+    expect(body).toContain("Clean batch through `22`");
+  });
+
+  it("publishes nothing if the first commit is blocked", () => {
+    expect(mergeBatch(["first"], () => false)).toEqual({ through: undefined, next: "first" });
+    expect(mergeBatch(["first", "second"], () => false).through).toBeUndefined();
+    expect(() => mergeBatch([], () => true)).toThrow(/No upstream commits/);
+  });
+
+  it("can take a snapshot that resolves an earlier conflict, preserving its history", () => {
+    expect(mergeBatch(["a", "b", "c", "d"], (sha) => sha === "b")).toEqual({
+      through: "b",
+      next: "c",
+    });
+  });
+
+  it("does not treat a failed probe as a conflict", () => {
+    expect(() =>
+      mergeBatch(["a", "b"], () => {
+        throw new Error("probe failed");
+      }),
+    ).toThrow("probe failed");
   });
 });

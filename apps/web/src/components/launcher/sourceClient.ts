@@ -198,6 +198,7 @@ type Request = {
     | "bounds"
     | "studioRemove"
     | "reviewRemove"
+    | "opencodeRemove"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"

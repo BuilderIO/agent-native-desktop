@@ -112,6 +112,15 @@ const desktopTools = [
     source: "https://github.com/backnotprop/plannotator",
   },
   {
+    id: "opencode",
+    name: "OpenCode",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Connect your own AI provider and let OpenCode work on a local project."));
+    },
+    source: "https://github.com/anomalyco/opencode",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",

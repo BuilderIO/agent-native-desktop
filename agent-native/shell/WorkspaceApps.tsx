@@ -517,7 +517,6 @@ export function startWorkspaceAppPreload(): () => void {
           !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
           !retiringApps.has(shellAppKey(entry))
         ) {
-          initialAppUrls.set(shellAppKey(entry), coldStartUrl(entry));
           cachedApps = [
             { entry, environmentId: environment, guestId: null, lastUsed: 0 },
             ...cachedApps,
@@ -539,7 +538,10 @@ export function startWorkspaceAppPreload(): () => void {
   return stop;
 }
 let cacheError: string | null = null;
-function setCacheError(message: string | null) {
+let cacheErrorSource: string | undefined;
+function setCacheError(message: string | null, source?: string) {
+  // A different request can report the same text, including after a guest reload.
+  cacheErrorSource = message === null ? undefined : source;
   if (cacheError === message) return;
   cacheError = message;
   notify();
@@ -1512,7 +1514,38 @@ async function sendWorkspaceAppDecision(
   return "unavailable";
 }
 
+// Only explicit destinations belong here. Prewarmed guests read the saved page at mount.
 const initialAppUrls = new Map<string, string>();
+
+// Runs in the restored document. Design can paint successfully before its access check finishes.
+function recoverMissingDesign(saved: string, home: string) {
+  if (location.href !== saved) return;
+  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+  const onNavigate = (event: Event) => {
+    // The router can initialize its history state without leaving the saved page.
+    const change = event as Event & { navigationType?: string; destination?: { url: string } };
+    if (change.navigationType === "replace" && change.destination?.url === saved) return;
+    stop();
+  };
+  const stop = () => {
+    observer.disconnect();
+    window.clearTimeout(timeout);
+    navigation?.removeEventListener("navigate", onNavigate);
+  };
+  const check = () => {
+    const result = document.querySelector("[data-design-editor], [data-access-state]");
+    if (!result && location.href === saved) return;
+    stop();
+    if (location.href === saved && result?.getAttribute("data-access-state") === "missing") {
+      location.replace(home);
+    }
+  };
+  const observer = new MutationObserver(check);
+  const timeout = window.setTimeout(stop, 30_000);
+  navigation?.addEventListener("navigate", onNavigate);
+  observer.observe(document, { childList: true, subtree: true });
+  check();
+}
 
 /** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
 // These apps answer their bare base URL with a redirect, a second full document; start at home.
@@ -2583,15 +2616,16 @@ export async function openWorkspaceAppSettings(
   }
 }
 
+/** A scoped retry may clear only the error reported by that source. */
+export function reportWorkspaceAppError(message: string | null, source?: string): void {
+  if (message === null && source !== undefined && source !== cacheErrorSource) return;
+  setCacheError(message, source);
+}
+
 /**
  * Consumes the armed request exactly once. Called by the pane it targets (and by the pane's
  * expiry path), so no other mount can pick the same request up later.
  */
-/** Reports a reason to the host error line, for a caller whose request cannot be honoured here. */
-export function reportWorkspaceAppError(message: string | null): void {
-  setCacheError(message);
-}
-
 export function consumeWorkspaceAppSettingsRequest(token: number): void {
   if (settingsRequest?.token !== token) return;
   settingsRequest = null;
@@ -2620,9 +2654,16 @@ export function hideWorkspaceApp() {
 /** Close a cached tab without switching away from the foreground app. */
 export async function closeWorkspaceAppTab(entry: ShellAppEntry) {
   const key = shellAppKey(entry);
-  if (selected && shellAppKey(selected) === key) return closeWorkspaceApp();
+  if (selected && shellAppKey(selected) === key) {
+    await closeWorkspaceApp();
+    return selectedWorkspaceAppKey() !== key;
+  }
   const cached = cachedApps.find((item) => shellAppKey(item.entry) === key);
-  if (cached && !(await retireApp(cached))) setCacheError(workspaceAppCloseBlockedMessage);
+  if (cached && !(await retireApp(cached))) {
+    setCacheError(workspaceAppCloseBlockedMessage);
+    return false;
+  }
+  return true;
 }
 
 export async function closeWorkspaceApp() {
@@ -3208,10 +3249,19 @@ export function WorkspaceAppSurface({
     if (setupPath === undefined) rememberWorkspaceAppPage(entry, url);
   });
   const guestColdStartUrl = useEffectEvent(() => {
-    if (setupPath !== undefined) return resolveWorkspaceAppPath(entry.url, setupPath);
-    const target = initialAppUrls.get(appKey) ?? coldStartUrl(entry);
+    if (setupPath !== undefined) return { url: resolveWorkspaceAppPath(entry.url, setupPath) };
+    const explicit = initialAppUrls.get(appKey);
     initialAppUrls.delete(appKey);
-    return urlOnDeployment(target, entry.url);
+    if (explicit) return { url: urlOnDeployment(explicit, entry.url) };
+    const url = coldStartUrl(entry);
+    if (entry.catalogId === "design") {
+      const base = new URL(entry.url).pathname.replace(/\/$/, "");
+      const path = new URL(url).pathname.slice(base.length);
+      if (/^\/(design|visual-edit)\/[^/]+\/?$/.test(path)) {
+        return { url, home: resolveWorkspaceAppPath(entry.url, "/home") };
+      }
+    }
+    return { url };
   });
   // Rebinding these listeners discards an in-flight paint and its load events.
   useLayoutEffect(() => {
@@ -3240,6 +3290,8 @@ export function WorkspaceAppSurface({
     // the requested page is ready.
     const isPlaceholder = (url: string) =>
       url === "" || url.startsWith("about:") || url.startsWith("chrome-error:");
+    const { url: initialUrl, home } = guestColdStartUrl();
+    let restoreHome = guest.getAttribute("src") ? undefined : home;
     // DOM readiness only starts the probe: a real document can report ready and
     // still never paint. The probe is the only thing that clears the overlay, and
     // it must never clear a latched failure.
@@ -3321,6 +3373,15 @@ export function WorkspaceAppSurface({
     const ready = () => {
       documentLoaded = true;
       startProbe();
+      if (restoreHome && guestUrl() === initialUrl) {
+        const home = restoreHome;
+        restoreHome = undefined;
+        void (guest as PaneErrorGuest)
+          .executeJavaScript?.(
+            `(${recoverMissingDesign.toString()})(${JSON.stringify(initialUrl)}, ${JSON.stringify(home)})`,
+          )
+          .catch(() => {});
+      }
       // Count reads from the first one, so a view the app navigates to itself is waited for.
       void (guest as PaneErrorGuest)
         .executeJavaScript?.(
@@ -3458,7 +3519,9 @@ export function WorkspaceAppSurface({
         isMainFrame?: boolean;
         httpResponseCode?: number;
       };
-      if (details.isMainFrame === false || (details.httpResponseCode ?? 200) >= 400) return;
+      if (details.isMainFrame === false || isPlaceholder(details.url ?? "")) return;
+      if (details.url !== initialUrl) restoreHome = undefined;
+      if ((details.httpResponseCode ?? 200) >= 400) return;
       rememberGuestPage(details.url ?? "");
     };
     const navigatedInPage = (event: Event) => {
@@ -3483,7 +3546,6 @@ export function WorkspaceAppSurface({
         return undefined;
       }
     };
-    const initialUrl = guestColdStartUrl();
     let moveWhenReady: (() => void) | undefined;
     if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
     else if (deploymentChanged) {

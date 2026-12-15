@@ -1,3 +1,14 @@
+import { observeResize } from "~/lib/observeResize";
+import { threadAppKeyForRoute } from "~/appChatStore";
+import {
+  showThreadTab,
+  forgetThreadTab,
+  hideThreadTabs,
+  tabUsedElsewhere,
+  useLauncherThreads,
+  type LauncherTabKey,
+} from "~/launcherThreadTabs";
+import { restoreThreadTab } from "./ThreadTabs";
 import { AppWindowMenu } from "./AppWindowMenu";
 import {
   closeWorkspaceAppTab,
@@ -22,7 +33,7 @@ import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { isLauncherIndex } from "~/lib/appLauncher";
+import { isLauncherIndex, useLauncherPreview } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
   type CommandHandlers,
@@ -62,6 +73,10 @@ export function LauncherTabs() {
   const { active, tabs, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const router = useRouter();
   const thread = useThreadRouteTarget();
+  const launcher = useLauncherPreview();
+  const owner = launcher && thread ? threadAppKeyForRoute(thread) : null;
+  const owned = useLauncherThreads((threads) => (owner ? threads.get(owner) : undefined));
+  const path = useLocation({ select: (location) => location.pathname });
   const index = useLocation({ select: isLauncherIndex });
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
@@ -77,10 +92,14 @@ export function LauncherTabs() {
   const strip = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal the selected app in an overflowing native title bar
   useLayoutEffect(() => {
-    if (selectedTab === undefined) return;
-    strip.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const container = strip.current;
+    if (!container || selectedTab === undefined) return;
+    const reveal = () =>
+      container
+        .querySelector('[aria-current="page"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    return observeResize(container, reveal);
   }, [selectedTab]);
   // The + opens My Apps inside this pane; the sidebar and the chat stay as they are.
   function newTab() {
@@ -92,7 +111,7 @@ export function LauncherTabs() {
     // The rendered order includes workspace guests and individual FigCraft documents.
     const commands: CommandHandlers = {};
     const cleanups: Array<() => void> = [];
-    if (apps.length || tabs.length) {
+    if (ordered.length) {
       for (const command of APP_TAB_NAVIGATION_COMMANDS) {
         const activate = () => {
           const buttons = Array.from(
@@ -156,6 +175,12 @@ export function LauncherTabs() {
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
     setPickerOpen(false);
+    if (owner && owned && !styleWorkspace) {
+      const key = tabKey(app);
+      showThreadTab(owner, key, chatVisible);
+      restoreThreadTab(owner, key, chatVisible);
+      return;
+    }
     // Keep the current conversation mounted. Source edits belong to their own checkout.
     const follow =
       !styleWorkspace &&
@@ -175,7 +200,37 @@ export function LauncherTabs() {
       if (!index) void router.navigate({ to: "/", search: {} });
     }
   }
-  async function close(app: ArtcraftApp | ShellAppEntry) {
+  function tabKey(app: ArtcraftApp | ShellAppEntry): LauncherTabKey {
+    return "appId" in app ? `workspace:${shellAppKey(app)}` : `editor:${app.id}`;
+  }
+  async function close(app: ArtcraftApp | ShellAppEntry, confirmed = false) {
+    if (owner && owned) {
+      const key = tabKey(app);
+      const shared = tabUsedElsewhere(owner, key);
+      if (
+        !shared &&
+        !confirmed &&
+        !("appId" in app) &&
+        !(await requestConfirmDialog(
+          gt("Close {name}? Save your work first. Unsaved changes may be lost.", {
+            name: app.name,
+          }),
+        ))
+      )
+        return;
+      if (!shared) {
+        if ("appId" in app) {
+          if (!(await closeWorkspaceAppTab(app))) return;
+        } else closeEditor(app.id);
+      }
+      const wasActive = useLauncherThreads.getState().get(owner)?.active === key;
+      forgetThreadTab(owner, key);
+      if (wasActive && router.state.location.pathname === path) {
+        const next = useLauncherThreads.getState().get(owner);
+        restoreThreadTab(owner, next?.active ?? null, next?.chat ?? true);
+      }
+      return;
+    }
     if ("appId" in app) {
       await closeWorkspaceAppTab(app);
       return;
@@ -191,8 +246,8 @@ export function LauncherTabs() {
   }
   type Tab = { app: ArtcraftApp | ShellAppEntry; doc?: FigcraftDocument };
   type Action = "new-tab" | "new-file" | "duplicate" | "close" | "others" | "right" | "all";
-  async function closeTab({ app, doc }: Tab) {
-    if (!doc) return close(app);
+  async function closeTab({ app, doc }: Tab, confirmed = false) {
+    if (!doc) return close(app, confirmed);
     if (selectedKey !== "figcraft") switchTo(app);
     figcraft?.send({ action: "close", id: doc.id });
   }
@@ -247,7 +302,7 @@ export function LauncherTabs() {
     )
       return;
     for (const item of closing) {
-      if (item.doc || "appId" in item.app) await closeTab(item);
+      if (owned || item.doc || "appId" in item.app) await closeTab(item, true);
       else closeEditor(item.app.id);
     }
     if (
@@ -257,7 +312,7 @@ export function LauncherTabs() {
       if (selectedKey !== ("appId" in target.app ? shellAppKey(target.app) : target.app.id))
         switchTo(target.app);
       if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id });
-    } else if (!index && closing.some((item) => !item.doc && item.app === current))
+    } else if (!owned && !index && closing.some((item) => !item.doc && item.app === current))
       void router.navigate({ to: "/", search: {} });
   }
   function tab(item: Tab) {
@@ -332,9 +387,17 @@ export function LauncherTabs() {
   const apps = cache.filter((item) => item.lastUsed > 0).map((item) => item.entry);
   if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
   apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
-  const ordered: Tab[] = apps.map((app) => ({ app }));
-  for (const { app } of tabs) {
-    if (app.id === "figcraft" && figcraft)
+  const available = [...apps, ...tabs.map(({ app }) => app)];
+  const visible =
+    owned && !styleWorkspace
+      ? owned.tabs.flatMap((key) => available.filter((app) => tabKey(app) === key))
+      : available.filter(
+          (app) =>
+            !owner || tabKey(app) === (selected ? tabKey(selected) : current && tabKey(current)),
+        );
+  const ordered: Tab[] = [];
+  for (const app of visible) {
+    if (!("appId" in app) && app.id === "figcraft" && figcraft)
       ordered.push(...figcraft.documents.map((doc) => ({ app, doc })));
     else ordered.push({ app });
   }
@@ -417,6 +480,7 @@ export function LauncherTabs() {
                 aria-label={gt("Close app pane")}
                 onClick={() => {
                   setPickerOpen(false);
+                  if (owner) hideThreadTabs(owner);
                   // Tabs stay mounted; the chat takes the whole window until the pane is reopened.
                   if (selected) hideWorkspaceApp();
                   else {

@@ -218,6 +218,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     return;
   const key = "editor:" + id;
   const lifetime = new AbortController();
+  const linkAttempts = new Map<string, Promise<boolean>>();
   const channel = new MessageChannel();
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
@@ -357,12 +358,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         activeEditor() === id &&
         navigator.userActivation?.isActive
       ) {
-        void window.desktopBridge
-          ?.openExternal(data.url)
-          .catch(() => false)
-          .then((opened) => {
-            if (!opened) reportWorkspaceAppError(m(msg("Unable to open link.")));
-          });
+        const link = data.url;
+        const attempt = window.desktopBridge?.openExternal(link).catch(() => false);
+        if (!attempt) return;
+        // Different destinations are independent. Only the latest attempt at
+        // this destination can report a failure or dismiss its previous one.
+        linkAttempts.set(link, attempt);
+        void attempt.then((opened) => {
+          if (linkAttempts.get(link) !== attempt) return;
+          linkAttempts.delete(link);
+          if (editors.get(id) !== bridge || activeEditor() !== id) return;
+          reportWorkspaceAppError(opened ? null : m(msg("Unable to open link.")), link);
+        });
       }
       return;
     }

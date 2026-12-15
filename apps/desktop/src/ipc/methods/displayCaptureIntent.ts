@@ -24,6 +24,8 @@ class DisplayCaptureIntentError extends Schema.TaggedError<DisplayCaptureIntentE
 
 export const prepareDisplayCaptureIntentMethod = {
   channel: CHANNEL,
+  // The sender is the Clips webview. Validate its owning frame and session below.
+  authorizesSender: true as const,
   handler: (raw: unknown, event?: DesktopIpcInvokeEvent) =>
     Effect.tryPromise({
       try: async () => {

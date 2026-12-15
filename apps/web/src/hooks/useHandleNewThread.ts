@@ -138,6 +138,7 @@ export function createNewThreadHandler(router: AnyRouter) {
   const create = createRawNewThreadHandler(router);
   return async (...args: Parameters<typeof create>) => {
     const options = args[1];
+    if (options?.onFreshDraft) return create(...args);
     const plainChat = options?.fresh && !options.originApp;
     if (plainChat) revealPlainChat();
     const created = await create(...args);
@@ -168,6 +169,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Start a new draft immediately, leaving existing drafts intact. */
       fresh?: boolean;
+      /** Associate the initial tab before the new route renders, without revealing chat. */
+      onFreshDraft?: (threadId: ThreadId) => void;
       /** Keep a fresh draft on the local project and require approval before any edits. */
       localSource?: boolean;
       sourceMod?: boolean;
@@ -533,6 +536,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      options?.onFreshDraft?.(threadId);
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },
