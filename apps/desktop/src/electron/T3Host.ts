@@ -218,11 +218,41 @@ async function pruneOldRuntimes(base: string, keep: ReadonlySet<string>) {
   );
 }
 
-async function verify(path: string, expected: string, signal: AbortSignal) {
-  if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid T3 release file.");
+async function pruneInterruptedInstalls(base: string) {
+  for (const entry of await NodeFSP.readdir(base, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const owner = /^\.install-([1-9]\d{0,9})-[A-Za-z0-9]{6}$/.exec(entry.name);
+    if (!owner) continue;
+    try {
+      process.kill(Number(owner[1]), 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+        await NodeFSP.rm(NodePath.join(base, entry.name), { recursive: true, force: true }).catch(
+          () => {},
+        );
+      }
+    }
+  }
+}
+
+async function matches(path: string, expected: string, signal: AbortSignal) {
+  const info = await NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (!info) return false;
+  if (!info.isFile()) throw new Error("Invalid T3 release file.");
   const hash = NodeCrypto.createHash("sha256");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash, { signal });
-  if (hash.digest("hex") !== expected) throw new Error("T3 SHA-256 mismatch.");
+  return hash.digest("hex") === expected;
+}
+
+async function matchesRuntime(runtime: string, pin: T3RuntimePin, signal: AbortSignal) {
+  const hashes = await Promise.all([
+    matches(NodePath.join(runtime, "t3"), pin.executableHash, signal),
+    matches(NodePath.join(runtime, "client", "index.html"), pin.clientHash, signal),
+  ]);
+  return hashes.every(Boolean);
 }
 
 async function verifyInstalledRuntime(base: string, pin: T3RuntimePin, signal: AbortSignal) {
@@ -233,11 +263,7 @@ async function verifyInstalledRuntime(base: string, pin: T3RuntimePin, signal: A
   });
   if (!info?.isDirectory()) return undefined;
   try {
-    await Promise.all([
-      verify(NodePath.join(runtime, "t3"), pin.executableHash, signal),
-      verify(NodePath.join(runtime, "client", "index.html"), pin.clientHash, signal),
-    ]);
-    return runtime;
+    return (await matchesRuntime(runtime, pin, signal)) ? runtime : undefined;
   } catch {
     return undefined;
   }
@@ -251,46 +277,54 @@ async function runtimeFor(root: string, spec: T3RuntimeSpec, signal: AbortSignal
     if (error.code !== "ENOENT") throw error;
     return undefined;
   });
-  if (!cached) {
-    const staging = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));
-    try {
-      const archive = NodePath.join(staging, "release.tar.gz");
-      // @effect-diagnostics-next-line globalFetch:off -- Public release download without Electron cookies.
-      const response = await fetch(spec.archive, {
-        credentials: "omit",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
-      });
-      if (!response.ok || !response.body)
-        throw new Error(`T3 download failed (${response.status}).`);
-      let bytes = 0;
-      await NodeStreamPromises.pipeline(
-        response.body,
-        async function* (chunks) {
-          for await (const chunk of chunks) {
-            bytes += chunk.byteLength;
-            if (bytes > maxArchiveBytes) throw new Error("T3 archive too large.");
-            yield chunk;
-          }
-        },
-        NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
-        { signal },
-      );
-      await verify(archive, spec.archiveHash, signal);
-      await execFile("/usr/bin/tar", ["-xf", archive, "--strip-components=1", "-C", staging], {
-        signal,
-        timeout: 90_000,
-        env: { PATH: "/usr/bin:/bin" },
-      });
-      await NodeFSP.unlink(archive);
-      await NodeFSP.rename(staging, runtime);
-    } finally {
-      await NodeFSP.rm(staging, { recursive: true, force: true });
-    }
-  } else if (!cached.isDirectory()) throw new Error("Invalid T3 runtime directory.");
-  await Promise.all([
-    verify(NodePath.join(runtime, "t3"), spec.executableHash, signal),
-    verify(NodePath.join(runtime, "client", "index.html"), spec.clientHash, signal),
-  ]);
+  if (cached) {
+    if (!cached.isDirectory()) throw new Error("Invalid T3 runtime directory.");
+    if (await matchesRuntime(runtime, spec, signal)) return runtime;
+  }
+
+  signal.throwIfAborted();
+  await pruneInterruptedInstalls(base);
+  await using scratch = await NodeFSP.mkdtempDisposable(
+    NodePath.join(base, `.install-${process.pid}-`),
+  );
+  const archive = NodePath.join(scratch.path, "release.tar.gz");
+  // @effect-diagnostics-next-line globalFetch:off -- Public release download without Electron cookies.
+  const response = await fetch(spec.archive, {
+    credentials: "omit",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+  });
+  if (!response.ok || !response.body) throw new Error(`T3 download failed (${response.status}).`);
+  let bytes = 0;
+  await NodeStreamPromises.pipeline(
+    response.body,
+    async function* (chunks) {
+      for await (const chunk of chunks) {
+        bytes += chunk.byteLength;
+        if (bytes > maxArchiveBytes) throw new Error("T3 archive too large.");
+        yield chunk;
+      }
+    },
+    NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
+    { signal },
+  );
+  if (!(await matches(archive, spec.archiveHash, signal))) throw new Error("T3 SHA-256 mismatch.");
+  const staging = NodePath.join(scratch.path, "next");
+  await NodeFSP.mkdir(staging, { mode: 0o700 });
+  await execFile("/usr/bin/tar", ["-xf", archive, "--strip-components=1", "-C", staging], {
+    signal,
+    timeout: 90_000,
+    env: { PATH: "/usr/bin:/bin" },
+  });
+  if (!(await matchesRuntime(staging, spec, signal))) throw new Error("T3 SHA-256 mismatch.");
+  signal.throwIfAborted();
+  if (cached) {
+    // Another launcher may have repaired this version while the download was in flight.
+    const current = await NodeFSP.lstat(runtime);
+    if (current.ino !== cached.ino || current.dev !== cached.dev)
+      throw new Error("The T3 runtime changed during repair. Try again.");
+    await NodeFSP.rename(runtime, NodePath.join(scratch.path, "damaged"));
+  }
+  await NodeFSP.rename(staging, runtime);
   return runtime;
 }
 
