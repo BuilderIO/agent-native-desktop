@@ -53,6 +53,7 @@ import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { getProviderSummary } from "./providerStatus";
 import {
+  formatDesktopCallbackError,
   settleAuthorizationPage,
   settleHandoffAuthorizationPage,
   settleProviderInstall,
@@ -507,7 +508,7 @@ function ManagedCodexSetup({
     const listener = {
       url: authorizationUrl,
       cancel: () => {
-        receivingCallback.current = null;
+        if (receivingCallback.current === listener) receivingCallback.current = null;
         void window.desktopBridge
           ?.cancelProviderAuthCallback(authorizationUrl)
           .catch(() => undefined);
@@ -519,10 +520,15 @@ function ManagedCodexSetup({
       if (receivingCallback.current !== listener) return;
       receivingCallback.current = null;
       await run(() => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }));
-    } catch {
+    } catch (callbackError) {
       if (receivingCallback.current !== listener) return;
       receivingCallback.current = null;
-      setError(gt("Could not finish sign-in on this computer. Try again."));
+      setError(
+        formatDesktopCallbackError(
+          callbackError,
+          gt("Could not finish sign-in on this computer. Try again."),
+        ),
+      );
     }
   };
 

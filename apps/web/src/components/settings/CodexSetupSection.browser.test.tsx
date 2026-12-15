@@ -162,3 +162,46 @@ it("discards the return immediately on Cancel even before the server updates", a
   expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
   expect(mocks.complete).not.toHaveBeenCalled();
 });
+
+it("surfaces a port-busy callback error and ignores a stale return after a fresh retry", async () => {
+  const bridge = setup();
+  const firstCallback = Promise.withResolvers<string>();
+  const secondCallback = Promise.withResolvers<string>();
+  const portBusyMessage =
+    "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Agent-Native.";
+  bridge.receiveProviderAuthCallback
+    .mockRejectedValueOnce(new Error(portBusyMessage))
+    .mockReturnValueOnce(firstCallback.promise)
+    .mockReturnValueOnce(secondCallback.promise);
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(card());
+
+  const open = screen.getByRole("button", { name: "Open sign-in page" });
+  await open.click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent(portBusyMessage);
+
+  await open.click();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+
+  const freshUrl = "https://example.invalid/fresh";
+  mocks.auth.mockReturnValue({
+    ...mocks.auth(),
+    flowId: "fresh",
+    authorizationUrl: freshUrl,
+  });
+  await screen.rerender(card());
+  await open.click();
+  expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+
+  await act(() =>
+    firstCallback.resolve("http://127.0.0.1:51001/auth/callback?state=old&code=stale"),
+  );
+  expect(mocks.complete).not.toHaveBeenCalled();
+
+  const freshCallback = "http://127.0.0.1:51002/auth/callback?state=fresh&code=ok";
+  await act(() => secondCallback.resolve(freshCallback));
+  expect(mocks.complete).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId, flowId: "fresh", callbackUrl: freshCallback },
+  });
+});

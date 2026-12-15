@@ -56,6 +56,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
 import {
+  formatDesktopCallbackError,
   readCodexSetupMode,
   settleAuthorizationPage,
   settleProviderInstall,
@@ -816,7 +817,7 @@ function CliPlanConnectStep({
   const operationRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
   const managedSwitchRequested = useRef(false);
-  const receivingCallbackRef = useRef<string | null>(null);
+  const receivingCallbackRef = useRef<{ url: string; cancel: () => void } | null>(null);
 
   const beginOperation = () => {
     operationRef.current?.abort();
@@ -841,29 +842,46 @@ function CliPlanConnectStep({
   const openSignIn = async (url: string, flowId: string | null, useClientCallback: boolean) => {
     const signal = operationRef.current?.signal;
     setError(null);
-    try {
-      const receive = window.desktopBridge?.receiveProviderAuthCallback;
-      if (receive && useClientCallback && flowId) {
-        if (receivingCallbackRef.current === url) {
-          await ensureLocalApi().shell.openExternal(url);
-          return;
-        }
-        receivingCallbackRef.current = url;
-        const callbackUrl = await receive(url);
-        if (receivingCallbackRef.current !== url) return;
-        receivingCallbackRef.current = null;
-        const completed = await runCommand(
-          () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
-          gt("Sign-in did not finish. Please try again."),
-        );
-        if (completed) setStep("finishing");
-      } else {
+    const receive = window.desktopBridge?.receiveProviderAuthCallback;
+    const previous = receivingCallbackRef.current;
+    if (!receive || !useClientCallback || !flowId || previous?.url === url) {
+      try {
         await ensureLocalApi().shell.openExternal(url);
+      } catch {
+        if (signal?.aborted) return;
+        if (receivingCallbackRef.current === previous) {
+          setError(gt("Could not open the sign-in page. Please try opening it again."));
+        }
       }
-    } catch {
-      if (signal?.aborted) return;
-      if (receivingCallbackRef.current === url) receivingCallbackRef.current = null;
-      setError(gt("Could not open the sign-in page. Please try opening it again."));
+      return;
+    }
+    receivingCallbackRef.current?.cancel();
+    const listener = {
+      url,
+      cancel: () => {
+        if (receivingCallbackRef.current === listener) receivingCallbackRef.current = null;
+        void window.desktopBridge?.cancelProviderAuthCallback(url).catch(() => undefined);
+      },
+    };
+    receivingCallbackRef.current = listener;
+    try {
+      const callbackUrl = await receive(url);
+      if (receivingCallbackRef.current !== listener || signal?.aborted) return;
+      receivingCallbackRef.current = null;
+      const completed = await runCommand(
+        () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
+        gt("Sign-in did not finish. Please try again."),
+      );
+      if (completed) setStep("finishing");
+    } catch (callbackError) {
+      if (receivingCallbackRef.current !== listener || signal?.aborted) return;
+      receivingCallbackRef.current = null;
+      setError(
+        formatDesktopCallbackError(
+          callbackError,
+          gt("Could not open the sign-in page. Please try opening it again."),
+        ),
+      );
     }
   };
 
@@ -1017,20 +1035,25 @@ function CliPlanConnectStep({
     }
   }, [auth?.phase, environmentId, instanceId, refreshProviders, summary.status]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the desktop bridge provider auth callback when the URL changes or clears
+  useEffect(() => {
+    if (!clientCallback || !authUrl) return;
+    return () => {
+      if (receivingCallbackRef.current?.url === authUrl) receivingCallbackRef.current.cancel();
+    };
+  }, [clientCallback, authUrl]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks and local abort controllers on unmount
   useEffect(() => {
     return () => {
       operationRef.current?.abort();
-      if (receivingCallbackRef.current) {
-        const pendingUrl = receivingCallbackRef.current;
-        receivingCallbackRef.current = null;
-        void window.desktopBridge?.cancelProviderAuthCallback(pendingUrl).catch(() => undefined);
-      }
+      receivingCallbackRef.current?.cancel();
     };
   }, []);
 
   const handleCancel = () => {
     operationRef.current?.abort();
+    receivingCallbackRef.current?.cancel();
     if (
       auth?.flowId &&
       (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
@@ -1042,19 +1065,28 @@ function CliPlanConnectStep({
 
   const handleManualSubmit = async () => {
     if (!auth?.flowId || !manualInput.trim() || submittingManual) return;
+    const signal = operationRef.current?.signal;
     setSubmittingManual(true);
-    const completed = await runCommand(
-      () =>
-        completeAuth({
-          environmentId,
-          input: { instanceId, flowId: auth.flowId!, callbackUrl: manualInput.trim() },
-        }),
-      gt("Sign-in did not finish. Please try again."),
-    );
+    setError(null);
+    const result = await completeAuth({
+      environmentId,
+      input: { instanceId, flowId: auth.flowId, callbackUrl: manualInput.trim() },
+    });
     setSubmittingManual(false);
-    if (completed) {
+    if (signal?.aborted) return;
+    if (result._tag === "Success") {
+      receivingCallbackRef.current?.cancel();
       setManualInput("");
       setStep("finishing");
+      return;
+    }
+    if (!isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(
+        failure instanceof Error
+          ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
+          : gt("Sign-in did not finish. Please try again."),
+      );
     }
   };
 
@@ -1133,13 +1165,7 @@ function CliPlanConnectStep({
               size="lg"
               className="w-full"
               onClick={() => {
-                if (receivingCallbackRef.current) {
-                  const pendingUrl = receivingCallbackRef.current;
-                  receivingCallbackRef.current = null;
-                  void window.desktopBridge
-                    ?.cancelProviderAuthCallback(pendingUrl)
-                    .catch(() => undefined);
-                }
+                receivingCallbackRef.current?.cancel();
                 authQuery.refresh();
                 installQuery.refresh();
                 if (codexNeedsManagedSwitch || canQuerySetup) {

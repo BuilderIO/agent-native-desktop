@@ -59,3 +59,23 @@ export function settleHandoffAuthorizationPage(
   if (state === null) return undefined;
   return state.phase === "finished" ? null : settleAuthorizationPage(state.state, null);
 }
+
+const KNOWN_DESKTOP_CALLBACK_PREFIXES = [
+  "The ChatGPT callback port is in use on this computer.",
+  "This sign-in is already open on this computer.",
+  "Could not open your sign-in browser.",
+  "Sign-in expired.",
+] as const;
+
+export function formatDesktopCallbackError(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  const detail = error.message
+    .replace(
+      /^(?:Error invoking remote method '[^']*':\s*|(?:CodexAuthCallbackError|Error):\s*)+/u,
+      "",
+    )
+    .trim();
+  return KNOWN_DESKTOP_CALLBACK_PREFIXES.some((prefix) => detail.startsWith(prefix))
+    ? detail
+    : fallback;
+}
