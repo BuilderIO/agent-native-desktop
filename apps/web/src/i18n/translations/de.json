@@ -6735,6 +6735,7 @@
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
   "2138d42c70231b1f": "Skyline kann noch nicht bearbeitet werden. Es braucht zuerst eine eigene Telegram-API-Identität.",
+  "5373c4871eae0e86": "Die Vorschau kann {file} nicht enthalten. Bitte den Agenten, nur seine Änderungen an dieser Datei rückgängig zu machen. Prüfe die Änderungen dann erneut.",
   "2e88bf242e9ff4cc": "Schritt fehlgeschlagen. Versuche es erneut oder prüfe deine Änderungen.",
   "6162bc3ca3232f4d": "{name}-Update angehalten",
   "8672a87f4c7521bf": "{name} preview build failed",
