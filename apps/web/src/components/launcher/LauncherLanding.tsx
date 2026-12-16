@@ -20,7 +20,13 @@ import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { appThread } from "./appThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
-import { showThreadTab, type LauncherTabKey } from "~/launcherThreadTabs";
+import { readThreadLayout } from "~/appChatStore";
+import {
+  showThreadTab,
+  useLauncherThreads,
+  visitThreadTabs,
+  type LauncherTabKey,
+} from "~/launcherThreadTabs";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -110,12 +116,13 @@ function AppRecent({
     if (!project) return null;
     const ref = await appThread(project, tab, name, entry);
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
-    showThreadTab(
-      scopedThreadKey(ref),
-      tab,
-      !!entry && currentWorkspaceAppMode() === "panel",
-      name,
-    );
+    const key = scopedThreadKey(ref);
+    const saved = readThreadLayout(key);
+    if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
+    const chat =
+      useLauncherThreads.getState().get(key)?.chat ??
+      (!!entry && currentWorkspaceAppMode() === "panel");
+    showThreadTab(key, tab, chat, name);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel navigation when the user leaves this app or selects a conversation

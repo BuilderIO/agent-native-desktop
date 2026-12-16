@@ -1492,11 +1492,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       clearSelection();
     }
     setSelectionAnchor(scopedThreadKey(threadRef));
-    // Opening a chat has to show it: with an app full-page and the chat closed, selecting a thread
-    // used to change only the route, so the app kept the width and the chat was never visible - the
-    // "cannot navigate to my project while on other apps" report (QA-zero row 53). Mobile has its
-    // own drawer, so it is left alone.
-    if (!isMobile) revealWorkspaceAppChat();
+    // The launcher restores the destination layout when navigation commits.
+    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1530,7 +1527,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
-    if (!isMobile) revealWorkspaceAppChat();
+    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -3080,6 +3077,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
+        // A repeated click, a modifier click or a row action may never change routes.
+        if (launcherPreview && target?.closest("[data-thread-item], [data-sidebar-row]")) return;
         if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
         hideWorkspaceApp();
       }}

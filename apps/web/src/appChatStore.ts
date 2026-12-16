@@ -14,6 +14,7 @@ import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import type { LauncherTabKey, LauncherThread } from "./launcherThreadTabs";
 import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
 import {
@@ -26,8 +27,7 @@ import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { readThreadShell } from "./state/entities";
 import { buildThreadRouteParams } from "./threadRoutes";
 
-// Persist only the launch identity and icon. Mounted tabs, guest URLs and
-// document IDs belong to the window that opened them.
+// The launch identity and icon stay fixed as the thread changes tabs.
 type AppLaunch =
   | { readonly editor: string }
   | {
@@ -37,7 +37,10 @@ type AppLaunch =
       >;
     };
 
+type ThreadLayout = Pick<LauncherThread, "tabs" | "active" | "chat" | "hiddenTab">;
+
 interface AppChatStoreState {
+  readonly layoutByThread: Readonly<Record<string, ThreadLayout>>;
   readonly launchByThread: Readonly<Record<string, AppLaunch>>;
   /** Each workspace app's current chat, keyed by its shell app key. */
   readonly currentByApp: Readonly<Record<string, AppChatRef>>;
@@ -57,6 +60,7 @@ const THREAD_APP_LIMIT = 500;
 const useAppChatStore = create<AppChatStoreState>()(
   persist(
     (set) => ({
+      layoutByThread: {},
       launchByThread: {},
       currentByApp: {},
       remember: (appKey, chat) =>
@@ -96,6 +100,7 @@ const useAppChatStore = create<AppChatStoreState>()(
       name: "agent-native:app-chats:v1",
       storage: createJSONStorage(() => layoutStorage),
       partialize: (state) => ({
+        layoutByThread: state.layoutByThread,
         launchByThread: state.launchByThread,
         currentByApp: state.currentByApp,
         lastAppByThread: state.lastAppByThread,
@@ -166,6 +171,33 @@ export function rememberAppLaunch(key: string, app: AppLaunch) {
   );
 }
 
+export function readThreadLayout(key: string) {
+  return useAppChatStore.getState().layoutByThread[key];
+}
+
+export function rememberThreadLayout(key: string, layout: ThreadLayout) {
+  // A photo copy is a window-local document. Its launch identity can reopen the editor.
+  const stable = (tab: LauncherTabKey) =>
+    tab.startsWith("editor:photo-copy-") ? "editor:photocraft" : tab;
+  const previous = readThreadLayout(key);
+  if (
+    previous?.tabs === layout.tabs &&
+    previous.chat === layout.chat &&
+    previous.active === layout.active &&
+    previous.hiddenTab === layout.hiddenTab
+  )
+    return;
+  const tabs = layout.tabs.some((tab) => stable(tab) !== tab)
+    ? [...new Set(layout.tabs.map(stable))]
+    : layout.tabs;
+  const active = layout.active && stable(layout.active);
+  const hiddenTab = layout.hiddenTab && stable(layout.hiddenTab);
+  const chat = layout.chat;
+  useAppChatStore.setState((state) => ({
+    layoutByThread: withThreadEntry(state.layoutByThread, key, { tabs, active, hiddenTab, chat }),
+  }));
+}
+
 export function readAppLaunch(key: string) {
   return useAppChatStore.getState().launchByThread[key];
 }
@@ -208,9 +240,13 @@ export function useThreadReopenApp(
   threadKey: string | null,
   originApp: string | null | undefined,
 ): string | null {
-  const lastShown = useAppChatStore((state) =>
-    threadKey ? state.lastShownAppByThread[threadKey] : undefined,
-  );
+  const lastShown = useAppChatStore((state) => {
+    if (!threadKey) return undefined;
+    const hidden = state.layoutByThread[threadKey]?.hiddenTab;
+    return hidden?.startsWith("workspace:")
+      ? hidden.slice("workspace:".length)
+      : state.lastShownAppByThread[threadKey];
+  });
   return lastShown ?? originApp ?? null;
 }
 

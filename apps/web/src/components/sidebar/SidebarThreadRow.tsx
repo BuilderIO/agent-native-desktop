@@ -741,8 +741,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
   const launch = useAppLaunch(threadKey);
+  const entries = useInstalledWorkspaceAppEntries();
+  const editor =
+    launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
+  const originAppEntry =
+    resolveOriginAppLabel(entries, thread.originApp) ??
+    (launch && "workspace" in launch ? launch.workspace : null);
+  const appName = editor?.name ?? originAppEntry?.displayName;
   const displayProject =
-    launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE ? null : props.projectDisplayName;
+    appName && appName !== thread.title
+      ? appName
+      : launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE
+        ? null
+        : props.projectDisplayName;
   const hasUnsentDraft = useThreadHasUnsentDraft(threadRef) && !props.isRouteThread && !launch;
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1129,14 +1140,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
   // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
   // scratch thread shows neither - never the "No project" placeholder.
-  const entries = useInstalledWorkspaceAppEntries();
-  const editor =
-    launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
-  const originAppEntry =
-    resolveOriginAppLabel(entries, thread.originApp) ??
-    (launch && "workspace" in launch ? launch.workspace : null);
   const metaLabel = resolveThreadMetaLabel({
-    originAppName: editor?.name ?? originAppEntry?.displayName ?? null,
+    originAppName: appName ?? null,
     projectDisplayName: props.projectDisplayName,
     scratchProjectTitle: SCRATCH_PROJECT_TITLE,
   });
