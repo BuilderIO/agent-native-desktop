@@ -7,6 +7,8 @@ import * as NodeUtil from "node:util";
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
+import { updateT3Flag } from "./T3SidebarUpdate.ts";
+
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
 
@@ -46,9 +48,14 @@ export function supportsT3Shortcut() {
   return !!launcherHome();
 }
 
-let pending = process.argv.includes(flag);
+function shortcutRequest(argv: readonly string[]) {
+  if (argv.includes(updateT3Flag)) return "update";
+  return argv.includes(flag) ? "open" : undefined;
+}
+let pending = shortcutRequest(process.argv);
 type ShortcutListener = (stillEnabled: () => boolean) => void;
 let listener: ShortcutListener | undefined;
+let checkUpdates: ShortcutListener | undefined;
 let main: Electron.WebContents | undefined;
 let preference: { frame: Electron.WebFrameMain; enabled: boolean | undefined } | undefined;
 
@@ -59,7 +66,7 @@ export function registerT3ShortcutWindow(owner: Electron.WebContents) {
     if (main !== owner) return;
     main = undefined;
     preference = undefined;
-    pending = false;
+    pending = undefined;
   });
 }
 
@@ -71,8 +78,9 @@ function currentPreference() {
 function deliver() {
   const approval = currentPreference();
   if (!pending || !listener || !approval?.enabled) return;
-  pending = false;
-  listener(() => currentPreference() === approval && approval.enabled === true);
+  const run = pending === "update" ? checkUpdates : listener;
+  pending = undefined;
+  run?.(() => currentPreference() === approval && approval.enabled === true);
 }
 
 // A cold request can arrive before either the launcher or the Labs preference is ready.
@@ -81,34 +89,42 @@ export function setT3ShortcutPreference(owner: Electron.WebContents, enabled: bo
   if (owner !== main || owner.isDestroyed() || owner.isCrashed() || owner.mainFrame.detached)
     return;
   if (currentPreference()?.enabled !== enabled) preference = { frame: owner.mainFrame, enabled };
-  if (!enabled) pending = false;
+  if (!enabled) pending = undefined;
   else deliver();
 }
 
 export function dispatchT3Shortcut(argv: readonly string[]): boolean {
-  if (!argv?.includes(flag) || !supportsT3Shortcut()) return false;
+  const request = argv && shortcutRequest(argv);
+  if (!request || !supportsT3Shortcut()) return false;
   const state = currentPreference();
   if (state?.enabled === false) return false;
-  pending = true;
+  pending = request;
   if (state) {
     // Re-read storage on each launch, even if an earlier change notification was missed.
     state.enabled = undefined;
     try {
       state.frame.send(LAUNCHER_SOURCE_CHANNEL);
     } catch {
-      pending = false;
+      pending = undefined;
       return false;
     }
   }
   return true;
 }
 
-export function listenForT3Shortcut(launch: ShortcutListener): () => void {
+export function listenForT3Shortcut(
+  launch: ShortcutListener,
+  update?: ShortcutListener,
+): () => void {
   if (!supportsT3Shortcut()) return () => {};
   listener = launch;
+  checkUpdates = update;
   deliver();
   return () => {
-    if (listener === launch) listener = undefined;
+    if (listener === launch) {
+      listener = undefined;
+      checkUpdates = undefined;
+    }
   };
 }
 

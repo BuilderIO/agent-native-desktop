@@ -5,7 +5,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
-import { buildT3Standalone, t3StandaloneBundleId } from "./T3Standalone.ts";
+import {
+  buildT3Standalone,
+  standaloneUpdatePending,
+  t3StandaloneBundleId,
+} from "./T3Standalone.ts";
 import { nativeBuild } from "./T3Native.ts";
 
 const mac = vi.hoisted(() => ({
@@ -54,6 +58,7 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
         T3StandaloneBuild: "0.1.16",
         T3NativeDesktop: nativeBuild,
         T3Edition: edition,
+        T3SidebarUpdate: edition === "combined",
       }),
     );
     return folder;
@@ -183,7 +188,9 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
     expect(await installed()).toBe("sidebar");
   }
   identity = "managed";
-  await update();
+  expect(await standaloneUpdatePending(appPath, clientDir)).toBe(true);
+  await expect(update()).resolves.toMatchObject({ relaunched: true });
+  expect(await standaloneUpdatePending(appPath, clientDir)).toBe(false);
   await update();
   expect(actions).toEqual(["quit", "open combined"]);
   running = false;
