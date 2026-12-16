@@ -86,9 +86,10 @@ Object.defineProperty(HTMLElement.prototype, "getURL", {
 // The first-paint probe runs in the guest. A browser fixture cannot paint an
 // Electron document, so the default resolves the injected script as painted;
 // tests that need to defer, reject, or hide the bridge override it per guest.
+// The unsaved-changes probe is the one script that must not read as "true".
 Object.defineProperty(HTMLElement.prototype, "executeJavaScript", {
   configurable: true,
-  value: async () => true,
+  value: async (script?: string) => !script?.includes("beforeunload"),
 });
 
 // Let the buffered paint probe's microtask chain settle while inside act().
@@ -1258,7 +1259,7 @@ it("clears the Meetings loader after reopening a note and after App Reload", asy
   await act(async () => {
     expect(reloadWorkspaceApp()).toBe(true);
   });
-  expect(loader()?.textContent).toContain("Loading Meetings");
+  await vi.waitFor(() => expect(loader()?.textContent).toContain("Loading Meetings"));
   await screen.rerender(surface({ ...meetings }));
   await act(async () => reloadPaint(true));
   expect(loader()).toBeNull();
@@ -1383,9 +1384,10 @@ it("asks before App Reload discards unsaved changes in the active app", async ()
   const guest = loadedGuest(screen.container, entry);
   const reload = vi.fn();
   let dirty = true;
-  Object.assign(guest, {
-    reload,
-    executeJavaScript: vi.fn(async () => dirty),
+  Object.defineProperty(guest, "reload", { configurable: true, value: reload });
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: vi.fn(async () => dirty),
   });
   const confirm = vi.spyOn(window, "confirm");
 
