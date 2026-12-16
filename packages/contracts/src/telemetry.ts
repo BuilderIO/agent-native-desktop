@@ -5,6 +5,10 @@ const bounded = (maxLength: number) => TrimmedNonEmptyString.check(Schema.isMaxL
 const NonNegativeNumber = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const ClientTelemetryEventName = Schema.Literals([
+  // Same names the public Agent-Native apps send, so one view covers both. The server sends
+  // `pageview` to PostHog as `$pageview`.
+  "pageview",
+  "app_entered",
   "onboarding.started",
   "onboarding.stage_viewed",
   "onboarding.plan_selected",
@@ -22,6 +26,7 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.app.opened",
   "desktop.app.open_failed",
   "desktop.app.pinned",
+  "desktop.app.chat_sent",
   "desktop.app.removed",
   "desktop.mod.install_started",
   "desktop.mod.install_finished",
@@ -35,6 +40,7 @@ export const ClientTelemetryEventName = Schema.Literals([
 export type ClientTelemetryEventName = typeof ClientTelemetryEventName.Type;
 
 export const ClientTelemetryProperties = Schema.Struct({
+  route: Schema.optionalKey(bounded(160)),
   stage: Schema.optionalKey(bounded(64)),
   plan: Schema.optionalKey(bounded(32)),
   alreadyConnected: Schema.optionalKey(Schema.Boolean),
