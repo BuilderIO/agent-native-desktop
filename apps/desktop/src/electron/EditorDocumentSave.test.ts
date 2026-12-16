@@ -54,6 +54,7 @@ function editor(id: string) {
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
         selected: (raw: string) => void;
+        layers: (raw: string) => void;
         selection: (item: unknown) => void;
         takeContent: (key: string) => string | undefined;
         finishContent: (ok: boolean, key: string) => void;
@@ -587,4 +588,107 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
     api.takeContent("false:0:2:1:3"); // Undo changes the document snapshot.
     expect(canvasMessage().sameSnapshot).toBe(false);
   }
+});
+
+it("reads every FigCraft object with its own exact size, clipped and off-screen ones included", async () => {
+  const { receive, postMessage, request } = editor("figcraft").connect();
+  const node = (id: string, w: number, h: number, x: number, y: number, more: object = {}) => ({
+    id,
+    name: `Node ${id}`,
+    type: "RECTANGLE",
+    x,
+    y,
+    width: w,
+    height: h,
+    absoluteBounds: { x, y, width: w, height: h },
+    ...more,
+  });
+  request.mockResolvedValue({
+    pages: [
+      {
+        name: "Page 1",
+        children: [
+          node("1:1", 800, 600, 0, 0, {
+            type: "FRAME",
+            clip: true,
+            children: [node("1:2", 120, 80, 10, 10), node("1:3", 89, 109, 5000, 4000)],
+          }),
+        ],
+      },
+      { name: "Page 2", children: [node("2:1", 10, 20, 0, 0)] },
+    ],
+  });
+  receive({ type: "readElements", id: "read" });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(request).toHaveBeenCalledWith("document.inspect", { depth: 16, allPages: true });
+  const reply = postMessage.mock.calls.at(-1)![0];
+  expect(reply).toMatchObject({ type: "editResult", id: "read", ok: true });
+  expect(reply.data.available).toBe(true);
+  expect(reply.data.elements.map((e: { id: string }) => e.id)).toEqual([
+    "1:1",
+    "1:2",
+    "1:3",
+    "2:1",
+  ]);
+  const second = reply.data.elements.find((e: { id: string }) => e.id === "1:3");
+  expect(second).toMatchObject({
+    width: 89,
+    height: 109,
+    x: 5000,
+    y: 4000,
+    page: "Page 1",
+    depth: 1,
+  });
+  expect(reply.data.elements[0]).toMatchObject({ clip: true, width: 800, height: 600 });
+});
+
+it("fails a FigCraft read closed when the document cannot be inspected", async () => {
+  const { receive, postMessage, request } = editor("figcraft").connect();
+  request.mockRejectedValue(new Error("busy"));
+  receive({ type: "readElements", id: "read" });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(postMessage.mock.calls.at(-1)![0]).toMatchObject({ type: "editResult", ok: false });
+});
+
+it("reads every PhotoCraft layer's size and marks the selected ones", () => {
+  const { receive, api, postMessage } = editor("photocraft").connect();
+  const read = () => {
+    receive({ type: "readElements", id: "read" });
+    return postMessage.mock.calls.at(-1)![0];
+  };
+  api.selection({
+    documentId: "7",
+    id: "2",
+    kind: "layer",
+    title: "Badge",
+    metadata: { count: 1, ids: "2" },
+  });
+  expect(read().data).toEqual({ available: false });
+  api.layers(
+    JSON.stringify({
+      documentId: "7",
+      width: 1200,
+      height: 800,
+      layers: [
+        { id: "1", name: "Background", width: 1200, height: 800 },
+        { id: "2", name: "Badge", width: 240, height: 240 },
+        { id: "3", name: "Off canvas", width: 64, height: 32 },
+      ],
+    }),
+  );
+  const { data } = read();
+  expect(data).toMatchObject({ available: true, width: 1200, height: 800 });
+  expect(data.elements).toEqual([
+    { id: "1", name: "Background", width: 1200, height: 800, selected: false },
+    { id: "2", name: "Badge", width: 240, height: 240, selected: true },
+    { id: "3", name: "Off canvas", width: 64, height: 32, selected: false },
+  ]);
+  api.selection({
+    documentId: "8",
+    id: "9",
+    kind: "layer",
+    title: "Other",
+    metadata: { count: 1 },
+  });
+  expect(read().data).toEqual({ available: false });
 });

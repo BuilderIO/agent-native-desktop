@@ -366,7 +366,9 @@ async function sceneRequest(
   summary: string,
 ) {
   const id = activeEditorChat();
-  if (id !== "excalidraw" || !visible()) return { ok: false };
+  // Reading changes nothing, so every document editor answers it. Writes stay Excalidraw only.
+  const readable = input.operation === "readElements" && (id === "figcraft" || id === "photocraft");
+  if ((id !== "excalidraw" && !readable) || !id || !visible()) return { ok: false };
   const bridge = editors.get(id);
   const frame = visibleEditorFrame("editor:" + id);
   if (!bridge || !frame || !bridge.canvas) return { ok: false };

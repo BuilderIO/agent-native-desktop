@@ -1217,6 +1217,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ? {
             available: true,
             ...(typeof result?.background === "string" ? { background: result.background } : {}),
+            ...(result?.truncated === true ? { truncated: true } : {}),
             elements,
           }
         : { available: false, elements: [] };

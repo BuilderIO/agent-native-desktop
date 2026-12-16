@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..f9027c3
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,310 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -78,6 +78,7 @@ index 0000000..f9027c3
 +  }
 +
 +  let selected = null;
++  let layers;
 +  let activeDocument;
 +  let sequence = 0;
 +  const pending = new Map();
@@ -164,6 +165,9 @@ index 0000000..f9027c3
 +    },
 +    assistants: [],
 +    names: () => JSON.stringify(assistants().map((a) => a.name)),
++    layers(raw) {
++      layers = JSON.parse(raw) ?? undefined;
++    },
 +    selected(raw) {
 +      const { documentId, item } = JSON.parse(raw);
 +      api.selection(item, documentId);
@@ -284,6 +288,16 @@ index 0000000..f9027c3
 +        wake?.();
 +        return;
 +      }
++      if (data.type === "readElements") {
++        // Every layer's own size, from the last document push; the selected ones are marked.
++        const ids = new Set(String(selected?.metadata?.ids ?? "").split(",").filter(Boolean));
++        const body = layers && layers.documentId === activeDocument
++          ? { available: true, width: layers.width, height: layers.height,
++              elements: layers.layers.map((l) => ({ ...l, selected: ids.has(l.id) })) }
++          : { available: false };
++        port.postMessage({ type: "editResult", id: data.id, ok: true, data: body });
++        return;
++      }
 +      if (data.type === "assistants") {
 +        api.assistants = data.assistants;
 +        changed();
@@ -346,7 +360,7 @@ index fe25657..96a0bf4 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,150 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,170 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -381,6 +395,8 @@ index fe25657..96a0bf4 100644
 +    fn send_note(name: &str, doc: &str, thread: &str, text: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
 +    fn report_selection(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = layers)]
++    fn report_layers(data: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = takeEdit)]
 +    fn take_edit() -> Option<String>;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = finishEdit)]
@@ -486,6 +502,24 @@ index fe25657..96a0bf4 100644
 +    LAST.with(|last| {
 +        if *last.borrow()!=selection { report_selection(&selection); *last.borrow_mut()=selection; }
 +    });
++    // Every layer's size, so a request can read siblings and off-canvas layers, not only the selection.
++    // Rebuilt only when the document changes, never per frame.
++    thread_local! { static SENT: std::cell::RefCell<(Option<String>, u64)> = const { std::cell::RefCell::new((None, 0)) }; }
++    let key = (document_id.clone(), active.map_or(0, |st| st.revision));
++    SENT.with(|sent| {
++        if *sent.borrow() == key { return; }
++        let layers = active.map(|st| {
++            let canvas = st.doc.bounds();
++            let layers = st.doc.walk().into_iter().take(500).map(|(_, depth, layer)| {
++                let b = photocraft_compose::layer_bounds(layer, canvas);
++                serde_json::json!({"id":layer.id.0.to_string(),"name":layer.name.chars().take(96).collect::<String>(),"kind":layer.content.kind_name(),
++                  "depth":depth,"visible":layer.visible,"opacity":layer.opacity,"x":b.x0,"y":b.y0,"width":b.width(),"height":b.height()})
++            }).collect::<Vec<_>>();
++            serde_json::json!({"documentId":document_id,"width":canvas.width(),"height":canvas.height(),"layers":layers})
++        });
++        report_layers(&layers.map_or_else(|| "null".to_owned(), |v| v.to_string()));
++        *sent.borrow_mut() = key;
++    });
 +}
 +
  fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egui::CursorPosFn) -> Services {
@@ -497,7 +531,7 @@ index fe25657..96a0bf4 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +748,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +768,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),
