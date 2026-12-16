@@ -71,3 +71,16 @@ export function CommunitySkeleton() {
     </div>
   );
 }
+
+export function ModRowsSkeleton() {
+  const gt = useGT();
+  return (
+    <div role="status" aria-label={gt("Loading mods")}>
+      <div aria-hidden>
+        {["first", "second", "third"].map((slot) => (
+          <Row key={slot} />
+        ))}
+      </div>
+    </div>
+  );
+}

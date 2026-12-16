@@ -26,6 +26,7 @@ import { CommentPreview, useCommentPreview } from "./CommentPreview";
 import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { ModReopenNotice } from "./ModReopenNotice";
+import { ModRowsSkeleton } from "./StoreSkeleton";
 
 const RecipeTools = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).RecipeTools,
@@ -228,9 +229,7 @@ export function EditorModStore(props: Props) {
       <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <ModCollection>
           {available && reviewed.loading && !listings.length ? (
-            <p role="status" className="py-4 text-muted-foreground">
-              {gt("Loading mods…")}
-            </p>
+            <ModRowsSkeleton />
           ) : (
             !results.length &&
             !options.length &&
