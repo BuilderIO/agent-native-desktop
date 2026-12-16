@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { labsProxyTarget } from "./localPreviewProxy.ts";
+import { isLocalPreviewAsset, labsProxyTarget } from "./localPreviewProxy.ts";
 
 it.each([
   [
@@ -19,3 +19,19 @@ it.each([
 ])("allows only this app on Labs: %s", (path, expected) => {
   expect(labsProxyTarget(path, "mail-2")).toBe(expected);
 });
+
+it.each([
+  "/_agent-native/actions/get-mod-data?modId=pin&collection=items&itemId=logo.png",
+  "/api/messages/attachment.svg?inline=1",
+  "/mcp/files/notes.js",
+  "/inbox?search=avatar.png",
+])("keeps a hosted request on Labs even when it looks like a client asset: %s", (path) => {
+  expect(isLocalPreviewAsset(path)).toBe(false);
+});
+
+it.each(["/@vite/client", "/app/routes/inbox.tsx?t=1", "/theme.css?direct", "/icons/mail.svg"])(
+  "loads the edited frontend locally: %s",
+  (path) => {
+    expect(isLocalPreviewAsset(path)).toBe(true);
+  },
+);

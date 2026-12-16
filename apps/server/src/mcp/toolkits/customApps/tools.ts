@@ -23,7 +23,10 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 
 const flow =
   "To edit an app, call custom_app_prepare(appId) first. It forks locally if needed, installs dependencies and starts a local live preview; nothing is pushed or deployed remotely. Edit files under the returned appPath with your normal file tools. Check the changes, then save locally with custom_app_publish(appId, summary). To show the finished view, call custom_app_select with mode 'custom' and verify the requested result in the pane. custom_app_stop stops local editing; custom_app_resync merges latest prod locally; custom_app_revert discards the local custom version.";
-const serverSteps = `Recipe steps that add migrations or server actions cannot run in the "labs" preview. To try them, call custom_app_prepare with previewMode "local-server" (a local database and dev user, not the user's Labs data) and tell the user which steps need it; never fake them.`;
+const hostedEdits =
+  'Keep frontend edits on "labs" for the same account, data and APIs. For JSON preferences or record metadata, use callAction from @agent-native/core/client/hooks. With key {modId, collection, itemId}, callAction("get-mod-data", key, {method: "GET"}) returns {found, data?}. Save with callAction("set-mod-data", {...key, data}). Default scope is private. Shared scope "org" requires an admin or owner to write.';
+const serverSteps =
+  'Only for new backend logic or migrations, test with custom_app_prepare and previewMode "local-server". Explain which steps use its separate development account and database.';
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -36,7 +39,7 @@ const shared = {
 export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_prepare", {
     ...shared,
-    description: `Prepare local editing of an app. Use a Labs catalog id such as mail-2 or social. Use it when the user wants an app to work differently or gain a view, sort, setting or screen it lacks; never hand that to the app's ask_app. After selecting the finished preview, open the changed screen with agent_native_app_open. previewMode "labs", where apps start, keeps the user's live Labs data and identity and allows UI/client edits only. For server changes (actions, tables, flags), pass "local-server": it runs the app's own server here on a local database with a dev user, without the user's Labs data. Omit previewMode to keep an open preview or start with Labs for a regular app. Regular apps stay open during editing. An already visible preview updates through HMR. ${flow}`,
+    description: `Prepare a feature, view or setting change using the Labs catalog id, such as mail-2. Never delegate app customization to ask_app. Omit previewMode to keep an open preview or start a regular app on "labs". Regular apps stay open while you edit. ${hostedEdits} ${serverSteps} ${flow} After selecting the finished version, open the changed screen with agent_native_app_open.`,
     parameters: CustomAppPrepareInput,
     success: CustomAppPrepareResult,
   }),
@@ -75,7 +78,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_install_mod", {
     ...shared,
-    description: `Start applying a curated mod recipe to its app. Prepares the app like custom_app_prepare and returns the recipe (mod.modMd), the worktree path and appPath, and the exact modTrailer. Build what modMd describes under appPath, then call custom_app_publish(appId, summary, modTrailer) with that modTrailer. After a successful save, call custom_app_select with mode 'custom' and verify the result. ${serverSteps}`,
+    description: `Prepare a curated mod and return mod.modMd, worktree path, appPath and modTrailer. Implement the recipe under appPath. ${hostedEdits} ${serverSteps} Save with custom_app_publish(appId, summary, modTrailer) using the exact returned trailer. Then call custom_app_select with mode 'custom' and verify the result.`,
     parameters: CustomAppInstallModInput,
     success: CustomAppInstallModResult,
   }),
