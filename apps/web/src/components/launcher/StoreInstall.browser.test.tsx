@@ -680,7 +680,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   const pending = Promise.withResolvers<void>();
   const items = [
     ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "Inbox"],
-    ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
+    ["52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168", "Browser Element Picker"],
     ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "Simple Sidebar"],
   ].map(([digest, name]) => ({
     id: "t3:" + digest,

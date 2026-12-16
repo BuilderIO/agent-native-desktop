@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
+import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
@@ -1370,6 +1371,7 @@ it.each([
   [sidebarV2, sidebar],
   [inboxV2, inbox],
   [previousInbox, inbox],
+  [pickerV1, picker],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
   desktop.installedPatches.mockResolvedValueOnce([old.patch]);
