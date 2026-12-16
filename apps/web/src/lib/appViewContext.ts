@@ -50,7 +50,7 @@ const APP_FEATURE_NOTE =
   "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. ";
 const SOURCE_WORKSPACE_NOTE =
   APP_FEATURE_NOTE +
-  "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard.";
+  "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";
 const PHOTOCRAFT_CREATION_NOTE =
   "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Use only rectangle, ellipse and text. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
 const NO_SELECTION_NOTE =

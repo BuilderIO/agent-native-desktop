@@ -326,6 +326,18 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ApplySourceTool = Tool.make("agent_native_apply_source", {
+  ...shared,
+  description:
+    "Build the visible side chat app's edited source checkout, save it and reload the running app. Call once after your last source edit in the turn. Never write a .patch file instead. Success only on applied=true; otherwise tell the user the message.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+})
+  .annotate(Tool.Title, "Build and reload app source")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const UpdateElementsTool = Tool.make("agent_native_update_elements", {
   ...shared,
   description:
@@ -389,6 +401,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
   EditSelectionTool,
+  ApplySourceTool,
   UpdateElementsTool,
   SetCanvasBackgroundTool,
   ReadElementsTool,

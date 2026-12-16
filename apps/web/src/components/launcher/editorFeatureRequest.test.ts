@@ -24,6 +24,8 @@ vi.mock("~/composerDraftStore", () => ({
 
 const toolbarRequest =
   "Add a labeled toolbar at the top of FigCraft with a Classic tools option in the View menu.";
+// The clean checkout each started turn records as its source baseline.
+const baseline = { digest: "", stamp: undefined };
 
 it.each([
   "Please add a labelled toolbar to FigCraft with an option in the View menu.",
@@ -196,7 +198,12 @@ it("starts one turn with the original request and only the verified workspace", 
     [{ action: "editorPrepare", id: "figcraft" }],
     [{ action: "sourceDraft", id: "figcraft", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("prepares T3 from ordinary chat and starts the same guarded source turn", async () => {
@@ -214,7 +221,12 @@ it("prepares T3 from ordinary chat and starts the same guarded source turn", asy
     [{ action: "prepare" }],
     [{ action: "sourceDraft", id: "t3", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...input, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...input,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("preserves the current model, permission mode and thread on a failed start and retry", async () => {
@@ -230,8 +242,8 @@ it("preserves the current model, permission mode and thread on a failed start an
   await expect(attempt()).rejects.toThrow("offline");
   expect(await attempt()).toBe("started");
   expect(send.mock.calls).toEqual([
-    [{ ...original, workspace, isCurrent }],
-    [{ ...original, workspace, isCurrent }],
+    [{ ...original, workspace, isCurrent, baseline }],
+    [{ ...original, workspace, isCurrent, baseline }],
   ]);
 });
 
@@ -245,7 +257,7 @@ it("reuses the same source session for follow-up features after verifying its fo
     id: request.appId,
     workspace,
   });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent, baseline });
 });
 
 it("refuses to edit an unreviewed draft and never discards or stages changes", async () => {
