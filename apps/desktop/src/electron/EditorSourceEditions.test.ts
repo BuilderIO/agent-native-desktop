@@ -1800,6 +1800,67 @@ it("keeps the running edition usable until the exact agent draft builds, then pe
   expect(await cold.activeDist(id)).toEqual(previous);
 });
 
+async function addBundledPatch(root: string, file: string) {
+  const bundled = NodePath.join(root, "patches", "004-bundled.patch");
+  await NodeFSP.writeFile(
+    bundled,
+    [
+      `diff --git a/${file} b/${file}`,
+      "new file mode 100644",
+      "--- /dev/null",
+      `+++ b/${file}`,
+      "@@ -0,0 +1 @@",
+      "+// Bundled change",
+      "",
+    ].join("\n"),
+  );
+}
+
+it("keeps both reviewed mods visible across a bundled base change and respects explicit rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-sync-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const original = fixture.makeManager();
+  await original.ensureReviewed(id, async () => true);
+  const workspace = await original.prepare(id);
+  const rows = async (mgr: typeof original) => [
+    (await mgr.batchPatch(id))!,
+    (await mgr.batchPatch(id, fixture.extra))!,
+  ];
+  const patches = (await rows(original)).map(({ text }) => ({
+    id: id + ":" + NodeCrypto.hash("sha256", text),
+    name: "Reviewed",
+    patch: text,
+  }));
+  await original.applyReviewed(id, {
+    operation: "install",
+    patches,
+    signal: new AbortController().signal,
+  });
+  const before = await original.activeDist(id);
+  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  const build = vi.fn(fixture.buildCommand);
+  const cold = fixture.makeManager(build);
+  const installed = { installed: true, drift: false, blocked: undefined };
+  expect(await rows(cold)).toMatchObject([installed, installed]);
+  expect(await cold.activeDist(id)).toEqual(before);
+  expect((await cold.status(id)).updatePending).toBe(true);
+  expect(build).not.toHaveBeenCalled();
+  await NodeFSP.rename(fixture.upstreamDir, fixture.upstreamDir + "-offline");
+  await cold.upgrade(id, false);
+  await cold.upgrade(id, false);
+  expect(build).toHaveBeenCalledOnce();
+  expect((await cold.status(id)).updatePending).toBeUndefined();
+  expect((await cold.activeDist(id))?.id).not.toBe(before?.id);
+  expect(await rows(fixture.makeManager())).toMatchObject([installed, installed]);
+  await cold.rollback(id);
+  const reopened = fixture.makeManager();
+  await reopened.upgrade(id, true);
+  expect(await reopened.activeDist(id)).toEqual(before);
+  expect(await reopened.prepare(id)).toBe(workspace);
+  expect(await rows(reopened)).toMatchObject([installed, installed]);
+});
+
 it("retains both reviewed editor listings over saved changes and protects an unsaved draft", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "reviewed-stack-"),
@@ -2138,6 +2199,57 @@ async function excalidrawFixture(root: string, onBuild?: (workspace: string) => 
   };
   return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
 }
+
+it("applies a bundled base change with Get, abandoning the candidate on cancellation", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-get-"));
+  const stop = new AbortController();
+  const build = vi.fn(async (workspace: string) => {
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "excalidraw-app/defaults.ts"), "utf8"),
+    ).toContain("Bundled change");
+    stop.abort();
+  });
+  const { makeMgr, wsDir, change } = await excalidrawFixture(tmp.path, build);
+  const id = "excalidraw";
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  expect(await cold.batchPatch(id)).toMatchObject({
+    installed: false,
+    drift: false,
+    blocked: undefined,
+  });
+  await expect(cold.applyReviewed(id, { ...change, signal: stop.signal })).rejects.toThrow();
+  expect(stop.signal.aborted).toBe(true);
+  expect(await cold.prepare(id)).toBe(wsDir);
+  expect(await cold.activeDist(id)).toBeUndefined();
+  await cold.applyReviewed(id, change);
+  expect(build).toHaveBeenCalledTimes(2);
+  const reopened = makeMgr();
+  expect((await reopened.batchPatch(id))?.installed).toBe(true);
+  expect((await reopened.status(id)).updatePending).toBeUndefined();
+  await reopened.applyReviewed(id, { ...change, operation: "undo" });
+  expect((await reopened.batchPatch(id))?.installed).toBe(false);
+});
+
+it("keeps a dirty draft, index and last good build across a bundled base change", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-draft-"));
+  const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await mgr1.applyReviewed(id, change);
+  const before = await mgr1.activeDist(id);
+  await NodeFSP.writeFile(appFile, "staged");
+  await git(wsDir, ["add", "excalidraw-app/app.ts"]);
+  await NodeFSP.writeFile(appFile, "unsaved");
+  const index = NodePath.join(wsDir, ".git/index");
+  const staged = await NodeFSP.readFile(index);
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  expect((await cold.batchPatch(id))?.installed).toBe(true);
+  await expect(cold.upgrade(id, false)).rejects.toThrow("draft");
+  expect(await cold.activeDist(id)).toEqual(before);
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("unsaved");
+  expect(await NodeFSP.readFile(index)).toEqual(staged);
+});
 
 it("installs reviewed Excalidraw without publishing staged or unrelated draft files", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-draft-"));
