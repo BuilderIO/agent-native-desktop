@@ -1863,6 +1863,30 @@ export function createEditorSourceEditions(
       return next;
     }
 
+    // A shared file can contain independent edits. Check both application orders in
+    // the private index and require that removing the mod restores the exact draft.
+    async function combineDraft(
+      repo: ReturnType<typeof checkout>,
+      saved: string,
+      draft: string,
+      target: string,
+    ) {
+      const mod = await repo.patch(saved, target);
+      const edits = await repo.patch(saved, draft);
+      const apply = async (text: string, reverse = false) => {
+        await repo.indexed(
+          ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
+          text,
+        );
+        return repo.tree();
+      };
+      await repo.indexed(["read-tree", draft]);
+      const combined = await apply(mod);
+      if ((await apply(mod, true)) !== draft) return;
+      await repo.indexed(["read-tree", target]);
+      if ((await apply(edits)) === combined) return combined;
+    }
+
     // A reviewed build must contain only the kept source and the selected changes. Never
     // stash a draft, run it as part of Get, or use the user's index to construct a build.
     async function commitWithEditorDraft(
@@ -1894,6 +1918,7 @@ export function createEditorSourceEditions(
       const preserved = new Set(state.draftMods);
       const writable = new Set<string>();
       const protectedPaths = new Set<string>();
+      let combined: { target: string; tree: string } | undefined;
       for (const { id: modId, patch } of change.patches) {
         const files = extractPatchFiles(spec.id, patch);
         if (!files) throw new Error("The reviewed source has changed.");
@@ -1915,20 +1940,37 @@ export function createEditorSourceEditions(
         // Match every affected blob against the pinned result. A shared filename or a
         // partial reverse-apply match is insufficient to identify an existing Code window.
         let expected: string | undefined;
-        if (change.operation === "install") {
+        if (change.operation === "install" || change.operation === "remove") {
           await repo.indexed(["read-tree", saved]);
-          expected = await repo.indexed(["apply", "--cached", "-"], patch).then(
+          const flags = change.operation === "remove" ? ["--reverse"] : [];
+          expected = await repo.indexed(["apply", "--cached", ...flags, "-"], patch).then(
             () => repo.tree(),
             () => undefined,
           );
-        } else if (change.operation === "undo" && state.previous) {
+        } else if (change.operation === "undo") {
           expected = await repo.savedTree(state.previous);
         }
-        const differences = expected && (await changed(expected, draft));
+        const differences =
+          expected &&
+          change.operation !== "remove" &&
+          (change.operation !== "undo" || state.previous) &&
+          (await changed(expected, draft));
         if (differences && files.every((file) => !differences.has(file))) {
           preserved.add(modId);
           for (const file of files) protectedPaths.add(file);
           continue;
+        }
+        if (
+          expected &&
+          change.patches.length === 1 &&
+          !files.some((file) => stagedPaths.has(file))
+        ) {
+          const tree = await combineDraft(repo, saved, draft, expected).catch(() => undefined);
+          if (tree) {
+            combined = { target: expected, tree };
+            for (const file of files) writable.add(file);
+            continue;
+          }
         }
         throw new ReviewedConflict({
           message:
@@ -1960,7 +2002,11 @@ export function createEditorSourceEditions(
             throw new Error("The selected mods changed. Refresh the Store and try again.");
           }
         }
-        if (update.size) {
+        if (combined) {
+          if (target !== combined.target)
+            throw new Error("The selected mods changed. Refresh the Store and try again.");
+          await repo.indexed(["read-tree", combined.tree]);
+        } else if (update.size) {
           await repo.indexed([
             "--literal-pathspecs",
             "restore",

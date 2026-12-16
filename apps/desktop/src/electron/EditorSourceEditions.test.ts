@@ -2190,7 +2190,11 @@ esac
   });
 });
 
-async function excalidrawFixture(root: string, onBuild?: (workspace: string) => Promise<void>) {
+async function excalidrawFixture(
+  root: string,
+  onBuild?: (workspace: string) => Promise<void>,
+  afterTitle: readonly string[] = [],
+) {
   const upstreamDir = NodePath.join(root, "upstream-ex");
   const patchesDir = NodePath.join(root, "patches");
   const profileDir = NodePath.join(root, "profile-ex");
@@ -2214,15 +2218,18 @@ async function excalidrawFixture(root: string, onBuild?: (workspace: string) => 
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
-    "excalidraw-app/app.ts": "export const title = 'Stock';\n",
+    "excalidraw-app/app.ts": ["export const title = 'Stock';", ...afterTitle, ""].join("\n"),
   });
+  const context = afterTitle.slice(0, 3);
+  const count = 1 + context.length;
   const patchA = [
     "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
     "--- a/excalidraw-app/app.ts",
     "+++ b/excalidraw-app/app.ts",
-    "@@ -1 +1 @@",
+    `@@ -1,${count} +1,${count} @@`,
     "-export const title = 'Stock';",
     "+export const title = 'CodeWindow';",
+    ...context.map((line) => " " + line),
     "",
   ].join("\n");
 
@@ -2365,6 +2372,40 @@ it("installs reviewed Excalidraw without publishing staged or unrelated draft fi
   expect(await cold.diff("excalidraw")).toBe(draft);
   expect(await index()).toEqual(staged);
 });
+
+it.each(["undo", "remove"] as const)(
+  "keeps independent draft edits in a shared file through Excalidraw Get and cold %s",
+  async (operation) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-shared-"));
+    const build = vi.fn(async (workspace: string) => {
+      const app = await NodeFSP.readFile(NodePath.join(workspace, "excalidraw-app/app.ts"), "utf8");
+      expect(app).toContain("CodeWindow");
+      expect(app).not.toContain("localTheme");
+    });
+    const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path, build, [
+      "export const width = 800;",
+      "export const height = 600;",
+      "export const scale = 1;",
+      "export const color = 'blue';",
+    ]);
+    const id = "excalidraw";
+    await NodeFSP.appendFile(appFile, "export const localTheme = 'dark';\n");
+    const original = await NodeFSP.readFile(appFile, "utf8");
+    const index = () => NodeFSP.readFile(NodePath.join(wsDir, ".git/index"));
+    const before = await index();
+    const draft = await mgr1.diff(id);
+    await mgr1.applyReviewed(id, change);
+    const cold = makeMgr();
+    expect((await cold.batchPatch(id))?.installed).toBe(true);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toBe(original.replace("Stock", "CodeWindow"));
+    expect(await index()).toEqual(before);
+    await cold.applyReviewed(id, { ...change, operation });
+    expect(await makeMgr().diff(id)).toBe(draft);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toBe(original);
+    expect(await index()).toEqual(before);
+    expect(build).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("recognizes a complete reviewed Excalidraw draft on retry and leaves it intact on removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-match-"));
