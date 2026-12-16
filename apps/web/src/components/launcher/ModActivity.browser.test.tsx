@@ -13,9 +13,10 @@ import { createMemoryStorage } from "~/lib/storage";
 import { render, stubGlobal } from "../../../test/render";
 import { modJobGateway } from "./modJobGateway";
 
-const { navigate, createThread, sendTurn, toast } = vi.hoisted(() => ({
+const { navigate, createThread, sendTurn, toast, closeToast } = vi.hoisted(() => ({
   navigate: vi.fn(),
   toast: vi.fn(),
+  closeToast: vi.fn(),
   createThread: vi.fn(),
   sendTurn: vi.fn(),
 }));
@@ -29,7 +30,7 @@ vi.mock("~/state/environments", async (original) => ({
 }));
 vi.mock("../ui/toast", async (original) => ({
   ...(await original<typeof import("../ui/toast")>()),
-  toastManager: { add: toast },
+  toastManager: { add: toast, close: closeToast },
 }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread, sendTurn } }));
 
@@ -247,4 +248,40 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     useLauncherThreads.setState(new Map(), true);
     drafts.clearDraftThread(draft);
   }
+});
+
+it("dismisses only the retried job’s failure, even when it fails again during dismissal", async () => {
+  vi.clearAllMocks();
+  using _storage = stubGlobal("localStorage", createMemoryStorage());
+  const { ModNotifications } = await import("./ModActivity");
+  const { modJobStore } = await import("./modJobs");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModNotifications />
+    </GTProvider>,
+  );
+  const first = {
+    id: "t3:first",
+    appId: "t3",
+    name: "First",
+    installed: false,
+    phase: "failed" as const,
+  };
+  const other = { ...first, id: "t3:other", name: "Other" };
+  toast.mockReturnValueOnce("first").mockReturnValueOnce("other").mockReturnValueOnce("again");
+  for (const item of [first, other]) {
+    modJobStore.begin([item.id], [item]);
+    modJobStore.observe({ busy: false, items: [item] });
+  }
+  expect(toast).toHaveBeenCalledTimes(2);
+  expect(closeToast).not.toHaveBeenCalled();
+  modJobStore.resume([first.id]);
+  expect(closeToast.mock.calls).toEqual([["first"]]);
+  modJobStore.observe({ busy: false, items: [first] });
+  expect(toast).toHaveBeenCalledTimes(3);
+  toast.mock.calls[0]![0].onRemove();
+  modJobStore.resume([first.id]);
+  expect(closeToast.mock.calls).toEqual([["first"], ["again"]]);
+  modJobStore.observe({ busy: false, items: [{ ...first, phase: "installed", installed: true }] });
+  expect(toast).toHaveBeenCalledTimes(3);
 });

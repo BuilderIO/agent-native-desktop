@@ -1,7 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { threadSelection } from "~/launcherThreadTabs";
@@ -68,6 +68,7 @@ function useOpenJob() {
 }
 
 export function ModNotifications() {
+  const failureToasts = useRef(new Map<string, string>());
   const open = useOpenJob();
   const gt = useGT();
   const messages = useMessages();
@@ -80,6 +81,7 @@ export function ModNotifications() {
   }, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failure toast belongs to a job transition, never to restoring the activity list.
   useEffect(() => {
+    const failures = failureToasts.current;
     let prior = modJobStore.list();
     return modJobStore.subscribe(() => {
       const next = modJobStore.list();
@@ -88,12 +90,24 @@ export function ModNotifications() {
           job.status === "failed" && prior.find((old) => old.id === job.id)?.status === "running",
       );
       prior = next;
+      for (const job of next) {
+        if (job.status !== "running") continue;
+        const toastId = failures.get(job.id);
+        if (!toastId) continue;
+        failures.delete(job.id);
+        toastManager.close(toastId);
+      }
       for (const job of changed) {
-        toastManager.add({
+        const toastId = toastManager.add({
           type: "error",
           title: jobSummary(job, messages),
           actionProps: { children: gt("Open chat"), onClick: () => void open(job) },
+          onRemove: () => {
+            // An earlier toast can finish exiting after the retry has failed again.
+            if (failures.get(job.id) === toastId) failures.delete(job.id);
+          },
         });
+        failures.set(job.id, toastId);
       }
     });
   }, [gt, messages, open]);
