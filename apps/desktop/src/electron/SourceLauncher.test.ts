@@ -35,7 +35,13 @@ const desktop = vi.hoisted(() => ({
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
-  install: vi.fn(async (_signal: AbortSignal, _commit: () => void) => "fixture"),
+  install: vi.fn(
+    async (
+      _signal: AbortSignal,
+      _commit: () => void,
+      _report?: (stage: import("./BackgroundGet.ts").GetStage) => void,
+    ) => "fixture",
+  ),
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
@@ -148,7 +154,7 @@ function windowOwner() {
   return Object.assign(new NodeEvents.EventEmitter(), {
     isDestroyed: () => false,
     send: vi.fn(),
-  }) as Electron.WebContents;
+  }) as unknown as Electron.WebContents;
 }
 
 it("tells the window that asked for a Get which stage the setup is in", async () => {
@@ -157,7 +163,7 @@ it("tells the window that asked for a Get which stage the setup is in", async ()
   const bystander = windowOwner();
   const decode = Schema.decodeSync(sourceRequest);
   desktop.install.mockImplementationOnce(async (_signal, _beforePublish, report) => {
-    report("building");
+    report?.("building");
     return "1.0";
   });
   expect(
