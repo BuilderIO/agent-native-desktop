@@ -241,7 +241,7 @@ export function SimpleOnboardingPage({
       ) : null}
       <div
         className={cn(
-          "flex flex-1 flex-col items-center justify-center px-6",
+          "relative flex flex-1 flex-col items-center justify-center px-6",
           embedded ? "py-8" : "py-10",
         )}
       >
@@ -289,16 +289,6 @@ export function SimpleOnboardingPage({
                   <T>More providers</T>
                   <ChevronRightIcon className="size-3" />
                 </Button>
-
-                <Button
-                  className="self-center"
-                  size="sm"
-                  variant="ghost-muted"
-                  disabled={finishing}
-                  onClick={() => advanceAfterPlan()}
-                >
-                  <T>Explore without AI</T>
-                </Button>
               </div>
             </>
           ) : null}
@@ -341,6 +331,17 @@ export function SimpleOnboardingPage({
             </p>
           ) : null}
         </div>
+        {!embedded && activePlan === null ? (
+          <Button
+            className="absolute right-4 bottom-4"
+            size="xs"
+            variant="ghost-subtle"
+            disabled={finishing}
+            onClick={() => advanceAfterPlan()}
+          >
+            <T>Explore without AI</T>
+          </Button>
+        ) : null}
       </div>
     </div>
   );
