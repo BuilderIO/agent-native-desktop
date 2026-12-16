@@ -270,6 +270,7 @@ import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
@@ -1356,15 +1357,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
-  const collapsedComposerPrimaryActionDisabled =
+  const composerActionsBlocked =
     phase === "running" ||
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
     noProviderAvailable ||
     projectSelectionRequired ||
-    environmentUnavailable !== null ||
-    (!hasMessageToSend && !showResumeAction);
+    environmentUnavailable !== null;
+  const collapsedComposerPrimaryActionDisabled =
+    composerActionsBlocked || (!hasMessageToSend && !showResumeAction);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt("Sending when ready")
     : showResumeAction
@@ -2711,6 +2713,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   if (composerMenusClosed && isComposerModelPickerOpen) {
     setIsComposerModelPickerOpen(false);
   }
+  // A restored draft keeps Send and Enter. Resume continues the interrupted run separately.
+  const resumeBesideDraft =
+    canResume &&
+    !showResumeAction &&
+    !isEditingQueuedMessage &&
+    !pendingPrimaryAction &&
+    speechInput.state.phase === "idle" ? (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-sm-pill"
+              variant="outline"
+              aria-label={gt("Resume thread")}
+              disabled={!canOperateThread || composerActionsBlocked}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onResume();
+              }}
+            />
+          }
+        >
+          <PlayIcon className="size-3.5 fill-current" aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("Resume thread")}</TooltipPopup>
+      </Tooltip>
+    ) : null;
   const collapsedComposerImagePreviews =
     standaloneComposerImages.length > 0 ? (
       <ComposerRestingImagePreviews
@@ -3870,6 +3901,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
+                {resumeBesideDraft}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}
@@ -4217,6 +4249,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
+                    {resumeBesideDraft}
                     {speechInput.available ? (
                       <>
                         <ComposerSpeechRecordingPill
