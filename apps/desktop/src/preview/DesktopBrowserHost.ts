@@ -19,10 +19,12 @@ import * as Stream from "effect/Stream";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
   type FrameDetachWatch,
+  hasPendingPointer,
   type PointerRoute,
   routeMouseToFrame,
   sendPageCommand,
 } from "./GuestInput.ts";
+import { relayReporter } from "./RelayProof.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopBrowserCommand));
@@ -117,6 +119,7 @@ const watchFrameDetach =
 interface AttachedTab {
   readonly key: DesktopBrowserTabKey;
   readonly debuggee: DesktopBrowserTabDebugger;
+  readonly report: ReturnType<typeof relayReporter>;
   relay: CdpRelayConnection | null;
   screenshotTurn: object | null;
   /** Each keeps the guest painting while whoever queued it still waits, and focused while `held`. */
@@ -457,11 +460,16 @@ export const make = Effect.gen(function* () {
     syncPainting(tab);
   };
 
+  const stopScreencast = (tab: AttachedTab) => {
+    tab.report?.("nativeStops");
+    void tab.debuggee.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+  };
+
   const dropRelay = (tab: AttachedTab) => {
     tab.relay = null;
     // A transport can disappear without sending a final stop for its shared stream.
     if (tab.screencasts.size > 0) {
-      void tab.debuggee.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+      stopScreencast(tab);
     }
     tab.screencasts.clear();
     tab.agentUsed = false;
@@ -471,7 +479,7 @@ export const make = Effect.gen(function* () {
   /** An owner that leaves without stopping would otherwise keep the screencast running unseen. */
   const leaveScreencast = (tab: AttachedTab, owner: string | undefined) => {
     if (!tab.screencasts.delete(owner) || tab.screencasts.size > 0) return;
-    void tab.debuggee.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+    stopScreencast(tab);
   };
 
   /** A detached session, such as a closed viewer, waits on nothing it sent. */
@@ -518,16 +526,29 @@ export const make = Effect.gen(function* () {
       owner?: string,
     ) => {
       // A viewer can leave while its input waits for an earlier pointer or a focus change.
+      let queuedPress = false;
       const beforeDispatch = () => {
         if (
           method.startsWith("Input.") &&
           (tab.relay !== relay || (owner !== undefined && detachedOwners.has(owner)))
         ) {
+          if (queuedPress) tab.report?.("rejectedQueuedPresses");
           throw new Error("The preview input source disconnected.");
         }
         if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
       };
       beforeDispatch();
+      // sendPageCommand joins the pointer queue synchronously, before its first await.
+      if (
+        tab.report &&
+        method === "Input.dispatchMouseEvent" &&
+        params["type"] === "mousePressed" &&
+        hasPendingPointer(webContents)
+      ) {
+        queuedPress = true;
+        tab.report("queuedPresses");
+      }
+      if (method === "Page.stopScreencast" && sessionId === undefined) tab.report?.("nativeStops");
       const result = await sendPageCommand(
         webContents,
         debuggee,
@@ -601,7 +622,7 @@ export const make = Effect.gen(function* () {
                       stream.started = true;
                       // A detach's stop can overtake a start still waiting on focus; nobody owns it now.
                       if (tab.screencasts.get(owner) !== stream && tab.screencasts.size === 0) {
-                        void debuggee.sendCommand("Page.stopScreencast").catch(() => {});
+                        stopScreencast(tab);
                       }
                     }
                     return result;
@@ -630,6 +651,7 @@ export const make = Effect.gen(function* () {
           dropSessionHolds(tab, owner);
         },
         receivesScreencast: (owner) => tab.screencasts.has(owner),
+        onFrameAck: () => tab.report?.("acceptedAcks"),
         ackScreencastFrame: (frameId) =>
           void debuggee
             .sendCommand("Page.screencastFrameAck", { sessionId: frameId })
@@ -663,7 +685,7 @@ export const make = Effect.gen(function* () {
           })
           .catch(() => {});
         if (tab.screencasts.size > 0) {
-          void debuggee.sendCommand("Page.stopScreencast").catch(() => {});
+          stopScreencast(tab);
         }
         setFocusEmulation(tab, false);
         detach(tab.key);
@@ -711,6 +733,7 @@ export const make = Effect.gen(function* () {
     const tab: AttachedTab = {
       key,
       debuggee,
+      report: relayReporter(debuggee.webContents),
       relay: null,
       screenshotTurn: null,
       waitingScreenshots: [],
