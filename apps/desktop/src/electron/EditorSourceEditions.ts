@@ -1098,8 +1098,7 @@ export function createEditorSourceEditions(
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         const after = await tree();
         const review = await patch(before, after);
-        await replace(before, after, state);
-        await history.stage().catch(() => undefined);
+        await history.staging(() => replace(before, after, state));
         return review;
       }
 
@@ -1627,18 +1626,20 @@ export function createEditorSourceEditions(
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
-        if (!state.preview && !state.pendingTree)
-          await history.settle(() => repo.assertClean(state.saved)).catch(() => undefined);
+        // Takes a half-installed mod back out before the workspace is edited again.
+        const current = await recoverPending(state).catch(() => state);
+        if (!current.preview && !current.pendingTree)
+          await history.settle(() => repo.assertClean(current.saved)).catch(() => undefined);
         if (spec.kind === "node-angular") {
-          const stockOk = state.stock
-            ? await verify(state.stock).then(
+          const stockOk = current.stock
+            ? await verify(current.stock).then(
                 () => true,
                 () => false,
               )
             : false;
           if (!stockOk) {
             const stock = await trackJob("prepare", async () => repo.build(await repo.baseTree()));
-            await publish(state, { ...state, stock });
+            await publish(current, { ...current, stock });
           }
         }
         await refresh(repo.workspace);
@@ -2414,9 +2415,11 @@ export function createEditorSourceEditions(
         }
         const repo = checkout(state.active);
         const original = await repo.assertClean(state.saved);
-        const result = await adaptSource(state, repo, state.active.revision, original, request);
-        if (result.staged) await history.stage().catch(() => undefined);
-        return result;
+        const marked: typeof repo = {
+          ...repo,
+          replace: (...args) => history.staging(() => repo.replace(...args)),
+        };
+        return adaptSource(state, marked, state.active.revision, original, request);
       },
       batchPatch,
       applyReviewed,
