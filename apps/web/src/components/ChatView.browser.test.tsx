@@ -973,6 +973,70 @@ it.each(["interrupted", "completed"] as const)(
   },
 );
 
+it("resumes once beside a restored draft without sending either thread's draft", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await page.viewport(1280, 800);
+  const history = threadWithHistory("resume-draft", 1);
+  const source = { ...history.runs[0]!, status: "interrupted" as const };
+  const thread = { ...history, runs: [source] };
+  const other = threadWithHistory("other-draft", 1);
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const here = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const there = scopeThreadRef(ENVIRONMENT_ID, other.id);
+  const drafts = useComposerDraftStore.getState();
+  drafts.setPrompt(here, "Keep this draft for later");
+  drafts.setPrompt(there, "Other unsent draft");
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const submit = page.getByRole("button", { name: "Submit message", exact: true });
+  const resume = page.getByRole("button", { name: "Resume thread" });
+  const commands = () =>
+    dispatchedCommands().filter((c) => c.type === "message.dispatch" || c.type === "queue.resume");
+  await expect.element(editor).toHaveTextContent("Keep this draft for later");
+  await expect.element(page.getByText("Answer 0 for resume-draft.")).toBeVisible();
+  await expect.element(submit).toBeEnabled();
+  await expect.element(resume).toBeVisible();
+  expect(commands()).toEqual([]);
+  await resume.click();
+  await vi.waitFor(() => expect(commands()).toHaveLength(1));
+  await expect.element(submit).toBeEnabled();
+  expect(commands()).toMatchObject([
+    {
+      type: "message.dispatch",
+      threadId: thread.id,
+      manualContinuationOfRunId: source.id,
+      text: "Continue where you left off.",
+      attachments: [],
+    },
+  ]);
+  await expect.element(editor).toHaveTextContent("Keep this draft for later");
+  expect(useComposerDraftStore.getState().getComposerDraft(here)?.prompt).toBe(
+    "Keep this draft for later",
+  );
+  expect(useComposerDraftStore.getState().getComposerDraft(there)?.prompt).toBe(
+    "Other unsent draft",
+  );
+  await submit.click();
+  await vi.waitFor(() => expect(commands()).toHaveLength(2));
+  expect(commands()[1]).toMatchObject({
+    type: "message.dispatch",
+    threadId: thread.id,
+    text: "Keep this draft for later",
+  });
+  expect(commands()[1]).not.toHaveProperty("manualContinuationOfRunId");
+});
+
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };
