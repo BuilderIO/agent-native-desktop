@@ -1,25 +1,29 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Run the serialized frame adapter in a separate realm.
 import * as NodeVM from "node:vm";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { excalidrawGuestScript } from "./ExcalidrawGuest.ts";
 
 const shell = "t3code-dev://app";
 const website = "https://excalidraw.com/";
 const preview = "t3code-dev://excalidraw.artcraft.invalid/";
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function drawing(url: string) {
   const parent = { postMessage: vi.fn() };
-  const frame = Object.assign(new EventTarget(), { parent });
+  const frame = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
   const root = { querySelector: () => ({}) };
   const elements: Array<{ id: string; fileId?: string; type?: string; text?: string }> = [];
-  const reload = vi.fn();
+  const link = { click: vi.fn() };
   const storage = new Map<string, string>();
   const insert = vi.fn((options: { elements: typeof elements }) =>
     elements.push(...options.elements),
   );
   const editor = {
     excalidrawContainerRef: { current: root },
-    state: { isLoading: false, isResizing: false },
+    state: { isLoading: false, isResizing: false, editingTextElement: false },
     scene: { getNonDeletedElements: () => elements },
     files: { used: { id: "used" }, other: { id: "other" } },
     addElementsFromPasteOrLibrary: insert,
@@ -27,9 +31,13 @@ function drawing(url: string) {
   Object.assign(root, { __reactFiber$test: { return: { stateNode: editor } } });
   NodeVM.runInNewContext(excalidrawGuestScript(shell, url)!, {
     window: frame,
-    location: { href: url, reload },
+    performance,
+    location: { href: url },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null },
-    document: { querySelector: (selector: string) => (selector === ".excalidraw" ? root : null) },
+    document: {
+      querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+      createElement: (tag: string) => (tag === "a" ? link : null),
+    },
     crypto,
     IntersectionObserver: class {
       constructor(report: (entries: object[]) => void) {
@@ -64,8 +72,9 @@ function drawing(url: string) {
     request,
     insert,
     state: editor.state,
+    frame,
     probe,
-    reload,
+    link,
     storage,
     announced: parent.postMessage,
   };
@@ -127,11 +136,11 @@ it("allows only a shell-initiated website to local copy with referenced files", 
   expect(local.elements).toEqual([]);
 });
 
-it("reloads only a fully saved local drawing after a request from its own shell", () => {
+it("reopens only a fully saved local drawing in the same frame without a self referrer", () => {
   const channel = "excalidraw:reload-saved";
   const hosted = drawing(website);
   hosted.probe(shell, channel);
-  expect(hosted.reload).not.toHaveBeenCalled();
+  expect(hosted.link.click).not.toHaveBeenCalled();
   const local = drawing(preview);
   const code = { id: "code", text: "first" };
   local.elements.push(code);
@@ -151,9 +160,76 @@ it("reloads only a fully saved local drawing after a request from its own shell"
     JSON.stringify([code, { ...line, lastCommittedPoint: null }, local.elements[2]]),
   );
   local.probe(shell, channel);
-  expect(local.reload).not.toHaveBeenCalled();
+  expect(local.link.click).not.toHaveBeenCalled();
   local.elements.pop();
   local.storage.set("excalidraw", JSON.stringify([code, { ...line, lastCommittedPoint: null }]));
   local.probe(shell, channel);
-  expect(local.reload).toHaveBeenCalledOnce();
+  expect(local.link).toMatchObject({
+    href: preview,
+    target: "_self",
+    referrerPolicy: "no-referrer",
+    rel: "noreferrer",
+  });
+  expect(local.link.click).toHaveBeenCalledOnce();
+});
+
+it("waits for the copied scene to reach storage and navigates only once", () => {
+  vi.useFakeTimers();
+  const local = drawing(preview);
+  local.elements.push({ id: "copy" });
+  local.probe(shell, "excalidraw:reload-saved");
+  vi.advanceTimersByTime(300);
+  expect(local.link.click).not.toHaveBeenCalled();
+  local.storage.set("excalidraw", JSON.stringify(local.elements));
+  vi.advanceTimersByTime(700);
+  expect(local.link.click).toHaveBeenCalledOnce();
+  local.probe(shell, "excalidraw:reload-saved");
+  expect(local.link.click).toHaveBeenCalledOnce();
+});
+
+it("defers during typing and checks the completed edit after its save", () => {
+  vi.useFakeTimers();
+  const local = drawing(preview);
+  local.state.editingTextElement = true;
+  local.probe(shell, "excalidraw:reload-saved");
+  vi.advanceTimersByTime(1000);
+  expect(local.link.click).not.toHaveBeenCalled();
+  local.elements.push({ id: "code", text: "    edited" });
+  local.state.editingTextElement = false;
+  vi.advanceTimersByTime(300);
+  local.storage.set("excalidraw", JSON.stringify(local.elements));
+  vi.advanceTimersByTime(1000);
+  expect(local.link.click).toHaveBeenCalledOnce();
+});
+
+it.each(["new edit", "shell abort", "page hide", "resize", "unsaved"])(
+  "abandons a deferred navigation on %s",
+  (reason) => {
+    vi.useFakeTimers();
+    const local = drawing(preview);
+    local.elements.push({ id: "copy" });
+    local.probe(shell, "excalidraw:reload-saved");
+    if (reason === "new edit") local.elements.push({ id: "newer" });
+    if (reason === "shell abort") local.probe(shell, "excalidraw:cancel-reload");
+    if (reason === "page hide") local.frame.dispatchEvent(new Event("pagehide"));
+    if (reason === "resize") local.state.isResizing = true;
+    if (reason !== "unsaved") local.storage.set("excalidraw", JSON.stringify(local.elements));
+    vi.advanceTimersByTime(1000);
+    local.state.isResizing = false;
+    local.storage.set("excalidraw", JSON.stringify(local.elements));
+    vi.advanceTimersByTime(6000);
+    expect(local.link.click).not.toHaveBeenCalled();
+  },
+);
+
+it("stops waiting if a gesture outlasts the activation window", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const local = drawing(preview);
+  local.state.isResizing = true;
+  local.probe(shell, "excalidraw:reload-saved");
+  vi.advanceTimersByTime(6000);
+  local.state.isResizing = false;
+  vi.advanceTimersByTime(1000);
+  expect(local.link.click).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
 });

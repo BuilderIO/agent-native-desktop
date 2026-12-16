@@ -1,0 +1,128 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { act, fakeTimers, render } from "../../../test/render";
+import { ReviewedActivation } from "./ReviewedActivation";
+import { ReviewedAction } from "./ReviewedAction";
+import { ModReopenNotice } from "./ModReopenNotice";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+
+const host = vi.hoisted(() => ({
+  busy: false,
+  tabs: [] as Array<{
+    app: { id: string; name: string };
+    url: string;
+    pendingMods: ReadonlySet<string>;
+  }>,
+  source: vi.fn(),
+}));
+vi.mock("./library", () => ({
+  useLibrary: () => ({ tabs: host.tabs }),
+  t3App: { id: "t3" },
+  didReloadT3: vi.fn(),
+}));
+vi.mock("./sourceClient", () => ({ source: host.source }));
+vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
+vi.mock("./reviewedGetQueue", () => ({
+  subscribeToGets: () => () => {},
+  hasPendingGets: () => host.busy,
+}));
+
+const id = "excalidraw:dark";
+function view(pending: ReadonlySet<string>, { website = false, drawer = true, busy = false } = {}) {
+  const app = { id: "excalidraw", name: "Excalidraw" };
+  host.busy = busy;
+  host.tabs = [
+    {
+      app,
+      url: website
+        ? "https://excalidraw.com/"
+        : window.location.protocol + "//excalidraw.artcraft.invalid/",
+      pendingMods: pending,
+    },
+  ];
+  const item: ReviewedMod = {
+    id,
+    appId: app.id,
+    name: "Fixed Dark Mode",
+    description: "",
+    installed: true,
+    phase: "installed",
+    canUndo: false,
+    reopenRequired: pending.has(id),
+  };
+  const controller: ReviewedMods = {
+    items: [item],
+    busy,
+    canRetry: false,
+    install: vi.fn(),
+    remove: vi.fn(),
+    update: vi.fn(),
+    undo: vi.fn(),
+    retry: vi.fn(),
+    cancel: vi.fn(),
+    refresh: vi.fn(),
+  };
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      {pending.size > 0 && <ReviewedActivation appId={app.id} pending={pending} />}
+      {drawer && (
+        <>
+          <ModReopenNotice appId={app.id} items={controller.items} />
+          <ReviewedAction item={item} controller={controller} />
+        </>
+      )}
+    </GTProvider>
+  );
+}
+
+it("shows local refresh progress until the tab acknowledges the saved drawing", async () => {
+  const pending = new Set([id]);
+  await using screen = await render(view(pending));
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Refreshing… Fixed Dark Mode" }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/reopen|installed/i);
+  expect(screen.getByRole("button").query()).toBeNull();
+  await screen.rerender(view(new Set()));
+  await expect.element(screen.getByText("Installed", { exact: true })).toBeVisible();
+  expect(screen.getByRole("progressbar").query()).toBeNull();
+  expect(host.source).not.toHaveBeenCalled();
+});
+
+it("allows the queue to drain and restores manual guidance if the guest never confirms", async () => {
+  await using screen = await render(view(new Set()));
+  using _clock = fakeTimers();
+  const pending = new Set([id]);
+  await screen.rerender(view(pending, { busy: true }));
+  await act(() => {
+    vi.advanceTimersByTime(10000);
+  });
+  expect(screen.container.textContent).not.toMatch(/reopen|installed/i);
+  await screen.rerender(view(pending));
+  await act(() => {
+    vi.advanceTimersByTime(6000);
+  });
+  await screen.rerender(view(pending, { drawer: false }));
+  await screen.rerender(view(pending));
+  expect(screen.getByRole("progressbar").query()).not.toBeNull();
+  await act(() => {
+    vi.advanceTimersByTime(2001);
+  });
+  expect(screen.container.textContent).toContain(
+    "Save your work, then close and reopen Excalidraw",
+  );
+  expect(screen.container.textContent).toContain("Reopen to finish updating");
+  expect(screen.getByRole("progressbar").query()).toBeNull();
+  expect(host.source).not.toHaveBeenCalled();
+  await screen.rerender(view(new Set()));
+  expect(screen.container.textContent).toContain("Installed");
+  expect(screen.container.textContent).not.toMatch(/reopen/i);
+});
+
+it("keeps the existing guidance for a website drawing", async () => {
+  await using screen = await render(view(new Set([id]), { website: true }));
+  await expect.element(screen.getByText("Reopen to finish updating")).toBeVisible();
+  expect(screen.container.textContent).toContain("Save your work");
+  expect(screen.getByRole("progressbar").query()).toBeNull();
+});

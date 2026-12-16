@@ -52,6 +52,14 @@ it("refreshes an occupied local editor once after Get and waits for the new gues
     expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
   );
   expect(post).toHaveBeenCalledOnce();
+  await screen.rerender(view(false));
+  expect(post).toHaveBeenLastCalledWith({ channel: "excalidraw:cancel-reload" }, origin);
+  frame.dispatchEvent(new Event("load"));
+  expect(post).toHaveBeenCalledTimes(2);
+  await screen.rerender(view(true));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenLastCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
   const ready = (source: Window, from = origin) =>
     window.dispatchEvent(
       new MessageEvent("message", {
