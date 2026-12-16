@@ -2946,6 +2946,9 @@ export const layerWsRpc = (
         [WS_METHODS.customAppsListMods]: ({ appId }) => customApps.listMods(appId),
         [WS_METHODS.customAppsRevertMod]: ({ appId, commitSha }) =>
           customApps.revertMod(appId, commitSha),
+        [WS_METHODS.customAppsCheckpoints]: ({ appId }) => customApps.checkpoints(appId),
+        [WS_METHODS.customAppsRestoreCheckpoint]: ({ appId, checkpointId }) =>
+          customApps.restoreCheckpoint(appId, checkpointId),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
         [WS_METHODS.desktopHandoffGetStatus]: () => desktopHandoff.getStatus,
