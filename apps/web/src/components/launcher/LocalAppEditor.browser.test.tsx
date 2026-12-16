@@ -1,13 +1,13 @@
 import { GTProvider } from "gt-react";
 import { use } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
-import { closeEditor } from "./library";
+import { closeEditor, setEditor, startLocalApp } from "./library";
 import "~/index.css";
 
 const mocks = vi.hoisted(() => ({
@@ -25,6 +25,13 @@ vi.mock("./sourceClient", async (original) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
+
+const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+const options = () => page.getByRole("button", { name: "App options", exact: true });
+async function option(name: string) {
+  await options().click();
+  await item(name).click();
+}
 
 function Content() {
   return use(LauncherSideChatContext) ? (
@@ -90,6 +97,7 @@ function setup() {
     state,
     [Symbol.dispose]() {
       closeEditor("local:reading");
+      closeEditor("local:other");
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
     },
@@ -110,20 +118,16 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
     </GTProvider>,
   );
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const option = async (name: string) => {
-    await button("App options").click();
-    await page.getByRole("menuitem", { name, exact: true }).click();
-  };
   const frame = () => screen.container.querySelector("iframe");
   await button("Create new app").click();
   await expect.element(screen.getByText("Compact chat")).toBeVisible();
-  await button("Preview").click();
+  await option("Preview");
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(screen.container.textContent).not.toContain("/private/project");
   expect(frame()).toBeNull();
   fixture.state.ready = true;
-  await button("Preview").click();
-  await expect.element(button("Keep in My Apps")).toBeVisible();
+  await option("Preview");
+  await expect.element(options()).toBeEnabled();
   expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-forms");
   expect(frame()?.getAttribute("src")).toBe("about:blank#preview");
   // Read the actual submit event, which the iframe can block even when scripts run.
@@ -140,16 +144,18 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   input.value = "unsaved";
   const refresh = Promise.withResolvers<Record<string, unknown>>();
   mocks.source.mockReturnValueOnce(refresh.promise);
-  await button("Refresh preview").click();
-  await expect.element(button("Keep in My Apps")).toBeDisabled();
+  await option("Refresh preview");
+  await expect.element(options()).toBeDisabled();
   refresh.reject(new Error("Invalid metadata"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(frame()?.contentDocument?.querySelector("input")?.value).toBe("unsaved");
-  await expect.element(button("Keep in My Apps")).toBeDisabled();
-  await button("Refresh preview").click();
-  await expect.element(button("Keep in My Apps")).toBeEnabled();
+  await options().click();
+  await expect.element(item("Keep in My Apps")).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await option("Refresh preview");
+  await expect.element(options()).toBeEnabled();
   fixture.state.changed = true;
-  await button("Keep in My Apps").click();
+  await option("Keep in My Apps");
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(mocks.source).toHaveBeenCalledWith({
     action: "localSave",
@@ -157,36 +163,45 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
     reviewedUrl: "about:blank#preview",
   });
   expect(fixture.state.saved).toBe(0);
-  await expect.element(button("Keep in My Apps")).toBeDisabled();
+  await options().click();
+  await expect.element(item("Keep in My Apps")).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
   await act(() => closeEditor("local:reading"));
   await button("Reading list").click();
   expect(mocks.source).not.toHaveBeenCalledWith({ action: "localOpen", id: "reading" });
   fixture.state.changed = false;
-  await button("Preview").click();
-  await button("Keep in My Apps").click();
+  await option("Preview");
+  await option("Keep in My Apps");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   await act(() => closeEditor("local:reading"));
   fixture.state.broken = true;
   await button("Reading list").click();
-  await expect.element(button("Preview")).toBeVisible();
+  await options().click();
+  await expect.element(item("Preview")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   expect(frame()).toBeNull();
   fixture.state.broken = false;
   await act(() => closeEditor("local:reading"));
   await button("Reading list").click();
-  await expect.element(button("Edit with agent")).toBeVisible();
+  await options().click();
+  await expect.element(item("Edit with agent")).toBeVisible();
+  expect(item("Preview").query()).toBeNull();
+  expect(item("Refresh preview").query()).toBeNull();
   expect(frame()?.getAttribute("src")).toBe("about:blank#saved");
-  await button("Edit with agent").click();
+  await item("Edit with agent").click();
   await expect.element(screen.getByText("Compact chat")).toBeVisible();
   expect(mocks.chat.mock.calls).toEqual([
     ["/projects/reading", ""],
     ["/projects/reading", ""],
   ]);
-  await button("Preview").click();
-  await expect.element(button("Save changes")).toBeVisible();
+  await option("Refresh preview");
+  await options().click();
+  await expect.element(item("Save changes")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await option("Discard changes");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
-  await button("Preview").click();
-  await button("Save changes").click();
+  await option("Refresh preview");
+  await option("Save changes");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   const beforeUndo = frame();
   await option("Undo last save");
@@ -194,10 +209,51 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   expect(fixture.state.saved).toBe(1);
   mocks.confirm.mockResolvedValueOnce(false);
   await option("Remove from My Apps");
-  await expect.element(button("Preview")).toBeEnabled();
+  await expect.element(options()).toBeEnabled();
   expect(fixture.state.saved).toBe(1);
   await option("Remove from My Apps");
   await expect.element(button("Create new app")).toBeVisible();
   expect(fixture.state.saved).toBe(0);
   expect(frame()).toBeNull();
+});
+
+it("keeps an unsaved note when opening and closing a local app listing twice", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TooltipProvider>
+        <div className="h-screen">
+          <LauncherSurface>
+            <Content />
+          </LauncherSurface>
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await button("Reading list").click();
+  await option("Edit with agent");
+  await expect.element(screen.getByText("Compact chat")).toBeVisible();
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body).toBeTruthy());
+  const note = frame.contentDocument!.createElement("input");
+  note.value = "Finish chapter three";
+  frame.contentDocument!.body.append(note);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await option("Publish to App Store");
+    await button("Close listing").click();
+    if (attempt === 0) {
+      await act(() => startLocalApp("other"));
+      await options().click();
+      await expect.element(item("Discard draft")).toBeVisible();
+      expect(item("Publish to App Store").query()).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      await act(() => setEditor("local:reading", true));
+    }
+    const current = screen.container.querySelector("iframe");
+    expect(current?.contentDocument?.querySelector("input")?.value).toBe("Finish chapter three");
+    expect(current).toBe(frame);
+  }
+  expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localSave" }));
 });

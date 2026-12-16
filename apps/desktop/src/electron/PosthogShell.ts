@@ -44,9 +44,16 @@ export function posthogTarget(pathname: string): PosthogTarget {
   return { kind: "shell" };
 }
 
+// Django sent a signed-out visitor to /login before the page loaded. The frontend never does: a 401
+// from /api/users/@me/ leaves it with no user and a blank root on every route but the sign-in
+// screen. So the shell sends a signed-out page there itself, before the frontend starts.
+const SIGN_IN_REDIRECT =
+  'if(location.pathname!=="/login"){var n=location.pathname+location.search+location.hash;' +
+  'location.replace("/login"+(n==="/"?"":"?next="+encodeURIComponent(n)))}';
+
 // The only thing the page learns about its session is which region is signed in.
 export function posthogConfigScript(signedIn: "us" | "eu" | null): string {
-  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ signedIn })};`;
+  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ signedIn })};${signedIn ? "" : SIGN_IN_REDIRECT}`;
 }
 
 // The shape a self-hosted instance reports when it is ready. Cloud features come from the region.

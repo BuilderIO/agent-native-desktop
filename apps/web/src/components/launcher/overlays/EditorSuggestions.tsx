@@ -65,10 +65,12 @@ export function EditorSuggestions({
   workspaceRoot,
   target,
   last,
+  buildIdeas,
   onPick,
 }: {
   workspaceRoot: string | null;
   target: ComposerThreadTarget;
+  buildIdeas?: boolean;
   last: ChatMessage | undefined;
   onPick: (text: string) => void;
 }) {
@@ -125,20 +127,26 @@ export function EditorSuggestions({
             ];
     return (
       <div
-        className="mb-3 flex flex-col items-start gap-2"
+        className={
+          buildIdeas
+            ? "mt-4 flex flex-wrap justify-center gap-2"
+            : "mb-3 flex flex-col items-start gap-2"
+        }
         data-editor-suggestions=""
         role="group"
         aria-label={gt("Suggested prompts")}
       >
-        <p className="mb-1 text-sm font-medium">
-          {styling
-            ? gt("How should the canvas look?")
-            : editing
-              ? gt("What would you change in {name}?", { name: app.name })
-              : isT3
-                ? gt("What would you change in T3?")
-                : gt("What would you like to build?")}
-        </p>
+        {!buildIdeas && (
+          <p className="mb-1 text-sm font-medium">
+            {styling
+              ? gt("How should the canvas look?")
+              : editing
+                ? gt("What would you change in {name}?", { name: app.name })
+                : isT3
+                  ? gt("What would you change in T3?")
+                  : gt("What would you like to build?")}
+          </p>
+        )}
         {prompts.map(({ Icon, label }) => (
           <Button
             key={label}

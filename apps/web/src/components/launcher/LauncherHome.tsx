@@ -666,8 +666,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       if (!workspace || !id) {
         setCreationError(true);
       } else {
-        await chat(workspace, "");
-        startLocalApp(id);
+        const draftId = await chat(workspace, "");
+        startLocalApp(id, draftId);
       }
     } catch {
       setCreationError(true);
