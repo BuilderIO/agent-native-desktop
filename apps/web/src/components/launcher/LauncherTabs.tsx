@@ -7,6 +7,7 @@ import {
   useLauncherThreads,
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
+import { workspaceAppName } from "./appNames";
 import { AppWindowMenu } from "./AppWindowMenu";
 import {
   closeWorkspaceAppTab,
@@ -303,7 +304,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     const { app, doc } = item;
     const workspace = "appId" in app;
     const name = workspace
-      ? app.displayName
+      ? workspaceAppName(app)
       : doc && figcraft?.documents.length !== 1
         ? doc.name
         : app.name;

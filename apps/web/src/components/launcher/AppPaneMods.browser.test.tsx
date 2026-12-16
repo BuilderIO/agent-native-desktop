@@ -168,7 +168,7 @@ it("uses the last rendered tab even when Mail is active and installs only the re
     [...screen.container.querySelectorAll("[data-launcher-tab-target]")].map(
       (tab) => tab.textContent,
     ),
-  ).toEqual(["Mail", "Excalidraw"]);
+  ).toEqual(["Agent Native Mail", "Excalidraw"]);
   expect(
     screen.getByRole("region", { name: "Mods for Excalidraw" }).getByRole("button").elements(),
   ).toHaveLength(2);
@@ -222,6 +222,12 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await expect.element(screen.getByRole("list", { name: "Tools" })).toBeVisible();
   // A connected guest can have the same app name and catalog id as the built-in app.
   await act(() => order(tabKey(editor), tabKey(mail), tabKey(connected)));
+  const tabs = screen.getByRole("navigation", { name: "Open apps" });
+  for (const name of ["Agent Native Mail", "Mail"]) {
+    const tab = tabs.getByRole("button", { name, exact: true });
+    await expect.element(tab).toHaveTextContent(name);
+    expect(tab.element().querySelectorAll("[data-app-icon]")).toHaveLength(1);
+  }
   await expect.element(mods).not.toBeInTheDocument();
   bridge.resolved = false;
   await act(() => order(tabKey(browser), tabKey(editor), tabKey(mail)));
