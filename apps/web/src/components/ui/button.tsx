@@ -35,6 +35,7 @@ const buttonVariants = cva(
           "min-h-9 px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] whitespace-normal sm:min-h-8",
         sm: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7",
         "sm-pill": "h-8 gap-1.5 rounded-full px-2.5 sm:h-7",
+        "store-pill": "h-8 min-w-16 gap-1.5 rounded-full px-3.5 sm:h-7",
         "sm-multiline":
           "min-h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] whitespace-normal sm:min-h-7",
         xl: "h-11 px-[calc(--spacing(4)-1px)] text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
@@ -59,6 +60,10 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-destructive",
         glass:
           "surface-glass [--control-icon-color:var(--contrast-muted-foreground)] rounded-full border-border/60 text-foreground shadow-sm before:rounded-full [:hover,[data-pressed]]:border-border",
+        "store-get":
+          "[--control-icon-color:currentColor] border-transparent bg-primary/10 font-semibold text-primary dark:bg-primary/15 [:hover,[data-pressed]]:bg-primary/15 dark:[:hover,[data-pressed]]:bg-primary/25",
+        "store-open":
+          "[--control-icon-color:currentColor] border-border bg-transparent font-semibold text-muted-foreground [:hover,[data-pressed]]:bg-muted [:hover,[data-pressed]]:text-foreground",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",
         "media-close":
           "[--control-icon-color:currentColor] border-transparent bg-black/65 text-white shadow-sm ring-1 ring-white/20 [:hover,[data-pressed]]:bg-black/80 focus-visible:ring-white",
