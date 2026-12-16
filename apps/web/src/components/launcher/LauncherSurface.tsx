@@ -41,6 +41,7 @@ import {
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
+import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { GitDesktopSurface } from "./GitDesktopSurface";
@@ -533,6 +534,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     />
                   )
                 ) : null}
+                {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
               </div>
             ))}
           </div>

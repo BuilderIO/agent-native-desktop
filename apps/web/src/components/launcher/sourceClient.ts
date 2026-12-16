@@ -125,6 +125,7 @@ type Request = {
   action:
     | "productionBuild"
     | "nativeWindow"
+    | "windowWidth"
     | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
@@ -305,6 +306,7 @@ type Request = {
   nativeWindowMode?: "docked" | "side-by-side" | "off";
   nativeProcess?: string;
   nativeHidden?: boolean;
+  windowWidth?: number;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -421,6 +423,7 @@ type Reply = Partial<SourceStatus> & {
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;
   nativeWindowMode?: "docked" | "side-by-side" | "off";
+  windowWidth?: number;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
