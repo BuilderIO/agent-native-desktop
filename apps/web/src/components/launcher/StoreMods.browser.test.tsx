@@ -7,7 +7,9 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
-import { StoreMods } from "./StoreMods";
+import { featuredT3Mods, StoreMods } from "./StoreMods";
+import { reviewedT3Id } from "./T3ModCard";
+import type { ReviewedMod } from "./useReviewedMods";
 import {
   acquire,
   closeEditor,
@@ -24,23 +26,81 @@ const source = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
   return vi.fn();
 });
-// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
-vi.mock("./library", async (load) => ({
-  ...(await load<typeof import("./library")>()),
+// These fixtures exercise the queue on a ready app. AppGet covers acquisition.
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.unstubAllGlobals();
 
+it("fills Discover from eligible revisions and retains only the current visit’s live controls", () => {
+  const ranked = Array.from({ length: 9 }, (_, index) => ({
+    kind: "simple-sidebar" as const,
+    rank: 0,
+    mod: {
+      version: 1 as const,
+      app: "t3",
+      base: "0".repeat(40),
+      patch: String(index),
+      name: "Sidebar " + index,
+      instructions: "Compact rows",
+    },
+  }));
+  const items = ranked.map(({ mod }, index): ReviewedMod => ({
+    id: reviewedT3Id(mod),
+    appId: mod.app,
+    name: mod.name,
+    description: mod.instructions,
+    installed: index === 1,
+    submitting: index === 2,
+    reopenRequired: index === 3,
+    canUndo: false,
+    phase: index === 4 ? "building" : "idle",
+  }));
+  const picks = (started: string[]) =>
+    featuredT3Mods(ranked, ["0"], items, started).map(({ mod }) => mod.patch);
+  expect(picks([])).toEqual(["5", "6", "7"]);
+  expect(picks([items[4]!.id])).toEqual(["4", "5", "6"]);
+  expect(featuredT3Mods(ranked, ["0"], items.slice(0, 5), [])).toEqual([]);
+});
+
+it("keeps local mentions available when the reviewed catalog fails and no patches match", async () => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog") return { base: "0".repeat(40), mods: [], editorPatches: [] };
+    throw new Error("Offline");
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="agent mentions for photocraft" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", {
+    name: "Get Agent mentions for PhotoCraft",
+    exact: true,
+  });
+  await expect.element(get).toBeEnabled();
+  await expect.element(screen.getByText("No results found.")).not.toBeVisible();
+  await expect.element(screen.getByText("Agent mentions for FigCraft")).not.toBeInTheDocument();
+});
+
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
-  source
-    .mockResolvedValueOnce({ mods: [], editorPatches: ["excalidraw", "squoosh", "pdfcraft"] })
+  const sync = vi
+    .fn()
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce({
       mods: [
         { name: "Welcome question", instructions: "Change the welcome heading.", patch: "diff" },
       ],
     });
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { mods: [], editorPatches: ["excalidraw", "squoosh", "pdfcraft"] };
+    if (action === "reviewedList")
+      return { reviewedStatus: { items: [], busy: false, canRetry: false } };
+    if (action === "sync") return sync();
+    throw new Error("Unexpected catalog request");
+  });
   const store = (query: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <StoreMods query={query} onManage={vi.fn()} />
@@ -65,7 +125,9 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(empty).not.toBeVisible();
   await screen.rerender(store("welcome question"));
   await expect.element(empty).toBeVisible();
-  expect(source.mock.calls).toEqual([[{ action: "catalog" }]]);
+  expect(source.mock.calls.filter(([call]) => call.action !== "reviewedList")).toEqual([
+    [{ action: "catalog" }],
+  ]);
 
   const refresh = screen.getByRole("button", { name: "Refresh T3 mods" });
   await refresh.click();
@@ -102,9 +164,13 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
 it.each(["Simple Sidebar", "Browser Element Picker"])(
   "keeps unrelated patches called %s in ordinary results",
   async (name) => {
-    source.mockResolvedValueOnce({
-      mods: [{ name, instructions: "Unrelated edit", patch: "changed source" }],
-    });
+    source.mockReset().mockImplementation(async ({ action }) =>
+      action === "catalog"
+        ? {
+            mods: [{ name, instructions: "Unrelated edit", patch: "changed source" }],
+          }
+        : { reviewedStatus: { items: [], busy: false, canRetry: false } },
+    );
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <StoreMods query={name.toLowerCase()} onManage={vi.fn()} />
@@ -118,6 +184,14 @@ it.each(["Simple Sidebar", "Browser Element Picker"])(
       .not.toBeInTheDocument();
   },
 );
+
+function managementView() {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModsStore state={{ enabledStarterMods: [], pausedStarterMods: [] }} change={vi.fn()} />
+    </GTProvider>
+  );
+}
 
 it("adds two T3 mods and an editor without blocking the next card, and reconnects after leaving", async () => {
   await page.viewport(1050, 700);
@@ -168,43 +242,53 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   );
   await using screen = await render(view());
   for (const item of items) {
-    const add = screen.getByRole("button", { name: "Add " + item.name });
+    const add = screen.getByRole("button", { name: "Get " + item.name });
     await expect.element(add).toBeEnabled();
     await add.click();
   }
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id]));
-  await expect.element(screen.getByRole("button", { name: "Cancel" }).first()).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Queued Duplicate titles" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Cancel Duplicate titles", exact: true }))
+    .toBeVisible();
   await screen.rerender(<div />);
   finished = true;
   await screen.rerender(view());
-  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeVisible();
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id, items[1]!.id]));
+  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeVisible();
   const group = screen.getByRole("button", { name: "Undo last change" });
   const single = screen.getByRole("button", { name: "Undo", exact: true });
-  await expect.element(group).toBeEnabled();
-  await expect.element(group).toHaveAccessibleDescription("Compact rows, Duplicate titles");
+  await expect.element(group).not.toBeInTheDocument();
   await expect.element(single).toBeEnabled();
   await page.viewport(400, 740);
   await screen.rerender(view("compact"));
   await expect.element(single).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Compact rows, Duplicate titles")).toBeVisible();
+  await expect.element(group).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compact rows, Duplicate titles")).not.toBeInTheDocument();
+  await screen.rerender(managementView());
+  await expect.element(group).toBeEnabled();
+  await expect.element(group).toHaveAccessibleDescription("Compact rows, Duplicate titles");
   await group.click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["t3"] });
   expect([...started]).toEqual(["squoosh:second"]);
   await screen.rerender(view());
   await expect.element(group).not.toBeInTheDocument();
-  for (const mod of mods) await screen.getByRole("button", { name: "Add " + mod.name }).click();
+  for (const mod of mods) await screen.getByRole("button", { name: "Get " + mod.name }).click();
   await screen.getByRole("button", { name: "Remove Compact rows" }).click();
-  await expect.element(screen.getByRole("button", { name: "Add Compact rows" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Get Compact rows" })).toBeVisible();
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
 
   const late = Promise.withResolvers<never>();
   source.mockReturnValueOnce(late.promise);
-  await screen.getByRole("button", { name: "Add Compact rows" }).click();
+  await screen.getByRole("button", { name: "Get Compact rows" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Add Compact rows" }))
+    .element(screen.getByRole("button", { name: "Get Compact rows" }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByText("Preparing…")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Preparing… Compact rows" }))
+    .toBeVisible();
   const job = modJobStore
     .list()
     .find((job) => job.status === "running" && job.items.some((item) => item.id === items[0]!.id))!;
@@ -339,11 +423,24 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
         window.dispatchEvent(new Event("launcher-mods-changed"));
       });
     };
+    const undoFromManagement = async () => {
+      const undo = screen.getByRole("button", { name: "Undo", exact: true });
+      await expect.element(undo).not.toBeInTheDocument();
+      await screen.rerender(managementView());
+      await undo.click();
+      await expect
+        .element(screen.getByRole("progressbar", { name: "Undoing… Inbox" }))
+        .toBeVisible();
+    };
     await expect.element(remove).toBeEnabled();
     await expect.element(notice).not.toBeInTheDocument();
     await remove.click();
-    await expect.element(screen.getByText("Removing…")).toBeVisible();
-    await expect.element(screen.getByText("Adding…")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("progressbar", { name: "Removing… Inbox" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
+      .not.toBeInTheDocument();
     await finish();
     await expect.element(notice).toBeVisible();
     await screen.rerender(<div />);
@@ -351,22 +448,24 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     setEditor(t3App.id);
     await screen.rerender(view);
     await expect.element(notice).toBeVisible();
-    await screen.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect.element(screen.getByText("Undoing…")).toBeVisible();
+    await undoFromManagement();
     await finish();
+    await screen.rerender(view);
     await expect.element(remove).toBeEnabled();
     await expect.element(notice).not.toBeInTheDocument();
     await remove.click();
-    await expect.element(screen.getByText("Removing…")).toBeVisible();
+    await expect
+      .element(screen.getByRole("progressbar", { name: "Removing… Inbox" }))
+      .toBeVisible();
     await finish();
     await expect.element(notice).toBeVisible();
     await act(() => closeEditor(t3App.id));
     await act(() => acquire(t3App, "open"));
     await expect.element(notice).not.toBeInTheDocument();
     // Undo now changes the reopened client, unlike Undo on the original tab.
-    await screen.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect.element(screen.getByText("Undoing…")).toBeVisible();
+    await undoFromManagement();
     await finish();
+    await screen.rerender(view);
     await expect.element(notice).toBeVisible();
   } finally {
     closeEditor(t3App.id);
@@ -410,7 +509,7 @@ it("only flags an open editor whose build changed and clears the warning when it
       </GTProvider>,
     );
     const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
-    await screen.getByRole("button", { name: "Add Batch compression" }).click();
+    await screen.getByRole("button", { name: "Get Batch compression" }).click();
     await expect.element(notice).toBeVisible();
     const remove = screen.getByRole("button", { name: "Remove Batch compression" });
     expect(notice.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
@@ -477,8 +576,10 @@ it("recovers reviewed mod polling after a transient reviewedList error during an
     </GTProvider>,
   );
 
-  await screen.getByRole("button", { name: "Add Inbox" }).click();
-  await expect.element(screen.getByText("Adding…")).toBeVisible();
+  await screen.getByRole("button", { name: "Get Inbox" }).click();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
+    .toBeVisible();
   await vi.waitFor(
     async () => {
       await expect.element(screen.getByRole("button", { name: "Remove Inbox" })).toBeVisible();
@@ -528,8 +629,6 @@ it("manages installed local mods alongside workspace selections without installi
       />
     </GTProvider>,
   );
-  expect(source).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Installed", exact: true }).click();
   const remove = screen.getByRole("button", { name: "Remove Code window" });
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(remove).toBeEnabled();

@@ -162,6 +162,26 @@ describe("mod jobs", () => {
     expect(store.list()).toHaveLength(1);
   });
 
+  it("reuses a cancelled install and its chat when retrying after a reload", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const row = item({ id: "photocraft:sample", name: "History wipe" });
+    const job = store.begin([row.id], [row])!;
+    const thread = { threadId: "fixture", environmentId: "local" };
+    store.patch(job.id, (current) => ({ ...current, chat: "ready", thread }));
+    store.observe({ busy: false, items: [{ ...row, phase: "cancelled" }] });
+    const restored = createModJobStore(storage);
+    expect(restored.get(job.id)?.status).toBe("cancelled");
+    expect(restored.resume([row.id])).toMatchObject({
+      id: job.id,
+      status: "running",
+      thread,
+      items: [{ phase: "waiting" }],
+    });
+    restored.observe({ busy: false, items: [{ ...row, phase: "installed", installed: true }] });
+    expect(restored.list()).toMatchObject([{ id: job.id, status: "succeeded", thread }]);
+  });
+
   it("classifies installer messages and falls back to unknown", () => {
     expect(classifyFailure("cannot be safely reversed")).toBe("irreversible");
     expect(classifyFailure("boom at /private/path")).toBe("unknown");

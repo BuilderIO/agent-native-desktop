@@ -1,5 +1,5 @@
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { AppGet } from "./AppGet";
+import { AppGet, OptionalMods } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
@@ -17,7 +17,12 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import {
+  hasWorkspaceDetail,
+  hasWorkspaceMods,
+  isWorkspaceApp,
+  WorkspaceAppDetail,
+} from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
@@ -38,7 +43,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { StoreListings, StoreMods } from "./StoreMods";
+import { BuiltInMods, StoreListings, StoreMods } from "./StoreMods";
 import {
   acquire,
   canGet,
@@ -777,12 +782,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
+  const [workspaceChoice, setWorkspaceChoice] = useState<ShellAppEntry | null>(null);
   const [opening, setOpening] = useState<string[]>([]);
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
-  function open(app: App) {
+  function open(app: App, skipPicker = false) {
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
+      if (!skipPicker && inStore && hasWorkspaceMods(app) && !library.recent.includes(key(app))) {
+        setWorkspaceChoice(app);
+        return;
+      }
       setOpening((current) => [...current, app.profileId]);
       recordLaunch(key(app));
       void Promise.resolve(onOpenApp(app)).finally(() => {
@@ -1304,6 +1314,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </div>
         </div>
       </main>
+      {workspaceChoice && (
+        <OptionalMods
+          app={workspaceChoice}
+          proceed={() => {
+            setWorkspaceChoice(null);
+            const app = entries.find((entry) => entry.profileId === workspaceChoice.profileId);
+            if (app && app.catalogId === workspaceChoice.catalogId && hasWorkspaceMods(app))
+              open(app, true);
+          }}
+        >
+          <BuiltInMods query="" catalogId={workspaceChoice.catalogId} />
+        </OptionalMods>
+      )}
     </div>
   );
 }

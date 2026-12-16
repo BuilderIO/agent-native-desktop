@@ -12,9 +12,9 @@ const { source, refresh } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
   return { source: vi.fn(), refresh: vi.fn() };
 });
-// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
-vi.mock("./library", async (load) => ({
-  ...(await load<typeof import("./library")>()),
+// These fixtures exercise the queue on a ready app. AppGet covers acquisition.
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
 vi.mock("./sourceClient", () => ({
@@ -104,31 +104,35 @@ it.each(["slow", "failed"])(
     try {
       await expect.element(login).not.toBeInTheDocument();
       await expect.element(button("Get Old patch")).toBeVisible();
-      await button("Add Inbox").click();
-      await expect.element(screen.getByText("Adding…")).toBeVisible();
+      await button("Get Inbox").click();
+      await expect
+        .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
+        .toBeVisible();
       await screen.rerender(view("home"));
       delay = true;
       await screen.rerender(view("mods"));
       await expect.element(button("Refresh T3 mods")).toBeVisible();
-      await expect.element(screen.getByText("Adding…")).toBeVisible();
+      await expect
+        .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
+        .toBeVisible();
       await expect.element(login).not.toBeInTheDocument();
-      await expect.element(button("Add Inbox")).not.toBeInTheDocument();
+      await expect.element(button("Get Inbox")).not.toBeInTheDocument();
       await expect.element(button("Get Old patch")).not.toBeInTheDocument();
       await filter("Squoosh");
-      await expect.element(button("Add Batch compression")).toBeEnabled();
+      await expect.element(button("Get Batch compression")).toBeEnabled();
       await expect.element(login).not.toBeInTheDocument();
       await filter("Mail");
       await expect.element(login).toBeVisible();
       await filter("T3");
       await expect.element(login).not.toBeInTheDocument();
-      await expect.element(button("Cancel")).toBeVisible();
+      await expect.element(button("Cancel Inbox")).toBeVisible();
       if (mode === "failed") {
         const failure = screen.getByText(/Could not load T3 mods/);
         await expect.element(failure).toBeVisible();
         delay = false;
         await button("Refresh T3 mods").click();
         await expect.element(failure).not.toBeInTheDocument();
-        await expect.element(button("Cancel")).toBeVisible();
+        await expect.element(button("Cancel Inbox")).toBeVisible();
       }
       phase = "installed";
       delay = false;

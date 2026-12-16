@@ -136,7 +136,6 @@ function TeamCard({
 interface TeamList {
   scope: string;
   available: boolean;
-  preview: boolean;
   items: TeamEntry[] | null;
 }
 
@@ -161,8 +160,7 @@ function teamRequestKey(
 /**
  * Mods teammates shared with the team, behind a Team entry that stays closed until the user opens
  * it, so browsing built-in and local mods never contacts the team service. Sharing a mod opens the
- * list so the author sees it. The list is labeled "Preview" while a local directory stands in for
- * the real service.
+ * list so the author sees it.
  */
 export function TeamBrowse({
   appId,
@@ -218,7 +216,6 @@ export function TeamBrowse({
         setList({
           scope,
           available: team?.available === true,
-          preview: team?.available ? team.preview : false,
           items: team?.available ? (team.items ?? []) : null,
         });
         setError("");
@@ -277,11 +274,6 @@ export function TeamBrowse({
               {gt("Team mods")}
             </button>
           </h3>
-          {expanded && view?.preview ? (
-            <Badge size="sm" variant="warning">
-              {gt("Preview")}
-            </Badge>
-          ) : null}
         </div>
         {expanded ? (
           <Button

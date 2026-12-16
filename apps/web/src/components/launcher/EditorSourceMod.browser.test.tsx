@@ -13,9 +13,12 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }));
 
-vi.mock("./sourceClient", () => ({ hasSource: true, source: mocks.source }));
+vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: false, source: mocks.source }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
-vi.mock("./library", () => ({ setEditor: mocks.editor }));
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  setEditor: mocks.editor,
+}));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toastAdd } }));
 

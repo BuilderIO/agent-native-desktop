@@ -2,8 +2,7 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { pendingAppSetup } from "./library";
-import { ModCard } from "./ModCard";
-import { OpenAppIcon } from "./openAppIcons";
+import { ModCard, ModCollection } from "./ModCard";
 
 /** Who the assistant mods talk to, in one line, from the app's bridge. */
 export function assistantNote(
@@ -137,68 +136,70 @@ export function NativeMods({
   }
 
   return (
-    <div className="divide-y">
-      {error ? (
-        <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">
-          {error}
-        </p>
-      ) : null}
-      {mods.map((mod) => {
-        const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
-        const reason = mod.paused ?? mod.unavailable;
-        const common = {
-          name: mod.name,
-          summary: mod.requiresApp
-            ? gt("Installs {app} first", { app: mod.requiresApp })
-            : mod.summary,
-          icon: <OpenAppIcon id={appId} small={false} />,
-          error: errors[mod.id] || undefined,
-        };
-        const detail = (
-          <>
-            {mod.requiresApp && <p className="text-sm">{mod.summary}</p>}
-            {reason && !mod.installed ? (
-              <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
-                {reason}
-              </p>
-            ) : null}
-            {mod.detail}
-          </>
-        );
-        return mod.paused && !mod.installed ? (
-          <ModCard
-            key={mod.id}
-            {...common}
-            action={
-              <span className="text-xs font-medium text-muted-foreground">{gt("Paused")}</span>
-            }
-          >
-            {detail}
-          </ModCard>
-        ) : (
-          <ModCard
-            key={mod.id}
-            {...common}
-            installed={mod.installed}
-            pending={!!job}
-            onCancel={
-              job && !job.running
-                ? () => {
-                    const current = snapshot(appId);
-                    if (!current.jobs.includes(job)) return;
-                    job.abort.abort();
-                    update(appId, { ...current, jobs: [...current.jobs] });
-                  }
-                : undefined
-            }
-            disabled={busy || (!mod.installed && !!mod.unavailable)}
-            onGet={() => void change(mod, true)}
-            onRemove={() => void change(mod, false)}
-          >
-            {detail}
-          </ModCard>
-        );
-      })}
-    </div>
+    <ModCollection>
+      <div className="grid gap-4 @2xl:grid-cols-2">
+        {error ? (
+          <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {mods.map((mod) => {
+          const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
+          const reason = mod.paused ?? mod.unavailable;
+          const common = {
+            name: mod.name,
+            summary: mod.requiresApp
+              ? gt("Installs {app} first", { app: mod.requiresApp })
+              : mod.summary,
+            promoId: appId + ":" + mod.id,
+            error: errors[mod.id] || undefined,
+          };
+          const detail = (
+            <>
+              {mod.requiresApp && <p className="text-sm">{mod.summary}</p>}
+              {reason && !mod.installed ? (
+                <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
+                  {reason}
+                </p>
+              ) : null}
+              {mod.detail}
+            </>
+          );
+          return mod.paused && !mod.installed ? (
+            <ModCard
+              key={mod.id}
+              {...common}
+              action={
+                <span className="text-xs font-medium text-muted-foreground">{gt("Paused")}</span>
+              }
+            >
+              {detail}
+            </ModCard>
+          ) : (
+            <ModCard
+              key={mod.id}
+              {...common}
+              installed={mod.installed}
+              pending={!!job}
+              onCancel={
+                job && !job.running
+                  ? () => {
+                      const current = snapshot(appId);
+                      if (!current.jobs.includes(job)) return;
+                      job.abort.abort();
+                      update(appId, { ...current, jobs: [...current.jobs] });
+                    }
+                  : undefined
+              }
+              disabled={busy || (!mod.installed && !!mod.unavailable)}
+              onGet={() => void change(mod, true)}
+              onRemove={() => void change(mod, false)}
+            >
+              {detail}
+            </ModCard>
+          );
+        })}
+      </div>
+    </ModCollection>
   );
 }

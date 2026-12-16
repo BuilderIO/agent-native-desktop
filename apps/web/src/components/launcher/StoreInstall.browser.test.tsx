@@ -21,7 +21,7 @@ const { source, ensure, remove } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure, remove });
   return { source: vi.fn().mockResolvedValue({ apps: [] }), ensure, remove };
 });
-// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
+// Card interactions have a ready prerequisite. AppGet exercises the real acquisition handoff.
 vi.mock("./library", async (load) => ({
   ...(await load<typeof import("./library")>()),
   acquireForMod: async () => true,
@@ -66,7 +66,10 @@ it("retries the same editor after a failed first download without installing ext
     const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
     await get.click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
-    await expect.element(get).toBeDisabled();
+    await expect.element(get).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("progressbar", { name: /Preparing.*FigCraft/ }).first())
+      .toBeVisible();
     // A second entry point must share the pending Get, even before the first download fails.
     await acquire(app, "get");
     expect(ensure).toHaveBeenCalledExactlyOnceWith(app.id, "weekly");
@@ -99,16 +102,19 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("switch", { name: "Use Agent Native tabs" });
-    await expect.element(tabs).toBeChecked();
+    const tabs = screen.getByRole("button", { name: "Remove Use Agent Native tabs" });
+    await expect.element(tabs).toBeEnabled();
     await tabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    await expect.element(tabs).not.toBeChecked();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
+      .toBeEnabled();
     await expect.element(screen.getByText("Comment tool")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
+    pending.reject(new Error("Fixture closed"));
     closeEditor(app.id);
     await removeEditor(app);
   }
@@ -196,6 +202,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
         </TooltipProvider>
       </GTProvider>,
     );
+    await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
     const cards = [...screen.container.querySelectorAll("article [data-art]")];
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
@@ -656,7 +663,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   const items = [
     ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "Inbox"],
     ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
-    ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
+    ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "Simple Sidebar"],
   ].map(([digest, name]) => ({
     id: "t3:" + digest,
     appId: "t3",
@@ -688,15 +695,14 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
     await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
     pending.resolve();
     await expect.element(screen.getByText("You appear to be offline.")).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Add Inbox" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Get Inbox" })).toBeVisible();
     expect(screen.container.querySelector("details")?.open).toBe(false);
     expect(
-      Array.from(screen.container.querySelectorAll("article h3"), (el) => el.textContent).slice(
-        0,
-        3,
-      ),
+      Array.from(screen.container.querySelectorAll("article[aria-label]"), (el) =>
+        el.getAttribute("aria-label"),
+      ).slice(0, 3),
     ).toEqual(["Simple Sidebar", "Browser Element Picker", "Inbox"]);
-    await expect.element(screen.getByText("See chats waiting on you.")).toBeVisible();
+    await expect.element(screen.getByText("Find chats that need a response.")).toBeVisible();
     await expect
       .element(screen.getByText("Long installation instructions"))
       .not.toBeInTheDocument();
@@ -712,7 +718,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   }
 });
 
-it("opens Mods from uninstalled store entries, keeps other Adds usable, and restores progress on return", async () => {
+it("queues Gets from uninstalled Store entries and restores progress on return", async () => {
   const first = "t3:first";
   const second = "t3:second";
   const photo = "photocraft:" + editorSourceById("photocraft")!.reviewedPatchSha256;
@@ -726,8 +732,7 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
       if (action === "reviewedInstall")
         phases.set(id, phases.get(id) === "failed" ? "installed" : "building");
       if (action === "reviewedCancel") phases.set(id, "cancelled");
-      if (action === "reviewedRetry") phases.set(id, "installed");
-      if (action === "reviewedUndo") phases.set(first, "idle");
+      if (action === "reviewedRemove") phases.set(id, "idle");
     }
     const items = (
       [
@@ -771,71 +776,82 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     await screen.getByRole("tab", { name: "Overview" }).click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
-    await expect.element(screen.getByText(/6 GB/)).toBeVisible();
+    await expect.element(screen.getByText(/6 GB/)).not.toBeInTheDocument();
     expect(commands).toEqual([]);
-    await button("Add Simple Sidebar").click();
-    await button("Add Browser Element Picker").click();
+    await button("Get Simple Sidebar").click();
+    await button("Get Browser Element Picker").click();
     await button("Back").click();
     await button(/PhotoCraft View app/).click();
     await tab.click();
     await expect.element(screen.getByText("Layer comments", { exact: true })).toBeVisible();
-    await expect.element(button("Add Existing adjustment")).toBeDisabled();
+    await expect.element(button("Get Existing adjustment")).toBeDisabled();
     await expect.element(screen.getByText("Adapt to the saved version first.")).toBeVisible();
     await expect.element(button("Enlarge Existing adjustment")).not.toBeInTheDocument();
-    await button("Enlarge History wipe").click();
+    await button("History wipe").click();
+    await button(/^Enlarge History wipe/)
+      .first()
+      .click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
     expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
     await userEvent.keyboard("{Escape}");
-    await button("Add History wipe").click();
-    expect(commands).toEqual([
-      ["reviewedInstall", first],
-      ["reviewedInstall", photo],
-    ]);
+    await button("Get History wipe").click();
+    await button("Back to mods").click();
+    await vi.waitFor(() =>
+      expect(commands).toEqual([
+        ["reviewedInstall", first],
+        ["reviewedInstall", photo],
+      ]),
+    );
     await button("Cancel History wipe").click();
     await button("Back").click();
     await button(/T3 View app/).click();
     await tab.click();
     await button("Cancel Browser Element Picker").click();
-    await expect.element(button("Retry Browser Element Picker")).toBeDisabled();
+    await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
+    expect(commands.some(([, id]) => id === second)).toBe(false);
     phases.set(first, "failed");
     await act(() => {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     });
     await expect.element(screen.getByText("Local build failed")).toBeVisible();
     await button("Retry Simple Sidebar").click();
-    await expect.element(screen.getByText("Ready")).toBeVisible();
+    await expect
+      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
+      .toBeVisible();
     await expect.element(button("Open T3")).toBeVisible();
     await expect.element(button("Get T3")).not.toBeInTheDocument();
     await button("Back").click();
     await expect.element(button("Open T3")).toBeVisible();
     await button(/T3 View app/).click();
     await tab.click();
-    phases.set(second, "idle");
-    await act(() => {
-      window.dispatchEvent(new Event("launcher-mods-changed"));
-    });
     await button("Retry Browser Element Picker").click();
-    await expect.element(screen.getByText("Ready")).toBeVisible();
+    await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
+    await expect
+      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
+      .toBeVisible();
     await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
-    await button("Undo").click();
-    await expect.element(button("Add Simple Sidebar")).toBeVisible();
+    await expect.element(button("Undo")).not.toBeInTheDocument();
+    await button("Remove Simple Sidebar").click();
+    await expect.element(button("Get Simple Sidebar")).toBeVisible();
     expect(commands.slice(2)).toEqual([
       ["reviewedCancel", photo],
       ["reviewedInstall", first],
       ["reviewedInstall", second],
       ["reviewedCancel", second],
-      ["reviewedUndo", "t3"],
+      ["reviewedRemove", first],
     ]);
     await button("Back").click();
     await screen.getByRole("tab", { name: "Apps" }).click();
     await button(/^PdfCraft /).click();
     await tab.click();
-    await expect.element(button("Add Compare OCR")).toBeVisible();
-    await expect.element(button("Add History wipe")).not.toBeInTheDocument();
+    await expect.element(button("Get Compare OCR")).toBeVisible();
+    await expect.element(button("Get History wipe")).not.toBeInTheDocument();
   } finally {
     source.mockResolvedValue({ apps: [] });
+    await removeEditor(t3App);
+    await removeEditor(editors.find((entry) => entry.id === "photocraft")!);
   }
 });
 
@@ -843,7 +859,9 @@ it("features real workspace previews and drills into the chosen app category", a
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
-  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["mail-2", "t3"]);
+  await vi.waitFor(() =>
+    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["mail-2", "t3"]),
+  );
   for (const card of featured()) await card.querySelector("img")!.decode();
   await screen.getByRole("button", { name: "Mail View app" }).click();
   await expect.element(screen.getByRole("heading", { name: "About Mail" })).toBeVisible();
@@ -892,7 +910,7 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
   await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
 });
 
-it("lists Super Productivity in the Store with Get, Reviewed mods and all three Before/After mod cards", async () => {
+it("lists Super Productivity in the Store with Get, Reviewed mods and all three mod screenshots", async () => {
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
@@ -968,12 +986,14 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {
+      await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect
         .element(screen.getByRole("heading", { name: modName, exact: true }))
         .toBeVisible();
       await expect
-        .element(screen.getByRole("button", { name: `Enlarge ${modName}`, exact: true }))
+        .element(screen.getByRole("button", { name: new RegExp("^Enlarge " + modName) }).first())
         .toBeVisible();
+      await screen.getByRole("button", { name: "Back to mods" }).click();
     }
 
     source.mockClear();

@@ -17,7 +17,11 @@ export function ReviewedProgress({
   const cancel = gt("Cancel {name}", { name });
   return (
     <span className="inline-grid h-8 min-w-14 shrink-0 place-items-center sm:h-7">
-      <span role="progressbar" aria-label={status} className="col-start-1 row-start-1">
+      <span
+        role="progressbar"
+        aria-label={status}
+        className="pointer-events-none relative z-10 col-start-1 row-start-1"
+      >
         <svg
           aria-hidden
           ref={observeVisibleAnimation}
