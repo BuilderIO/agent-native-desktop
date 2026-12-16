@@ -1,7 +1,7 @@
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
-import type { LocalWebModState } from "./localWebClient";
+import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
 import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
@@ -221,6 +221,12 @@ type Request = {
     | "localWebMods"
     | "localWebSetMod"
     | "localWebRemove"
+    | "localWebEditWorkspace"
+    | "localWebEditStatus"
+    | "localWebEditPreview"
+    | "localWebEditKeep"
+    | "localWebEditDiscard"
+    | "localWebEditRollback"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"
@@ -409,6 +415,7 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   localWebMods?: readonly LocalWebModState[];
+  localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   git?: GitDesktopStatus;

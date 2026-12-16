@@ -13,7 +13,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
-import { createLocalWebApps } from "./localWeb/index.ts";
+import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -363,6 +363,12 @@ export const sourceRequest = Schema.Struct({
     "localWebMods",
     "localWebSetMod",
     "localWebRemove",
+    "localWebEditWorkspace",
+    "localWebEditStatus",
+    "localWebEditPreview",
+    "localWebEditKeep",
+    "localWebEditDiscard",
+    "localWebEditRollback",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -1573,6 +1579,10 @@ export function createSourceLauncher(
           "opencodeRemove",
           "localWebSetMod",
           "localWebRemove",
+          "localWebEditPreview",
+          "localWebEditKeep",
+          "localWebEditDiscard",
+          "localWebEditRollback",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -2144,7 +2154,12 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+    if (
+      action === "localWebMods" ||
+      action === "localWebSetMod" ||
+      action === "localWebRemove" ||
+      isLocalWebEditAction(action)
+    )
       return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {

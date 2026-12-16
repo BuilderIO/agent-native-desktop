@@ -73,4 +73,6 @@ export interface LocalWebManifest {
     readonly blobUrls?: boolean;
   };
   readonly mods?: readonly LocalWebMod[];
+  // What the assistant needs to know to restyle or extend this app, such as its page structure.
+  readonly promptHint?: string;
 }
