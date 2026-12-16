@@ -383,6 +383,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     const parent = NodePath.dirname(cfg.appPath);
     await NodeFSP.mkdir(parent, { recursive: true });
     const stage = await NodeFSP.mkdtemp(NodePath.join(parent, ".t3-build-"));
+    let keepPrevious = false;
     try {
       const bundle = await stageNativeT3({
         stage,
@@ -397,25 +398,45 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
       await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
       await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
       const previous = NodePath.join(stage, "previous.app");
+      const replacement = await NodeFSP.lstat(bundle, { bigint: true });
       const existing = await assertReplaceable(cfg.appPath, cfg.bundleId);
       if (spec.native.canRelaunch && !existing)
         throw new Error("The installed T3 app was removed.");
       const reopen =
         existing && (await quitForReplacement(cfg.appPath, existing, spec.native.canRelaunch));
+      const launch = async () => {
+        if (!(await assertReplaceable(cfg.appPath, cfg.bundleId)))
+          throw new Error("The installed T3 app was removed.");
+        await execFile("/usr/bin/open", ["-g", cfg.appPath]);
+      };
+      let installed = false;
       try {
-        if (existing) await NodeFSP.rename(cfg.appPath, previous);
-        try {
-          await NodeFSP.rename(bundle, cfg.appPath);
-        } catch (error) {
-          if (existing) await NodeFSP.rename(previous, cfg.appPath);
-          throw error;
+        if (existing) {
+          await NodeFSP.rename(cfg.appPath, previous);
+          keepPrevious = true;
         }
-      } finally {
-        if (reopen && (await assertReplaceable(cfg.appPath, cfg.bundleId)))
-          await execFile("/usr/bin/open", ["-g", cfg.appPath]);
+        await NodeFSP.rename(bundle, cfg.appPath);
+        installed = true;
+        if (reopen) await launch();
+        keepPrevious = false;
+      } catch (error) {
+        if (installed) {
+          // Launch Services can report failure after starting the app. Leave a live
+          // or replaced copy alone and retain the previous bundle for recovery.
+          if ((await bundleProcesses(cfg.appPath)).length) throw error;
+          const current = await NodeFSP.lstat(cfg.appPath, { bigint: true });
+          if (current.dev !== replacement.dev || current.ino !== replacement.ino) throw error;
+          await NodeFSP.rename(cfg.appPath, bundle);
+        }
+        if (keepPrevious) {
+          await NodeFSP.rename(previous, cfg.appPath);
+          keepPrevious = false;
+        }
+        if (reopen) await launch();
+        throw error;
       }
     } finally {
-      await NodeFSP.rm(stage, { recursive: true, force: true });
+      if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
     }
     if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
     return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };

@@ -18,7 +18,15 @@ vi.mock("node:child_process", async () => {
 });
 vi.mock("./T3Native.ts", () => ({ nativeBuild: "2", stageNativeT3: mac.stage }));
 
-it("stages a verified native edition before asking only the running managed app to relaunch", async () => {
+it("stages a verified native edition before asking only the running managed app to relaunch", () =>
+  exercise());
+
+it.each(["refused", "both refused", "already running", "replaced"] as const)(
+  "protects the previous native edition when opening the replacement fails (%s)",
+  (failure) => exercise(failure),
+);
+
+async function exercise(failure?: "refused" | "both refused" | "already running" | "replaced") {
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-switch-"));
@@ -60,7 +68,7 @@ it("stages a verified native edition before asking only the running managed app 
   let running = true;
   let identity = "managed";
   let active = false;
-  let fail = true;
+  let fail = !failure;
   const actions: string[] = [];
   mac.exec.mockImplementation(async (file, args) => {
     if (file === "/usr/bin/plutil") return { stdout: await NodeFSP.readFile(args.at(-1)!, "utf8") };
@@ -112,7 +120,16 @@ it("stages a verified native edition before asking only the running managed app 
     if (file === "/usr/bin/open") {
       expect(args.at(-1)).toBe(appPath);
       expect(running).toBe(false);
-      actions.push("open " + (await installed()));
+      const edition = await installed();
+      actions.push("open " + edition);
+      if (failure && (edition === "combined" || failure === "both refused")) {
+        if (failure === "already running") running = true;
+        if (failure === "replaced") {
+          await NodeFSP.rename(appPath, NodePath.join(tmp.path, "moved.app"));
+          await bundle(appPath, "another");
+        }
+        throw new Error("launch refused");
+      }
       running = true;
     }
     return { stdout: "" };
@@ -127,6 +144,30 @@ it("stages a verified native edition before asking only the running managed app 
       register: false,
       native: { clientDir, canRelaunch: () => !active },
     });
+  if (failure) {
+    const original = await NodeFSP.lstat(appPath);
+    await expect(update()).rejects.toThrow("launch refused");
+    const stages = (await NodeFSP.readdir(tmp.path)).filter((name) =>
+      name.startsWith(".t3-build-"),
+    );
+    if (failure === "already running" || failure === "replaced") {
+      expect(actions).toEqual(["quit", "open combined"]);
+      expect(await installed()).toBe(failure === "replaced" ? "another" : "combined");
+      expect(stages).toHaveLength(1);
+      expect((await NodeFSP.lstat(NodePath.join(tmp.path, stages[0]!, "previous.app"))).ino).toBe(
+        original.ino,
+      );
+    } else {
+      expect(await installed()).toBe("sidebar");
+      expect((await NodeFSP.lstat(appPath)).ino).toBe(original.ino);
+      expect(actions).toEqual(["quit", "open combined", "open sidebar"]);
+      expect(stages).toEqual([]);
+    }
+    expect(running).toBe(failure === "refused" || failure === "already running");
+    expect(await NodeFSP.readFile(draft, "utf8")).toBe("two unsent drafts");
+    expect(await NodeFSP.readFile(session, "utf8")).toBe("existing session");
+    return;
+  }
   await expect(update()).rejects.toThrow("bad signature");
   expect(actions).toEqual([]);
   fail = false;
@@ -152,4 +193,4 @@ it("stages a verified native edition before asking only the running managed app 
   expect(actions).toEqual(["quit", "open combined"]);
   expect(await NodeFSP.readFile(draft, "utf8")).toBe("two unsent drafts");
   expect(await NodeFSP.readFile(session, "utf8")).toBe("existing session");
-});
+}
