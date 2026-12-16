@@ -829,7 +829,12 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
   });
 }
 
-export function subscribeLauncherControl(visible: (command: LauncherControl) => boolean) {
+export function subscribeLauncherControl(
+  visible: (command: LauncherControl) => boolean,
+  workspaceNotes?: (
+    environmentId: string,
+  ) => Omit<Extract<LauncherResult, { status: "workspace" }>, "status"> | undefined,
+) {
   let previous:
     | {
         target: string;
@@ -843,6 +848,13 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
       }
     | undefined;
   return runtime?.onControl?.((command) => {
+    if (command.action === "workspaceNotes") {
+      const current =
+        command.expires > Date.now() && visible(command) && workspaceNotes?.(command.environmentId);
+      return current && (command.appId === "notes" || command.appId === current.appId)
+        ? { status: "workspace", ...current }
+        : { status: "stale_target" };
+    }
     const { appId, version, editionId, action, generation, environmentId } = command;
     const app = artcraftCatalog.find((entry) => entry.id === appId);
     const tab = session.tabs.find((entry) => entry.app.id === appId);

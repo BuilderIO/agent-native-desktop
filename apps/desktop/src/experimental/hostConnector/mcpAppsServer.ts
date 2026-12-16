@@ -123,7 +123,11 @@ function renderMcpAppHtml(app: RoutableApp, hostId: HostId): string {
 </html>`;
 }
 
-const appId = { type: "string", description: "Exact package id from desktop_catalog." };
+const appId = {
+  type: "string",
+  description:
+    "Exact package id from desktop_catalog, or notes for active workspace tool discovery and calls.",
+};
 const expectedEditionId = { type: "string", description: "Reject a different editor edition." };
 function desktopTool(
   name: string,
@@ -174,21 +178,20 @@ const desktopTools = [
   ),
   desktopTool(
     "app_list_tools",
-    "Discover available launcher tools for the active editor. Empty when no supported tab is visible.",
+    "Discover tools for the active editor or use appId notes for the visible connected Notes app.",
     { appId },
     ["appId"],
   ),
   desktopTool(
     "app_call_tool",
-    "Call a tool listed for this app. Read get_launcher_theme for the current target. Pass its target for a change or undo. Changing Match launcher theme requires local approval.",
+    "Call a listed tool. For active Notes, list-notes takes no arguments and get-note takes an id. Use the target from app_list_tools. Read get_launcher_theme for the current editor target. Pass its target for a change or undo. Changing Match launcher theme requires local approval.",
     {
       appId,
       tool: { type: "string" },
       target: { type: "string" },
       arguments: {
         type: "object",
-        properties: { enabled: { type: "boolean" } },
-        required: ["enabled"],
+        properties: { enabled: { type: "boolean" }, id: { type: "string" } },
         additionalProperties: false,
       },
     },
@@ -211,6 +214,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
   // Keep the same JSON text and preserve the existing MIME type for other hosts.
   const editionMimeType = options.desktop ? "text/plain" : "application/json";
   const active = new Map<string | number, AbortController>();
+  let notesBinding: { appId: string; target: string } | undefined;
   const consent = createConsentStore(options.consentFilePath);
   const blender = createBlenderApp(
     NodePath.join(options.launcherRoot, "blender"),
@@ -839,9 +843,19 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           };
         const token = (params?._meta as { progressToken?: unknown } | undefined)?.progressToken;
         let progress = 0;
+        const notes =
+          typeof args.appId === "string" && /^(?:notes|ws-[0-9a-f]{16}:notes)$/.test(args.appId);
+        const bound =
+          notes &&
+          name === "app_call_tool" &&
+          (args.tool === "list-notes" || args.tool === "get-note") &&
+          notesBinding &&
+          (args.appId === notesBinding.appId || args.appId === "notes")
+            ? notesBinding.target
+            : undefined;
         const structuredContent = await callDesktop(
           options.launcherRoot,
-          { ...args, name },
+          { ...(bound ? { target: bound } : {}), ...args, name },
           signal,
           (message) => {
             if (!signal.aborted && (typeof token === "string" || typeof token === "number"))
@@ -852,6 +866,15 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
               });
           },
         );
+        if (
+          notes &&
+          name === "app_list_tools" &&
+          structuredContent.status === "ok" &&
+          typeof structuredContent.appId === "string" &&
+          typeof structuredContent.target === "string" &&
+          !signal.aborted
+        )
+          notesBinding = { appId: structuredContent.appId, target: structuredContent.target };
         return {
           jsonrpc: "2.0",
           id,

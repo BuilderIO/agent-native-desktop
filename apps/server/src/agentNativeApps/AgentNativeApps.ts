@@ -298,7 +298,10 @@ export class AgentNativeApps extends Context.Service<
      * the app's device page comes back for the desktop to approve with the person's signed-in session.
      */
     readonly connectQuietly: (app: string) => Effect.Effect<AppConnectResult>;
-    readonly find: (app: string) => AgentNativeAppEntry | undefined;
+    readonly find: (
+      app: string,
+      workspace?: { readonly account: string | undefined },
+    ) => AgentNativeAppEntry | undefined;
     /**
      * `find` for a pane open: also names Dispatch, which stays out of `list()` and `find()` because
      * the agent never calls it, but whose /apps pane "show my apps" opens.
@@ -326,6 +329,7 @@ export class AgentNativeApps extends Context.Service<
     readonly describe: (
       entry: AgentNativeAppEntry,
       connection: AgentNativeAppConnection,
+      options?: { readonly refresh: boolean },
     ) => Effect.Effect<
       { readonly instructions: string; readonly tools: ReadonlyArray<AgentNativeAppTool> },
       AgentNativeAppError
@@ -770,12 +774,14 @@ const make = Effect.gen(function* () {
   const describe = Effect.fn("AgentNativeApps.describe")(function* (
     entry: AgentNativeAppEntry,
     connection: AgentNativeAppConnection,
+    options?: { readonly refresh: boolean },
   ) {
     const now = yield* Clock.currentTimeMillis;
     const epoch = connectionEpoch(entry, connection);
     if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     const cached = cachedDescription(entry);
-    if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
+    if (!options?.refresh && cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS)
+      return cached.value;
     const value = yield* withConnection(entry, connection, (signal) =>
       describeApp(connection, fetch, signal),
     );
@@ -1372,7 +1378,14 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    find: (app) => findEntry(normalizeAppKey(app)),
+    find: (app, workspace) => {
+      const entry = findEntry(normalizeAppKey(app));
+      if (!workspace || !entry) return entry;
+      const selected = catalog.workspaces?.find((ws) => entry.app.startsWith(ws.workspaceId + ":"));
+      return selected && selected.account === workspace.account && entryIsCurrent(entry)
+        ? entry
+        : undefined;
+    },
     findPane: (app) => {
       const key = normalizeAppKey(app);
       if (key === "dispatch") return dispatchEntry;

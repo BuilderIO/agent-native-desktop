@@ -15,10 +15,16 @@ Opt-in, macOS only. One stdio MCP server talks to a running Desktop over an owne
 
    The packaged connector only accepts Claude Desktop over stdio. Printing the manifest writes no settings or grants. Its `snippet` uses absolute paths so it works without your shell's `PATH`. For a source build, replace `node "$connector"` with `node apps/desktop/src/experimental/hostConnector/cli.ts --desktop` and keep the checkout in place.
 
-3. To allow an app, grant access to its exact catalog ID in a terminal. For example, `node "$connector" --launcher-root "$root" --grant figcraft` gives read access only. Wildcards and unknown IDs are refused. Add `--scopes launch,modify` only if needed. Desktop asks on this Mac before each download, update, open, change and undo.
+3. To allow a launcher package, grant access to its exact catalog ID in a terminal. For example, `node "$connector" --launcher-root "$root" --grant figcraft` gives read access only. Wildcards and unknown IDs are refused. Add `--scopes launch,modify` only if needed. Desktop asks on this Mac before each download, update, open, change and undo.
 
 For the experimental inline FigCraft view, add `--experimental-figcraft-view` when printing the manifest and include `embed` in the app's scopes. A compatible MCP Apps host can load a saved edition into a temporary canvas. Edits stay in that view. Closing it discards the document.
 
-## Revoking
+## Connected workspace Notes
+
+With the local connector enabled, open Notes in a connected workspace and call `app_list_tools` with `appId` set to `notes`. Use `app_call_tool` with the returned target for the listed reads. `list-notes` takes no arguments. `get-note` takes an `id`. Both require a current read-only declaration. Sensitive actions, changes and tools requiring approval are unavailable through this path.
+
+Desktop uses the selected workspace's existing connection. It never starts a sign-in or creates a launcher grant for Notes. Switching away from Notes stops access. Disconnecting or replacing the connection invalidates the previous target. Discover the tools again after reconnecting.
+
+## Revoking launcher grants
 
 `--revoke <appId>` removes one app and `--revoke-all` removes every grant. `--list-grants` shows what is active. Desktop rereads the grants on every request, including for connected clients. Revocation prevents further reads but cannot recall local copies already delivered. Grant management is never exposed as an MCP tool.

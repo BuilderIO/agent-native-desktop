@@ -1031,7 +1031,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         const program = Effect.gen(function* () {
           const native =
             config.value.bootstrapDelivery === "fd3" && Option.isSome(desktopNativeChannel)
-              ? yield* desktopNativeChannel.value.openConnection
+              ? yield* desktopNativeChannel.value.openConnection(spec.id === PRIMARY_INSTANCE_ID)
               : undefined;
           return yield* runBackendProcess({
             ...config.value,
