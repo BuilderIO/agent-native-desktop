@@ -947,7 +947,7 @@ function codexReplayPreamble(input: {
   readonly turnPolicy?: Pick<
     typeof CodexClient.V2TurnStartParams.Type,
     "approvalPolicy" | "sandboxPolicy"
-  >;
+  > & { readonly approvalsReviewer?: "auto_review" };
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
     {
@@ -2128,16 +2128,23 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     });
 
   it.effect.each([
+    { runtimeMode: "auto", turnIdKind: "present", session: "active" },
+    { runtimeMode: "auto", turnIdKind: "present", session: "stale" },
+    { runtimeMode: "auto", turnIdKind: "null", session: "browser" },
     { runtimeMode: "full-access", turnIdKind: "present" },
     { runtimeMode: "auto-accept-edits", turnIdKind: "null" },
     { runtimeMode: "approval-required", turnIdKind: "present" },
   ] as const)(
-    "handles MCP access approvals in $runtimeMode with a $turnIdKind turn id",
-    ({ runtimeMode, turnIdKind }) =>
+    "handles MCP access approvals in $runtimeMode with a $turnIdKind turn id and $session session",
+    (test) =>
       Effect.gen(function* () {
+        const { runtimeMode, turnIdKind } = test;
+        const session = "session" in test ? test.session : undefined;
+        const scenario = `mcp-approval-${turnIdKind}`;
         const nativeThreadId = "mcp-approval-thread";
         const nativeTurnId = "mcp-approval-turn";
-        const workspace = runtimeMode === "approval-required";
+        const workspace =
+          runtimeMode === "approval-required" || session === "active" || session === "stale";
         const prompt = workspace ? "Read today's calendar." : "Read the dashboard in Chrome.";
         const access = workspace
           ? {
@@ -2160,9 +2167,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             };
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
-            scenario: `mcp-approval-${turnIdKind}`,
+            scenario,
             entries: [
               ...codexReplayPreamble({
                 nativeThreadId,
@@ -2171,12 +2179,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 ...(runtimeMode === "full-access"
                   ? {}
                   : {
-                      turnPolicy: workspace
-                        ? { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } }
-                        : {
-                            approvalPolicy: "on-request",
-                            sandboxPolicy: { type: "workspaceWrite" },
-                          },
+                      turnPolicy:
+                        runtimeMode === "approval-required"
+                          ? { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } }
+                          : {
+                              ...(runtimeMode === "auto"
+                                ? { approvalsReviewer: "auto_review" as const }
+                                : {}),
+                              approvalPolicy: "on-request",
+                              sandboxPolicy: { type: "workspaceWrite" },
+                            },
                     }),
               }),
               {
@@ -2215,6 +2227,19 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending"
               ? Queue.offer(pending, event.runtimeRequest)
               : Effect.void,
+          (method) =>
+            method === "turn/start" && session !== undefined
+              ? sessions.set({
+                  threadId: ThreadId.make(`thread-${scenario}`),
+                  environmentId: EnvironmentId.make("environment-codex-mcp"),
+                  providerSessionId:
+                    session === "stale" ? "previous" : `provider-session-${scenario}`,
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  endpoint: "http://fixture.invalid/mcp",
+                  authorizationHeader: "",
+                  browserToolsAvailable: false,
+                })
+              : Effect.void,
         );
         const turnInput = makeCodexTestTurnInput({
           threadId: harness.threadId,
@@ -2227,12 +2252,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ...turnInput,
           runtimePolicy: { ...turnInput.runtimePolicy, runtimeMode },
         });
-        if (runtimeMode === "full-access") {
+        if (runtimeMode === "full-access" || session === "active") {
           const request = yield* Effect.raceFirst(
             harness.firstTerminal.pipe(Effect.as(undefined)),
             Queue.take(pending),
           );
-          assert.isUndefined(request, "Full access must not wait for an MCP approval");
+          assert.isUndefined(request, "Unexpected extra MCP approval");
           assert.deepEqual(
             harness.terminalEvents().map((event) => event.status),
             ["completed"],

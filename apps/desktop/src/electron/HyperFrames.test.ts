@@ -27,9 +27,14 @@ function fixture() {
     stop: vi.fn(async () => exit.resolve()),
     exited: exit.promise,
   };
+  let loadedUrl = "";
   const contents = Object.assign(new NodeEvents.EventEmitter(), {
     session: { webRequest: { onHeadersReceived: vi.fn() } },
-    loadURL: vi.fn(async () => {}),
+    loadURL: vi.fn(async (url: string) => {
+      loadedUrl = url;
+    }),
+    getURL: () => loadedUrl,
+    executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
     isDestroyed: () => false,
     close: vi.fn(),
   });
@@ -104,6 +109,8 @@ it("closes only the failed dashboard when Studio is still running", async () => 
   expect(web.contents.loadURL).toHaveBeenCalledExactlyOnceWith(
     "https://www.worldmonitor.app/dashboard",
   );
+  expect(web.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+  expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledOnce();
   web.contents.emit("render-process-gone");
   expect(owner.send).toHaveBeenCalledExactlyOnceWith(
     "desktop:launcher-tab-stopped",
@@ -139,8 +146,7 @@ it("serves a verified frontend edition through the loopback gateway and stops bo
 
   const info = await studio.open(owner);
   expect(info.version).toBe("0.10.42");
-  const firstCall = contents.loadURL.mock.calls[0] as unknown[] | undefined;
-  const loadedUrl = typeof firstCall?.[0] === "string" ? firstCall[0] : "";
+  const loadedUrl = contents.getURL();
   expect(loadedUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#project\/project$/);
   expect(loadedUrl).not.toBe(server.url);
   const gatewayOrigin = new URL(loadedUrl).origin;

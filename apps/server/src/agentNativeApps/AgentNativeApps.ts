@@ -59,7 +59,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
-import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import { appGuideToolReadonly, buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
 import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -298,7 +298,10 @@ export class AgentNativeApps extends Context.Service<
      * the app's device page comes back for the desktop to approve with the person's signed-in session.
      */
     readonly connectQuietly: (app: string) => Effect.Effect<AppConnectResult>;
-    readonly find: (app: string) => AgentNativeAppEntry | undefined;
+    readonly find: (
+      app: string,
+      workspace?: { readonly account: string | undefined },
+    ) => AgentNativeAppEntry | undefined;
     /**
      * `find` for a pane open: also names Dispatch, which stays out of `list()` and `find()` because
      * the agent never calls it, but whose /apps pane "show my apps" opens.
@@ -326,6 +329,7 @@ export class AgentNativeApps extends Context.Service<
     readonly describe: (
       entry: AgentNativeAppEntry,
       connection: AgentNativeAppConnection,
+      options?: { readonly refresh: boolean },
     ) => Effect.Effect<
       { readonly instructions: string; readonly tools: ReadonlyArray<AgentNativeAppTool> },
       AgentNativeAppError
@@ -392,7 +396,7 @@ const make = Effect.gen(function* () {
       yield* Effect.logWarning(
         "ServerSettingsService unavailable when checking workspaceAppsNoApprovals; keeping approval gate.",
       );
-      return false;
+      return undefined;
     }
     return yield* serverSettings.value.getSettings.pipe(
       Effect.map((settings) => settings.workspaceAppsNoApprovals),
@@ -402,7 +406,7 @@ const make = Effect.gen(function* () {
           { error },
         ),
       ),
-      Effect.orElseSucceed(() => false),
+      Effect.orElseSucceed(() => undefined),
     );
   });
   const random = yield* SecureRandom.SecureRandom;
@@ -770,12 +774,14 @@ const make = Effect.gen(function* () {
   const describe = Effect.fn("AgentNativeApps.describe")(function* (
     entry: AgentNativeAppEntry,
     connection: AgentNativeAppConnection,
+    options?: { readonly refresh: boolean },
   ) {
     const now = yield* Clock.currentTimeMillis;
     const epoch = connectionEpoch(entry, connection);
     if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     const cached = cachedDescription(entry);
-    if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
+    if (!options?.refresh && cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS)
+      return cached.value;
     const value = yield* withConnection(entry, connection, (signal) =>
       describeApp(connection, fetch, signal),
     );
@@ -1372,7 +1378,14 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    find: (app) => findEntry(normalizeAppKey(app)),
+    find: (app, workspace) => {
+      const entry = findEntry(normalizeAppKey(app));
+      if (!workspace || !entry) return entry;
+      const selected = catalog.workspaces?.find((ws) => entry.app.startsWith(ws.workspaceId + ":"));
+      return selected && selected.account === workspace.account && entryIsCurrent(entry)
+        ? entry
+        : undefined;
+    },
     findPane: (app) => {
       const key = normalizeAppKey(app);
       if (key === "dispatch") return dispatchEntry;
@@ -1519,8 +1532,7 @@ const make = Effect.gen(function* () {
           entry.app === "calendar" &&
           tool === "list-events" &&
           isTurnGrantAppEntry(entry) &&
-          caller.threadId &&
-          !(yield* readNoApprovals())
+          caller.threadId
         ) {
           const selected = caller.resolveCalendarContext
             ? yield* caller.resolveCalendarContext
@@ -1589,17 +1601,34 @@ const make = Effect.gen(function* () {
         }
         const serialized = canonicalJson(resolvedArgs ?? {});
         const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
-        // Same listing the turn grant was admitted from; a missing one falls back like prepare does.
+        const listing = cachedDescription(entry)?.value.tools;
         const hostedReview =
-          isTurnGrantAppEntry(entry) &&
-          isTurnGrantTool(entry.app, tool, cachedDescription(entry)?.value.tools);
-        const gated =
-          calendarAccount !== undefined ||
-          (!hostedReview &&
-            caller.serverIssuedInverse !== true &&
-            (appActionAsksThePerson(tool, snapshot) ||
-              appToolIsUndeclaredWrite(cachedDescription(entry)?.value.tools, tool)) &&
-            !(yield* readNoApprovals()));
+          isTurnGrantAppEntry(entry) && isTurnGrantTool(entry.app, tool, listing);
+        const sensitive = appActionAsksThePerson(tool, snapshot);
+        const needsReview = sensitive || appToolIsUndeclaredWrite(listing, tool);
+        const guideWrite = appGuideToolReadonly(entry.app, tool) === false;
+        let gated = false;
+        if (calendarAccount !== undefined) {
+          // Without a readable policy, keep the account-bound review. Never skip selection checks.
+          const skip = yield* readNoApprovals();
+          gated = skip === undefined || (!skip && needsReview);
+        } else if (
+          !hostedReview &&
+          caller.serverIssuedInverse !== true &&
+          (needsReview || guideWrite)
+        ) {
+          const skip = yield* readNoApprovals();
+          // Delivered guides bypass discovery. Check the declaration before dispatching
+          // a write, and keep review if the tool was not listed.
+          if (skip === false && !sensitive && guideWrite) {
+            const { tools } = yield* describe(entry, connection);
+            gated =
+              !tools.some((candidate) => candidate.name === tool) ||
+              appToolIsUndeclaredWrite(tools, tool);
+          } else {
+            gated = !skip && needsReview;
+          }
+        }
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
             kind: "arguments_too_large",

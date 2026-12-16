@@ -69,6 +69,11 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
   const example = (message: string) =>
     JSON.parse(/for example: (\[[^\]]*\]|\{[^}]*\})/.exec(message)![1]!) as object | object[];
 
+  const placement = { anchor: "arrow", side: "below" };
+  expect(decode({ target, elements: [box], placement }).placement).toEqual(placement);
+  expect(() =>
+    decode({ target, elements: [box], placement: { ...placement, side: "near" } }),
+  ).toThrow();
   const framedArrow = rejection([frame, arrow]);
   expect(framedArrow).toContain("remove every frame");
   const drawing = decode({ target, elements: example(framedArrow) });

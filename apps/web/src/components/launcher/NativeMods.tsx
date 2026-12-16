@@ -36,8 +36,6 @@ export interface NativeMod {
   readonly requiresApp?: string | undefined;
   /** Get stays visible but cannot be pressed. The reason shows on the detail page. */
   readonly unavailable?: string | undefined;
-  /** The mod cannot be offered at all right now. Shown instead of Get. */
-  readonly paused?: string | undefined;
   /** Shown before the person can press Get, when the mod reaches something sensitive. */
   readonly consent?: string | undefined;
   readonly detail?: ReactNode;
@@ -147,7 +145,7 @@ export function NativeMods({
         ) : null}
         {mods.map((mod) => {
           const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
-          const reason = mod.paused ?? mod.unavailable;
+          const reason = mod.unavailable;
           const status = mod.requiresApp
             ? gt("Installs {app} first", { app: mod.requiresApp })
             : mod.status;
@@ -173,17 +171,7 @@ export function NativeMods({
               {mod.detail}
             </>
           );
-          return mod.paused && !mod.installed ? (
-            <ModCard
-              key={mod.id}
-              {...common}
-              action={
-                <span className="text-xs font-medium text-muted-foreground">{gt("Paused")}</span>
-              }
-            >
-              {detail}
-            </ModCard>
-          ) : (
+          return (
             <ModCard
               key={mod.id}
               {...common}

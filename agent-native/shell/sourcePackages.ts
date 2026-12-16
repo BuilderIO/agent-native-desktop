@@ -19,7 +19,7 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 export const sourcePackages = {
   "simple-sidebar": {
     manifest: simpleSidebar,
-    patchId: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
+    patchId: "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91",
   },
   "browser-element-picker": {
     manifest: browserElementPicker,
@@ -100,6 +100,7 @@ export const t3Artwork = new Map<string, string>([
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
   ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
+  ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],

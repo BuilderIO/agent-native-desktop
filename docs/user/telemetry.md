@@ -5,7 +5,7 @@ usage analytics to Builder's own Agent-Native Analytics (`https://analytics.agen
 and, when configured in official builds or environment variables, to Builder's PostHog and Amplitude
 projects (`AGENT_NATIVE_POSTHOG_API_KEY`, `AGENT_NATIVE_AMPLITUDE_API_KEY`),
 carrying a random per-install id and a per-run session id except for agent feedback. Usage events are
-metadata only: provider, model, reasoning effort, permission mode, turn and request results,
+metadata only: which screen of the app is open (a route name, never a thread or project id), which app you chat in, provider, model, reasoning effort, permission mode, turn and request results,
 durations, release channel, app version, platform and, when running under WSL, the WSL distribution
 name (a value you choose, so it may identify your machine), and token counts when available. Prompts,
 responses, file paths, file contents, emails and credentials are never sent. The install id is a
@@ -13,6 +13,13 @@ random value stored in the app's state directory; no provider login file is read
 When a T3 Connect account or a device is linked to the install, an `install.owner_observed` event
 also carries a one-way hash of that account or device id, which lets the same account or device be
 matched across installs. Provider (OpenAI or Claude) account ids are never sent.
+
+When PostHog is configured, the desktop app also records anonymous session replays of how the app
+is used (layout, clicks and scrolling). Everything on screen is masked before it leaves your
+machine: all text, every input value, and any image, video, canvas, frame or web view are replaced
+by placeholders, so prompts, responses, code, file names and paths are never recorded. Console
+output and network requests are not recorded. Replays carry the same random install id as usage
+events and stop within a minute of turning product usage data off.
 
 To opt out, set any of `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` (or `false`),
 or `DO_NOT_TRACK=1` in the environment before starting the app or server. For testing, point

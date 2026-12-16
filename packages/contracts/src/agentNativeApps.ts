@@ -404,7 +404,7 @@ export const EditorSelectionEdit = Schema.Struct({
     ),
   ),
   fill: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
-  opacity: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
 });
 export const EditorSelectionRequest = Schema.Struct({
   ...EditorSelectionEdit.fields,
@@ -470,6 +470,12 @@ const CanvasElement = Schema.Struct({
   }),
 );
 export const EditorContent = Schema.Struct({
+  placement: Schema.optionalKey(
+    Schema.Struct({
+      anchor: Schema.Literals(["arrow", "rectangle", "ellipse"]),
+      side: Schema.Literals(["above", "below", "left", "right"]),
+    }),
+  ),
   target: Schema.String.check(Schema.isUUID(4)),
   elements: Schema.Array(CanvasElement).check(
     Schema.isMinLength(1),

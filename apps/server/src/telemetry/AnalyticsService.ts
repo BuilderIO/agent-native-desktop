@@ -1,7 +1,7 @@
 // Usage events go to Builder's first-party Agent-Native Analytics and, when configured,
 // Builder's production PostHog and Amplitude projects. Never sends to upstream T3.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { ClientOs } from "@t3tools/contracts";
+import type { ClientOs, TelemetryRecordingConfig } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -177,6 +177,12 @@ export class AnalyticsService extends Context.Service<
     readonly flush: Effect.Effect<void>;
 
     /**
+     * What the renderer needs for PostHog session recording, or null while telemetry is off
+     * (same opt-outs as `record`) or no PostHog key is configured.
+     */
+    readonly recordingConfig: Effect.Effect<TelemetryRecordingConfig | null>;
+
+    /**
      * Records `install.owner_observed` for each owner of this install that the
      * server read itself or a connecting client reported. Each owner is sent once
      * per server process, so reconnects and repeated reads are free.
@@ -215,6 +221,31 @@ function isRejectedError(error: unknown): boolean {
     typeof candidate.reason.response?.status === "number" &&
     REJECTED_BATCH_STATUSES.has(candidate.reason.response.status)
   );
+}
+
+const PAGEVIEW_EVENT = "pageview";
+
+/** PostHog's web analytics counts `$pageview`; every other sink keeps the shared `pageview` name. */
+function posthogEventName(event: string): string {
+  return event === PAGEVIEW_EVENT ? "$pageview" : event;
+}
+
+/** PostHog's own dimensions, so its built-in views work without custom mapping. */
+function posthogProperties(event: BufferedAnalyticsEvent): Readonly<Record<string, unknown>> {
+  const route = typeof event.properties?.route === "string" ? event.properties.route : undefined;
+  return {
+    $lib: APP_NAME,
+    $lib_version: packageJson.version,
+    $app_name: APP_NAME,
+    $app_version: packageJson.version,
+    ...(event.event === PAGEVIEW_EVENT && route !== undefined
+      ? {
+          $host: APP_NAME,
+          $pathname: route,
+          $current_url: `${APP_NAME}://app${route}`,
+        }
+      : {}),
+  };
 }
 
 /** @public */
@@ -308,12 +339,20 @@ export const make = Effect.gen(function* () {
   const serverOs = serverOsFromNodePlatform(hostPlatform);
   const wslDistroName = Option.getOrUndefined(telemetryConfig.wslDistroName);
 
+  // Server-originated events carry no client connection; a connection's own surface and platform
+  // arrive in `event.properties` and win over these fallbacks.
+  const serverIsDesktop = serverConfig.mode === "desktop";
   const enrichedProperties = (
     event: BufferedAnalyticsEvent,
   ): Readonly<Record<string, unknown>> => ({
+    app_surface: serverIsDesktop ? "desktop" : "cli",
+    ...(serverIsDesktop ? { client_platform: "electron" } : {}),
     ...event.properties,
     eventId: event.uuid,
     app: APP_NAME,
+    // One filter for Desktop against the public Agent-Native apps (`app_name` of clips, mail, ...).
+    product: APP_NAME,
+    app_name: APP_NAME,
     appVersion: packageJson.version,
     telemetryChannel: ServerConfig.telemetryChannel,
     ...(event.anonymous
@@ -395,11 +434,12 @@ export const make = Effect.gen(function* () {
         url: `${posthogHost}/capture/`,
         body: {
           api_key: posthogApiKey,
-          event: event.event,
+          event: posthogEventName(event.event),
           distinct_id: event.anonymous ? event.uuid : distinctId,
           timestamp: event.capturedAt,
           properties: {
             ...enrichedProperties(event),
+            ...posthogProperties(event),
             $insert_id: event.uuid,
             ...(event.anonymous ? {} : { $session_id: sessionId }),
             $process_person_profile: false,
@@ -639,7 +679,12 @@ export const make = Effect.gen(function* () {
     flush.pipe(Effect.timeout(SHUTDOWN_FLUSH_TIMEOUT), Effect.ignore),
   );
 
-  return AnalyticsService.of({ record, flush, recordOwners });
+  const recordingConfig: AnalyticsService["Service"]["recordingConfig"] = Effect.gen(function* () {
+    if (posthogApiKey === undefined || !distinctId || !(yield* telemetryEnabled)) return null;
+    return { apiKey: posthogApiKey, host: posthogHost, distinctId };
+  });
+
+  return AnalyticsService.of({ record, flush, recordOwners, recordingConfig });
 });
 
 export const layer = Layer.effect(AnalyticsService, make);

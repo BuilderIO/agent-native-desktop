@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { requestConnectAi } from "~/lib/connectAi";
 import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
 import { currentModAppChat, openModChat } from "./modAppChat";
 import { modJobStore } from "./modJobs";
@@ -85,7 +86,10 @@ export function observeGets(status: ReviewedStatus) {
     const row = status.items.find((item) => item.id === entry.item.id);
     if (
       row &&
-      (row.canAdapt || row.installed || row.phase === "cancelled" || row.phase === "failed")
+      (row.canAdapt ||
+        row.installed ||
+        row.phase === "failed" ||
+        (row.phase === "cancelled" && !status.busy))
     ) {
       entry.native.resolve(row);
     } else if (!status.busy) {
@@ -182,14 +186,14 @@ export function enqueueGet(input: {
     notify();
   };
   const target = ref ? captureChat(ref) : null;
-  const useAgent = !!target && connected(host, target);
+  const agentReady = inApp ? !!target && connected(host, target) : connected(host, null);
   // The installer combines compatible patches that arrive while the first
   // Excalidraw checkout is preparing. Keep agent turns and warm builds serial.
-  if (appId === "excalidraw" && item.setupGB && !useAgent && !item.canAdapt)
+  if (appId === "excalidraw" && item.setupGB && !item.canAdapt)
     entry.submitted = Promise.withResolvers<void>();
   if (ref) {
     bind(ref, false);
-    if (useAgent) void openModChat(router, ref).catch(() => undefined);
+    if (item.canAdapt && agentReady) void openModChat(router, ref).catch(() => undefined);
   } else {
     // Unbound stock installs need no scratch thread. Open chat and Ask
     // can still attach one explicitly, even after a reload.
@@ -218,7 +222,7 @@ export function enqueueGet(input: {
     const current = input.latest();
     if (!current || current.appId !== appId) throw new Error("The selection changed.");
     if (current.installed) return;
-    if (!useAgent && !current.canAdapt) {
+    if (!current.canAdapt) {
       entry.native = Promise.withResolvers<ReviewedMod>();
       const result = entry.native.promise;
       notify();
@@ -239,10 +243,15 @@ export function enqueueGet(input: {
     // A native conflict must re-read the state left by any earlier adaptation.
     if (entry.submitted) await Promise.all(previous.map((other) => other.done));
     signal.throwIfAborted();
-    if ((inApp && !useAgent) || (!inApp && !connected(host, null))) {
+    if (!agentReady) {
       entry.connectAI = true;
+      requestConnectAi({
+        context: m(msg("Connect AI to finish installing {name}"), { name: item.name }),
+        onConnected: () => void enqueueGet(input),
+      });
       throw new Error("Connect AI to continue.");
     }
+    if (ref) void openModChat(router, ref).catch(() => undefined);
     await applyReviewedGet(
       host,
       item,

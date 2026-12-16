@@ -376,7 +376,7 @@ index 0deb918a51..6f94d11133 100644
                    )}
                  >
                    {pendingSync ? (
-@@ -1963,14 +2039,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1963,14 +2039,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        {outline ? null : topStatus.label}
                      </span>
                    ) : outline ? null : (
@@ -391,7 +391,6 @@ index 0deb918a51..6f94d11133 100644
 +                    <span
 +                      className={cn("text-xs", simpleRow && "inline-flex items-center gap-1.5")}
 +                    >
-+                      {simpleRow ? subagentsBadge : null}
 +                      {simpleGlyph}
 +                      {simpleMark ? null : (
 +                        <RelativeTimeLabel
@@ -405,7 +404,7 @@ index 0deb918a51..6f94d11133 100644
                      </span>
                    )}
                  </span>
-@@ -1991,7 +2073,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1991,7 +2072,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </button>
                    )
                  ) : !props.settlementSupported &&
@@ -415,7 +414,7 @@ index 0deb918a51..6f94d11133 100644
                    "unsettle" ? (
                    <SharedTooltipTrigger
                      side="right"
-@@ -2020,13 +2103,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2020,13 +2102,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                    <span
                      className={cn(
                        "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
@@ -434,7 +433,7 @@ index 0deb918a51..6f94d11133 100644
                        <SnoozeMenuButton
                          open={snoozeMenuOpen}
                          onOpenChange={setSnoozeMenuOpen}
-@@ -2035,6 +2120,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2035,6 +2119,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                          environmentId={thread.environmentId}
                        />
                      ) : null}

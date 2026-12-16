@@ -1,6 +1,7 @@
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
+import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { useGT } from "gt-react";
@@ -8,8 +9,11 @@ import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
-function previewLocked(item: ReviewedMod) {
-  return item.disabledReason === "Keep or discard your preview first.";
+export function previewLocked(item: Pick<ReviewedMod, "disabledReason">) {
+  return (
+    item.disabledReason === "Keep or discard your preview first." ||
+    item.disabledReason === "Keep or discard your T3 preview first."
+  );
 }
 
 export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[] }) {
@@ -96,13 +100,19 @@ export function useReviewedAction(
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  const router = useRouter();
   if (action.pending) return <PendingAction action={action} name={item.name} />;
   if (!action.run) return <span>{action.label}</span>;
   return (
     <>
       {action.connectAI && (
-        <InlineButton onClick={() => void router.navigate({ to: "/settings/providers" })}>
+        <InlineButton
+          onClick={() =>
+            requestConnectAi({
+              context: gt("Connect AI to finish installing {name}", { name: item.name }),
+              onConnected: action.run,
+            })
+          }
+        >
           {gt("Connect AI")}
         </InlineButton>
       )}

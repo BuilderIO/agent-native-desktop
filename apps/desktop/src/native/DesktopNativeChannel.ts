@@ -18,7 +18,8 @@ export class DesktopNativeChannel extends Context.Service<
   DesktopNativeChannel,
   {
     readonly install: (handler: Handler) => () => void;
-    readonly openConnection: Effect.Effect<
+    readonly workspaceNotes: (input: unknown, signal: AbortSignal) => Promise<unknown>;
+    readonly openConnection: (primary: boolean) => Effect.Effect<
       {
         readonly events: Stream.Stream<Uint8Array>;
         readonly handleCommandLine: (line: string) => Effect.Effect<void>;
@@ -33,7 +34,8 @@ export class DesktopNativeChannel extends Context.Service<
 const make = Effect.gen(function* () {
   let handler: Handler = async () => ({ status: "unavailable" });
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
-  const openConnection = Effect.gen(function* () {
+  let active: ReturnType<typeof createRpcEndpoint> | undefined;
+  const openConnection = Effect.fn("desktop.openConnection")(function* (primary: boolean) {
     const id = NodeCrypto.randomUUID();
     const outbox = yield* PubSub.unbounded<Uint8Array>();
     const endpoint = createRpcEndpoint({
@@ -42,7 +44,9 @@ const make = Effect.gen(function* () {
       },
       handle: (method, args, signal) => handler(id, method, args, signal),
     });
+    if (primary) active = endpoint;
     const close = Effect.sync(() => {
+      if (active === endpoint) active = undefined;
       endpoint.close();
       void handler(id, "disconnect", null, new AbortController().signal);
     });
@@ -55,6 +59,12 @@ const make = Effect.gen(function* () {
   });
   return DesktopNativeChannel.of({
     openConnection,
+    async workspaceNotes(input, signal) {
+      const endpoint = active;
+      if (!endpoint) return;
+      const result = await endpoint.call("workspace.notes", input, signal, 15_000);
+      return endpoint === active && !signal.aborted ? result : undefined;
+    },
     install(next) {
       handler = next;
       return () => {

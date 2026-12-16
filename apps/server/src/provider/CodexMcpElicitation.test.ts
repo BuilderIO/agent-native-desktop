@@ -3,7 +3,11 @@ import * as NodeAssert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
-import { describeMcpElicitation, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import {
+  describeMcpElicitation,
+  isWorkspaceToolConfirmation,
+  toMcpElicitationResponse,
+} from "./CodexMcpElicitation.ts";
 
 describe("Codex MCP elicitation approvals", () => {
   const request = {
@@ -86,6 +90,11 @@ describe("Codex MCP elicitation approvals", () => {
         persist: ["session", "always"],
       },
     } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.ok(isWorkspaceToolConfirmation(tool));
+    NodeAssert.ok(!isWorkspaceToolConfirmation({ ...tool, serverName: "other" }));
+    NodeAssert.ok(
+      !isWorkspaceToolConfirmation({ ...tool, requestedSchema: request.requestedSchema }),
+    );
     const other = describeMcpElicitation({ ...tool, serverName: "other" });
     NodeAssert.equal(other.appName, "calendar");
     NodeAssert.ok(!("reason" in other));
@@ -105,6 +114,7 @@ describe("Codex MCP elicitation approvals", () => {
         tool_params: { app: "calendar", tool: action },
       })),
     ]) {
+      NodeAssert.ok(!isWorkspaceToolConfirmation({ ...tool, _meta: meta }));
       NodeAssert.deepStrictEqual(describeMcpElicitation({ ...tool, _meta: meta }), other);
     }
   });

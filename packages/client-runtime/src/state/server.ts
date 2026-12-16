@@ -2163,5 +2163,9 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:track-telemetry",
       tag: WS_METHODS.telemetryTrack,
     }),
+    getRecordingConfig: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-recording-config",
+      tag: WS_METHODS.telemetryGetRecordingConfig,
+    }),
   };
 }

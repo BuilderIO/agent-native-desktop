@@ -316,6 +316,11 @@ it.each([
     current: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
   },
   {
+    name: "Simple Sidebar",
+    previous: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
+    current: "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91",
+  },
+  {
     name: "Inbox",
     previous: "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
     current: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",

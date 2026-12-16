@@ -17,10 +17,13 @@ function installDrawing(origin: string, url: string) {
     previewReady();
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
+    anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     port?.postMessage({ type: "canvas", target });
   };
 
   type SceneElement = {
+    id: string;
+    version: number;
     x: number;
     y: number;
     width: number;
@@ -82,6 +85,84 @@ function installDrawing(origin: string, url: string) {
     const rx = (right - cx) * cos + (bottom - cy) * sin;
     const ry = (right - cx) * sin + (bottom - cy) * cos;
     return { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
+  }
+
+  type Placement = NonNullable<typeof EditorContent.Type.placement>;
+  type Box = ReturnType<typeof bounds>;
+  let readScene: (() => SceneElement[]) | undefined;
+  let anchors: ReturnType<typeof uniqueAnchors> | undefined;
+  type Anchor = Box & { id: string; version: number };
+  type RelativeInsert = {
+    tag: string;
+    pinned: Anchor;
+    placement: Placement;
+    verify?: () => boolean;
+  };
+  let pending: RelativeInsert | undefined;
+
+  // Only the frame knows scene coordinates. Pin the unique references to the
+  // target so an in-place edit while the approval is open can't retarget it.
+  function uniqueAnchors(scene: SceneElement[]) {
+    const result = new Map<string, Anchor | null>();
+    for (const item of scene) {
+      const { type, id, version } = item;
+      if (type !== "arrow" && type !== "rectangle" && type !== "ellipse") continue;
+      result.set(type, result.has(type) ? null : { id, version, ...bounds(item) });
+    }
+    return result;
+  }
+
+  function matches(pinned: Anchor, current: Anchor | null | undefined) {
+    return (
+      !!current &&
+      pinned.id === current.id &&
+      pinned.version === current.version &&
+      pinned.left === current.left &&
+      pinned.right === current.right &&
+      pinned.top === current.top &&
+      pinned.bottom === current.bottom
+    );
+  }
+
+  function batchBounds(elements: SceneElement[]) {
+    const boxes = elements.map(bounds);
+    return {
+      left: Math.min(...boxes.map((b) => b.left)),
+      right: Math.max(...boxes.map((b) => b.right)),
+      top: Math.min(...boxes.map((b) => b.top)),
+      bottom: Math.max(...boxes.map((b) => b.bottom)),
+    };
+  }
+
+  function overlaps(a: Box, b: Box) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  // Project blockers onto the requested axis. Walk outward only, keeping
+  // the other coordinate aligned with the anchor, even across several gaps.
+  function relativeCenter(batch: Box, anchor: Box, side: Placement["side"], scene: SceneElement[]) {
+    const vertical = side === "above" || side === "below";
+    const sign = side === "above" || side === "left" ? -1 : 1;
+    const near = vertical ? "top" : "left",
+      far = vertical ? "bottom" : "right";
+    const low = vertical ? "left" : "top",
+      high = vertical ? "right" : "bottom";
+    const mid = (anchor[low] + anchor[high]) / 2;
+    const half = (batch[high] - batch[low]) / 2;
+    const size = batch[far] - batch[near];
+    const start = sign > 0 ? near : far,
+      end = sign > 0 ? far : near;
+    let distance = sign * anchor[end] + 32;
+    const blockers = scene
+      .map(bounds)
+      .filter((b) => b[low] < mid + half && b[high] > mid - half)
+      .sort((a, b) => sign * (a[start] - b[start]));
+    for (const b of blockers) {
+      if (sign * b[start] >= distance + size) break;
+      if (sign * b[end] > distance) distance = sign * b[end] + 32;
+    }
+    const along = sign * (distance + size / 2);
+    return vertical ? { x: mid, y: along } : { x: along, y: mid };
   }
 
   function connectBoard(root: HTMLElement) {
@@ -231,30 +312,61 @@ function installDrawing(origin: string, url: string) {
       // @effect-diagnostics-next-line cryptoRandomUUID:off -- Marker local to the serialized editor frame.
       const tag = crypto.randomUUID();
       batchTag = tag;
+      readScene = () => editor.scene.getNonDeletedElements();
       editor.addElementsFromPasteOrLibrary = (options) => {
         const first = options.elements[0];
-        if (!first || first.customData?.drawingBatch !== tag) return insert.call(editor, options);
+        const marker = first?.customData?.drawingBatch;
+        if (
+          !first ||
+          typeof marker !== "string" ||
+          (marker !== tag && !marker.startsWith(tag + "/"))
+        )
+          return insert.call(editor, options);
+        const request = marker === tag ? undefined : pending;
+        if (marker !== tag && (marker !== request?.tag || request.verify || !available())) return;
         const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
           restoreBoundPoints,
         );
         const existing = editor.scene.getNonDeletedElements();
-        if (!existing.length) return insert.call(editor, { ...options, elements });
-        const batch = elements.map(bounds);
-        const left = Math.min(...batch.map((b) => b.left));
-        const top = Math.min(...batch.map((b) => b.top));
-        const right = Math.max(...batch.map((b) => b.right));
-        const bottom = Math.max(...batch.map((b) => b.bottom));
-        let ceiling = Infinity;
-        let overlaps = false;
-        for (const item of existing) {
-          const box = bounds(item);
-          ceiling = Math.min(ceiling, box.top);
-          if (left < box.right && right > box.left && top < box.bottom && bottom > box.top)
-            overlaps = true;
+        const batch = batchBounds(elements);
+        const { left, right, top, bottom } = batch;
+        let x = (left + right) / 2;
+        let y = (top + bottom) / 2;
+        if (request) {
+          const { anchor, side } = request.placement;
+          const { pinned } = request;
+          const current = uniqueAnchors(existing).get(anchor);
+          if (!matches(pinned, current)) return;
+          ({ x, y } = relativeCenter(batch, pinned, side, existing));
+          const ids = new Set(existing.map((e) => e.id));
+          // A canceled paste event alone doesn't prove the editor put the
+          // objects at the requested position (e.g. with grid snapping).
+          request.verify = () => {
+            const scene = editor.scene.getNonDeletedElements();
+            const added = scene.filter((e) => !ids.has(e.id));
+            if (added.length !== elements.length || scene.length !== ids.size + added.length)
+              return false;
+            const original = scene.filter((e) => ids.has(e.id));
+            if (!matches(pinned, uniqueAnchors(original).get(anchor))) return false;
+            const actual = batchBounds(added);
+            return (
+              Math.abs((actual.left + actual.right) / 2 - x) <= 1 &&
+              Math.abs((actual.top + actual.bottom) / 2 - y) <= 1 &&
+              !original.some((e) => overlaps(bounds(e), actual))
+            );
+          };
+        } else {
+          if (!existing.length) return insert.call(editor, { ...options, elements });
+          let ceiling = Infinity;
+          let collides = false;
+          for (const item of existing) {
+            const box = bounds(item);
+            ceiling = Math.min(ceiling, box.top);
+            if (overlaps(batch, box)) collides = true;
+          }
+          if (collides) y += ceiling - bottom - 32;
         }
         const { zoom, scrollX, scrollY, offsetLeft, offsetTop } = editor.state;
-        const x = (left + right) / 2;
-        const y = (top + bottom) / 2 + (overlaps ? ceiling - bottom - 32 : 0);
         return insert.call(editor, {
           ...options,
           elements,
@@ -499,7 +611,9 @@ function installDrawing(origin: string, url: string) {
           x,
           y,
           strokeColor: color,
-          ...(index === 0 && batchTag ? { customData: { drawingBatch: batchTag } } : {}),
+          ...(index === 0 && batchTag
+            ? { customData: { drawingBatch: pending?.tag ?? batchTag } }
+            : {}),
         };
         if (type === "arrow") {
           return {
@@ -604,12 +718,23 @@ function installDrawing(origin: string, url: string) {
       // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
       if (!target || data.target !== target || !(Date.now() < data.expires) || !available())
         return result(false);
+      if (pending) return result(false);
+      const pinned = data.placement && anchors?.get(data.placement.anchor);
+      if (data.placement && (!batchTag || !pinned)) return result(false);
+      const request: RelativeInsert | undefined = data.placement
+        ? { tag: batchTag + "/" + target, pinned, placement: data.placement }
+        : undefined;
+      pending = request;
       target = null;
       const paste = create(data.elements);
       // Excalidraw prevents the default only after its asynchronous native paste.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-          const applied = paste?.defaultPrevented === true && available();
+          const applied =
+            paste?.defaultPrevented === true &&
+            available() &&
+            (!request || request.verify?.() === true);
+          pending = undefined;
           if (applied)
             board()?.dispatchEvent(
               new KeyboardEvent("keydown", {

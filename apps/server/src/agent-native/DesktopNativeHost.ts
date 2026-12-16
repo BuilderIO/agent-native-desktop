@@ -10,6 +10,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as ThreadIdSchema from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
+import { AgentNativeApps } from "../agentNativeApps/AgentNativeApps.ts";
+import { desktopNotes } from "../agentNativeApps/desktopNotes.ts";
+import * as Digest from "effect/crypto/Digest";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -206,7 +209,18 @@ const makeLayer = Effect.gen(function* () {
     Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
     (socket) => Effect.sync(() => socket.destroy()),
   );
+  const apps = yield* Effect.serviceOption(AgentNativeApps);
+  const digest = yield* Effect.serviceOption(Digest.Digest);
+  const runNotes = Effect.runPromiseWith(yield* Effect.context<never>());
   const endpoint = createRpcEndpoint({
+    async handle(method, args, signal) {
+      if (method !== "workspace.notes" || Option.isNone(apps) || Option.isNone(digest))
+        return { status: "unavailable" };
+      return runNotes(
+        desktopNotes(apps.value, args).pipe(Effect.provideService(Digest.Digest, digest.value)),
+        { signal },
+      );
+    },
     write(line) {
       const bytes = Buffer.from(line);
       let offset = 0;

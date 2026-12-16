@@ -21,6 +21,7 @@ import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: 
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
+import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
@@ -59,7 +60,12 @@ const desktop = vi.hoisted(() => ({
   ensureTools: vi.fn(async () => {}),
   reviewNeedsTools: vi.fn(async () => false),
   status: vi.fn(
-    async (): Promise<{ saved: boolean; updatePending: boolean; reopenRequired?: boolean }> => ({
+    async (): Promise<{
+      saved: boolean;
+      updatePending: boolean;
+      skipAutomatic?: boolean;
+      reopenRequired?: boolean;
+    }> => ({
       saved: false,
       updatePending: false,
     }),
@@ -72,7 +78,7 @@ const desktop = vi.hoisted(() => ({
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
   installedPatches: vi.fn(async (_patches: readonly string[]) => [] as string[]),
-  upgrade: vi.fn(async () => {}),
+  upgrade: vi.fn(async (): Promise<"updated" | "skipped" | void> => {}),
   rollback: vi.fn(async (_failed?: string): Promise<string | undefined> => undefined),
   diff: vi.fn(async () => ""),
   apply: vi.fn(async () => "normalized Git diff"),
@@ -179,6 +185,40 @@ it("tells the window that asked for a Get which stage the setup is in", async ()
     ["desktop:launcher-get-stage", null],
   ]);
   expect(vi.mocked(asker.send).mock.calls[0]?.[1]).toMatchObject({ app: "t3" });
+  expect(bystander.send).not.toHaveBeenCalled();
+});
+
+it("does not let a rejected duplicate background Get hijack stage updates from the active requester", async () => {
+  await using app = await fixture();
+  const asker = windowOwner();
+  const bystander = windowOwner();
+  const decode = Schema.decodeSync(sourceRequest);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  desktop.install.mockImplementationOnce(async (_signal, _beforePublish, report) => {
+    started.resolve();
+    await finish.promise;
+    report?.("building");
+    return "1.0";
+  });
+  const pending = app.handle(
+    decode({ action: "open", background: true, requestId: "first" }),
+    asker,
+  );
+  await started.promise;
+  await expect(
+    app.handle(decode({ action: "open", background: true, requestId: "second" }), bystander),
+  ).rejects.toThrow(/already in progress/);
+  await app.handle(decode({ action: "status" }), bystander);
+  finish.resolve();
+  expect(await pending).toEqual({ version: "1.0" });
+  expect(
+    vi.mocked(asker.send).mock.calls.map(([channel, update]) => [channel, update.stage]),
+  ).toEqual([
+    ["desktop:launcher-get-stage", "downloading"],
+    ["desktop:launcher-get-stage", "building"],
+    ["desktop:launcher-get-stage", null],
+  ]);
   expect(bystander.send).not.toHaveBeenCalled();
 });
 
@@ -818,6 +858,25 @@ it("keeps live conversations open when replaying an approved update in the backg
   expect(desktop.load).toHaveBeenCalledOnce();
   expect(desktop.stop).not.toHaveBeenCalled();
 });
+
+it("emits no T3 replay success when automatic upgrade is skipped after rollback", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
+  const due = desktop.onOpen.mock.calls[0]?.[0];
+  if (!due) throw new Error("Missing on-open replay");
+
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true, skipAutomatic: true });
+  await due();
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(owner.send).not.toHaveBeenCalledWith("desktop:launcher-t3-update", "succeeded");
+
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.upgrade.mockResolvedValueOnce("skipped");
+  await due();
+  expect(desktop.upgrade).toHaveBeenCalledWith(true);
+  expect(owner.send).not.toHaveBeenCalledWith("desktop:launcher-t3-update", "succeeded");
+});
 it("allows projects on other desktop platforms but blocks T3 before starting a CLI", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "launcher-desktop-"),
@@ -1086,7 +1145,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad";
+    const newId = "t3:24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1196,6 +1255,7 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV5, sidebar],
   [sidebarV4, sidebar],
   [sidebarV3, sidebar],
   [previousSidebar, sidebar],
@@ -1368,6 +1428,27 @@ it("limits drift proposals to exact trusted packages and the workspace returned 
       prompt: "Adapt",
     });
     expect(desktop.adapt.mock.calls[0]![0].mods[0]?.instructions).toBe(rows[0]?.description);
+    desktop.adapt.mockResolvedValueOnce({ patch: "exact drift patch" });
+    expect(await app.handle({ action: "reviewedInspect", id, workspace }, owner)).toEqual({
+      patch: "exact drift patch",
+      staged: undefined,
+      workspace: undefined,
+    });
+    await expect(
+      app.handle({ action: "reviewedApply", id, workspace, reviewedPatch: "tampered" }, owner),
+    ).rejects.toThrow("suggestion changed");
+    desktop.adapt.mockResolvedValueOnce({ applied: true, clientDir: "drifted-edition" });
+    expect(
+      await app.handle(
+        { action: "reviewedApply", id, workspace, reviewedPatch: "exact drift patch" },
+        owner,
+      ),
+    ).toEqual({ applied: true });
+    desktop.adapt.mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" });
+    expect(await app.handle({ action: "reviewedAdapt", id }, owner)).toEqual({
+      workspace,
+      prompt: "Adapt",
+    });
     await expect(
       app.handle({ action: "reviewedDiscard", id, workspace: "wrong" }, owner),
     ).rejects.toThrow("no longer");

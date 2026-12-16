@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
 import { m } from "../../i18n/messages.ts";
 import { MessageChannelMain } from "electron";
+import { DesktopNativeChannel } from "../../native/DesktopNativeChannel.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { LAUNCHER_CONTROL_CHANNEL } from "../../ipc/channels.ts";
@@ -35,8 +36,10 @@ export const installDesktopBridge = Effect.fn("desktop.installDesktopBridge")(fu
       return;
     return window;
   }
+  const native = yield* Effect.serviceOption(DesktopNativeChannel);
   const handle = createDesktopHandler({
     root,
+    ...(Option.isSome(native) ? { workspaceNotes: native.value.workspaceNotes } : {}),
     runtime,
     async approve(action, name, signal) {
       const prompts = {
@@ -81,6 +84,24 @@ export const installDesktopBridge = Effect.fn("desktop.installDesktopBridge")(fu
         timeout.addEventListener("abort", stop, { once: true });
         port1.once("close", stop);
         port1.once("message", ({ data }) => {
+          if (request.action === "workspaceNotes") {
+            if (
+              data?.status === "workspace" &&
+              data.environmentId === environmentId &&
+              typeof data.appId === "string" &&
+              typeof data.selection === "string" &&
+              (data.account === undefined || typeof data.account === "string")
+            ) {
+              resolve({
+                status: "workspace",
+                appId: data.appId,
+                selection: data.selection,
+                environmentId,
+                ...(data.account === undefined ? {} : { account: data.account }),
+              });
+            } else stop();
+            return;
+          }
           if (
             data?.status === "opened" ||
             data?.status === "save_failed" ||

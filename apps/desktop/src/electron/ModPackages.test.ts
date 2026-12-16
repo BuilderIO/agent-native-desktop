@@ -60,9 +60,9 @@ it("binds every offered source mod to the reviewed package, base and installed i
   }
 });
 
-it("recognizes all six previous revisions without offering them as current", () => {
+it("recognizes all seven previous revisions without offering them as current", () => {
   const old = reviewedRevisions.flatMap((row) => row.previous);
-  expect(old).toHaveLength(6);
+  expect(old).toHaveLength(7);
   for (const { id, payload } of old) {
     expect(NodeCrypto.hash("sha256", payload.base + payload.patch)).toBe(id);
     expect(reviewedRevision(payload.patch)?.previous).toContainEqual({ id, payload });

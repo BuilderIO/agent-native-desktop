@@ -1,8 +1,9 @@
 # Product analytics
 
-The server owns analytics delivery, opt-out, and identity for every connected client. Clients never
-load the PostHog browser SDK, PostHog person profiles stay disabled, and visiting hosted web without
-an authenticated connection does not count as product use.
+The server owns analytics delivery, opt-out, and identity for every connected client. Clients send
+no events to PostHog themselves: the one exception is the Desktop renderer's session recording
+(below), which loads `posthog-js` for replay only. PostHog person profiles stay disabled, and
+visiting hosted web without an authenticated connection does not count as product use.
 
 ## Identity
 
@@ -49,3 +50,47 @@ an authenticated connection does not count as product use.
   so the server enforces closed event names, opt-out, identity, and multi-sink delivery.
 - Dev-runner servers and CI smoke tests disable telemetry (and relay tracing) by default so they do
   not inflate install counts; set `T3CODE_TELEMETRY_ENABLED=true` to test locally.
+
+## Filtering Desktop from the public apps, page views, and active users
+
+- **Filter.** Every event on every sink carries `product` and `app_name` set to
+  `agent-native-desktop` (the public apps send `app_name` such as `clips` or `mail`), plus
+  `app_surface` (`desktop` for the Electron renderer; the server's own events fall back to
+  `desktop`, or `cli` outside desktop mode) and, for a connection, `client_platform`
+  (`electron`, `web`, `mobile`, the public apps' name for it). `client_platform` alone does not
+  separate Desktop from public apps that run inside the shell; use `product`.
+- **Page views.** The renderer sends one `pageview` per screen (route template such as
+  `/settings/providers`, never a resolved path or thread id, plus `appId` when a workspace app
+  is open). PostHog receives it as `$pageview` with `$pathname`, `$current_url`
+  (`agent-native-desktop://app/<route>`) and `$host`, so its web analytics views work; the other
+  sinks keep the shared `pageview` name. `app_entered` goes out once per launch, like the public apps.
+- **Active users.** `distinct_id` is the stable per-install id, and PostHog person profiles stay
+  off, so daily, weekly and monthly active installs and retention count distinct installs from
+  `app_entered`, `pageview` or `server.boot.heartbeat`. Users stay anonymous until an account exists.
+- **Chats with apps.** `desktop.app.chat_sent` (`appId` only, never the prompt) counts a message
+  sent while a workspace app is open. Provider use is `provider.turn.completed` and
+  `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
+  (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
+  `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
+  stays off and the others carry on.
+
+## Session recording (Desktop renderer only)
+
+- **Server decides.** The renderer asks the server for `telemetry.getRecordingConfig`
+  (`AnalyticsService.recordingConfig`) at launch and every minute. The answer is `null` unless
+  telemetry is on (same env, managed-policy and shell-consent checks as every event) and a PostHog
+  key is configured, so the renderer holds no key or opt-out logic of its own. A `null` answer stops
+  recording and opts the SDK out within a minute; with no key no `posthog-js` code is loaded and no
+  request is made.
+- **Replay only.** [`sessionRecording.ts`](../../apps/web/src/lib/sessionRecording.ts) loads
+  `posthog-js/full/no-external` (recorder bundled, nothing fetched at runtime) with autocapture,
+  pageviews, dead clicks, heatmaps, exception capture, surveys, console logs and network capture
+  off, `person_profiles: "never"` and in-memory persistence. Events still flow only through the
+  server, so counts are not doubled.
+- **Identity.** The SDK is bootstrapped with the server's install `distinct_id` and registers
+  `product` and `app_name` as `agent-native-desktop`, `app_surface: desktop`, so recordings join the
+  same person as the server's events and filter apart from the public apps.
+- **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
+  images, video, canvas and `[data-ph-no-capture]` are blocked. Recordings show layout and clicks
+  only, never prompts, responses, code, file names or paths.

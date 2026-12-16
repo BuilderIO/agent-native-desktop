@@ -613,7 +613,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             mcpSession,
             extensionPath,
             sessionPath,
-            runtimeMode: input.runtimePolicy.runtimeMode,
+            runtimeMode:
+              input.runtimePolicy.runtimeMode === "auto" &&
+              (mcpSession?.providerSessionId !== input.providerSessionId ||
+                mcpSession.providerInstanceId !== options.instanceId ||
+                input.runtimePolicy.interactionMode !== "default" ||
+                input.runtimePolicy.approvalPolicy !== undefined ||
+                input.runtimePolicy.sandboxPolicy !== undefined)
+                ? "approval-required"
+                : input.runtimePolicy.runtimeMode,
             noProject: input.runtimePolicy.noProject,
             ...(sourceWorkspace ? { workspace: sourceWorkspace } : {}),
           });

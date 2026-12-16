@@ -9,7 +9,9 @@ import {
   useLocation,
   useNavigate,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
+import { useWorkspaceApp } from "@agent-native/shell";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -23,6 +25,7 @@ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
+import { ConnectAiDialogHost } from "../components/ConnectAiDialogHost";
 import { ModTransferDialogHost } from "../components/customApps/ModTransfer";
 import { SaveAsModDialogHost } from "../components/customApps/SaveAsModItem";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
@@ -70,7 +73,8 @@ import {
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError } from "../lib/analytics";
+import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -162,6 +166,13 @@ function RootRouteView() {
 
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
+  const leafRouteId = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const selectedApp = useWorkspaceApp();
+  const openAppId = selectedApp?.appId ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports each screen change to external analytics
+  useEffect(() => {
+    if (leafRouteId !== undefined) trackScreenView(leafRouteId, openAppId);
+  }, [leafRouteId, openAppId]);
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
@@ -194,7 +205,23 @@ function RootRouteBranch() {
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
+    // Session recording is desktop only; the server decides whether it may run.
+    const stopSessionRecordingSync = isElectron
+      ? startSessionRecordingSync({
+          getEnvironmentId: readPrimaryEnvironmentId,
+          fetchConfig: async (environmentId) => {
+            const result = await runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.getRecordingConfig,
+              { environmentId, input: {} },
+              { reportFailure: false },
+            );
+            return result._tag === "Success" ? result.value.recording : null;
+          },
+        })
+      : undefined;
     return () => {
+      stopSessionRecordingSync?.();
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
@@ -238,6 +265,7 @@ function RootRouteBranch() {
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />
+      <ConnectAiDialogHost />
       {isElectron ? <SaveAsModDialogHost /> : null}
       {isElectron ? <ModTransferDialogHost /> : null}
       <WorktreeLayoutApprovalDialogHost />
