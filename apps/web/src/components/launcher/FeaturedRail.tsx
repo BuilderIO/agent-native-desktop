@@ -44,6 +44,13 @@ export function useShuffled<T>(items: readonly T[]): readonly T[] {
   return seed === undefined ? items : shuffled(items, seed);
 }
 
+function scrollBySlot(track: HTMLElement, direction: number) {
+  const slot = track.children[1]?.getBoundingClientRect().left;
+  const start = track.firstElementChild?.getBoundingClientRect().left;
+  if (slot === undefined || start === undefined) return;
+  track.scrollBy({ left: (slot - start) * direction });
+}
+
 export function FeaturedRail({
   children,
   label,
@@ -58,12 +65,7 @@ export function FeaturedRail({
   const [edges, setEdges] = useState({ first: true, last: false });
   const [paused, setPaused] = useState(false);
   function scrollCards(direction: number) {
-    const track = rail.current;
-    if (!track) return;
-    const slot = track.children[1]?.getBoundingClientRect().left;
-    const start = track.firstElementChild?.getBoundingClientRect().left;
-    if (slot === undefined || start === undefined) return;
-    track.scrollBy({ left: (slot - start) * direction });
+    if (rail.current) scrollBySlot(rail.current, direction);
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
   useEffect(() => {
@@ -73,7 +75,7 @@ export function FeaturedRail({
       if (!track || document.hidden) return;
       const end = Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1;
       if (end) track.scrollTo({ left: 0 });
-      else scrollCards(1);
+      else scrollBySlot(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
   }, [paused, interval]);
