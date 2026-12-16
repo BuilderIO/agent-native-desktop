@@ -100,13 +100,16 @@ export function ModCard(props: ModCardProps) {
         onChange={(enable) => (enable ? props.onGet() : props.onRemove?.())}
       />
     );
-  const message =
-    props.feedback ||
-    (error && (
-      <p role="alert" className="text-xs wrap-anywhere text-destructive">
-        {error}
-      </p>
-    ));
+  const message = (props.feedback || error) && (
+    <>
+      {props.feedback}
+      {error && (
+        <p role="alert" className="text-xs wrap-anywhere text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
   if (detail || props.detailOnly) {
     const images = promoId && modImages(promoId);
     const body = (

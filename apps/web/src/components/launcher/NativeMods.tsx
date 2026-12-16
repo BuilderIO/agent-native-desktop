@@ -31,6 +31,7 @@ export interface NativeMod {
   readonly summary: string;
   /** What the mod is already doing right now, from the app's own status. */
   readonly installed: boolean;
+  readonly status?: string | undefined;
   readonly requiresApp?: string | undefined;
   /** Get stays visible but cannot be pressed. The reason shows on the detail page. */
   readonly unavailable?: string | undefined;
@@ -146,17 +147,22 @@ export function NativeMods({
         {mods.map((mod) => {
           const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
           const reason = mod.paused ?? mod.unavailable;
+          const status = mod.requiresApp
+            ? gt("Installs {app} first", { app: mod.requiresApp })
+            : mod.status;
           const common = {
             name: mod.name,
-            summary: mod.requiresApp
-              ? gt("Installs {app} first", { app: mod.requiresApp })
-              : mod.summary,
+            summary: mod.summary,
+            feedback: status && (
+              <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
+                {status}
+              </p>
+            ),
             promoId: appId + ":" + mod.id,
             error: errors[mod.id] || undefined,
           };
           const detail = (
             <>
-              {mod.requiresApp && <p className="text-sm">{mod.summary}</p>}
               {reason && !mod.installed ? (
                 <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
                   {reason}
