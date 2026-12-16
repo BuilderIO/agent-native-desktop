@@ -27,7 +27,9 @@ export function forwardWorkspaceAppShortcuts(
     if (inHost && (!guest.focusedFrame || guest.focusedFrame === guest.mainFrame)) return;
     const forwarded = shortcuts().find(
       ({ command, shortcut }) =>
-        ((inHost ? command === "workspaceApp.newTab" : APP_GUEST_COMMANDS.has(command)) ||
+        ((inHost
+          ? command === "workspaceApp.newTab" || command === "workspaceApp.reload"
+          : APP_GUEST_COMMANDS.has(command)) ||
           isAppTabShortcut(command, shortcut)) &&
         matchesKeybindingShortcut(
           {
