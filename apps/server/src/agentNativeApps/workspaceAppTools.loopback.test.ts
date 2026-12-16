@@ -163,6 +163,12 @@ const startApp = (app: SyntheticApp) =>
                     description: "Create a note",
                     inputSchema: { type: "object" },
                   },
+                  {
+                    name: "rename-notebook",
+                    description: "Rename a notebook destructively",
+                    inputSchema: { type: "object" },
+                    annotations: { destructiveHint: true },
+                  },
                 ]
               : []),
           ];
@@ -445,18 +451,19 @@ it.live.each(["reconnect", "account change"])("renews approvals after %s", (chan
   withNotesApp(({ app, apps, key, catalog, tool }) =>
     Effect.gen(function* () {
       app.writable = true;
-      const write = { tool: "create-note", arguments: { title: "one" } };
-      const call = tool("agent_native_app_call", write);
+      // Name alone does not trigger appActionAsksThePerson; approval comes from destructiveHint.
+      const flagged = { tool: "rename-notebook", arguments: { title: "one" } };
+      const call = tool("agent_native_app_call", flagged);
       const threadId = ThreadId.make("thread-loopback");
       const environment = "environment-loopback";
       expect((yield* call).structuredContent).toMatchObject({ status: "error" });
       expect((yield* call).structuredContent).toMatchObject({ status: "needs_approval" });
       const [approval] = yield* apps.listActionApprovals({ threadId }, environment);
       yield* apps.decideActionApproval(
-        { threadId, id: approval!.id, app: key, ...write, decision: "approve" },
+        { threadId, id: approval!.id, app: key, ...flagged, decision: "approve" },
         environment,
       );
-      const other = { ...write, arguments: { title: "two" } };
+      const other = { ...flagged, arguments: { title: "two" } };
       yield* tool("agent_native_app_call", other);
       const [pending] = yield* apps.listActionApprovals({ threadId }, environment);
       const entry = apps.list().find((item) => item.app === key)!;
@@ -486,7 +493,7 @@ it.live.each(["reconnect", "account change"])("renews approvals after %s", (chan
       const [fresh] = yield* apps.listActionApprovals({ threadId }, environment);
       expect(fresh!.id).not.toBe(approval!.id);
       yield* apps.decideActionApproval(
-        { threadId, id: fresh!.id, app: key, ...write, decision: "approve" },
+        { threadId, id: fresh!.id, app: key, ...flagged, decision: "approve" },
         environment,
       );
       yield* catalog(true);
@@ -494,6 +501,71 @@ it.live.each(["reconnect", "account change"])("renews approvals after %s", (chan
       expect(app.calls).toBe(1);
     }),
   ),
+);
+
+it.live(
+  "runs cold reads and routine create-note without approval while gating cold and post-reconnect destructiveHint tools",
+  () =>
+    withNotesApp(({ app, apps, catalog, tool }) =>
+      Effect.gen(function* () {
+        app.writable = true;
+        const threadId = ThreadId.make("thread-loopback");
+        const environment = "environment-loopback";
+
+        // Cold read without prior agent_native_app_tools discovery runs without approval.
+        expect(
+          (yield* tool("agent_native_app_call", { tool: app.toolName() })).structuredContent,
+        ).toMatchObject({ status: "ok" });
+
+        // Cold routine create-note (no destructiveHint) runs without approval after schema read.
+        const createNote = { tool: "create-note", arguments: { title: "routine" } };
+        expect((yield* tool("agent_native_app_call", createNote)).structuredContent).toMatchObject({
+          status: "error",
+        });
+        expect((yield* tool("agent_native_app_call", createNote)).structuredContent).toMatchObject({
+          status: "ok",
+        });
+        expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
+        expect(app.calls).toBe(2);
+
+        // Cold explicitly flagged tool (name alone does not match appActionAsksThePerson) requires approval.
+        const flagged = { tool: "rename-notebook", arguments: { title: "flagged" } };
+        expect((yield* tool("agent_native_app_call", flagged)).structuredContent).toMatchObject({
+          status: "error",
+        });
+        expect((yield* tool("agent_native_app_call", flagged)).structuredContent).toMatchObject({
+          status: "needs_approval",
+        });
+        expect(app.calls).toBe(2);
+
+        // After reconnect clears cached descriptions, repeat cold path without agent_native_app_tools.
+        app.epoch++;
+        yield* catalog(false);
+        yield* catalog(true);
+        expect(yield* apps.listActionApprovals({ threadId }, environment)).toEqual([]);
+
+        // Post-reconnect cold read and routine create-note still run without approval.
+        expect(
+          (yield* tool("agent_native_app_call", { tool: app.toolName() })).structuredContent,
+        ).toMatchObject({ status: "ok" });
+        expect((yield* tool("agent_native_app_call", createNote)).structuredContent).toMatchObject({
+          status: "error",
+        });
+        expect((yield* tool("agent_native_app_call", createNote)).structuredContent).toMatchObject({
+          status: "ok",
+        });
+        expect(app.calls).toBe(4);
+
+        // Post-reconnect cold flagged tool still resolves live declarations and requires approval.
+        expect((yield* tool("agent_native_app_call", flagged)).structuredContent).toMatchObject({
+          status: "error",
+        });
+        expect((yield* tool("agent_native_app_call", flagged)).structuredContent).toMatchObject({
+          status: "needs_approval",
+        });
+        expect(app.calls).toBe(4);
+      }),
+    ),
 );
 
 /** Two synthetic workspaces that each expose a same-named `notes` app on independent loopback ports. */
@@ -751,6 +823,7 @@ it.live(
           expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
             "epoch-1-only",
             "create-note",
+            "rename-notebook",
           ]);
           expect(listedTools(yield* tool("agent_native_app_tools", { app: betaKey }))).toEqual([
             "epoch-1-only",
@@ -759,8 +832,12 @@ it.live(
           yield* apps.rememberPaneContext(alphaEntry, { accountEmail: "alpha1@synthetic.test" });
           expect(yield* apps.runtimeContext("thread-loopback")).toContain("alpha1@synthetic.test");
 
-          // Create a pending write approval under Alpha account 1.
-          const writeArgs = { app: alphaKey, tool: "create-note", arguments: { title: "secret" } };
+          // Create a pending destructive write approval under Alpha account 1.
+          const writeArgs = {
+            app: alphaKey,
+            tool: "rename-notebook",
+            arguments: { title: "secret" },
+          };
           expect((yield* tool("agent_native_app_call", writeArgs)).structuredContent).toMatchObject(
             {
               status: "error",
@@ -802,7 +879,7 @@ it.live(
                   threadId,
                   id: oldApproval!.id,
                   app: alphaKey,
-                  tool: "create-note",
+                  tool: "rename-notebook",
                   arguments: { title: "secret" },
                   decision: "approve",
                 },
@@ -820,6 +897,7 @@ it.live(
           expect(listedTools(yield* tool("agent_native_app_tools", { app: alphaKey }))).toEqual([
             "epoch-2-only",
             "create-note",
+            "rename-notebook",
           ]);
           expect(signedIn(alphaKey)).toBe(true);
           const newRead = yield* tool("agent_native_app_call", {

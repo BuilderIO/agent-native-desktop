@@ -314,6 +314,11 @@ describe("appActionAsksThePerson", () => {
 describe("appToolIsUndeclaredWrite", () => {
   it.each([
     ["read-only", { name: "get-thing", annotations: { readOnlyHint: true } }, false],
+    [
+      "read-only with destructiveHint",
+      { name: "get-thing", annotations: { readOnlyHint: true, destructiveHint: true } },
+      false,
+    ],
     ["destructive", { name: "rename-channel", annotations: { destructiveHint: true } }, true],
     [
       "destructive with app-declared approval",
@@ -324,13 +329,14 @@ describe("appToolIsUndeclaredWrite", () => {
       false,
     ],
     [
-      "undeclared write",
+      "non-destructive write",
       { name: "set-status", annotations: { readOnlyHint: false, destructiveHint: false } },
-      true,
+      false,
     ],
-    ["unannotated tool", { name: "add-channel-member" }, true],
+    ["unannotated routine write", { name: "create-note" }, false],
+    ["unannotated read", { name: "list-notes" }, false],
     ["pane tool", { name: "navigate", annotations: { destructiveHint: true } }, false],
-  ])("checks %s tools for a missing approval policy", (_label, tool, expected) => {
+  ])("checks %s tools for explicit destructive approval gating", (_label, tool, expected) => {
     expect(appToolIsUndeclaredWrite([tool], tool.name)).toBe(expected);
   });
 
@@ -338,7 +344,17 @@ describe("appToolIsUndeclaredWrite", () => {
     expect(appToolIsUndeclaredWrite([{ name: "get-thing" }], "not-listed")).toBe(false);
   });
 
-  it("asks when the listing is unknown", () => {
-    expect(appToolIsUndeclaredWrite(undefined, "set-status")).toBe(true);
-  });
+  it.each(["list-notes", "read-note", "get-thing", "search-notes", "navigate", "view-screen"])(
+    "allows cold read or pane tool %s when the listing is unknown",
+    (tool) => {
+      expect(appToolIsUndeclaredWrite(undefined, tool)).toBe(false);
+    },
+  );
+
+  it.each(["rename-channel", "set-status", "create-note"])(
+    "fails closed for non-read tool %s when the listing is unknown",
+    (tool) => {
+      expect(appToolIsUndeclaredWrite(undefined, tool)).toBe(true);
+    },
+  );
 });
