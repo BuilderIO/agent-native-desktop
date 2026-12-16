@@ -17,7 +17,11 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import { receiveCodexAuthCallback, cancelCodexAuthCallback } from "./CodexAuthCallback.ts";
+import {
+  cancelCodexAuthCallback,
+  hasActiveCodexAuthCallback,
+  receiveCodexAuthCallback,
+} from "./CodexAuthCallback.ts";
 
 vi.mock("electron", () => ({}));
 
@@ -152,6 +156,35 @@ describe("desktop Codex callback helper", () => {
       ).toBe(callback(authorizationUrl));
     }
   });
+  it.each(["same", "fresh"])(
+    "retires an expired listener before an immediate same-port retry with %s state",
+    async (state) => {
+      const port = await freePort();
+      const expired = request(port);
+      const retryUrl = state === "same" ? expired : request(port, "r".repeat(43));
+      const opened = Promise.withResolvers<void>();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const first = receiveCodexAuthCallback(expired, async () => {
+          opened.resolve();
+          return true;
+        });
+        const expiry = expect(first).rejects.toThrow("Sign-in expired");
+        await opened.promise;
+        vi.advanceTimersByTime(300_000);
+        const stillActive = hasActiveCodexAuthCallback(expired);
+        const retry = receiveCodexAuthCallback(retryUrl, async () => {
+          if (state === "fresh") expect((await fetchCallback(expired)).status).toBe(400);
+          return returnFromBrowser(retryUrl);
+        });
+        await Promise.all([expiry, expect(retry).resolves.toBe(callback(retryUrl))]);
+        expect(stillActive).toBe(false);
+        expect(hasActiveCodexAuthCallback(retryUrl)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
   it("allows two accounts to complete independently", async () => {
     const [portA, portB] = await freePorts(2);
     const a = request(portA!, "a".repeat(43));
