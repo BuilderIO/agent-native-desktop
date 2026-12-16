@@ -190,6 +190,13 @@ it.each([true, false])(
       await snapshot().retry(row.id);
       if (!bound) bind();
       expect(calls).toBe(2);
+      expect(
+        trackDesktopEvent.mock.calls
+          .filter(
+            ([event, data]) => event === "desktop.mod.install_started" && data.modId === row.id,
+          )
+          .map(([, data]) => data.action),
+      ).toEqual(["install", "retry"]);
       expect(jobs()).toEqual([
         expect.objectContaining({ id: original.id, status: "succeeded", thread }),
       ]);
