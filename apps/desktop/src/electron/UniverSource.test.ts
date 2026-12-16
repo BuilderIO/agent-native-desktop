@@ -33,7 +33,10 @@ describe("Univer source edition", () => {
   it("pins a build that only needs the examples workspace and writes to dist", () => {
     expect(isPnpmEditorSource(univerEditorSpec)).toBe(true);
     expect(univerEditorSpec.installFilters).toEqual(["univer-examples..."]);
-    expect(univerEditorSpec.workspacePrereqs).toEqual([]);
+    expect(univerEditorSpec.workspacePrereqs.map((prereq) => prereq.script)).toEqual([
+      "prepare",
+      "prepare",
+    ]);
     expect(univerEditorSpec.build.program).toBe("pnpm");
     expect(univerEditorSpec.distDir).toBe("dist");
     expect(univerEditorSpec.sparseRules).toBeUndefined();

@@ -82,6 +82,8 @@ interface PnpmWorkspaceEditorSourceSpec {
   readonly workspacePrereqs: readonly {
     readonly dir: string;
     readonly filters?: readonly string[];
+    /** Package script to run. Defaults to `build`. */
+    readonly script?: string;
   }[];
   /** Run in `webDir`. `pnpm` runs a package script or binary, `node` runs a file. */
   readonly build: { readonly program: "node" | "pnpm"; readonly args: readonly string[] };
@@ -179,7 +181,20 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec = {
   entryMarker: "univer",
   editableRoots: ["examples/index.html", "examples/src/"],
   installFilters: ["univer-examples..."],
-  workspacePrereqs: [],
+  // Install scripts stay off, so run the upstream `prepare` generators the web bundle imports.
+  workspacePrereqs: [
+    {
+      dir: "",
+      filters: [
+        "@univerjs/design",
+        "@univerjs/engine-render",
+        "@univerjs/sheets-conditional-formatting",
+        "@univerjs/ui",
+      ],
+      script: "prepare",
+    },
+    { dir: "", filters: ["@univerjs/preset-sheets-*"], script: "prepare" },
+  ],
   build: { program: "pnpm", args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"] },
   distDir: "dist",
   reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",

@@ -1040,9 +1040,10 @@ export function createEditorSourceEditions(
           spec,
           NodePath.join(workspace, prereq.dir),
           "pnpm",
-          prereq.filters
-            ? [...prereq.filters.flatMap((filter) => ["--filter", filter]), "build"]
-            : ["run", "build"],
+          [
+            ...(prereq.filters?.flatMap((filter) => ["--filter", filter]) ?? []),
+            ...(prereq.script ? ["run", prereq.script] : prereq.filters ? ["build"] : ["run", "build"]),
+          ],
           { env: pnpmEnv, timeout: 900_000 },
         );
       }

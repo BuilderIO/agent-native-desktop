@@ -49,10 +49,13 @@ async function serve(dist: string, requests: string[]) {
       res.end();
     }
   });
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  await new Promise<void>((ok) => server.listen(27601, "127.0.0.1", ok));
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
-  return { origin: `http://127.0.0.1:${port}`, close: () => server.close() };
+  return { origin: `http://127.0.0.1:${port}`, close: () => new Promise<void>((done) => {
+    server.close(() => done());
+    server.closeAllConnections();
+  }) };
 }
 
 const api = (page: Page) => page.frames()[1]!;
@@ -97,7 +100,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
   const signal = new AbortController().signal;
 
   const requests: string[] = [];
-  const browser = await chromium.launchPersistentContext(NodePath.join(tmp.path, "chrome"), { executablePath: chrome, headless: true });
+  const browser = await chromium.launchPersistentContext(NodePath.join(tmp.path, "chrome"), { executablePath: chrome, headless: true, viewport: { width: 1280, height: 820 } });
   try {
     const snap = async (page: Page, name: string) => page.screenshot({ path: NodePath.join(evidenceRoot, `${name}.png`) });
     const open = async (dist: string) => {
@@ -117,7 +120,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
       const sheet = (window as any).univerAPI.getActiveWorkbook().getActiveSheet();
       sheet.getRange("A1:A3").setValues([[10], [20], [30]]);
     });
-    await expect(api(view.page).locator("#local-status")).toContainText("Saved on this Mac", { timeout: 15_000 });
+    await api(view.page).locator("#local-status").filter({ hasText: "Saved on this Mac" }).waitFor({ timeout: 15_000 });
     await snap(view.page, "01-edited");
     await view.page.reload();
     await ready(view.page);
@@ -125,7 +128,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     expect(afterReload).toEqual([[10], [20], [30]]);
     step("autosave survives reload", afterReload);
     await view.page.close();
-    view.server.close();
+    await view.server.close();
 
     // 2. Apply both starter mods.
     for (const mod of [ask, formulas]) await editions.applyReviewed("univer", { operation: "install", patches: [mod], signal });
@@ -137,7 +140,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     // Ask: nothing leaves until Ask is pressed, and then only the selection.
     await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A1:A3").activate());
     await frame.getByRole("button", { name: /Ask @Helper about selection/ }).click();
-    await expect(frame.locator(".ask-shared")).toHaveText("10\n20\n30");
+    await expect.poll(() => frame.locator(".ask-shared").textContent()).toBe("10\n20\n30");
     await snap(view.page, "02-ask-dialog");
     expect(await view.page.evaluate(() => (window as any).mentions.length)).toBe(0);
     await frame.locator(".ask-question").fill("What is the total?");
@@ -161,8 +164,8 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     });
     await frame.getByRole("button", { name: "Formula ideas" }).click();
     await frame.locator(".formula-choice").first().click();
-    await expect(frame.locator(".formula-insert")).toBeDisabled();
-    await expect(frame.locator(".formula-message")).toContainText("already has something");
+    await expect.poll(() => frame.locator(".formula-insert").isDisabled()).toBe(true);
+    await frame.locator(".formula-message").filter({ hasText: "already has something" }).waitFor();
     await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").clear());
     await frame.getByRole("button", { name: "Formula ideas" }).click();
 
@@ -171,9 +174,10 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     await frame.locator(".formula-search").fill("sum");
     await frame.locator(".formula-choice").first().click();
     await frame.locator(".formula-insert").click();
-    await expect(frame.locator(".formula-message")).toContainText("Added to");
-    const total = await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").getDisplayValue());
-    expect(total).toBe("60");
+    await frame.locator(".formula-message").filter({ hasText: "Added to" }).waitFor();
+    await expect
+      .poll(() => frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").getDisplayValue()), { timeout: 15_000 })
+      .toBe("60");
     await snap(view.page, "03-formula-added");
     await frame.evaluate(() => (window as any).univerAPI.executeCommand("univer.command.undo"));
     expect(await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").getValue())).toBeFalsy();
@@ -189,10 +193,16 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     });
     expect(bar.barTop).toBeGreaterThanOrEqual(bar.appBottom);
     await view.page.close();
-    view.server.close();
+    await view.server.close();
 
-    // A damaged stored sheet is never opened or replaced.
-    const damaged = await open(baseDist);
+    // 3. Remove both mods: the app returns to the stock build.
+    for (const mod of [formulas, ask]) await editions.applyReviewed("univer", { operation: "remove", patches: [mod], signal });
+    expect(await digest((await editions.activeDist("univer"))!.dir)).toBe(baseDigest);
+    step("removing both mods restores the stock build");
+
+    // 4. A damaged stored sheet is never opened or replaced. Installing a mod retires the earlier dist folder, so this opens
+    // the stock build that removing the mods just restored.
+    const damaged = await open((await editions.activeDist("univer"))!.dir);
     await damaged.page.evaluate(async () => {
       const frameWindow = (document.getElementById("app") as HTMLIFrameElement).contentWindow as any;
       await new Promise<void>((done, fail) => {
@@ -206,7 +216,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
       });
     });
     await damaged.page.reload();
-    await expect(api(damaged.page).locator(".recovery")).toContainText("looks damaged", { timeout: 60_000 });
+    await api(damaged.page).locator(".recovery").filter({ hasText: "looks damaged" }).waitFor({ timeout: 60_000 });
     await snap(damaged.page, "04-damaged-recovery");
     const kept = await damaged.page.evaluate(async () => {
       const frameWindow = (document.getElementById("app") as HTMLIFrameElement).contentWindow as any;
@@ -221,12 +231,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     expect(kept).toEqual({ id: 1, nonsense: true });
     step("damaged saved sheet shows recovery and is left untouched");
     await damaged.page.close();
-    damaged.server.close();
-
-    // 3. Remove both mods: the app returns to the stock build.
-    for (const mod of [formulas, ask]) await editions.applyReviewed("univer", { operation: "remove", patches: [mod], signal });
-    expect(await digest((await editions.activeDist("univer"))!.dir)).toBe(baseDigest);
-    step("removing both mods restores the stock build");
+    await damaged.server.close();
 
     expect(requests.filter((r) => r.startsWith("EXTERNAL"))).toEqual([]);
     report.passed = true;
