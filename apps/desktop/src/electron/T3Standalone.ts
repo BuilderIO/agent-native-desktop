@@ -566,8 +566,26 @@ export async function isT3Standalone(
     !!plist &&
     (mode === "include-legacy" ||
       plist["T3NativeDesktop"] === nativeBuild ||
-      plist["T3StandaloneEditionSwitch"] === true)
+      plist["T3StandaloneEditionSwitch"] === true ||
+      isEarlierOwnBuild(plist))
   );
+}
+
+const semver = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
+
+// An earlier branded shell or first native build still carries our bundle ID, build marker and
+// executable name. Recognising it lets the managed rebuild replace it. A newer build or a
+// look-alike with another executable stays untouched.
+function isEarlierOwnBuild(plist: Record<string, unknown>) {
+  const build = plist[buildMarker];
+  if (plist["CFBundleExecutable"] !== "T3 (Custom)" || typeof build !== "string") return false;
+  const [had, now] = [semver.exec(build), semver.exec(t3Guest.version)];
+  if (!had || !now) return false;
+  for (let i = 1; i <= 3; i++) {
+    const [x, y] = [Number(had[i]), Number(now[i])];
+    if (x !== y) return x < y;
+  }
+  return true;
 }
 
 /** Removes a standalone build and its LaunchServices record. Refuses anything that is not one of our builds. */
