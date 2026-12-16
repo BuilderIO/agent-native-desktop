@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- AppFlowy source editing runs pinned Git and private Flutter and Rust toolchains inside the isolated launcher profile.
+import type { GetStage } from "./BackgroundGet.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -495,7 +496,11 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   }
 
   /** Store Get publishes only an unchanged reviewed build. No preview or draft is consumed. */
-  async function install(signal: AbortSignal, beforePublish: () => void) {
+  async function install(
+    signal: AbortSignal,
+    beforePublish: () => void,
+    report: (stage: GetStage) => void = () => {},
+  ) {
     return serialize(async () => {
       signal.throwIfAborted();
       const state = await readEditions();
@@ -542,10 +547,12 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       ) {
         throw new Error("Review your AppFlowy changes before building a new edition.");
       }
+      report("installing");
       await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR);
       signal.throwIfAborted();
       if ((await head()) !== commit || (await diff()))
         throw new Error("AppFlowy changes moved during setup.");
+      report("building");
       const built = await build(signal);
       const id = NodeCrypto.randomUUID();
       const dir = NodePath.join(editionsDir, id);

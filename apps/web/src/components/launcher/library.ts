@@ -1,3 +1,4 @@
+import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
@@ -1118,6 +1119,7 @@ export async function acquire(
     readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
     if (beforeOpen && requestedFrom === selection) await beforeOpen();
     if (appFlowyVersion && !prerequisite && action !== "check" && requestedFrom === selection) {
+      setGetStage(app.id, "opening");
       const launched = await appflowyLaunch();
       if (
         !launched.installed ||
@@ -1171,6 +1173,7 @@ export async function acquire(
       retry: () => void acquire(app, action, modId, true),
     });
   } finally {
+    setGetStage(app.id, null);
     if (readiness) {
       readiness.resolve(false);
       openingForMods.delete(app.id);

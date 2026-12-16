@@ -25,6 +25,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
@@ -152,6 +153,8 @@ export interface EditorPackageStatusInfo {
 
 export interface EditorSourceEditionsOptions {
   readonly onFallback?: (name: string) => void;
+  /** A first build moves from download to install to build; null when the job ends. */
+  readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
@@ -558,7 +561,12 @@ export function createEditorSourceEditions(
   const setupAllowed = new Set<string>();
   const activeJobs = new Map<
     string,
-    { action: "prepare" | "preview" | "upgrade"; startedAt: number; cold: boolean }
+    {
+      action: "prepare" | "preview" | "upgrade";
+      startedAt: number;
+      cold: boolean;
+      stage?: GetStage;
+    }
   >();
   const lastBuilds = new Map<string, EditorBuildSummary>();
 
@@ -611,6 +619,24 @@ export function createEditorSourceEditions(
     }
   }
 
+  // Only a first build reports. Downloads are git fetches, installs are package installs, and
+  // every other tool run is the build. Commands that only inspect the checkout keep the stage.
+  function reportStage(id: string, program: string, args: readonly string[]) {
+    const job = activeJobs.get(id);
+    if (!job || job.action !== "prepare" || !options.onStage) return;
+    const stage: GetStage | undefined =
+      program === "git"
+        ? args[0] === "fetch"
+          ? "downloading"
+          : undefined
+        : args[0] === "install" || args[0] === "ci"
+          ? "installing"
+          : "building";
+    if (!stage || job.stage === stage) return;
+    job.stage = stage;
+    options.onStage(id, stage, job.startedAt);
+  }
+
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
@@ -649,6 +675,7 @@ export function createEditorSourceEditions(
         .join(NodePath.delimiter);
     }
     const finalArgs = [...(command.prefixArgs ?? []), ...args];
+    reportStage(spec.id, program, args);
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
         command.program,
@@ -1719,6 +1746,7 @@ export function createEditorSourceEditions(
       } finally {
         untrack();
         activeJobs.delete(id);
+        if (action === "prepare") options.onStage?.(id, null, startedAt);
       }
     }
 

@@ -108,6 +108,23 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
     },
+    onGetStage: (listener: (app: string, stage: string | null, startedAt: number) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, update: unknown) => {
+        if (typeof update !== "object" || update === null) return;
+        const { app, stage, startedAt } = update as Record<string, unknown>;
+        if (
+          typeof app === "string" &&
+          typeof startedAt === "number" &&
+          (stage === null ||
+            stage === "downloading" ||
+            stage === "installing" ||
+            stage === "building")
+        )
+          listener(app, stage, startedAt);
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_GET_STAGE_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_GET_STAGE_CHANNEL, handler);
+    },
     onT3WindowChange: (listener: (separate: boolean) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, separate: unknown) => {
         if (typeof separate === "boolean") listener(separate);

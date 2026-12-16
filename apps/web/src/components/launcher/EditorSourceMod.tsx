@@ -24,6 +24,7 @@ import { TeamBrowse, TeamSourceLine } from "./TeamMods";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { setEditor } from "./library";
 import { modDetails } from "./modDetails";
+import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus, type TeamEntry } from "./sourceClient";
 import { EditorModShare, modPublish } from "./EditorModShare";
 import { SourceModIdeas } from "./SourceModIdeas";
@@ -102,13 +103,6 @@ function subscribeSession(appId: string, listener: () => void) {
   return () => {
     subs?.delete(listener);
   };
-}
-
-function formatElapsed(startedAt: number, now: number) {
-  const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
 }
 
 const subscribeEmpty = () => () => {};

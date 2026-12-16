@@ -210,4 +210,5 @@ export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
 export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";
 export const LAUNCHER_TAB_STOPPED_CHANNEL = "desktop:launcher-tab-stopped";
 export const LAUNCHER_T3_UPDATE_CHANNEL = "desktop:launcher-t3-update";
+export const LAUNCHER_GET_STAGE_CHANNEL = "desktop:launcher-get-stage";
 export const LAUNCHER_T3_WINDOW_CHANNEL = "desktop:launcher-t3-window";

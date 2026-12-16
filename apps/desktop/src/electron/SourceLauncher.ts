@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
+import { LAUNCHER_GET_STAGE_CHANNEL, LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -8,7 +8,7 @@ import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { isIntelMac } from "./MacToolReleases.ts";
-import { createBackgroundGets } from "./BackgroundGet.ts";
+import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
@@ -623,6 +623,7 @@ export function createSourceLauncher(
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     onFallback: reportFallback,
+    onStage: reportGetStage,
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
@@ -644,8 +645,13 @@ export function createSourceLauncher(
     tabs.set("opencode", opencode);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
-  const host = createT3Host(NodePath.join(root, "t3-host"));
-  const gets = createBackgroundGets();
+  let t3DownloadStartedAt = 0;
+  const host = createT3Host(NodePath.join(root, "t3-host"), undefined, undefined, (active) => {
+    // @effect-diagnostics-next-line globalDate:off -- The elapsed timer shows wall time since the download began.
+    if (active) t3DownloadStartedAt = Date.now();
+    reportGetStage("t3", active ? "downloading" : null, t3DownloadStartedAt);
+  });
+  const gets = createBackgroundGets(reportGetStage);
   const appInstalls = new Map([
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
@@ -731,6 +737,10 @@ export function createSourceLauncher(
   function reportReplay(phase: "running" | "succeeded" | "failed") {
     if (!shellWindow || shellWindow.isDestroyed()) return;
     shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
+  }
+  function reportGetStage(app: string, stage: GetStage | null, startedAt: number) {
+    if (!shellWindow || shellWindow.isDestroyed()) return;
+    shellWindow.send(LAUNCHER_GET_STAGE_CHANNEL, { app, stage, startedAt });
   }
   let updating = false;
   let updateError: string | undefined;
