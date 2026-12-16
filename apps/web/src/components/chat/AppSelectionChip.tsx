@@ -54,8 +54,11 @@ export function AppSelectionChip({
             ? BoxIcon
             : MousePointer2Icon;
   return (
-    <div className="flex min-w-0 px-3 pt-2" data-app-selection="">
-      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
+    <div
+      className="mx-[var(--chat-composer-drawer-inset,0.75rem)] flex min-w-0 pt-2 pb-1"
+      data-app-selection=""
+    >
+      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--control-radius)] border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
             <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
