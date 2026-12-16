@@ -450,7 +450,7 @@ function Detail({
       await removeEditor(app);
   }
   return (
-    <div className="space-y-5">
+    <div role="region" aria-label={app.name} className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
@@ -977,7 +977,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     )
   ) : null;
-  const pageWidth = "mx-auto max-w-[1160px] space-y-6 px-4 @xl:px-8 @3xl:px-10";
   return (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
@@ -989,7 +988,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
-        <div className={cn(pageWidth, "pt-5 @3xl:pt-7", showingDetail && "pb-12")}>
+        <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>
@@ -1142,179 +1141,179 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               back={() => setDetail(null)}
             />
           ) : null}
-        </div>
-        {/* Keep the live directory, carousel and catalog subscriptions through a detail visit. */}
-        <div hidden={showingDetail} className={cn(pageWidth, "pt-6 pb-12")}>
-          {inStore && tab === "installed" ? (
-            <Updates />
-          ) : inStore && tab === "mods" ? (
-            <StoreMods onManage={onOpenMods} query={query}>
-              {(active) => hasSource && <CommunityMods query={query} active={active} />}
-            </StoreMods>
-          ) : query ? (
-            <>
-              {hasSource && inStore ? (
-                <CommunityApps query={query} sort={appSort} empty={emptySearch} />
-              ) : (
-                emptySearch
-              )}
-              {list(searchApps)}
-            </>
-          ) : page === "home" ? (
-            <>
-              {mainApps.length ? (
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
-                  {mainApps.map((app) => {
-                    const pending =
-                      "appId" in app ? opening.includes(app.profileId) : busy === app.id;
-                    return (
-                      <button
-                        key={key(app)}
-                        aria-label={label(app)}
-                        aria-busy={pending}
-                        aria-disabled={"appId" in app ? pending : !!busy}
-                        className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-                        onClick={() => open(app)}
-                      >
-                        <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
-                          <LaunchTile app={app} pending={pending} />
-                        </span>
-                        <span className="max-w-full truncate text-center text-sm leading-5">
-                          {label(app)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="flex justify-center py-12">
-                  <Button variant="outline" onClick={() => selectLauncherPage("store")}>
-                    {gt("Store")}
-                    <ChevronRightIcon />
-                  </Button>
-                </div>
-              )}
-              {featured}
-            </>
-          ) : tab === "discover" ? (
-            <>
-              {featured}
-              <StoreListings>
-                {hasT3 ? (
-                  <div className="-mt-3 flex justify-end">
-                    <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                      {gt("See all mods")}
+          {/* Keep the listing and sticky download notices in the same scroll boundary. */}
+          <div hidden={showingDetail} className="space-y-6">
+            {inStore && tab === "installed" ? (
+              <Updates />
+            ) : inStore && tab === "mods" ? (
+              <StoreMods onManage={onOpenMods} query={query}>
+                {(active) => hasSource && <CommunityMods query={query} active={active} />}
+              </StoreMods>
+            ) : query ? (
+              <>
+                {hasSource && inStore ? (
+                  <CommunityApps query={query} sort={appSort} empty={emptySearch} />
+                ) : (
+                  emptySearch
+                )}
+                {list(searchApps)}
+              </>
+            ) : page === "home" ? (
+              <>
+                {mainApps.length ? (
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
+                    {mainApps.map((app) => {
+                      const pending =
+                        "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                      return (
+                        <button
+                          key={key(app)}
+                          aria-label={label(app)}
+                          aria-busy={pending}
+                          aria-disabled={"appId" in app ? pending : !!busy}
+                          className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                          onClick={() => open(app)}
+                        >
+                          <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                            <LaunchTile app={app} pending={pending} />
+                          </span>
+                          <span className="max-w-full truncate text-center text-sm leading-5">
+                            {label(app)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex justify-center py-12">
+                    <Button variant="outline" onClick={() => selectLauncherPage("store")}>
+                      {gt("Store")}
                       <ChevronRightIcon />
                     </Button>
                   </div>
-                ) : null}
-                <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                  {discovery.map(({ id, title: category, items }) => (
-                    <section key={id} aria-label={category} className="min-w-0">
-                      <Title
-                        action={
-                          <Button
-                            variant="ghost-muted"
-                            size="sm"
-                            aria-label={gt("See all {category} apps", { category })}
-                            onClick={() => {
-                              setCollection(id);
-                              setTab("apps");
-                            }}
-                          >
-                            {gt("See all")}
-                            <ChevronRightIcon />
-                          </Button>
-                        }
-                      >
-                        {category}
-                      </Title>
-                      {items.map((app) => row(app))}
-                    </section>
-                  ))}
-                </div>
-              </StoreListings>
-              {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
-            </>
-          ) : (
-            <>
-              {selected ? (
-                <section className="space-y-3">
-                  <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
-                    <ChevronLeftIcon />
-                    {gt("All apps")}
-                  </Button>
-                  <Title>{selected.title}</Title>
-                  {list(selected.items)}
-                </section>
-              ) : (
-                <>
-                  {featured}
-                  {available.length ? (
-                    <section>
-                      <Title
-                        action={
-                          <Select
-                            value={sort}
-                            onValueChange={(value) => {
-                              if (value === "category" || value === "stars" || value === "name")
-                                setSort(value);
-                            }}
-                          >
-                            <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                              <SelectValue>
-                                {sort === "category"
-                                  ? gt("Category")
-                                  : sort === "stars"
-                                    ? gt("GitHub stars")
-                                    : gt("Name")}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value="category">{gt("Category")}</SelectItem>
-                              <SelectItem value="stars">
-                                <T>GitHub stars</T>
-                              </SelectItem>
-                              <SelectItem value="name">
-                                <T>Name</T>
-                              </SelectItem>
-                            </SelectPopup>
-                          </Select>
-                        }
-                      >
-                        {sort === "category" ? gt("All apps") : <T>Open-source apps</T>}
-                      </Title>
-                      {sort !== "category" && list(available)}
-                    </section>
+                )}
+                {featured}
+              </>
+            ) : tab === "discover" ? (
+              <>
+                {featured}
+                <StoreListings>
+                  {hasT3 ? (
+                    <div className="-mt-3 flex justify-end">
+                      <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
+                        {gt("See all mods")}
+                        <ChevronRightIcon />
+                      </Button>
+                    </div>
                   ) : null}
-                  {sort === "category" &&
-                    groups.map(({ id, title, items }) => (
-                      <section key={id} aria-label={title}>
-                        <Title>{title}</Title>
-                        {list(items)}
+                  <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                    {discovery.map(({ id, title: category, items }) => (
+                      <section key={id} aria-label={category} className="min-w-0">
+                        <Title
+                          action={
+                            <Button
+                              variant="ghost-muted"
+                              size="sm"
+                              aria-label={gt("See all {category} apps", { category })}
+                              onClick={() => {
+                                setCollection(id);
+                                setTab("apps");
+                              }}
+                            >
+                              {gt("See all")}
+                              <ChevronRightIcon />
+                            </Button>
+                          }
+                        >
+                          {category}
+                        </Title>
+                        {items.map((app) => row(app))}
                       </section>
                     ))}
-                  {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
-                  {otherWorkspace.length ? (
-                    <section>
-                      <Title>
-                        <T>In your workspace</T>
-                      </Title>
-                      {list(otherWorkspace)}
-                    </section>
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
-          {inStore ? (
-            <footer className="pt-2 text-center text-xs text-muted-foreground">
-              <T>
-                All trademarks belong to their respective owners. Listings do not imply affiliation
-                or endorsement.
-              </T>
-            </footer>
-          ) : null}
+                  </div>
+                </StoreListings>
+                {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+              </>
+            ) : (
+              <>
+                {selected ? (
+                  <section className="space-y-3">
+                    <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
+                      <ChevronLeftIcon />
+                      {gt("All apps")}
+                    </Button>
+                    <Title>{selected.title}</Title>
+                    {list(selected.items)}
+                  </section>
+                ) : (
+                  <>
+                    {featured}
+                    {available.length ? (
+                      <section>
+                        <Title
+                          action={
+                            <Select
+                              value={sort}
+                              onValueChange={(value) => {
+                                if (value === "category" || value === "stars" || value === "name")
+                                  setSort(value);
+                              }}
+                            >
+                              <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                                <SelectValue>
+                                  {sort === "category"
+                                    ? gt("Category")
+                                    : sort === "stars"
+                                      ? gt("GitHub stars")
+                                      : gt("Name")}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value="category">{gt("Category")}</SelectItem>
+                                <SelectItem value="stars">
+                                  <T>GitHub stars</T>
+                                </SelectItem>
+                                <SelectItem value="name">
+                                  <T>Name</T>
+                                </SelectItem>
+                              </SelectPopup>
+                            </Select>
+                          }
+                        >
+                          {sort === "category" ? gt("All apps") : <T>Open-source apps</T>}
+                        </Title>
+                        {sort !== "category" && list(available)}
+                      </section>
+                    ) : null}
+                    {sort === "category" &&
+                      groups.map(({ id, title, items }) => (
+                        <section key={id} aria-label={title}>
+                          <Title>{title}</Title>
+                          {list(items)}
+                        </section>
+                      ))}
+                    {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+                    {otherWorkspace.length ? (
+                      <section>
+                        <Title>
+                          <T>In your workspace</T>
+                        </Title>
+                        {list(otherWorkspace)}
+                      </section>
+                    ) : null}
+                  </>
+                )}
+              </>
+            )}
+            {inStore ? (
+              <footer className="pt-2 text-center text-xs text-muted-foreground">
+                <T>
+                  All trademarks belong to their respective owners. Listings do not imply
+                  affiliation or endorsement.
+                </T>
+              </footer>
+            ) : null}
+          </div>
         </div>
       </main>
     </div>

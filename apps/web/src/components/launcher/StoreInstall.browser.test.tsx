@@ -1001,7 +1001,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
     await expect
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
-    await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    const detail = screen.getByRole("region", { name: app.name, exact: true });
+    await expect.element(detail.getByText("Reviewed mods", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("tab", { name: "Mods" }).click();
