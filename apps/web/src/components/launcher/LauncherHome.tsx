@@ -1,6 +1,7 @@
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
+import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
 import { AppGet, OptionalMods } from "./AppGet";
 import { ModActivity } from "./ModActivity";
@@ -643,6 +644,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState(false);
   const chat = useSourceChat();
+  const providersByEnvironment = useEnvironmentProviders();
+  const primaryEnvironment = usePrimaryEnvironmentId();
+  const signedInEmail = (
+    primaryEnvironment === null ? undefined : providersByEnvironment.get(primaryEnvironment)
+  )?.find((provider) => provider.auth.status === "authenticated")?.auth.email;
   async function createApp() {
     if (creating || busy) return;
     setCreating(true);
@@ -1015,6 +1021,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <PlusIcon />
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
+                ) : null}
+                {page === "home" ? (
+                  <SharingWaitlist
+                    kind="app"
+                    key={signedInEmail}
+                    signedInEmail={signedInEmail ?? ""}
+                  />
                 ) : null}
                 {hasSource && (!inStore || tab === "discover" || tab === "apps") ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
