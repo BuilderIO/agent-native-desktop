@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { createLocalApps } from "./LocalApps.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -2953,6 +2954,23 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    // An imported app can rewrite these same files during an ordinary edit.
+    const apps = createLocalApps(NodePath.join(dir.path, "projects"));
+    const repo = "example/counter";
+    const revision = "a".repeat(40);
+    await apps.setGithub(id, { repo, revision, pinned: false, isPrivate: false });
+    const before = await launcher.handle({ action: "communityStamp", id });
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "public/index.html"),
+      "<h1>Orbit Counter</h1>",
+    );
+    await NodeFSP.writeFile(NodePath.join(workspace, "app.yaml"), "build: npm run build\n");
+    expect(await launcher.handle({ action: "communityStamp", id })).toEqual(before);
+    expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
+      listing: { repo, revision, recipe: "build: npm run build\n" },
+    });
+    expect(requests).toHaveLength(2);
   } finally {
     await launcher.dispose();
   }
