@@ -1,3 +1,4 @@
+import { addAgentChatTab } from "~/chatSidebarTabs";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -182,6 +183,7 @@ export function enqueueGet(input: {
   const bind = (thread: ScopedThreadRef, asked: boolean) => {
     if (entries.get(id) !== entry || !pending(entry)) return;
     entry.chat = thread;
+    addAgentChatTab(thread);
     modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
     notify();
   };
