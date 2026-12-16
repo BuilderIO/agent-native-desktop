@@ -158,6 +158,7 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
     value: {
+      getClientPlatform: () => "darwin",
       onMenuAction: () => () => {},
       onThemeChanged: () => () => {},
       onOpenUrl: () => () => {},
