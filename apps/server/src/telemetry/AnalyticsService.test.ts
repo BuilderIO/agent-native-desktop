@@ -564,6 +564,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             assert.notInclude(body, linked.anonymousId);
             assert.notInclude(body, linked.sessionId);
             assert.notInclude(body, "installId");
+            for (const field of [
+              "platform",
+              "serverOs",
+              "arch",
+              "clientType",
+              "serverMode",
+              "serverArch",
+              "wsl",
+              "serverWslDistro",
+            ]) {
+              assert.notInclude(body, JSON.stringify(field));
+            }
             assert.notInclude(body, "test.linked");
             assert.notInclude(body, name === "test.first" ? "test.second" : "test.first");
           }

@@ -313,20 +313,24 @@ export const make = Effect.gen(function* () {
   ): Readonly<Record<string, unknown>> => ({
     ...event.properties,
     eventId: event.uuid,
-    ...(event.anonymous || installId === null ? {} : { installId }),
     app: APP_NAME,
     appVersion: packageJson.version,
-    platform: hostPlatform,
-    wsl: wslDistroName,
-    arch: hostArchitecture,
-    t3CodeVersion: packageJson.version,
     telemetryChannel: ServerConfig.telemetryChannel,
-    clientType,
-    serverOs,
-    serverArch: hostArchitecture,
-    serverWslDistro: wslDistroName,
-    serverAppVersion: packageJson.version,
-    serverMode: serverConfig.mode,
+    ...(event.anonymous
+      ? {}
+      : {
+          ...(installId === null ? {} : { installId }),
+          platform: hostPlatform,
+          wsl: wslDistroName,
+          arch: hostArchitecture,
+          t3CodeVersion: packageJson.version,
+          clientType,
+          serverOs,
+          serverArch: hostArchitecture,
+          serverWslDistro: wslDistroName,
+          serverAppVersion: packageJson.version,
+          serverMode: serverConfig.mode,
+        }),
   });
 
   const postEvent = (url: string, body: unknown) =>
@@ -434,7 +438,7 @@ export const make = Effect.gen(function* () {
                     insert_id: event.uuid,
                     ...(Number.isFinite(parsedTime) ? { time: parsedTime } : {}),
                     app_version: packageJson.version,
-                    platform: serverOs,
+                    ...(event.anonymous ? {} : { platform: serverOs }),
                     event_properties: {
                       ...enrichedProperties(event),
                       ...(event.anonymous ? {} : { sessionId }),

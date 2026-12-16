@@ -132,6 +132,7 @@ import Migration0121 from "./Migrations/121_ModSharingWaitlist.ts";
 import Migration0122 from "./Migrations/122_LayoutCommandApprovals.ts";
 import Migration0123 from "./Migrations/123_WorkflowSkippedRuns.ts";
 import Migration0124 from "./Migrations/124_WorkflowRunIndexes.ts";
+import Migration0125 from "./Migrations/125_WorkflowRunTags.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -259,6 +260,7 @@ const migrationEntries = [
   [122, "LayoutCommandApprovals", Migration0122],
   [123, "WorkflowSkippedRuns", Migration0123],
   [124, "WorkflowRunIndexes", Migration0124],
+  [125, "WorkflowRunTags", Migration0125],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
