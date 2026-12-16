@@ -29,6 +29,10 @@ describe("workspace app guides", () => {
       { app: "brain", name: "Brain" },
       { app: "meeting-notes", name: "Meeting Notes" },
     ];
+    expect(context.text).not.toContain("custom_app_prepare");
+    const edits = buildAppGuideContext(builtIns, [], "mcp__t3-code__", true);
+    expect(edits.text).toContain("mcp__t3-code__custom_app_prepare");
+    expect(new TextEncoder().encode(edits.text).byteLength).toBeLessThanOrEqual(4096);
     const allApps = buildAppGuideContext(builtIns);
     const piApps = buildAppGuideContext(builtIns, [], "mcp__t3-code__");
     expect(new TextEncoder().encode(piApps.text).byteLength).toBeLessThanOrEqual(4096);

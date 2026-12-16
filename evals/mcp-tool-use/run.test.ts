@@ -5535,7 +5535,7 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
-  assert.lengthOf(cases, 63);
+  assert.lengthOf(cases, 64);
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   for (const testCase of cases) {
     const sample = makeSample(testCase, base);
@@ -5559,7 +5559,11 @@ it("builds workspace routing cases with the server guide, pane contract and a us
       );
     }
     assert.doesNotThrow(() => buildMessages(sample));
-    assert.include(JSON.stringify(sample.base.system), "manage-gmail-draft");
+    const guide = sample.base.system
+      .map((block) => String(block.text))
+      .find((text) => text.includes("<workspace_apps>"))!;
+    assert.include(guide, "manage-gmail-draft");
+    assert.equal(guide.includes("custom_app_prepare"), testCase.setup.workspaceAppEditing === true);
     assert.isTrue(sample.tools.some((tool) => tool.name === providerGmailTool.name));
     const pane = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_open"));
     assert.containSubset(pane?.input_schema, {
