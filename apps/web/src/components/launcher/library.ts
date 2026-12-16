@@ -1098,7 +1098,15 @@ export async function acquire(
         patch({ busy: null });
         return;
       }
-      if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
+      if (!installed.editionUrl)
+        throw new Error(
+          m(
+            msg(
+              "Could not set up {name} source. Check your connection and free space, then try again.",
+            ),
+            { name: app.name },
+          ),
+        );
     } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
