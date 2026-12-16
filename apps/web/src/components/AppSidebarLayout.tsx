@@ -88,6 +88,9 @@ function renderWorkspaceAppTooltip(
 }
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+// Fullscreen hides the traffic lights, so the controls return to the corner. Inline style beats
+// the .electron-macos rule in index.css, so the fullscreen value must be set here too.
+const MACOS_FULLSCREEN_LEFT_INSET = "calc(env(safe-area-inset-left) + 0.75rem)";
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -485,7 +488,13 @@ export function AppSidebarLayout({
     readWindowFullscreen,
   );
   const windowControlsInsetStyle = (
-    isMacosDesktop ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
+    isMacosDesktop
+      ? {
+          "--workspace-controls-left": isWindowFullscreen
+            ? MACOS_FULLSCREEN_LEFT_INSET
+            : MACOS_TRAFFIC_LIGHTS_LEFT_INSET,
+        }
+      : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, THREAD_SIDEBAR_MIN_WIDTH, sidebarMaximumWidth)}px`,
