@@ -212,7 +212,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
     expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
     expect(chat.element().textContent).toBe("");
-    expect(modsButton.element().textContent).toBe("");
+    expect(modsButton.element().textContent).toBe("Mods");
     await modsButton.click();
     const mods = screen.getByRole("complementary", { name: "Sketch fixture mods" });
     await expect.element(mods).toBeVisible();
