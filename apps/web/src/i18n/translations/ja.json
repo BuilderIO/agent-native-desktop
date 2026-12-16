@@ -6618,6 +6618,9 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "{name}を閉じる",
+  "501bb13d9f5f7b0d": "Could not switch versions.",
+  "a45e018dab9a0ce6": "Back to my version",
+  "ce0eaf54fc688569": "View original",
   "cbc4749e9e342000": "Could not restore this version.",
   "1607cd599ee7ae75": "Could not open the chat.",
   "a2f0aed8b5e1967f": "履歴",
@@ -6862,6 +6865,7 @@
   "25117af5d6964fce": "新しいアプリを開始できませんでした。もう一度お試しください。",
   "00299c33fd1ca9c6": "ローカルアプリを読み込めませんでした。",
   "4dd012e9559bc62b": "Agent Native はダウンロードしたファイルが固定バージョンと一致することを確認してから開きます。",
+  "841d24230a3d95ac": "Share...",
   "58481e3ce5d72b8e": "Uninstall...",
   "5be9d77c88b022cb": "Featured mods",
   "eb70b879e8ec2ab3": "{name} を表示",
@@ -7093,6 +7097,7 @@
   "b63f4565d41037a8": "Source changes detected. Review before building.",
   "7795e500343dfc1b": "Turn failed.",
   "a1df98e56bc796f2": "Review mod listing",
+  "783997541cc62a07": "プレビューをビルド中…",
   "43f6aeacc905e9ad": "T3 を更新して Mod を再適用しますか？開いているアプリが再起動します。",
   "4bf1c5aaa9bef921": "Mod を再適用中…",
   "2784e6f1eadf7e9d": "更新できませんでした。下書きを確認するか、変更の競合を解消してからもう一度お試しください。",
@@ -7746,7 +7751,6 @@
   "7b6f73d9dcbbb5cc": "T3の未保存の変更をすべて破棄しますか？",
   "6ab8ee175a789b3d": "T3を以前のバージョンに戻しますか？",
   "63c173f3e82b67ea": "Modを適用中…",
-  "783997541cc62a07": "プレビューをビルド中…",
   "2c83cf9ec80c6bbb": "変更内容がModと異なります。ビルド前に確認してください。",
   "f6e608cac6ec89d3": "Mod をプレビューできませんでした。変更を確認するか、エージェントと編集してください。",
   "9c987088b21989f3": "プレビューではこのコードをローカルで実行します。信頼できる変更だけをビルドしてください。",
@@ -15027,5 +15031,7 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "d80f5cdc873180a0": "Darkroom Layout",
+  "1774a775d48aaffc": "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite."
 }

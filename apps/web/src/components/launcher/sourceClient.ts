@@ -188,6 +188,7 @@ type Request = {
     | "editorCheckpoints"
     | "editorCheckpointSave"
     | "editorCheckpointRestore"
+    | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
     | "editorExport"
@@ -449,6 +450,9 @@ type Reply = Partial<SourceStatus> & {
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */
   conflict?: boolean;
+  /** The unmodified build and the kept edition are both on this computer. */
+  canViewOriginal?: boolean;
+  viewingOriginal?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

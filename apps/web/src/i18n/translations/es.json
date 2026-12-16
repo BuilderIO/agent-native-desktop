@@ -6634,6 +6634,9 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "Cerrar {name}",
+  "501bb13d9f5f7b0d": "Could not switch versions.",
+  "a45e018dab9a0ce6": "Back to my version",
+  "ce0eaf54fc688569": "View original",
   "cbc4749e9e342000": "Could not restore this version.",
   "1607cd599ee7ae75": "Could not open the chat.",
   "a2f0aed8b5e1967f": "Historial",
@@ -6878,6 +6881,7 @@
   "25117af5d6964fce": "No se pudo iniciar una app nueva. Inténtalo de nuevo.",
   "00299c33fd1ca9c6": "No se pudieron cargar las apps locales.",
   "4dd012e9559bc62b": "Antes de abrir la descarga, Agent Native la compara con la versión fijada.",
+  "841d24230a3d95ac": "Share...",
   "58481e3ce5d72b8e": "Uninstall...",
   "5be9d77c88b022cb": "Featured mods",
   "eb70b879e8ec2ab3": "Ver {name}",
@@ -7109,6 +7113,7 @@
   "b63f4565d41037a8": "Source changes detected. Review before building.",
   "7795e500343dfc1b": "Turn failed.",
   "a1df98e56bc796f2": "Review mod listing",
+  "783997541cc62a07": "Generando la vista previa…",
   "43f6aeacc905e9ad": "¿Actualizar T3 y volver a aplicar tus mods? La app abierta se reiniciará.",
   "4bf1c5aaa9bef921": "Volviendo a aplicar tus mods…",
   "2784e6f1eadf7e9d": "No se pudo actualizar. Revisa el borrador o resuelve los conflictos e inténtalo de nuevo.",
@@ -7762,7 +7767,6 @@
   "7b6f73d9dcbbb5cc": "¿Descartar todos los cambios sin guardar en T3?",
   "6ab8ee175a789b3d": "¿Restaurar la versión anterior de T3?",
   "63c173f3e82b67ea": "Aplicando mod…",
-  "783997541cc62a07": "Generando la vista previa…",
   "2c83cf9ec80c6bbb": "Los cambios difieren del mod. Revísalos antes de compilar.",
   "f6e608cac6ec89d3": "No se pudo mostrar una vista previa del mod. Revisa tus cambios o edítalos con el agente.",
   "9c987088b21989f3": "La vista previa ejecuta este código en tu equipo. Compila solo los cambios en los que confíes.",
@@ -15070,5 +15074,7 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "d80f5cdc873180a0": "Darkroom Layout",
+  "1774a775d48aaffc": "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite."
 }

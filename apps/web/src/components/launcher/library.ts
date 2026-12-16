@@ -1305,6 +1305,23 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
+/** Resolves true once no open tab still waits to load `changeId`, or false after `timeoutMs`. */
+export function waitForModLoaded(changeId: string, timeoutMs: number) {
+  const loaded = () => !session.tabs.some((tab) => tab.pendingMods?.has(changeId));
+  if (loaded()) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const stop = subscribe(() => {
+      if (loaded()) finish(true);
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(value: boolean) {
+      stop();
+      clearTimeout(timer);
+      resolve(value);
+    }
+  });
+}
+
 export function didReloadT3(expected?: ReadonlySet<string>) {
   const tab = session.tabs.find((item) => item.app.id === t3App.id);
   if (tab?.pendingMods?.size && (!expected || expected === tab.pendingMods))
