@@ -338,12 +338,7 @@ async function quitForReplacement(
   if (processes.length === 0) return false;
   const executable = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
   const owners = processes.filter((row) => row.executable === executable);
-  if (
-    owners.length !== 1 ||
-    info.CFBundleExecutable !== "T3 (Custom)" ||
-    (info.T3NativeDesktop !== nativeBuild && info.T3StandaloneEditionSwitch !== true) ||
-    !canRelaunch?.()
-  )
+  if (owners.length !== 1 || info.CFBundleExecutable !== "T3 (Custom)" || !canRelaunch?.())
     throw new Error("Quit T3 (Custom) before updating its Mac app.");
   await execFile(
     "/usr/bin/osascript",

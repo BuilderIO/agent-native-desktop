@@ -9,6 +9,7 @@ import {
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "./appNames";
 import { WindowModeMenu } from "./WindowModeMenu";
+import { T3MacAppMenu } from "./T3MacAppMenu";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -380,6 +381,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       {current && <WindowModeMenu appId={current.id} />}
+      {current?.id === "t3" && <T3MacAppMenu />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
         <Tooltip>
