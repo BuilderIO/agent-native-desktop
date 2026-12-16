@@ -30,6 +30,7 @@ import { createDBeaverSource } from "./DBeaverSource.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
+import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
@@ -260,7 +261,9 @@ export const sourceRequest = Schema.Struct({
   ids: Schema.optional(
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
+  command: Schema.optional(Schema.Literals(["status", "pause", "resume", "rebuild"])),
   action: Schema.Literals([
+    "productionBuild",
     "cancelOpen",
     "reviewedAdapt",
     "reviewedApply",
@@ -505,6 +508,7 @@ export function createSourceLauncher(
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
 ) {
+  const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
@@ -1217,6 +1221,7 @@ export function createSourceLauncher(
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
+    if (automatic && (await builds.paused("t3"))) return false;
     if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
       return false;
     updating = true;
@@ -1246,7 +1251,44 @@ export function createSourceLauncher(
       updating = false;
     }
   }
+  async function productionBuild(
+    id: string,
+    command: NonNullable<typeof sourceRequest.Type.command>,
+    owner?: Electron.WebContents,
+  ) {
+    if (command === "pause" || command === "resume") {
+      await builds.setPaused(id, command === "pause");
+    } else if (command === "rebuild") {
+      await builds.rebuild(id, () =>
+        withLocalModWork(async () => {
+          if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
+          const reply = await dispatch({ action: "productionBuild", id, command }, owner);
+          if (!reply || !("applied" in reply) || !reply.applied)
+            throw new Error("The rebuild did not finish.");
+        }),
+      );
+    }
+    const status = await builds.status(id);
+    return {
+      ...status,
+      building:
+        status.building ||
+        installer.active(id) ||
+        (id === "t3" ? busy === "applyDraft" || updating : editorEditions.building(id)),
+    };
+  }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    if (request.action === "productionBuild") {
+      const { id, command } = request;
+      if (
+        disposed ||
+        !command ||
+        !id ||
+        !(id === "t3" ? t3Supported : editorEditions.supported(id))
+      )
+        return Promise.reject(new Error("Choose a supported app to rebuild."));
+      return productionBuild(id, command, owner);
+    }
     const requestApp = request.id ?? "t3";
     const isBackgroundOpen =
       request.action === "open" && (request.background || request.requestId !== undefined);
@@ -1967,7 +2009,7 @@ export function createSourceLauncher(
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
       };
     }
-    if (action.startsWith("editor")) {
+    if (action.startsWith("editor") || (action === "productionBuild" && id !== "t3")) {
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
       let identityBlocked = false;
@@ -2033,6 +2075,15 @@ export function createSourceLauncher(
             if (ready.setupIssue) return ready;
           }
           return { patch: await editorEditions.diff(id, expectedWorkspace) };
+        }
+        case "productionBuild": {
+          const status = await editorEditions.status(id);
+          if (!status.saved || status.preview || status.updatePending)
+            throw new Error("Finish reviewing or updating the app before rebuilding.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          await editorEditions.rebuild(id);
+          return { applied: true };
         }
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
@@ -2324,6 +2375,15 @@ export function createSourceLauncher(
             installing = { item, patch };
           return { patch, matchesMod: patch === expected };
         }
+        case "productionBuild": {
+          if (previewing || !(await editions.status()).saved)
+            throw new Error("Finish reviewing T3 before rebuilding.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          await publishT3Client(await editions.rebuild());
+          appliedDraft = true;
+          return { applied: true };
+        }
         case "applyDraft": {
           if (
             id !== "t3" ||
@@ -2466,6 +2526,9 @@ export function createSourceLauncher(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,
         );
       }
+      // Do not advance the package past an edition whose automatic replay is paused.
+      if (current.saved && current.updatePending && (await builds.paused(context.id)))
+        throw new Error("Resume automatic builds or update the saved edition in Mods first.");
       await editorEditions.upgrade(context.id, true);
     },
     async beforeEditorRollback(context: {

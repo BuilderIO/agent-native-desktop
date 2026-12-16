@@ -1112,3 +1112,31 @@ it("applies, recognizes, and removes an adapted mod on a drifted T3 revision", a
   });
   expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
 });
+
+it("rebuilds saved production without consuming T3 rollback or including a second edit", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-rebuild-"));
+  const { engine, cwd, css, pin } = await setup(root.path);
+  await expect(engine.rebuild()).rejects.toThrow("reviewing");
+  await engine.apply(addition(), true);
+  const previous = await engine.applyDraft(cwd, await engine.diff());
+  await NodeFSP.writeFile(css, "body { color: green; }\n");
+  const patch = await engine.diff();
+  const saved = await engine.applyDraft(cwd, patch);
+  expect(await engine.shareDiff()).toBe(patch);
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    await NodeFSP.appendFile(css, "/* second edit */\n");
+  });
+  await expect(engine.rebuild()).rejects.toThrow("changed");
+  expect(await engine.current()).toBe(saved);
+  await expect(engine.rebuild()).rejects.toThrow("draft");
+  expect(await engine.diff()).toContain("second edit");
+  await engine.discard(await engine.diff());
+  const rebuilt = await engine.rebuild();
+  expect(rebuilt).not.toBe(saved);
+  const cold = createSourceEditions(root.path, pin);
+  expect(await cold.current()).toBe(rebuilt);
+  expect(await cold.shareDiff()).toBe(patch);
+  expect(await cold.rollback()).toBe(previous);
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  expect(await cold.latestDiff()).toContain("Example.ts");
+});
