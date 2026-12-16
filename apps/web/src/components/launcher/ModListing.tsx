@@ -71,3 +71,53 @@ export function ModAction({
     />
   );
 }
+
+export function ModListing({
+  name,
+  summary,
+  icon,
+  action,
+  onSelect,
+  triggerRef,
+}: {
+  name: string;
+  summary: string | undefined;
+  icon: ReactNode;
+  action: ReactNode;
+  onSelect: () => void;
+  triggerRef?: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <article
+      aria-label={name}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2",
+        summary === undefined ? "py-1" : "py-3.5",
+      )}
+    >
+      <button
+        type="button"
+        ref={triggerRef}
+        aria-label={name}
+        onClick={onSelect}
+        className={cn(
+          "group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+          summary === undefined && "basis-36",
+        )}
+      >
+        {icon}
+        <span className="min-w-0">
+          <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:underline">
+            {name}
+          </span>
+          {summary && (
+            <span className="mt-1 line-clamp-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
+              {summary}
+            </span>
+          )}
+        </span>
+      </button>
+      {action}
+    </article>
+  );
+}
