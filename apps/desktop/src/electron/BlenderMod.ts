@@ -405,6 +405,15 @@ def _document_id(scene):
     return _clean_text(f"{stem}:{scene.name}", 256) or "unsaved:Scene"
 
 
+def _world_location(obj):
+    if obj is None:
+        return [0.0, 0.0, 0.0]
+    mw = getattr(obj, "matrix_world", None)
+    if mw is not None and hasattr(mw, "translation"):
+        return [float(v) for v in mw.translation]
+    return [float(v) for v in obj.location]
+
+
 def _selection_payload(scene, scope=None, target_obj=None):
     tracked_obj_ptrs = _managed_obj_ptrs(scene)
     active = target_obj
@@ -422,15 +431,19 @@ def _selection_payload(scene, scope=None, target_obj=None):
 
     doc_id = _document_id(scene)
     if scope != "scene" and active is not None:
+        wloc = _world_location(active)
         meta = {
             "scene": _clean_text(scene.name, 120),
             "objectType": _clean_text(active.type, 48),
-            "locationX": round(float(active.location[0]), 3),
-            "locationY": round(float(active.location[1]), 3),
-            "locationZ": round(float(active.location[2]), 3),
+            "locationX": round(wloc[0], 3),
+            "locationY": round(wloc[1], 3),
+            "locationZ": round(wloc[2], 3),
             "selectedCount": max(1, len(selected_user)),
             "materialCount": len(active.material_slots),
         }
+        parent = getattr(active, "parent", None)
+        if parent is not None and getattr(parent, "name", None):
+            meta["parent"] = _clean_text(parent.name, 120)
         if active.type == "MESH" and active.data is not None:
             meta["vertexCount"] = len(active.data.vertices)
             meta["polygonCount"] = len(active.data.polygons)
@@ -601,7 +614,7 @@ def create_thread(
         if str(t.get("id", "")).startswith("t") and str(t.get("id", ""))[1:].isdigit()
     ]
     thread_id = f"t{(max(existing_nums) if existing_nums else 0) + 1}"
-    loc = list(target.location) if target is not None else [0.0, 0.0, 0.0]
+    loc = _world_location(target)
     idx = len(threads)
     angle = (idx % 6) * (math.pi / 3.0)
     radius = 0.55 if idx > 0 else 0.0
@@ -960,6 +973,23 @@ def revert_agent_changes(scene=None):
     tracked_obj_ptrs = {o.as_pointer() for o in tracked_objs}
 
     # Preflight: fail closed BEFORE mutating any collection, object, or scene state if safe unlink is impossible.
+    for obj in bpy.data.objects:
+        if obj.as_pointer() in tracked_obj_ptrs:
+            continue
+        parent = getattr(obj, "parent", None)
+        if parent is not None and parent.as_pointer() in tracked_obj_ptrs:
+            return {
+                "ok": False,
+                "reverted": False,
+                "noop": True,
+                "blockedReason": "user_child_of_managed_object",
+                "error": (
+                    f"Cannot safely revert {parent.name} because user object "
+                    f"{obj.name} is parented to it."
+                ),
+                "context": _scene_context(scene),
+            }
+
     col_plans = []
     for col in tracked_cols:
         if getattr(col, "library", None) is not None:
