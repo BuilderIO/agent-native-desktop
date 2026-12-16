@@ -1,0 +1,73 @@
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { ExcalidrawEditions } from "./ExcalidrawEditions";
+
+const mocks = vi.hoisted(() => ({
+  status: vi.fn(),
+  updated: vi.fn(),
+  busy: vi.fn(),
+}));
+
+vi.mock("./library", () => ({ setTabEdition: mocks.updated }));
+vi.mock("./sourceClient", () => ({ source: mocks.status }));
+vi.mock("./reviewedGetQueue", () => ({
+  subscribeToGets: () => () => {},
+  hasPendingGets: mocks.busy,
+}));
+vi.mock("./FigcraftTabs", () => ({
+  // Keep a real WindowProxy without loading the editor over the network.
+  EditorFrame: ({ url }: { url: string }) => (
+    <iframe sandbox="allow-same-origin" title="Excalidraw" src={url} srcDoc="<main>local</main>" />
+  ),
+}));
+
+it("refreshes an occupied local editor once after Get and waits for the new guest", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  const saved = { editionUrl: url, saved: true, activeVersion: "0.18.1" };
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.status.mockReset().mockResolvedValue(saved);
+  const pending = new Set(["dark"]);
+  const view = (visible: boolean, changes = pending) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible={visible} pending={changes} />
+    </GTProvider>
+  );
+  await using screen = await render(view(true));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  const guest = frame.contentWindow!;
+  using post = vi.spyOn(guest, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(false));
+  expect(mocks.status).not.toHaveBeenCalled();
+  mocks.status.mockResolvedValueOnce({ ...saved, preview: true });
+  await screen.rerender(view(true));
+  await vi.waitFor(() => expect(mocks.status).toHaveBeenCalledOnce());
+  expect(post).not.toHaveBeenCalled();
+  await screen.rerender(view(true, new Set(["dark", "code"])));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  expect(post).toHaveBeenCalledOnce();
+  const ready = (source: Window, from = origin) =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: from,
+        source,
+        data: { channel: "excalidraw:preview-ready" },
+      }),
+    );
+  ready(guest);
+  expect(mocks.updated).not.toHaveBeenCalled();
+  frame.dispatchEvent(new Event("load"));
+  expect(post).toHaveBeenLastCalledWith({ channel: "excalidraw:preview-probe" }, origin);
+  ready(window);
+  ready(guest, "https://excalidraw.com");
+  expect(mocks.updated).not.toHaveBeenCalled();
+  ready(guest);
+  ready(guest);
+  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1");
+});
