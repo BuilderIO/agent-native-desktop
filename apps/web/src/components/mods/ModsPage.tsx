@@ -12,7 +12,6 @@ import { ModReopenNotice } from "../launcher/ModReopenNotice";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
 import { useReviewedMods } from "../launcher/useReviewedMods";
-import { descriptionFor } from "../launcher/storeDescriptions";
 import { StoreModArt } from "../launcher/StoreModArt";
 import { ModArtwork } from "../launcher/ModArtwork";
 import { sidebarListing } from "../launcher/SidebarModCard";
@@ -439,7 +438,6 @@ export function ModInformation({ mod }: { mod: StarterModOption }) {
     <div className="space-y-5">
       {" "}
       <p className="text-xs text-muted-foreground">{MOD_PUBLISHER}</p>
-      <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
       <StoreHighlights id={mod.id} />
       <section className="space-y-1">
         <h3 className="text-sm font-semibold">

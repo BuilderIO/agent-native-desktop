@@ -9,6 +9,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { descriptionFor } from "./storeDescriptions";
 import { StoreGallery, galleryImages } from "./StoreGallery";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
@@ -66,7 +67,9 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
 export function hasWorkspaceDetail(app: ShellAppEntry) {
   return (
     hasWorkspaceMods(app) ||
-    (isWorkspaceApp(app) && app.catalogId && !!galleryImages(app.catalogId))
+    (isWorkspaceApp(app) &&
+      app.catalogId &&
+      !!(descriptionFor(app.catalogId) || galleryImages(app.catalogId)))
   );
 }
 export function WorkspaceAppDetail({

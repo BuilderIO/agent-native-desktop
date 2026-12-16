@@ -38,7 +38,9 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
       {description ? (
         <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">{gt("About {name}", { name })}</h2>
-          <p className="max-w-4xl text-base leading-relaxed text-foreground/85">{description}</p>
+          <p className="max-w-prose wrap-anywhere text-base leading-relaxed text-foreground/85">
+            {description}
+          </p>
           <StoreHighlights id={id} />
         </section>
       ) : null}
@@ -102,12 +104,16 @@ export function ScreenshotGallery({
     </div>
   ) : null;
   return (
-    <div className="@container space-y-2" role="group" aria-label={gt("Screenshots")}>
+    <div
+      className="@container min-w-0 max-w-full space-y-2"
+      role="group"
+      aria-label={gt("Screenshots")}
+    >
       <h2 className="text-lg font-semibold tracking-tight text-balance wrap-anywhere">
         {heading ?? gt("Screenshots")}
       </h2>
       <Dialog>
-        <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
+        <div className="flex flex-nowrap items-start snap-x snap-mandatory gap-4 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
           {images.map((src, i) => (
             <DialogTrigger
               key={label(i)}
@@ -115,7 +121,7 @@ export function ScreenshotGallery({
               render={
                 <button
                   type="button"
-                  className="group relative w-[92%] max-w-[min(76vh,42rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:w-full @2xl:w-[46%]"
+                  className="group relative aspect-[16/10] w-[92%] min-w-0 max-w-[min(76vh,42rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:w-full @2xl:w-[46%]"
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -162,13 +168,6 @@ export function ScreenshotGallery({
 // Zoom about a point in the original window. The dialog always opens the untouched capture.
 type Focus = readonly [zoom: number, x: number, y: number];
 const focus = new Map<string, readonly Focus[]>([
-  [
-    "browser-element-picker",
-    [
-      [2.5, 35, 50],
-      [2.7, 98, 47],
-    ],
-  ],
   [
     "figcraft-classic",
     [
@@ -333,7 +332,9 @@ export function StoreScreenshot({
           alt={alt}
           className={cn(
             "size-full",
-            modId && modId !== "local-assistant-mentions" ? "object-cover" : "object-contain",
+            modId && modId !== "local-assistant-mentions" && modId !== "browser-element-picker"
+              ? "object-cover"
+              : "object-contain",
           )}
           style={{
             objectPosition: point,
