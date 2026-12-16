@@ -180,6 +180,14 @@ describe("ComposerContextRecord", () => {
 });
 
 describe("OrchestrationMessageContext", () => {
+  it("accepts the boolean app chat flag inferred for a prepared source turn", () => {
+    const prepared = { version: 1 as const, records: [], appChat: true };
+    const context: OrchestrationMessageContext = prepared;
+    expect(decodeContext(context).appChat).toBe(true);
+    expect(decodeContext({ ...context, appChat: false }).appChat).toBe(false);
+    expect(() => decodeContext({ ...context, appChat: "true" })).toThrow();
+  });
+
   it("rejects aggregate context size even when each record is valid", () => {
     const record = {
       ...knownRecords["preview-annotation"],

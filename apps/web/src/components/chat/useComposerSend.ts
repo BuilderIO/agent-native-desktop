@@ -241,6 +241,7 @@ type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
   readonly launcherChat: boolean;
+  readonly appChatName?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -1332,11 +1333,13 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    // The server can title a later prompt after /compact. Keep every app turn provider-scoped.
+    const appTitle = input.appChatName;
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
-    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      buildMessageContext({
+    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) => {
+      const context = buildMessageContext({
         terminalContexts: composerTerminalContextsSnapshot,
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
@@ -1349,6 +1352,10 @@ export function useComposerSend(input: ComposerSendInput) {
           attachmentId: attachmentIds[index] ?? attachment.id,
         })),
       });
+      return appTitle
+        ? { version: 1 as const, records: [], ...context, appChat: true as const }
+        : context;
+    };
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
@@ -1739,17 +1746,21 @@ export function useComposerSend(input: ComposerSendInput) {
         shellAppKey(taggedApps[0]),
       );
     }
-    const title = deriveThreadTitleSeed(
-      {
-        text: stripAppTags(messageTextForSend),
-        attachments: composerAttachmentsSnapshot,
-        fallbackLabels: [
-          ...sendTitleFallbackLabels(sendSnapshot),
-          taggedApps.map((entry) => entry.displayName).join(", "),
-        ],
-      },
-      m,
-    );
+    // The server protects deliberately named threads. An app's initial name is
+    // the provisional seed, so the existing first-message title request can replace it.
+    const title =
+      appTitle ??
+      deriveThreadTitleSeed(
+        {
+          text: stripAppTags(messageTextForSend),
+          attachments: composerAttachmentsSnapshot,
+          fallbackLabels: [
+            ...sendTitleFallbackLabels(sendSnapshot),
+            taggedApps.map((entry) => entry.displayName).join(", "),
+          ],
+        },
+        m,
+      );
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,

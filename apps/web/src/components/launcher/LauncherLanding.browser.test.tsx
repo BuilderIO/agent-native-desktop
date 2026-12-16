@@ -11,7 +11,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { enableLauncherPreview } from "~/lib/appLauncher";
-import { useLauncherThreads } from "~/launcherThreadTabs";
+import { acquire, closeEditor, editors, setEditor } from "./library";
+import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import {
   applyDispatchCatalog,
   DESKTOP_WORKSPACES,
@@ -38,6 +39,7 @@ import {
   setFakeProviders,
   answerRpc,
   installFakeEnvironment,
+  launchFakeThread,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
 import { act, render } from "../../../test/render";
@@ -212,6 +214,8 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
       await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
     ).toEqual(docsRef);
     await userEvent.click(editor);
+    const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
+    await vi.waitFor(() => expect(heading()).toBe("Claude"));
     await userEvent.keyboard("{End}{Enter}");
     await vi.waitFor(
       () =>
@@ -219,6 +223,8 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
           {
             text: "Summarize this document",
             threadId: created[0]!.threadId,
+            titleSeed: "Docs",
+            context: { appChat: true },
             modelSelection: {
               instanceId: CLAUDE_PROVIDER.instanceId,
               model: CLAUDE_PROVIDER.models[0]!.slug,
@@ -231,6 +237,26 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
       1,
     );
+    // Deliver the asynchronous shell update, then reload the route without its window-local tabs.
+    expect(heading()).toBe("Claude");
+    await act(() => {
+      launchFakeThread({
+        id: docsRef.threadId,
+        title: "Document summary",
+        originApp: shellAppKey(docs),
+        runs: [],
+        items: [],
+      });
+    });
+    await vi.waitFor(() => expect(heading()).toBe("Document summary"));
+    await act(async () => {
+      hideWorkspaceApp();
+      await router.navigate({ to: "/", search: {} });
+      useLauncherThreads.setState(new Map(), true);
+      await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
+    });
+    await vi.waitFor(() => expect(heading()).toBe("Document summary"));
+    expect(sent()).toHaveLength(1);
     const [first, second] = await Promise.all([
       appThread(scratch, "editor:figcraft", "FigCraft", null),
       appThread(scratch, "editor:figcraft", "FigCraft", null),
@@ -273,3 +299,153 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     useLauncherThreads.setState(new Map(), true);
   }
 });
+
+it("keeps the app tab distinct and delivers a late title only to its own chat", async () => {
+  using _environment = installFakeEnvironment([], {
+    providers: [CODEX_PROVIDER],
+    acceptCommands: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  const board = editors.find((app) => app.id === "excalidraw")!;
+  const other = editors.find((app) => app.id === "figcraft")!;
+  try {
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await page.viewport(1240, 800);
+    // AppRoot supplies the in-memory router.
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const open = async (entry: typeof board) => {
+      const ref = await appThread(scratch, `editor:${entry.id}`, entry.name, null);
+      await act(async () => {
+        await acquire({ ...entry, url: "about:blank" }, "open");
+        setEditor(entry.id, true);
+        showThreadTab(scopedThreadKey(ref), `editor:${entry.id}`, true, entry.name);
+        await router.navigate({ to: "/$environmentId/$threadId", params: ref });
+      });
+      return ref;
+    };
+    const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
+    const tab = () =>
+      app.container.querySelector('[data-launcher-tab-target][aria-current="page"]')?.textContent;
+    const drawing = await open(board);
+    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["Excalidraw", "ChatGPT"]));
+    // Open the second editor from My Apps. Opening it inside the first chat
+    // would correctly add a FigCraft tab to the drawing's own tab strip.
+    await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await open(other);
+    expect(useLauncherThreads.getState().get(scopedThreadKey(drawing))?.active).toBe(
+      "editor:excalidraw",
+    );
+    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["FigCraft", "ChatGPT"]));
+    await act(() => {
+      launchFakeThread({ id: drawing.threadId, title: "Signup flowchart", runs: [], items: [] });
+    });
+    await vi.waitFor(() =>
+      expect(
+        app.container.querySelector('[data-thread-item="' + scopedThreadKey(drawing) + '"]')
+          ?.textContent,
+      ).toContain("Signup flowchart"),
+    );
+    expect([tab(), heading()]).toEqual(["FigCraft", "ChatGPT"]);
+    await act(() => router.navigate({ to: "/$environmentId/$threadId", params: drawing }));
+    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["Excalidraw", "Signup flowchart"]));
+    expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
+  } finally {
+    closeEditor(board.id);
+    closeEditor(other.id);
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+  }
+});
+
+it.each(["Docs", "closed"])(
+  "titles the original Calendar chat after restoring with the pane %s",
+  async (pane) => {
+    using _environment = installFakeEnvironment([], {
+      providers: [CODEX_PROVIDER],
+      acceptCommands: true,
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    using _file = answerRpc(WS_METHODS.projectsReadFile, () =>
+      Effect.succeed({
+        relativePath: "t3.json",
+        byteLength: 0,
+        contents: "",
+        truncated: false,
+        exists: false,
+      }),
+    );
+    enableLauncherPreview();
+    try {
+      applyDispatchCatalog({
+        builder: true,
+        apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
+          path: app.startPath,
+          name: app.displayName,
+        })),
+      });
+      const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+      await router.load();
+      await page.viewport(1240, 800);
+      await using app = await render(<AppRoot router={router} />, { router: false });
+      const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+      const calendar = workspaceAppEntries().find((entry) => entry.displayName === "Calendar")!;
+      const docs = workspaceAppEntries().find((entry) => entry.displayName === "Docs")!;
+      const ref = await appThread(
+        scratch,
+        `workspace:${shellAppKey(calendar)}`,
+        calendar.displayName,
+        calendar,
+      );
+      const key = scopedThreadKey(ref);
+      // The restored strip has no window-local name. Its selected tab can differ from the launch.
+      await act(async () => {
+        useLauncherThreads.setState(
+          new Map([
+            [
+              key,
+              {
+                tabs: [`workspace:${shellAppKey(calendar)}`, `workspace:${shellAppKey(docs)}`],
+                active: pane === "closed" ? null : `workspace:${shellAppKey(docs)}`,
+                chat: true,
+              },
+            ],
+          ]),
+          true,
+        );
+        await router.navigate({ to: "/$environmentId/$threadId", params: ref });
+      });
+      const editor = page.getByTestId("composer-editor");
+      await expect.element(editor).toBeVisible();
+      await vi.waitFor(() =>
+        expect(app.container.querySelector("[data-chat-header] h2")?.textContent).toBe("ChatGPT"),
+      );
+      expect(useLauncherThreads.getState().get(key)?.active).toBe(
+        pane === "closed" ? null : `workspace:${shellAppKey(docs)}`,
+      );
+      await userEvent.click(editor);
+      await userEvent.keyboard("Plan our kickoff{Enter}");
+      await vi.waitFor(() =>
+        expect(
+          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ).toMatchObject([
+          { threadId: ref.threadId, titleSeed: "Calendar", context: { appChat: true } },
+        ]),
+      );
+    } finally {
+      hideWorkspaceApp();
+      applyDispatchCatalog(null);
+      localStorage.removeItem("agent-native:launcher-preview");
+      useLauncherThreads.setState(new Map(), true);
+    }
+  },
+);
