@@ -415,6 +415,8 @@ const callThroughHandler = (
           Layer.provide(Layer.succeedContext(f.context)),
           Layer.provide(
             Layer.mock(AgentNativeApps.AgentNativeApps)({
+              credentialEpoch: () => Effect.succeed(0),
+              isConnectionCurrent: () => Effect.succeed(true),
               list: () => [entry],
               find: () => entry,
               findPane: () => entry,

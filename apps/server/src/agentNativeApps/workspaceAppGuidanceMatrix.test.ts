@@ -9,6 +9,7 @@ import {
   type WorkspaceAppPaneResult,
 } from "@t3tools/contracts";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
@@ -45,35 +46,14 @@ const client = McpSchema.McpServerClient.of({
 });
 
 const APPS = [
-  {
-    app: "mail",
-    name: "Mail",
-    url: "https://apps.example.invalid/mail",
-    profileId: "mail",
-    mcpUrl: "https://apps.example.invalid/mail/mcp",
-  },
-  {
-    app: "calendar",
-    name: "Calendar",
-    url: "https://apps.example.invalid/calendar",
-    profileId: "calendar",
-    mcpUrl: "https://apps.example.invalid/calendar/mcp",
-  },
-  {
-    app: "tasks",
-    name: "Tasks",
-    url: "https://apps.example.invalid/tasks",
-    profileId: "tasks",
-    mcpUrl: "https://apps.example.invalid/tasks/mcp",
-  },
-  {
-    app: "meeting-notes",
-    name: "Meeting Notes",
-    url: "https://apps.example.invalid/meeting-notes",
-    profileId: "meeting-notes",
-    mcpUrl: "https://apps.example.invalid/meeting-notes/mcp",
-  },
-] as const;
+  { app: "mail", name: "Mail" },
+  { app: "calendar", name: "Calendar" },
+  { app: "tasks", name: "Tasks" },
+  { app: "meeting-notes", name: "Meeting Notes" },
+].map(({ app, name }) => {
+  const url = `http://127.0.0.1:8141/${app}`;
+  return { app, name, url, profileId: app, mcpUrl: `${url}/mcp` };
+});
 
 type MatrixCallKind =
   | {
@@ -1121,6 +1101,12 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
       });
 
       const realAppsLayer = AgentNativeApps.layer.pipe(
+        // The service checks the active catalog as well as the handler lookup.
+        Layer.provide(
+          Layer.succeed(HostProcess.Environment, {
+            AGENT_NATIVE_APP_URL_OVERRIDES: APPS.map(({ app, url }) => `${app}=${url}`).join(","),
+          }),
+        ),
         Layer.provide(secretStoreLayer),
         Layer.provide(ServerSettings.layerTest({ workspaceAppsNoApprovals: true })),
         Layer.provide(AppActionApprovalState.layer),

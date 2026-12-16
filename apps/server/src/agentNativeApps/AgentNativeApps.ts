@@ -258,11 +258,16 @@ export class AgentNativeApps extends Context.Service<
       entry: AgentNativeAppEntry,
       context: WorkspaceAppPaneContext | undefined,
       connection?: AgentNativeAppConnection,
+      expectedEpoch?: number,
     ) => Effect.Effect<void>;
     readonly rememberThreadPane: (
       threadId: string,
       pane: ThreadPane | null,
       userMessageAt: number | undefined,
+      guard: {
+        readonly entry: AgentNativeAppEntry;
+        readonly epoch: number;
+      },
     ) => Effect.Effect<
       | {
           readonly previous: ThreadPane | null | undefined;
@@ -270,6 +275,11 @@ export class AgentNativeApps extends Context.Service<
         }
       | undefined
     >;
+    readonly credentialEpoch: (entry: AgentNativeAppEntry) => Effect.Effect<number>;
+    readonly isConnectionCurrent: (
+      entry: AgentNativeAppEntry,
+      connection: AgentNativeAppConnection,
+    ) => Effect.Effect<boolean>;
     readonly runtimeContext: (scope: string, toolPrefix?: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
@@ -508,6 +518,13 @@ const make = Effect.gen(function* () {
   const connectionEpochs = new WeakMap<AgentNativeAppConnection, number>();
   const connectionEpoch = (entry: AgentNativeAppEntry, connection: AgentNativeAppConnection) =>
     connectionEpochs.get(connection) ?? credentialEpoch(entry);
+  const isConnectionCurrent = (entry: AgentNativeAppEntry, connection: AgentNativeAppConnection) =>
+    !unavailableRevisions.has(entry.app) &&
+    entryIsCurrent(entry) &&
+    connectionEpoch(entry, connection) === credentialEpoch(entry);
+  // Keep the exact encoded revision only while writes overlap. A late write must restore the
+  // newest bytes without minting a second revision for the same approval.
+  const mutations = new Map<string, { pending: number; latest: string | undefined }>();
   const connectionChanged = () =>
     new AgentNativeAppError({
       kind: "unavailable",
@@ -607,6 +624,8 @@ const make = Effect.gen(function* () {
     entry: AgentNativeAppEntry,
   ) {
     const epoch = credentialEpoch(entry);
+    if (unavailableRevisions.has(entry.app)) return Option.none();
+    const active = mutations.get(entry.app);
     const bytes = yield* store.get(secretName(entry.app)).pipe(
       Effect.mapError(
         () =>
@@ -617,14 +636,16 @@ const make = Effect.gen(function* () {
       ),
     );
     if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
-    return Option.flatMap(bytes, (value) =>
-      Connection.decodeStoredConnection(decoder.decode(value)).pipe(
-        Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
-        Option.map((connection) => {
-          connectionEpochs.set(connection, epoch);
-          return connection;
-        }),
-      ),
+    if (unavailableRevisions.has(entry.app)) return Option.none();
+    if (Option.isNone(bytes)) return Option.none();
+    const encoded = decoder.decode(bytes.value);
+    if (active && active.latest !== encoded) return Option.none();
+    return Connection.decodeStoredConnection(encoded).pipe(
+      Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
+      Option.map((connection) => {
+        connectionEpochs.set(connection, epoch);
+        return connection;
+      }),
     );
   });
   const stored = (entry: AgentNativeAppEntry) =>
@@ -675,32 +696,37 @@ const make = Effect.gen(function* () {
       appReviews.delete(key);
       threads.add(review.threadId);
     }
-    if (connection) {
-      // Stays behind the current epoch if another change lands during the write.
-      connectionEpochs.set(connection, pendingEpoch);
-      const encoded = yield* Connection.encodeNewConnection(connection).pipe(
-        Effect.provideService(SecureRandom.SecureRandom, random),
-      );
-      const persisted = yield* Effect.result(
-        store.set(secretName(entry.app), encoder.encode(encoded)),
-      );
-      if (credentialEpoch(entry) !== pendingEpoch) {
-        yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
-        return;
-      }
-      if (persisted._tag === "Success") unavailableRevisions.delete(entry.app);
-    } else {
-      const removed = yield* Effect.result(store.remove(secretName(entry.app)));
-      if (removed._tag === "Success" && credentialEpoch(entry) === pendingEpoch) {
-        unavailableRevisions.delete(entry.app);
-      }
-    }
+    for (const threadId of threads) yield* refreshApprovalState(threadId);
+    if (connection) connectionEpochs.set(connection, pendingEpoch);
+    const encoded = connection
+      ? yield* Connection.encodeNewConnection(connection).pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random),
+        )
+      : undefined;
+    if (credentialEpoch(entry) !== pendingEpoch) return;
+    const key = secretName(entry.app);
+    const writes = mutations.get(entry.app) ?? { pending: 0, latest: undefined };
+    writes.pending++;
+    writes.latest = encoded;
+    mutations.set(entry.app, writes);
+    yield* Effect.gen(function* () {
+      let target: string | undefined;
+      do {
+        target = writes.latest;
+        const result = yield* Effect.result(
+          target === undefined ? store.remove(key) : store.set(key, encoder.encode(target)),
+        );
+        if (result._tag === "Failure") unavailableRevisions.add(entry.app);
+        else if (credentialEpoch(entry) === pendingEpoch) unavailableRevisions.delete(entry.app);
+      } while (target !== writes.latest);
+      if (--writes.pending === 0) mutations.delete(entry.app);
+    }).pipe(Effect.uninterruptible);
+    if (credentialEpoch(entry) !== pendingEpoch) return;
     // Advance epoch after store mutation completes so any storedConnection read that raced
     // with the write/remove above cannot tag an old secret as current.
     const settledEpoch = credentialEpoch(entry) + 1;
     credentialEpochs.set(entry.profileId, settledEpoch);
     if (connection) connectionEpochs.set(connection, settledEpoch);
-    for (const threadId of threads) yield* refreshApprovalState(threadId);
   });
 
   const withConnection = Effect.fn("AgentNativeApps.withConnection")(function* <A>(
@@ -749,7 +775,7 @@ const make = Effect.gen(function* () {
     return value;
   });
   const registrations = Effect.fn("AgentNativeApps.registrations")(function* () {
-    return yield* Effect.forEach(
+    const raw = yield* Effect.forEach(
       entries.filter((entry) => !entry.app.endsWith(":dispatch")),
       (entry) =>
         Effect.gen(function* () {
@@ -765,9 +791,20 @@ const make = Effect.gen(function* () {
                   Effect.map(Option.getOrUndefined),
                 )
               : cachedDescription(entry)?.value.tools;
-          return { ...entry, connected: true as const, manifest: capability, tools };
+          if (!isConnectionCurrent(entry, connection.value))
+            return { ...entry, connected: false as const };
+          return {
+            ...entry,
+            connected: true as const,
+            connection: connection.value,
+            manifest: capability,
+            tools,
+          };
         }),
       { concurrency: 12 },
+    );
+    return raw.filter((item) =>
+      item.connected ? isConnectionCurrent(item, item.connection) : entryIsCurrent(item),
     );
   });
 
@@ -977,7 +1014,9 @@ const make = Effect.gen(function* () {
         if (!approvalIsCurrent(entry, approval)) return Option.none();
         pending.delete(entry.app);
         yield* changeConnection(entry, result.connection);
-        return Option.some(result.connection);
+        return isConnectionCurrent(entry, result.connection)
+          ? Option.some(result.connection)
+          : Option.none();
       }
       if (result.status === "failed")
         return yield* new AgentNativeAppError({ kind: "unavailable", message: result.message });
@@ -1009,6 +1048,8 @@ const make = Effect.gen(function* () {
           return { status: "unavailable", reason: "workspace_removed" } satisfies AppConnectResult;
         pending.delete(entry.app);
         yield* changeConnection(entry, polled.connection);
+        if (!isConnectionCurrent(entry, polled.connection))
+          return { status: "unavailable", reason: "connection_changed" } satisfies AppConnectResult;
         return { status: "connected" } satisfies AppConnectResult;
       }
       if (polled.status === "pending") {
@@ -1112,8 +1153,10 @@ const make = Effect.gen(function* () {
     (next === null || (previous !== undefined && previous !== null));
   return AgentNativeApps.of({
     rememberThreadPane: Effect.fn("AgentNativeApps.rememberThreadPane")(
-      (threadId, pane, userMessageAt) =>
+      (threadId, pane, userMessageAt, guard) =>
         Effect.sync(() => {
+          if (guard.epoch !== credentialEpoch(guard.entry) || !entryIsCurrent(guard.entry))
+            return undefined;
           if (pane && !entries.some((entry) => entry.app === pane.appId)) return undefined;
           const observed = observeThreadPane(threadPanes.get(threadId), pane, userMessageAt);
           threadPanes.delete(threadId);
@@ -1123,11 +1166,11 @@ const make = Effect.gen(function* () {
         }),
     ),
     rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
-      function (entry, context, connection) {
+      function (entry, context, connection, expectedEpoch) {
         return Effect.sync(() => {
           if (
-            connection !== undefined &&
-            connectionEpoch(entry, connection) !== credentialEpoch(entry)
+            (connection !== undefined && !isConnectionCurrent(entry, connection)) ||
+            (expectedEpoch !== undefined && expectedEpoch !== credentialEpoch(entry))
           )
             return;
           const installation = installationKey(entry);
@@ -1135,6 +1178,12 @@ const make = Effect.gen(function* () {
           else paneContexts.set(installation, context);
         });
       },
+    ),
+    credentialEpoch: Effect.fn("AgentNativeApps.credentialEpoch")((entry) =>
+      Effect.sync(() => credentialEpoch(entry)),
+    ),
+    isConnectionCurrent: Effect.fn("AgentNativeApps.isConnectionCurrent")((entry, connection) =>
+      Effect.sync(() => isConnectionCurrent(entry, connection)),
     ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, toolPrefix) {
       const apps = yield* registrations();
@@ -1147,7 +1196,8 @@ const make = Effect.gen(function* () {
       );
       for (const { app, tools } of context.deliveredTools) {
         const installation = apps.find((entry) => entry.app === app);
-        if (installation) for (const tool of tools) markRead(scope, installation, tool);
+        if (installation?.connected)
+          for (const tool of tools) markRead(scope, installation, tool, installation.connection);
       }
       const calendar = apps.find((entry) => entry.app === "calendar");
       const calendarTimeZone = calendar && paneContexts.get(installationKey(calendar))?.timeZone;
