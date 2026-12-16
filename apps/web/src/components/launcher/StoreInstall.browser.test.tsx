@@ -14,7 +14,6 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
-import { galleryImages } from "./StoreGallery";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -172,52 +171,6 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("features GitHub Desktop third, with its own icon, original art and an accurate badge", async () => {
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  const cards = [...screen.container.querySelectorAll("article [data-art]")];
-  const card = cards[2]!;
-  expect(card.getAttribute("data-art")).toBe("agent-native-git");
-  const art = card.querySelector("img")!;
-  await art.decode();
-  expect(art.naturalWidth).toBeGreaterThan(0);
-  // The illustration is not a screenshot, so the detail page must not caption it as one.
-  expect(galleryImages("agent-native-git")).toBeUndefined();
-  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe(
-    "Unofficial fork",
-  );
-  expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
-    "Review changes, switch branches and commit on your Mac.",
-  );
-
-  await screen
-    .getByRole("button", { name: /^GitHub Desktop/ })
-    .first()
-    .click();
-  await expect.element(screen.getByRole("heading", { name: "About GitHub Desktop" })).toBeVisible();
-  await expect.element(screen.getByRole("group", { name: "Screenshots" })).not.toBeInTheDocument();
-  const about = screen.container.querySelector("main section")!;
-  expect([...about.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
-    "Ask Agent",
-    "Review since last pass",
-    "Built and kept on this Mac",
-  ]);
-  expect(about.querySelectorAll("ul")).toHaveLength(3);
-  expect(about.textContent).toContain("Nothing is posted to GitHub");
-  expect(about.textContent).toContain("Apple silicon");
-  await expect.element(screen.getByText(/No GitHub account needed/)).toBeVisible();
-  const icons = [...screen.container.querySelectorAll("img")].filter((image) =>
-    image.src.includes("agent-native-git"),
-  );
-  expect(icons.length).toBeGreaterThan(0);
-  await Promise.all(icons.map((image) => image.decode()));
-});
-
 it("gets Excalidraw by preparing its source, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
@@ -242,7 +195,6 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
       "t3",
-      "agent-native-git",
       "photocraft",
       "hyperframes",
       "figcraft",
@@ -251,7 +203,6 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
       "Reviewed mods",
       "Reviewed mods",
-      "Unofficial fork",
       "Mods in Preview",
       "Preview",
       "Mods in Preview",
@@ -400,6 +351,8 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
     "worldmonitor",
     "fontcraft",
     "mailspring",
+    "agent-native-git",
+    "skyline",
     "orca",
   ]) {
     const name = editors.find((entry) => entry.id === id)?.name ?? "Orca";
@@ -413,17 +366,20 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it("omits Mailspring from Store search", async () => {
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await screen.getByRole("searchbox", { name: "Search" }).fill("Mailspring");
-  await expect.element(screen.getByText("No apps found.")).toBeVisible();
-});
+it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
+  "omits %s from Store search",
+  async (name) => {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  },
+);
 
 it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
