@@ -20,7 +20,6 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
   CheckCircle2Icon,
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -45,8 +44,6 @@ import {
 } from "../../onboarding/simpleOnboarding.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentHttpBaseUrl } from "../../state/environments";
-import { useServerConfigs } from "../../state/entities";
-import { isMacPlatform } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -63,9 +60,6 @@ import {
   settleAuthorizationPage,
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
-import { ComputerUseOnboardingStep } from "./ComputerUseOnboardingStep";
-import { canCheckAgentNativeAccount, OnboardingAccountStep } from "./OnboardingAccountStep";
-import { OnboardingAppsStep } from "./OnboardingAppsStep";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
@@ -79,47 +73,6 @@ const isProviderSetupError = Schema.is(ProviderSetupError);
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
 const prefersClientCallback = (local: boolean) => !local || window.desktopBridge !== undefined;
-
-function AgentNativeMark({ className }: { readonly className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 114 66"
-      fill="none"
-      aria-hidden="true"
-      className={cn("text-foreground", className)}
-    >
-      <path
-        d="M24.5537 65.7695H0L15.0859 39.4619L37.708 0L60.4912 39.4619H39.6396L24.5537 65.7695Z"
-        fill="currentColor"
-      />
-      <path
-        d="M89.446 0H114L76.2921 65.7704H51.7383L89.446 0Z"
-        fill="currentColor"
-        fillOpacity="0.45"
-      />
-    </svg>
-  );
-}
-
-function StepIndicator({ current, total }: { readonly current: number; readonly total: number }) {
-  return (
-    <div className="mb-6 flex items-center justify-center gap-1.5" aria-hidden="true">
-      {Array.from({ length: total }, (_, index) => {
-        const active = index === current;
-        const done = index < current;
-        return (
-          <span
-            key={index}
-            className={cn(
-              "h-1 rounded-full transition-all duration-200",
-              active ? "w-7 bg-foreground" : done ? "w-4 bg-foreground/35" : "w-4 bg-border",
-            )}
-          />
-        );
-      })}
-    </div>
-  );
-}
 
 function PlanIcon({
   plan,
@@ -171,7 +124,6 @@ function usePlanCopy(plan: OnboardingPlanId) {
     };
   }
   return {
-    buttonTitle: gt("Builder"),
     shortName: "Builder",
     subtitle: gt("Sign in with your Builder.io account"),
     settingUp: gt("Setting up Builder..."),
@@ -181,20 +133,12 @@ function usePlanCopy(plan: OnboardingPlanId) {
 }
 
 interface SimpleOnboardingPageProps {
-  readonly directToStore?: boolean;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-type OnboardingStage = "plan" | "computer-use" | "account" | "apps";
-
-export function SimpleOnboardingPage({
-  environmentId,
-  onDone,
-  onExit,
-  directToStore = false,
-}: SimpleOnboardingPageProps) {
+export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const navigate = useNavigate();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
@@ -204,18 +148,16 @@ export function SimpleOnboardingPage({
     environmentId,
     (settings) => settings.providerInstances,
   );
-  const [stage, setStage] = useState<OnboardingStage>("plan");
-  const [connectedPlan, setConnectedPlan] = useState<OnboardingPlanId | undefined>(undefined);
   const trackedStartRef = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
   useEffect(() => {
     if (!trackedStartRef.current) {
       trackedStartRef.current = true;
-      trackDesktopEvent("onboarding.started", { stage, directToStore }, environmentId);
+      trackDesktopEvent("onboarding.started", { stage: "plan" }, environmentId);
     }
-    trackDesktopEvent("onboarding.stage_viewed", { stage, directToStore }, environmentId);
-  }, [stage, directToStore, environmentId]);
+    trackDesktopEvent("onboarding.stage_viewed", { stage: "plan" }, environmentId);
+  }, [environmentId]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
     () => new Set(),
@@ -223,25 +165,12 @@ export function SimpleOnboardingPage({
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishStatus, setFinishStatus] = useState<"idle" | "pending" | "failed">("idle");
   const finishing = finishStatus === "pending";
-  const serverConfig = useServerConfigs().get(environmentId);
-  const computerUseServed = serverConfig?.environment.capabilities.computerUse === true;
-  const computerUseUnasked = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.enableComputerUse && !settings.computerUseOnboardingCompleted,
-  );
-  const offerComputerUse =
-    isElectron && isMacPlatform(navigator.platform) && computerUseServed && computerUseUnasked;
 
   const chatgpt = deriveOnboardingPlanSummary("chatgpt", providers, providerInstances);
   const claude = deriveOnboardingPlanSummary("claude", providers, providerInstances);
   const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude];
-  const firstConnected = summaries.find((item) => item.status === "connected");
 
-  // Apps need an Agent-Native account; AI accounts do not, so the account step sits between them.
-  const hasAccountStep = canCheckAgentNativeAccount();
-  const beforeApps: OnboardingStage = hasAccountStep ? "account" : "apps";
-
-  const completeAll = async (plan = connectedPlan) => {
+  const completeAll = async (plan?: OnboardingPlanId) => {
     if (finishing) return;
     setFinishStatus("pending");
     try {
@@ -253,17 +182,11 @@ export function SimpleOnboardingPage({
 
   const advanceAfterPlan = (plan?: OnboardingPlanId) => {
     if (plan !== undefined) {
-      trackDesktopEvent("onboarding.plan_connected", { plan, directToStore }, environmentId);
+      trackDesktopEvent("onboarding.plan_connected", { plan }, environmentId);
     } else {
-      trackDesktopEvent("onboarding.skipped", { stage: "plan", directToStore }, environmentId);
+      trackDesktopEvent("onboarding.skipped", { stage: "plan" }, environmentId);
     }
-    if (directToStore) {
-      void completeAll(plan);
-      return;
-    }
-    setConnectedPlan(plan);
-    setActivePlan(null);
-    setStage(plan !== undefined && offerComputerUse ? "computer-use" : beforeApps);
+    void completeAll(plan);
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
@@ -272,7 +195,6 @@ export function SimpleOnboardingPage({
       {
         plan: summary.id,
         alreadyConnected: summary.status === "connected",
-        directToStore,
       },
       environmentId,
     );
@@ -295,7 +217,7 @@ export function SimpleOnboardingPage({
     >
       <div
         ref={(node) => {
-          if (node && directToStore) markStoreStep("setup");
+          if (node) markStoreStep("setup");
         }}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background"
       >
@@ -310,98 +232,45 @@ export function SimpleOnboardingPage({
           </WorkspacePageHeader>
         ) : null}
         <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-          <div
-            className={cn(
-              "w-full transition-[max-width] duration-200",
-              stage === "apps" ? "max-w-xl" : "max-w-md",
-            )}
-          >
-            {!directToStore && stage !== "computer-use" && activePlan === null ? (
-              <StepIndicator
-                current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
-                total={hasAccountStep ? 3 : 2}
-              />
-            ) : null}
-
-            <div className="flex flex-col items-center text-center">
-              {stage === "account" ? (
-                <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
-                  <AgentNativeMark className="h-4.5 w-auto" />
-                </div>
-              ) : stage === "computer-use" ? (
-                <>
+          <div className="w-full max-w-md">
+            {activePlan === null ? (
+              <>
+                <div className="flex flex-col items-center text-center">
                   <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    <T>Let agents use your Mac</T>
-                  </h1>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Optional. Agents ask before they start, and you can stop them anytime.</T>
-                  </p>
-                </>
-              ) : stage === "apps" ? (
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  <T>Connect your apps</T>
-                </h1>
-              ) : activePlan === null ? (
-                <>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    {directToStore ? <T>Connect your AI</T> : <T>Connect your AI accounts</T>}
+                    <T>Connect your AI</T>
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
                     <T>Connect an account to start chatting.</T>
                     <br />
                     <T>You can connect more than one.</T>
                   </p>
-                </>
-              ) : null}
-            </div>
+                </div>
 
-            {stage === "account" ? (
-              <OnboardingAccountStep
-                environmentId={environmentId}
-                onContinue={() => setStage("apps")}
-                onSkip={() => void completeAll()}
-              />
-            ) : stage === "computer-use" ? (
-              <ComputerUseOnboardingStep
-                environmentId={environmentId}
-                busy={finishing}
-                onDone={() => setStage(beforeApps)}
-              />
-            ) : stage === "apps" ? (
-              <OnboardingAppsStep
-                environmentId={environmentId}
-                busy={finishing}
-                onBack={() => setStage(hasAccountStep ? "account" : "plan")}
-                onContinue={() => void completeAll()}
-              />
-            ) : activePlan === null ? (
-              <div className="mt-7 flex flex-col gap-3">
-                {summaries.map((summary) => (
-                  <PlanChoiceButton
-                    key={summary.id}
-                    summary={summary}
-                    directToStore={directToStore}
+                <div className="mt-7 flex flex-col gap-3">
+                  {summaries.map((summary) => (
+                    <PlanChoiceButton
+                      key={summary.id}
+                      summary={summary}
+                      disabled={finishing}
+                      onClick={() => handleSelectPlan(summary)}
+                    />
+                  ))}
+
+                  {/* Other harnesses use the same provider setup as Settings. */}
+                  <Button
+                    className="self-center"
+                    size="xs"
+                    variant="ghost-subtle"
                     disabled={finishing}
-                    onClick={() => handleSelectPlan(summary)}
-                  />
-                ))}
+                    onClick={() => {
+                      onExit?.();
+                      void navigate({ to: "/settings/providers" });
+                    }}
+                  >
+                    <T>More providers</T>
+                    <ChevronRightIcon className="size-3" />
+                  </Button>
 
-                {/* Other harnesses use the same provider setup as Settings. */}
-                <Button
-                  className="self-center"
-                  size="xs"
-                  variant="ghost-subtle"
-                  disabled={finishing}
-                  onClick={() => {
-                    onExit?.();
-                    void navigate({ to: "/settings/providers" });
-                  }}
-                >
-                  <T>More providers</T>
-                  <ChevronRightIcon className="size-3" />
-                </Button>
-
-                {directToStore ? (
                   <Button
                     className="self-center"
                     size="sm"
@@ -411,35 +280,8 @@ export function SimpleOnboardingPage({
                   >
                     <T>Explore without AI</T>
                   </Button>
-                ) : (
-                  <div
-                    className={cn(
-                      "mt-4 flex items-center gap-2",
-                      firstConnected ? "justify-end" : "justify-center",
-                    )}
-                  >
-                    {firstConnected ? (
-                      <Button
-                        size="lg"
-                        variant="contrast"
-                        disabled={finishing}
-                        onClick={() => advanceAfterPlan(firstConnected.id)}
-                      >
-                        <T>Continue</T>
-                      </Button>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="ghost-subtle"
-                        disabled={finishing}
-                        onClick={() => advanceAfterPlan(undefined)}
-                      >
-                        <T>Skip for now</T>
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
+                </div>
+              </>
             ) : null}
             {(
               [
@@ -452,7 +294,7 @@ export function SimpleOnboardingPage({
                 <div
                   key={plan + ":" + summary.instanceId}
                   className="mt-6"
-                  hidden={stage !== "plan" || activePlan !== plan}
+                  hidden={activePlan !== plan}
                 >
                   <CliPlanConnectStep
                     environmentId={environmentId}
@@ -469,9 +311,7 @@ export function SimpleOnboardingPage({
                       setActivePlan(null);
                     }}
                     onConnected={() => advanceAfterPlan(plan)}
-                    onChooseAnother={
-                      directToStore && activePlan === plan ? undefined : () => setActivePlan(null)
-                    }
+                    onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
                   />
                 </div>
               );
@@ -490,12 +330,10 @@ export function SimpleOnboardingPage({
 
 function PlanChoiceButton({
   summary,
-  directToStore,
   disabled,
   onClick,
 }: {
   readonly summary: OnboardingPlanSummary;
-  readonly directToStore: boolean;
   readonly disabled: boolean;
   readonly onClick: () => void;
 }) {
@@ -513,20 +351,13 @@ function PlanChoiceButton({
         "group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-border/80 bg-card px-5 py-4 text-left shadow-xs transition-colors",
         "hover:border-foreground/25 hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "disabled:pointer-events-none disabled:opacity-60",
-        directToStore && connected && "max-[360px]:gap-2 max-[360px]:px-3",
+        connected && "max-[360px]:gap-2 max-[360px]:px-3",
       )}
     >
       <PlanIcon plan={summary.id} />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">
-          {directToStore ? copy.shortName : copy.buttonTitle}
-        </span>
-        <span
-          className={cn(
-            "mt-0.5 block text-xs text-muted-foreground",
-            (!directToStore || connected) && "truncate",
-          )}
-        >
+        <span className="block text-sm font-medium text-foreground">{copy.shortName}</span>
+        <span className={cn("mt-0.5 block text-xs text-muted-foreground", connected && "truncate")}>
           {connected
             ? summary.email
               ? gt("Connected as {email}", { email: summary.email })
@@ -534,16 +365,11 @@ function PlanChoiceButton({
             : copy.subtitle}
         </span>
       </span>
-      {connected && directToStore ? (
+      {connected ? (
         <Button render={<span />} size="sm-pill" variant="contrast">
           <T>Continue</T>
           <ChevronRightIcon aria-hidden="true" />
         </Button>
-      ) : connected ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2.5 py-1 text-xs font-medium text-success-foreground">
-          <CheckIcon className="size-3.5" />
-          <T>Ready</T>
-        </span>
       ) : (
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
       )}

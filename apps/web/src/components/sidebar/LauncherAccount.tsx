@@ -1,13 +1,25 @@
-import { LABS_ORIGIN, reportWorkspaceAccount, workspaceAccountKey } from "@agent-native/shell";
+import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  LABS_ORIGIN,
+  desktopWorkspaces,
+  reportWorkspaceAccount,
+  resolveWorkspaceApps,
+  withDispatchPane,
+  workspaceAccountKey,
+} from "@agent-native/shell";
 import { markStoreStep } from "~/lib/storeMilestones";
 import type { DesktopPreviewAccount } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CircleUserRoundIcon, LogOutIcon, SettingsIcon, ChartNoAxesColumnIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { DISPATCH_ENTRY } from "../onboarding/OnboardingAccountStep";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
 import { SidebarMenuButton } from "../ui/sidebar";
+
+const DISPATCH_ENTRY = resolveWorkspaceApps(
+  withDispatchPane(desktopWorkspaces()),
+  DESKTOP_ORIGIN_ALLOWLIST,
+).entries.find((entry) => entry.catalogId === "dispatch");
 
 export function LauncherAccount({
   settings,

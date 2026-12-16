@@ -38,7 +38,6 @@ export function WelcomeSettingsDialog({
         >
           <SimpleOnboardingPage
             environmentId={environmentId}
-            directToStore={!!onConnect}
             onDone={onConnect ?? close}
             onExit={onConnect ? undefined : close}
           />
