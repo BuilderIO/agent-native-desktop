@@ -38,7 +38,7 @@ function setup(status: { installed: boolean; onDesktop: boolean }) {
 const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
 
 it("keeps the Mac app ... menu beside the Window layout menu and offers Install", async () => {
-  await using view = await setup({ installed: false, onDesktop: false });
+  await using _view = await setup({ installed: false, onDesktop: false });
   await expect.element(page.getByRole("button", { name: "Window layout" })).toBeVisible();
   await page.getByRole("button", { name: "Mac app options" }).click();
   await expect.element(item("Install as Mac app")).toBeVisible();
@@ -48,7 +48,7 @@ it("keeps the Mac app ... menu beside the Window layout menu and offers Install"
 });
 
 it("offers Update Mac app and Remove from Desktop once installed", async () => {
-  await using view = await setup({ installed: true, onDesktop: true });
+  await using _view = await setup({ installed: true, onDesktop: true });
   await page.getByRole("button", { name: "Mac app options" }).click();
   await expect.element(item("Update Mac app")).toBeVisible();
   await expect.element(item("Remove from Desktop")).toBeVisible();
