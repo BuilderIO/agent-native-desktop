@@ -1552,7 +1552,6 @@ describe("resolveSidebarRouteReveal", () => {
         reveal: { observedKey: "environment-test:other", pendingKey: null },
         routeKey: hiddenKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
@@ -1567,7 +1566,6 @@ describe("resolveSidebarRouteReveal", () => {
         reveal: { observedKey: hiddenKey, pendingKey: null },
         routeKey: hiddenKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
@@ -1584,27 +1582,12 @@ describe("resolveSidebarRouteReveal", () => {
         reveal,
         routeKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
       });
     resolve("environment-test:unlisted");
     expect(resolve(hiddenKey)).toEqual({ pendingKey: hiddenKey, widensScope: true });
-  });
-
-  it("holds a pending reveal without widening while searching", () => {
-    expect(
-      resolveSidebarRouteReveal({
-        reveal: { observedKey: hiddenKey, pendingKey: hiddenKey },
-        routeKey: hiddenKey,
-        routeKeyInPlace: false,
-        isSearching: true,
-        scopedProjectKeys,
-        delegatedUnderParent: new Set(),
-        findThread,
-      }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false });
   });
 });
 
