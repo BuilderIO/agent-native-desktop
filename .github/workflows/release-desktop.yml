@@ -21,6 +21,10 @@ on:
         required: false
       MACOS_PROVISIONING_PROFILE:
         required: false
+      AGENT_NATIVE_POSTHOG_API_KEY:
+        required: false
+      AGENT_NATIVE_AMPLITUDE_API_KEY:
+        required: false
       AZURE_TENANT_ID:
         required: false
       AZURE_CLIENT_ID:
@@ -139,6 +143,9 @@ jobs:
       T3CODE_CLERK_JWT_TEMPLATE: ${{ inputs.clerk_jwt_template }}
       T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ${{ inputs.clerk_cli_oauth_client_id }}
       T3CODE_RELAY_URL: ${{ inputs.relay_url }}
+      # Public project ingest keys, embedded in the server bundle at build time; empty leaves the sink off.
+      AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
+      AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
     steps:
       # The launch check and the CLI archive smoke test both run the bundle.
       - name: Reject running an untrusted bundle

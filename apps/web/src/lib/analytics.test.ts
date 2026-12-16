@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   classifyErrorCategory,
+  routeTemplate,
   safeErrorName,
   setDesktopEventTransportForTest,
   trackDesktopError,
   trackDesktopEvent,
+  trackScreenView,
 } from "./analytics";
 
 const ENV_ID = EnvironmentId.make("env-test-analytics");
@@ -97,5 +99,35 @@ describe("desktop client analytics", () => {
         errorName: "TypeError",
       },
     });
+  });
+
+  it("turns a route id into a template that carries no ids", () => {
+    expect(routeTemplate("/_chat/settings/providers")).toBe("/settings/providers");
+    expect(routeTemplate("/_chat/$environmentId/$threadId")).toBe("/:environmentId/:threadId");
+    expect(routeTemplate("/_chat/")).toBe("/");
+    expect(routeTemplate("/welcome")).toBe("/welcome");
+  });
+
+  it("sends one pageview per screen and one app_entered per launch", () => {
+    const sent: Array<TelemetryTrackInput> = [];
+    setDesktopEventTransportForTest((_environmentId, input) => {
+      sent.push(input);
+    });
+
+    trackScreenView("/_chat/settings/providers", null);
+    trackScreenView("/_chat/settings/providers", null);
+    trackScreenView("/_chat/", "excalidraw");
+    trackScreenView("/_chat/settings/providers", null);
+    trackDesktopEvent("onboarding.started", {}, ENV_ID);
+
+    expect(sent.map((input) => input.event)).toEqual([
+      "pageview",
+      "app_entered",
+      "pageview",
+      "pageview",
+      "onboarding.started",
+    ]);
+    expect(sent[0]!.properties).toEqual({ route: "/settings/providers" });
+    expect(sent[2]!.properties).toEqual({ route: "/", appId: "excalidraw" });
   });
 });

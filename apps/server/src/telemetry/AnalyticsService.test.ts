@@ -658,6 +658,74 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  it.effect("tags every sink's events with the Desktop filter properties", () =>
+    Effect.gen(function* () {
+      const requests = yield* captureWith(
+        {
+          AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+          AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+          AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test",
+          AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+          AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+        },
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.record("pageview", { route: "/settings/providers" });
+          yield* analytics.record("server.boot.heartbeat", { surface: "web", app_surface: "web" });
+        }),
+      );
+      const bodies = (url: string) =>
+        requests
+          .filter((request) => request.url === url)
+          .map((request) => JSON.parse(request.body) as Record<string, unknown>);
+
+      const an = bodies("https://analytics.example.test/track") as Array<{
+        event: string;
+        properties: Record<string, unknown>;
+      }>;
+      const ph = bodies("https://posthog.example.test/capture/") as Array<{
+        event: string;
+        distinct_id: string;
+        properties: Record<string, unknown>;
+      }>;
+      const amp = bodies("https://amplitude.example.test/2/httpapi") as Array<{
+        events: Array<{ event_type: string; event_properties: Record<string, unknown> }>;
+      }>;
+
+      for (const properties of [
+        ...an.map((body) => body.properties),
+        ...ph.map((body) => body.properties),
+        ...amp.flatMap((body) => body.events.map((event) => event.event_properties)),
+      ]) {
+        assert.equal(properties.product, "agent-native-desktop");
+        assert.equal(properties.app_name, "agent-native-desktop");
+      }
+
+      // The shared name everywhere except PostHog, which counts `$pageview`.
+      assert.deepEqual(
+        an.map((body) => body.event),
+        ["pageview", "server.boot.heartbeat"],
+      );
+      assert.deepEqual(
+        ph.map((body) => body.event),
+        ["$pageview", "server.boot.heartbeat"],
+      );
+      assert.equal(amp[0]!.events[0]!.event_type, "pageview");
+
+      const pageview = ph[0]!.properties;
+      assert.equal(pageview.$pathname, "/settings/providers");
+      assert.equal(pageview.$current_url, "agent-native-desktop://app/settings/providers");
+      assert.equal(pageview.$lib, "agent-native-desktop");
+      assert.equal(pageview.$process_person_profile, false);
+      // The stable install id is the PostHog distinct id, so DAU/WAU count installs.
+      assert.equal(ph[0]!.distinct_id, ph[1]!.distinct_id);
+      // A connection's own surface is never overwritten by the server's.
+      assert.equal(ph[1]!.properties.app_surface, "web");
+      // Only a page view gets PostHog's web dimensions.
+      assert.isUndefined(ph[1]!.properties.$pathname);
+    }),
+  );
+
   it.effect("isolates sink failures so PostHog errors never block Amplitude or Agent-Native", () =>
     Effect.gen(function* () {
       const seen: Array<{ url: string; status: number }> = [];

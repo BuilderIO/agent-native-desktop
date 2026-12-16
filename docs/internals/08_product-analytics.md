@@ -49,3 +49,27 @@ an authenticated connection does not count as product use.
   so the server enforces closed event names, opt-out, identity, and multi-sink delivery.
 - Dev-runner servers and CI smoke tests disable telemetry (and relay tracing) by default so they do
   not inflate install counts; set `T3CODE_TELEMETRY_ENABLED=true` to test locally.
+
+## Filtering Desktop from the public apps, page views, and active users
+
+- **Filter.** Every event on every sink carries `product` and `app_name` set to
+  `agent-native-desktop` (the public apps send `app_name` such as `clips` or `mail`), plus
+  `app_surface` (`desktop` for the Electron renderer; the server's own events fall back to
+  `desktop`, or `cli` outside desktop mode) and, for a connection, `client_platform`
+  (`electron`, `web`, `mobile`, the public apps' name for it). `client_platform` alone does not
+  separate Desktop from public apps that run inside the shell; use `product`.
+- **Page views.** The renderer sends one `pageview` per screen (route template such as
+  `/settings/providers`, never a resolved path or thread id, plus `appId` when a workspace app
+  is open). PostHog receives it as `$pageview` with `$pathname`, `$current_url`
+  (`agent-native-desktop://app/<route>`) and `$host`, so its web analytics views work; the other
+  sinks keep the shared `pageview` name. `app_entered` goes out once per launch, like the public apps.
+- **Active users.** `distinct_id` is the stable per-install id, and PostHog person profiles stay
+  off, so daily, weekly and monthly active installs and retention count distinct installs from
+  `app_entered`, `pageview` or `server.boot.heartbeat`. Users stay anonymous until an account exists.
+- **Chats with apps.** `desktop.app.chat_sent` (`appId` only, never the prompt) counts a message
+  sent while a workspace app is open. Provider use is `provider.turn.completed` and
+  `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
+  (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
+  `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
+  stays off and the others carry on.

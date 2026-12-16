@@ -9,7 +9,9 @@ import {
   useLocation,
   useNavigate,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
+import { useWorkspaceApp } from "@agent-native/shell";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -70,7 +72,7 @@ import {
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError } from "../lib/analytics";
+import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -162,6 +164,13 @@ function RootRouteView() {
 
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
+  const leafRouteId = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const selectedApp = useWorkspaceApp();
+  const openAppId = selectedApp?.appId ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports each screen change to external analytics
+  useEffect(() => {
+    if (leafRouteId !== undefined) trackScreenView(leafRouteId, openAppId);
+  }, [leafRouteId, openAppId]);
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.

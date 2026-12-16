@@ -1,6 +1,7 @@
 import { ModChatStatus } from "./launcher/ModActivity";
 import { AppSelectionChip } from "./chat/AppSelectionChip";
 import { IS_AGENT_NATIVE } from "../branding";
+import { trackDesktopEvent } from "../lib/analytics";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
   shellAppKey,
@@ -3353,7 +3354,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
+  const { onSend: onSendUntracked, captureDetachedSend } = useComposerSend({
     launcherChat,
     appChatName,
     environmentId,
@@ -3444,6 +3445,13 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
+  const onSend: typeof onSendUntracked = async (...args) => {
+    const sent = await onSendUntracked(...args);
+    if (sent === true && workspaceApp) {
+      trackDesktopEvent("desktop.app.chat_sent", { appId: workspaceApp.appId });
+    }
+    return sent;
+  };
   const onComposerSendStable = useStableCallback(onSend);
   const appChatRunningListeners = useRef(new Set<(running: boolean) => void>());
   const deliverAppChat = useStableCallback(async (request: WorkspaceAppChatRequest) => {
