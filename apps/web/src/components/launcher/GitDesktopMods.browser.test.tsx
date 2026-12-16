@@ -1,6 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 
@@ -112,7 +113,7 @@ it("gets a mod in one step: set up, add, review, build and keep, then offers Rem
   await using screen = await showMods();
   await screen.getByRole("button", { name: "Get Review progress" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Remove Review progress" }))
+    .element(screen.getByRole("button", { name: "Manage Review progress" }))
     .toBeEnabled();
   expect(calls).toEqual([
     "gitSourceStatus",
@@ -137,10 +138,11 @@ it("removes the mod by rebuilding without it", async () => {
   await using screen = await showMods();
   await screen.getByRole("button", { name: "Get Review progress" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Remove Review progress" }))
+    .element(screen.getByRole("button", { name: "Manage Review progress" }))
     .toBeEnabled();
   calls.length = 0;
-  await screen.getByRole("button", { name: "Remove Review progress" }).click();
+  await screen.getByRole("button", { name: "Manage Review progress" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Review progress" })).toBeEnabled();
   expect(calls).toEqual([
     "gitSourceStatus",
@@ -232,5 +234,5 @@ it("queues distinct mods through sheet dismissal and cancels a waiting selection
   ]);
   pendingAppSetup.mockReset();
   await using reopened = await showMods();
-  await expect.element(reopened.getByRole("button", { name: "Remove Ask Agent" })).toBeVisible();
+  await expect.element(reopened.getByRole("button", { name: "Manage Ask Agent" })).toBeVisible();
 });

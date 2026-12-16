@@ -15,7 +15,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  EllipsisIcon,
   PinIcon,
   PlusIcon,
   XIcon,
@@ -49,7 +48,11 @@ import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
-import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
+import { AppPreview, AppTile, featureImage } from "./StoreArt";
+import { FeaturedRail, PromoCard, useShuffled } from "./FeaturedRail";
+import { featuredMods } from "./storeModPromos";
+import { ModListing } from "./ModListing";
+import { ModArtwork } from "./ModArtwork";
 import { storeCollections } from "./storeCollections";
 import { workspaceAppName } from "./appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
@@ -552,62 +555,6 @@ export function LauncherHome(props: Props) {
       : visit + storeCatalog(environment, props.entries);
   return <LauncherPageContent key={scope} {...props} />;
 }
-function FeaturedRail({ children }: { children: ReactNode }) {
-  const gt = useGT();
-  const rail = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ first: true, last: false });
-  function scrollCards(direction: number) {
-    const track = rail.current;
-    if (!track) return;
-    const slot = track.children[1]?.getBoundingClientRect().left;
-    const start = track.firstElementChild?.getBoundingClientRect().left;
-    if (slot === undefined || start === undefined) return;
-    track.scrollBy({ left: (slot - start) * direction });
-  }
-  return (
-    <section aria-label={gt("Featured")} className="space-y-3">
-      <Title
-        action={
-          <div className="flex gap-1">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              disabled={edges.first}
-              aria-label={gt("Previous featured app")}
-              onClick={() => scrollCards(-1)}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              disabled={edges.last}
-              aria-label={gt("Next featured app")}
-              onClick={() => scrollCards(1)}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </div>
-        }
-      >
-        <T>Featured</T>
-      </Title>
-      <div
-        ref={rail}
-        onScroll={(event) => {
-          const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
-          const first = Math.abs(scrollLeft) < 1;
-          const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
-          if (first !== edges.first || last !== edges.last) setEdges({ first, last });
-        }}
-        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
-      >
-        {children}
-      </div>
-    </section>
-  );
-}
-
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
   const resolveMessage = useMessages();
@@ -912,11 +859,30 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       : tab === "apps"
         ? ["calendar-2", "excalidraw", "content-2", "t3"]
         : ["t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
-  const picks = featuredIds.flatMap((id) => {
+  const promoIds = [
+    ...new Set([
+      ...featuredIds,
+      "mail-2",
+      "calendar-2",
+      "content-2",
+      "photocraft",
+      "figcraft",
+      "hyperframes",
+      "clips",
+      "design",
+      "slack-2",
+      "merge-2",
+    ]),
+  ];
+  const featuredApp = (id: string) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??
       workspace.find((entry) => entry.catalogId === id && hasWorkspaceDetail(entry));
-    return app && (inStore || (!("appId" in app) && editableSource(app))) ? [{ id, app }] : [];
+    return app && (inStore || (!("appId" in app) && editableSource(app))) ? app : undefined;
+  };
+  const picks = featuredIds.flatMap((id) => {
+    const app = featuredApp(id);
+    return app ? [{ id, app }] : [];
   });
   const discovery = groups
     .map(({ items, ...group }) => ({
@@ -956,61 +922,92 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     );
   }
-  const cards = (
-    <>
-      {picks.map(({ app, id }) => (
-        <article key={id} className="@container flex min-w-0 snap-start">
-          <div className={cn(styles.cover, "w-full")} data-art={id}>
-            <button
-              type="button"
-              className={styles.feature}
-              aria-labelledby={`feature-name-${id} feature-action-${id}`}
-              aria-describedby={`feature-pitch-${id}`}
-              onClick={(event) => setDetail(app, event.currentTarget)}
-            >
-              <span id={`feature-name-${id}`} className={styles.coverName}>
-                {label(app)}
-              </span>
-              <span id={`feature-pitch-${id}`} className={styles.coverPitch}>
-                {pitch(featuredPitch(id))}
-              </span>
-              <span
-                id={`feature-action-${id}`}
-                className={inStore && tab === "apps" ? styles.previewLink : "sr-only"}
+  function appPromo(app: App, id: string) {
+    return (
+      <PromoCard
+        key={`app:${id}`}
+        id={id}
+        name={label(app)}
+        pitch={pitch(featuredPitch(id))}
+        image={featureImage(id)}
+        cta={<T>View app</T>}
+        ctaVisible={inStore && tab === "apps"}
+        onSelect={(trigger) => setDetail(app, trigger)}
+        action={
+          !inStore || tab !== "apps" ? (
+            "appId" in app ? (
+              <StoreActionButton
+                installed
+                onClick={() => open(app)}
+                aria-label={gt("Open {name}", { name: label(app) })}
               >
-                <T>View app</T>
-              </span>
-              <FeatureArt id={id} />
-            </button>
-            {(!inStore || tab !== "apps") && (
-              <div className={styles.action}>
-                {"appId" in app ? (
-                  <StoreActionButton
-                    installed
-                    onClick={() => open(app)}
-                    aria-label={gt("Open {name}", { name: label(app) })}
-                  >
-                    <T>Open</T>
-                  </StoreActionButton>
-                ) : (
-                  <AppAction app={app} reviewed={reviewed} />
-                )}
-              </div>
-            )}
-          </div>
-        </article>
-      ))}
-    </>
+                <T>Open</T>
+              </StoreActionButton>
+            ) : (
+              <AppAction app={app} reviewed={reviewed} />
+            )
+          ) : undefined
+        }
+      />
+    );
+  }
+  const cards = <>{picks.map(({ app, id }) => appPromo(app, id))}</>;
+  const modPromos = inStore && hasSource ? featuredMods(resolveMessage) : [];
+  const appPromos =
+    tab === "mods"
+      ? []
+      : promoIds.flatMap((id) => {
+          const app = featuredApp(id);
+          return app && (featuredIds.includes(id) || (featureImage(id) && featuredPitch(id)))
+            ? [{ kind: "app" as const, key: `app:${id}`, id, app }]
+            : [];
+        });
+  const modTiles =
+    tab === "apps" ? [] : modPromos.map((mod) => ({ kind: "mod" as const, key: mod.key, mod }));
+  // Alternate apps and mods so Discover shows both from the first tile.
+  const promos = useShuffled(
+    Array.from({ length: Math.max(appPromos.length, modTiles.length) }, (_, index) => [
+      appPromos[index],
+      modTiles[index],
+    ])
+      .flat()
+      .filter((promo) => !!promo),
   );
-  const featured = picks.length ? (
-    inStore && picks.length > 1 ? (
-      <FeaturedRail>{cards}</FeaturedRail>
-    ) : (
+  const viewMod = (search: string) => {
+    setSearch(search);
+    setTab("mods");
+    setCollection(null);
+    scroller.current?.scrollTo({ top: 0 });
+  };
+  const promoRail = (
+    <FeaturedRail>
+      {promos.map((promo) =>
+        promo.kind === "app" ? (
+          appPromo(promo.app, promo.id)
+        ) : (
+          <PromoCard
+            key={promo.key}
+            mod
+            id={promo.mod.id}
+            name={promo.mod.name}
+            pitch={promo.mod.pitch}
+            image={promo.mod.image}
+            cta={<T>View mod</T>}
+            ctaVisible
+            onSelect={() => viewMod(promo.mod.search)}
+          />
+        ),
+      )}
+    </FeaturedRail>
+  );
+  const featured =
+    inStore && promos.length > 1 ? (
+      promoRail
+    ) : picks.length ? (
       <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
         {cards}
       </section>
-    )
-  ) : null;
+    ) : null;
   return (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
@@ -1201,7 +1198,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             {inStore && tab === "installed" ? (
               <Updates />
             ) : inStore && tab === "mods" ? (
-              <StoreMods onManage={onOpenMods} query={query}>
+              <StoreMods
+                onManage={onOpenMods}
+                query={query}
+                header={query ? null : promos.length ? promoRail : null}
+              >
                 {(active) => hasSource && <CommunityMods query={query} active={active} />}
               </StoreMods>
             ) : query ? (
@@ -1229,10 +1230,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         !("appId" in app) &&
                         !isLocalApp(app) &&
                         canUninstall(app, !!library.installed[app.id]);
-                      const menu = (event: ReactMouseEvent, anchor?: { x: number; y: number }) => {
+                      const menu = (event: ReactMouseEvent) => {
                         if (!removable) return;
                         event.preventDefault();
-                        void showAppMenu(event, app, gt, () => open(app), anchor);
+                        void showAppMenu(event, app, gt, () => open(app));
                       };
                       return (
                         <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
@@ -1252,20 +1253,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               {label(app)}
                             </span>
                           </button>
-                          {removable ? (
-                            <button
-                              type="button"
-                              aria-label={gt("More options for {name}", { name: label(app) })}
-                              disabled={!!busy}
-                              className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background/80 text-muted-foreground opacity-0 shadow-xs/5 transition-opacity hover:text-foreground focus-visible:opacity-100 group-focus-within/app:opacity-100 group-hover/app:opacity-100 [@media(hover:none)]:opacity-100"
-                              onClick={(event) => {
-                                const box = event.currentTarget.getBoundingClientRect();
-                                menu(event, { x: box.left, y: box.bottom + 4 });
-                              }}
-                            >
-                              <EllipsisIcon className="size-4" />
-                            </button>
-                          ) : null}
                         </div>
                       );
                     })}
@@ -1284,6 +1271,36 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <>
                 {featured}
                 {discovery[0] && discoverySection(discovery[0], true)}
+                {modPromos.length ? (
+                  <section aria-label={gt("Featured mods")} className="space-y-1">
+                    <Title>
+                      <T>Featured mods</T>
+                    </Title>
+                    <div className="grid gap-x-9 @2xl:grid-cols-2">
+                      {modPromos.slice(0, 6).map((mod) => (
+                        <div key={mod.key} className="border-b border-border/65">
+                          <ModListing
+                            name={mod.name}
+                            summary={mod.pitch}
+                            icon={<ModArtwork id={mod.id} small />}
+                            onSelect={() => viewMod(mod.search)}
+                            action={
+                              <Button
+                                size="sm-pill"
+                                variant="secondary"
+                                className="min-w-14 shrink-0"
+                                aria-label={gt("View {name}", { name: mod.name })}
+                                onClick={() => viewMod(mod.search)}
+                              >
+                                {gt("View")}
+                              </Button>
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
                 <StoreListings>
                   {hasT3 ? (
                     <div className="-mt-3 flex justify-end">
