@@ -5631,6 +5631,7 @@
   "b0447805467a429f": "Versões personalizadas",
   "b07590d9e693d272": "Production",
   "e2e5bfd1200cc22f": "My version",
+  "0c2e4dc0a54133a4": "Sign in to GitHub to customize this app's code and install mods.",
   "44a60adb17f71962": [
     "Enter",
     " ",
@@ -5651,6 +5652,11 @@
       "v": "v"
     }
   ],
+  "438699a7e0ef251b": "Sign in with GitHub",
+  "26813719300ce03e": "You can't customize this app",
+  "4e716b5d57936a00": "You don't have access to the private repository for this app, so you can't customize its code or install mods.",
+  "1a1d151a72b801e4": "If you're on the Builder team, check your GitHub org / SSO authorization and retry.",
+  "20f7f2068419c2aa": "Check access",
   "eb3b94aabb73eab8": "Ask the AI to change this app",
   "2646adf365c2b504": "Switch to production app",
   "64891799526ca4e2": "Sync latest production updates",
