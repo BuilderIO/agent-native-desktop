@@ -47,8 +47,31 @@ function drawing(url: string) {
     );
     return port.postMessage.mock.calls[0]?.[0];
   }
-  return { elements, request, insert, state: editor.state };
+  function probe(origin = shell) {
+    frame.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "excalidraw:preview-probe" },
+      }),
+    );
+  }
+  return { elements, request, insert, state: editor.state, probe, announced: parent.postMessage };
 }
+
+it("answers a late readiness probe only for a ready board and its own shell", () => {
+  const local = drawing(preview);
+  const ready = { channel: "excalidraw:preview-ready" };
+  expect(local.announced).toHaveBeenCalledWith(ready, shell);
+  local.announced.mockClear();
+  local.probe("https://other.invalid");
+  local.state.isLoading = true;
+  local.probe();
+  expect(local.announced).not.toHaveBeenCalled();
+  local.state.isLoading = false;
+  local.probe();
+  expect(local.announced).toHaveBeenCalledExactlyOnceWith(ready, shell);
+});
 
 it("copies the current website drawing only while the preview is still empty", () => {
   const original = drawing(website);
