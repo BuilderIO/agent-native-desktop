@@ -74,6 +74,11 @@ export function OpenAppIcon({ id, small }: { readonly id: string; readonly small
     <img
       alt=""
       src={src}
+      style={
+        id === "agent-native-git"
+          ? { background: "linear-gradient(#9b66ef, #5b32ae)", padding: small ? 2 : 4 }
+          : undefined
+      }
       className={small ? "size-[22px] shrink-0 rounded-md" : "size-11 shrink-0 rounded-xl"}
     />
   );

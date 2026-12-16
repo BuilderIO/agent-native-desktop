@@ -30,7 +30,7 @@ import {
 
 export const GIT_SELECTION_KEY = "editor:agent-native-git";
 const GIT_APP_ID = "agent-native-git";
-const GIT_APP_LABEL = msg("Agent Native Git");
+const GIT_APP_LABEL = msg("GitHub Desktop");
 // The assistant mention route cuts anything longer, which would drop the closing context tag.
 export const MAX_GIT_PROMPT_CHARS = 8_000;
 

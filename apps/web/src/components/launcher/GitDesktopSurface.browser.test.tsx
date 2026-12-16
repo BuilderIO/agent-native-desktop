@@ -80,7 +80,7 @@ function resetMocks() {
   });
 }
 
-it("offers setup first, and says why when this Mac is unsupported", async () => {
+it("does not offer setup on unsupported Macs", async () => {
   resetMocks();
   source.mockResolvedValue({
     git: {
@@ -92,22 +92,24 @@ it("offers setup first, and says why when this Mac is unsupported", async () => 
       revision: null,
       appPath: null,
       outdated: false,
-      unavailable: "Agent Native Git is available on Apple silicon Macs for now.",
+      unavailable: "GitHub Desktop is available on Apple silicon Macs for now.",
     },
   });
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <GitDesktopSurface />
+      <div style={{ height: "85vh", width: "100%" }}>
+        <GitDesktopSurface />
+      </div>
     </GTProvider>,
   );
 
   await expect
-    .element(screen.getByText("Agent Native Git is available on Apple silicon", { exact: false }))
+    .element(screen.getByText("GitHub Desktop is available on Apple silicon", { exact: false }))
     .toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Set up Agent Native Git" }))
-    .toBeDisabled();
+    .element(screen.getByRole("button", { name: "Open GitHub Desktop" }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByText("Review since last pass")).not.toBeInTheDocument();
 });
 
@@ -159,10 +161,13 @@ it("lists local findings, keeps selection sharing opt-in, and sends a delta revi
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <GitDesktopSurface />
+      <div style={{ height: "85vh", width: "100%" }}>
+        <GitDesktopSurface />
+      </div>
     </GTProvider>,
   );
 
+  await screen.getByRole("button", { name: "More options" }).click();
   await expect.element(screen.getByText("repo", { exact: true })).toBeVisible();
   // The review goes to an agent the person picks, never one chosen for them.
   await expect.element(screen.getByText("Choose an agent")).toBeVisible();
@@ -177,14 +182,14 @@ it("lists local findings, keeps selection sharing opt-in, and sends a delta revi
   expect(publishAppSelection).toHaveBeenLastCalledWith(
     "editor:agent-native-git",
     "agent-native-git",
-    "Agent Native Git",
+    "GitHub Desktop",
     null,
   );
   await share.click();
   expect(publishAppSelection).toHaveBeenLastCalledWith(
     "editor:agent-native-git",
     "agent-native-git",
-    "Agent Native Git",
+    "GitHub Desktop",
     expect.objectContaining({ kind: "line", title: "app.ts:11" }),
   );
 
@@ -231,10 +236,12 @@ it.each([
     );
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
-        <GitDesktopSurface />
+        <div style={{ height: "85vh", width: "100%" }}>
+          <GitDesktopSurface />
+        </div>
       </GTProvider>,
     );
-    await expect.element(screen.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "More options" }).click();
     const share = screen.getByRole("switch", { name: "Share selection with chat" });
     const delta = screen.getByRole("button", { name: "Review since last pass" });
     if (ask) await expect.element(share).toBeVisible();
@@ -243,3 +250,56 @@ it.each([
     else await expect.element(delta).not.toBeInTheDocument();
   },
 );
+
+it("opens the actual tab surface automatically after recovering a missing install", async () => {
+  resetMocks();
+  source.mockImplementation(async (req: { action: string }) => {
+    if (req.action === "gitStatus")
+      return { git: { ...installed, installed: false, running: false } };
+    if (req.action === "gitInstall") return { git: installed };
+    return { gitResult: {} };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ height: "85vh", width: "100%" }}>
+        <GitDesktopSurface />
+      </div>
+    </GTProvider>,
+  );
+  await expect.element(screen.getByLabelText("GitHub Desktop")).toBeVisible();
+  await expect
+    .poll(() =>
+      source.mock.calls.some(
+        ([request]) => request.action === "gitTab" && request.gitParams?.type === "open",
+      ),
+    )
+    .toBe(true);
+  expect(source.mock.calls.filter(([request]) => request.action === "gitInstall")).toHaveLength(1);
+  expect(source.mock.calls.some(([request]) => request.action === "gitLaunch")).toBe(false);
+  await expect.element(screen.getByText("Set up Agent Native Git")).not.toBeInTheDocument();
+});
+
+it("does not rebuild or launch after declining native build consent", async () => {
+  resetMocks();
+  source.mockResolvedValue({ git: { ...installed, installed: false, running: false } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ height: "85vh", width: "100%" }}>
+        <GitDesktopSurface />
+      </div>
+    </GTProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Open GitHub Desktop" })).toBeVisible();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual(["gitStatus", "gitInstall"]);
+});
+
+it("leaves restored GitHub Desktop tabs dormant until selected", async () => {
+  resetMocks();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <GitDesktopSurface visible={false} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByLabelText("GitHub Desktop")).not.toBeInTheDocument();
+  expect(source).not.toHaveBeenCalled();
+});

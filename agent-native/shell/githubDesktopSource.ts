@@ -32,7 +32,7 @@ export interface GithubDesktopSourceSpec {
 
 export const githubDesktopSource: GithubDesktopSourceSpec = {
   id: "agent-native-git",
-  name: "Agent Native Git",
+  name: "GitHub Desktop",
   upstream: "https://github.com/desktop/desktop",
   version: "4.0.0",
   revision: "0f104a1856ec3006c763802ce5cc4fb24d7628a0",
@@ -45,6 +45,10 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
     {
       name: "002-rebrand-and-gates.patch",
       sha256: "fa2c1065fb2ec5c7738b53d331d3ec2d8e19f869e718fac0023b3b30be3a793f",
+    },
+    {
+      name: "006-tab.patch",
+      sha256: "9268100e85acb94b19f2c174de13d776a9f078ec4eecb4a7101f651826d6c79e",
     },
   ],
   agentBridge: {

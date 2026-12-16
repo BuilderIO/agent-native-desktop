@@ -2,7 +2,9 @@
 
 Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https://github.com/desktop/desktop) (MIT). It is not made or endorsed by GitHub, and it uses its own name and icon.
 
-The Store lists **GitHub Desktop** with an **Unofficial fork** badge. The installed app is named **Agent Native Git**. The base build has no agent bridge, agent menu or review progress controls. It keeps the branding and account changes described below.
+The Store lists **GitHub Desktop** with an **Unofficial fork** badge. Choose **Get** to review the local build prompt. After the build, opening GitHub Desktop displays its repository view directly in the tab. **More options** opens the review controls. Close the tab before updating or removing the build.
+
+The fork runs in a separate process named **Agent Native Git**. It sends its window frames over a private pipe and receives input from the tab. The fork uses its own executable icon. The Store icon identifies the upstream project. The base build has no agent bridge, agent menu or review progress controls. It keeps the branding and account changes described below.
 
 ## Optional review mods
 
@@ -12,10 +14,10 @@ In **Mods**, choose **Ask Agent**, **Review since last pass**, **Review progress
 
 - Right-click a line number or hunk in a diff and choose **Ask Agent**. A private question box opens over the diff with the file, lines and exact revision (HEAD, branch and the file's object id, or the commit in History). Type your own question, and pick the agent from the list of connected local agents or type `@Claude` (or any listed name). Nothing is chosen for you, and if that agent is gone the question fails and says so instead of going to another one.
 - **Cancel** withdraws a question that is still on its way. A question that already reached the agent cannot be unsent, but cancelling discards its reply, so no findings are saved. If the file changed after you selected the lines, the question is refused so it is never asked about stale text.
-- Questions are delivered while the Agent Native window is open, even if the Agent Native Git tab is not showing. With the window closed the question box says so and cannot send.
+- Questions are delivered while the Agent Native window is open, even if the GitHub Desktop tab is not showing. With the window closed the question box says so and cannot send.
 - **Review since last pass** sends only what changed in the working tree since the assistant last received a review, to the agent you pick in the tab. The first pass sends everything, and says so.
-- Line findings appear as badges on the exact diff lines and in the Agent Native Git tab, with the agent and the question they answer. They are stored on this computer. Nothing is posted to GitHub.
-- The chat opened by Ask Agent or Review since last pass can read the full text of that one diff through a read-only tool, `agent_native_git_context`, which exists only in that chat. It returns the shared hunk or changes with their repository and revision, and nothing else from the repository. The share ends the moment you change repository, selection or revision (a new commit or checkout), edit the working tree of a Review since last pass or the hunk you shared, start another Ask Agent, close the Agent Native Git tab, or after ten minutes. The tool then answers revoked. Other chats never see the tool. The Agents tab on the app's Store page says the same.
+- Line findings appear as badges on the exact diff lines and in the GitHub Desktop tab, with the agent and the question they answer. They are stored on this computer. Nothing is posted to GitHub.
+- The chat opened by Ask Agent or Review since last pass can read the full text of that one diff through a read-only tool, `agent_native_git_context`, which exists only in that chat. It returns the shared hunk or changes with their repository and revision, and nothing else from the repository. The share ends the moment you change repository, selection or revision (a new commit or checkout), edit the working tree of a Review since last pass or the hunk you shared, start another Ask Agent, close the GitHub Desktop tab, or after ten minutes. The tool then answers revoked. Other chats never see the tool. The Agents tab on the app's Store page says the same.
 
 ## How it is installed
 
@@ -40,6 +42,6 @@ The fork works with the repositories on this Mac. It has no GitHub account sign-
 ## Known gaps
 
 - Apple silicon only.
-- Older builds need an update. Existing custom builds may need to be rebuilt to use the new switches.
+- Older builds need a rebuild for tab support. Earlier custom editions remain on disk in the previous source folder (source-v2). Reapply any mods or edits you want in the new checkout.
 - Questions longer than the assistant route allows are shortened in the diff text only, and the prompt says so.
 - Welcome artwork and the Windows icon still show upstream imagery.

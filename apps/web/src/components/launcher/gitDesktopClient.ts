@@ -94,26 +94,18 @@ export interface GitDesktopStatus {
 
 export async function gitStatus(): Promise<GitDesktopStatus> {
   const reply = await source({ action: "gitStatus" });
-  if (!reply.git) throw new Error("Missing Agent Native Git status.");
+  if (!reply.git) throw new Error("Missing GitHub Desktop status.");
   return reply.git;
 }
 
 export async function gitInstall(): Promise<GitDesktopStatus> {
   const reply = await source({ action: "gitInstall" });
-  if (!reply.git) throw new Error("Missing Agent Native Git install result.");
+  if (!reply.git) throw new Error("Missing GitHub Desktop install result.");
   return reply.git;
 }
 
-export async function gitLaunch(repo?: string): Promise<GitDesktopStatus> {
-  const reply = await source({ action: "gitLaunch", ...(repo ? { gitRepo: repo } : {}) });
-  if (!reply.git) throw new Error("Missing Agent Native Git launch result.");
-  return reply.git;
-}
-
-export async function gitRemove(): Promise<GitDesktopStatus> {
-  const reply = await source({ action: "gitRemove" });
-  if (!reply.git) throw new Error("Missing Agent Native Git remove result.");
-  return reply.git;
+export function gitTab(gitParams: Record<string, unknown>) {
+  return source({ action: "gitTab", gitParams });
 }
 
 export async function gitAction(
@@ -125,6 +117,6 @@ export async function gitAction(
     gitAction: action,
     ...(params ? { gitParams: params } : {}),
   });
-  if (!reply.gitResult) throw new Error("Missing Agent Native Git action result.");
+  if (!reply.gitResult) throw new Error("Missing GitHub Desktop action result.");
   return reply.gitResult;
 }

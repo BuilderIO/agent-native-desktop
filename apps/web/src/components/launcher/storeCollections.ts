@@ -29,7 +29,7 @@ const collections = [
   {
     id: "communication",
     title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "skyline", "clips", "mailcraft"],
+    apps: ["mail-2", "slack-2", "clips", "mailcraft"],
   },
   {
     id: "development",

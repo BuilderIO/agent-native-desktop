@@ -31,7 +31,6 @@
   "b4bdf3e804287b6f": "설정에 실패해도 현재 버전을 계속 사용할 수 있습니다.",
   "c193540d6298ce6a": "설정",
   "00ad8aeed0a6c461": "취소",
-  "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
   "2db43a626a041845": "Node.js 22와 24가 모두 설치되어 있지 않으면 검증된 Node.js 22(약 50MB)도 다운로드합니다.",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
@@ -147,5 +146,6 @@
   "9c1b20fbc881de5d": "데스크톱 구성",
   "1b14230874f19eb9": "이미지",
   "7607c3ebcdc47641": "선택한 {name} 빌드를 불러올 수 없습니다.",
-  "db038b047f9babbd": "런처가 이전 빌드나 원본 앱을 시도합니다. 계속하기 전에 모드에서 변경 사항을 확인하세요."
+  "db038b047f9babbd": "런처가 이전 빌드나 원본 앱을 시도합니다. 계속하기 전에 모드에서 변경 사항을 확인하세요.",
+  "e816061ce586af39": "소스에서 GitHub Desktop을 빌드할까요?"
 }

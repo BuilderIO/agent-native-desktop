@@ -31,7 +31,6 @@
   "b4bdf3e804287b6f": "Deine aktuelle Version bleibt verfügbar, falls die Einrichtung fehlschlägt.",
   "c193540d6298ce6a": "Einrichten",
   "00ad8aeed0a6c461": "Abbrechen",
-  "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
   "2db43a626a041845": "Falls weder Node.js 22 noch 24 installiert ist, wird zusätzlich eine geprüfte Kopie von Node.js 22 heruntergeladen (ca. 50 MB).",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
@@ -147,5 +146,6 @@
   "9c1b20fbc881de5d": "Desktop-Konfiguration",
   "1b14230874f19eb9": "Bilder",
   "7607c3ebcdc47641": "Die ausgewählte Version von {name} konnte nicht geladen werden.",
-  "db038b047f9babbd": "Der Launcher versucht es mit einer früheren Version oder der Original-App. Prüfe deine Änderungen unter Mods, bevor du fortfährst."
+  "db038b047f9babbd": "Der Launcher versucht es mit einer früheren Version oder der Original-App. Prüfe deine Änderungen unter Mods, bevor du fortfährst.",
+  "e816061ce586af39": "GitHub Desktop aus dem Quellcode erstellen?"
 }

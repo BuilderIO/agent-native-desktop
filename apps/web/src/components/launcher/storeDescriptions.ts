@@ -129,7 +129,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "AppFlowy is a free, open-source workspace for notes, documents and databases that keeps everything on your Mac. Agent Native builds it on this Mac from AppFlowy's open source, which needs Xcode, Flutter 3.27.4, Rust, cargo-make, duckscript and CocoaPods and takes a long time. It then opens with its own local workspace and needs no account or server, so pages never leave this computer unless you send them. Bring pages over from Notion by exporting them as Markdown and CSV and importing the files. Notion sync is not included. This is an unofficial edition of the open-source app.",
   ),
   "agent-native-git": msg(
-    "Build GitHub Desktop from source on your Mac. This unofficial fork opens as Agent Native Git. Ask Agent, Review since last pass and Review progress are optional mods. GitHub sign-in is unavailable. Push and pull with your own Git credentials.",
+    "Build GitHub Desktop from source on your Mac. This unofficial fork runs in the tab. Ask Agent, Review since last pass and Review progress are optional mods. GitHub sign-in is unavailable. Push and pull with your own Git credentials.",
   ),
   blender: msg(
     "Blender is a free, open-source studio for making 3D art, animated films and visual effects. Artists use it to build game characters, visualize buildings and show how products will look before they exist. You can take a scene from its first rough shapes to a finished image or movie in one app.",

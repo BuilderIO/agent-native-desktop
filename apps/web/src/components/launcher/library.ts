@@ -8,7 +8,6 @@ import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { openApps } from "./openApps";
@@ -83,19 +82,6 @@ export const posthogApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/PostHog/posthog",
-};
-const skylineApp: ArtcraftApp = {
-  id: "skyline",
-  name: "Skyline",
-  get summary() {
-    return m(msg("Chat on Telegram and ask Claude privately. Unofficial client."));
-  },
-  get category() {
-    return m(msg("Messaging"));
-  },
-  url: "",
-  source: "https://github.com/Ajaxy/telegram-tt",
-  ...(skylineRelease ? { web: skylineRelease } : {}),
 };
 const plannotator: ArtcraftApp = {
   id: "plannotator",
@@ -211,7 +197,6 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
-  skylineApp,
   opencodeApp,
   ...openApps,
   ...artcraftCatalog.slice(2),

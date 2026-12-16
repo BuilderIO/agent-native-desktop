@@ -373,7 +373,7 @@ describe("actions", () => {
   it("asks for the app to be open when no bridge is running", async () => {
     const root = await tempDir();
     await expect(appleSiliconApp(root, runner()).action("get_context")).rejects.toThrow(
-      /Open Agent Native Git first/,
+      /Open GitHub Desktop first/,
     );
   });
 });
@@ -432,6 +432,8 @@ describe("install", () => {
     expect(steps.filter((step) => step.startsWith("git apply"))).toEqual([
       "git apply --check <stage>/.002-rebrand-and-gates.patch",
       "git apply <stage>/.002-rebrand-and-gates.patch",
+      "git apply --check <stage>/.006-tab.patch",
+      "git apply <stage>/.006-tab.patch",
     ]);
     expect(steps.at(-2)).toBe("npm ci --no-audit --no-fund");
     expect(steps.at(-1)).toBe("npm run build:prod");
@@ -619,7 +621,7 @@ describe("launching an edition", () => {
         }),
       );
     await writeDescriptor(root);
-    await expect((await running(store)).launch()).rejects.toThrow(/Quit Agent Native Git first/);
+    await expect((await running(store)).launch()).rejects.toThrow(/Quit GitHub Desktop first/);
     expect(log.calls).toHaveLength(0);
     // The same build already running is fine: the second launch just hands over the folder.
     // The bridge's process is a helper inside the same bundle, not the main executable.

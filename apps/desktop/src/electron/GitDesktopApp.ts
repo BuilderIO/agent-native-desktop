@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Agent Native Git is built from pinned source inside the launcher profile and launched as its own process.
+// @effect-diagnostics nodeBuiltinImport:off -- GitHub Desktop is built from pinned source inside the launcher profile and launched as its own process.
 // @effect-diagnostics globalTimers:off -- Imperative process launch polls a local bridge.
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -249,7 +249,7 @@ function text(value: unknown, max: number) {
 
 /** Installation and source editing share the same platform requirement. */
 export function gitDesktopUnavailable(platformSupported: boolean) {
-  return platformSupported ? null : "Agent Native Git is available on Apple silicon Macs for now.";
+  return platformSupported ? null : "GitHub Desktop is available on Apple silicon Macs for now.";
 }
 
 /** Supported on Apple silicon only; the launcher passes its own answer, other callers get this one. */
@@ -280,7 +280,7 @@ export function createGitDesktopApp(
   let progress: string | null = null;
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
-    if (busy) throw new Error("Agent Native Git is already being set up.");
+    if (busy) throw new Error("GitHub Desktop is already being set up.");
     const task = work();
     busy = task;
     try {
@@ -332,7 +332,7 @@ export function createGitDesktopApp(
 
   async function bridge<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     const descriptor = await readDescriptor();
-    if (!descriptor) throw new Error("Open Agent Native Git first.");
+    if (!descriptor) throw new Error("Open GitHub Desktop first.");
     const response = await runner.fetchImpl(`http://127.0.0.1:${descriptor.port}${path}`, {
       method,
       credentials: "omit",
@@ -344,8 +344,7 @@ export function createGitDesktopApp(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!response.ok)
-      throw new Error(`Agent Native Git declined the request (${response.status}).`);
+    if (!response.ok) throw new Error(`GitHub Desktop declined the request (${response.status}).`);
     return (await response.json()) as T;
   }
 
@@ -472,10 +471,10 @@ export function createGitDesktopApp(
         onProgress?.(phase);
       };
       if ((await readDescriptor()) || (await runningBuild()))
-        throw new Error("Quit Agent Native Git before updating it.");
+        throw new Error("Quit GitHub Desktop before updating it.");
       step("Checking reviewed patches");
       const dir = runner.patchesDir();
-      if (!dir) throw new Error("The Agent Native Git patches are missing from this install.");
+      if (!dir) throw new Error("The GitHub Desktop patches are missing from this install.");
       const patches = await readVerifiedPatches(dir);
       const digest = patchDigest(patches);
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
@@ -558,16 +557,20 @@ export function createGitDesktopApp(
   }
 
   async function launch(
-    options: { readonly repo?: string | undefined; readonly preview?: boolean } = {},
+    options: {
+      readonly repo?: string | undefined;
+      readonly preview?: boolean;
+      readonly tabSpawn?: GitDesktopRunner["spawn"];
+    } = {},
   ) {
     if (unsupported) throw new Error(unsupported);
     const trial = options.preview === true;
     const edition = trial ? await runner.previewEdition?.() : await runner.edition?.();
     if (trial && !edition) throw new Error("Build a preview first.");
     const current = await status();
-    if (!trial && !edition && !current.installed) throw new Error("Set up Agent Native Git first.");
+    if (!trial && !edition && !current.installed) throw new Error("Set up GitHub Desktop first.");
     if (!edition && current.outdated) {
-      throw new Error("Agent Native Git was built before this update. Set it up again to use it.");
+      throw new Error("GitHub Desktop was built before this update. Set it up again to use it.");
     }
     const target = edition
       ? NodePath.join(edition.appPath, "Contents", "MacOS", githubDesktopSource.productName)
@@ -585,7 +588,7 @@ export function createGitDesktopApp(
     // silently open the old one. Say so instead.
     const activeBuild = trial ? null : await runningBuild();
     if (activeBuild && activeBuild !== target)
-      throw new Error("Quit Agent Native Git first so it opens this edition.");
+      throw new Error("Quit GitHub Desktop first so it opens this edition.");
     const running = await readDescriptor(NodePath.join(bridgePath, "bridge.json"));
     if (running) {
       const command = await runner
@@ -601,12 +604,14 @@ export function createGitDesktopApp(
       // The bridge belongs to a helper process inside the app bundle, not the main executable.
       const bundle = NodePath.dirname(NodePath.dirname(NodePath.dirname(target)));
       if (!command.startsWith(`${bundle}${NodePath.sep}`)) {
-        throw new Error("Quit Agent Native Git first so it opens this edition.");
+        throw new Error("Quit GitHub Desktop first so it opens this edition.");
       }
     }
     await NodeFSP.mkdir(bridgePath, { recursive: true, mode: 0o700 });
     await NodeFSP.mkdir(profilePath, { recursive: true, mode: 0o700 });
-    const child = runner.spawn(
+    if (options.tabSpawn && (running || activeBuild))
+      throw new Error("Quit the other GitHub Desktop window before opening this tab.");
+    const child = (options.tabSpawn ?? runner.spawn)(
       target,
       [`--user-data-dir=${profilePath}`, ...(repo === undefined ? [] : ["--cli-open", repo])],
       cleanEnv(edition ? { [githubDesktopSource.bridgeEnv]: bridgePath } : {}),
@@ -624,7 +629,7 @@ export function createGitDesktopApp(
   async function remove() {
     return serialize(async () => {
       if ((await readDescriptor()) || (await runningBuild()))
-        throw new Error("Quit Agent Native Git before removing it.");
+        throw new Error("Quit GitHub Desktop before removing it.");
       await NodeFSP.rm(launchRecord, { force: true });
       await removeTree(appDir);
       await NodeFSP.rm(statePath, { force: true });
@@ -634,7 +639,7 @@ export function createGitDesktopApp(
 
   async function action(name: string, params: Record<string, unknown> = {}) {
     if (!isGitDesktopAction(name) && !isLauncherAction(name)) {
-      throw new Error("Unknown Agent Native Git action.");
+      throw new Error("Unknown GitHub Desktop action.");
     }
     switch (name) {
       case "set_agents": {

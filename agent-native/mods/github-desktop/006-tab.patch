@@ -1,0 +1,206 @@
+diff --git a/app/src/main-process/app-window.ts b/app/src/main-process/app-window.ts
+index 53d7505..6fb1cf5 100644
+--- a/app/src/main-process/app-window.ts
++++ b/app/src/main-process/app-window.ts
+@@ -30,6 +30,10 @@ import { addTrustedIPCSender } from './trusted-ipc-sender'
+ import { getUpdaterGUID } from '../lib/get-updater-guid'
+ import { CLIAction } from '../lib/cli-action'
+
++import { attachTab } from './tab-surface'
++
++const inTab = process.env.AGENT_NATIVE_GIT_TAB === '1'
++
+ export class AppWindow {
+   private window: Electron.BrowserWindow
+   private emitter = new Emitter()
+@@ -81,12 +85,30 @@ export class AppWindow {
+       windowOptions.icon = path.join(__dirname, 'static', 'icon-logo.png')
+     }
+
++    if (inTab) {
++      windowOptions.frame = false
++      windowOptions.minWidth = 1
++      windowOptions.minHeight = 1
++      windowOptions.webPreferences = {
++        ...windowOptions.webPreferences,
++        offscreen: true,
++        backgroundThrottling: false,
++      }
++    }
+     this.window = new BrowserWindow(windowOptions)
++    if (inTab) {
++      attachTab(this.window, visible => {
++        const page = this.window.webContents
++        ipcWebContents.send(page, 'window-state-changed', visible ? 'normal' : 'hidden')
++        if (visible) ipcWebContents.send(page, 'focus')
++        else ipcWebContents.send(page, 'blur')
++      })
++    }
+     addTrustedIPCSender(this.window.webContents)
+
+     installNotificationCallback(this.window)
+
+-    savedWindowState.manage(this.window)
++    if (!inTab) savedWindowState.manage(this.window)
+     this.shouldMaximizeOnShow = savedWindowState.isMaximized
+
+     let quitting = false
+@@ -188,6 +210,7 @@ export class AppWindow {
+     })
+
+     this.window.webContents.on('did-fail-load', () => {
++      if (inTab) return
+       this.window.webContents.openDevTools()
+       this.window.show()
+     })
+@@ -263,7 +286,7 @@ export class AppWindow {
+
+   /** Is the window currently visible? */
+   public isVisible() {
+-    return this.window.isVisible()
++    return inTab ? this.window.webContents.isPainting() : this.window.isVisible()
+   }
+
+   public restore() {
+@@ -271,11 +294,11 @@ export class AppWindow {
+   }
+
+   public isFocused() {
+-    return this.window.isFocused()
++    return inTab ? this.window.webContents.isPainting() : this.window.isFocused()
+   }
+
+   public focus() {
+-    this.window.focus()
++    if (!inTab) this.window.focus()
+   }
+
+   /** Selects all the windows web contents */
+@@ -285,6 +308,7 @@ export class AppWindow {
+
+   /** Show the window. */
+   public show() {
++    if (inTab) return
+     this.window.show()
+     if (this.shouldMaximizeOnShow) {
+       // Only maximize the window the first time it's shown, not every time.
+@@ -331,7 +355,7 @@ export class AppWindow {
+
+   /** Handle when a modal dialog is opened. */
+   public dialogDidOpen() {
+-    if (this.window.isFocused()) {
++    if (inTab || this.window.isFocused()) {
+       // No additional notifications are needed.
+       return
+     }
+@@ -481,7 +505,7 @@ export class AppWindow {
+   }
+
+   public getCurrentWindowState() {
+-    return getWindowState(this.window)
++    return inTab && this.isVisible() ? 'normal' : getWindowState(this.window)
+   }
+
+   public getCurrentWindowZoomFactor() {
+@@ -496,10 +520,7 @@ export class AppWindow {
+    * Method to show the save dialog and return the first file path it returns.
+    */
+   public async showSaveDialog(options: Electron.SaveDialogOptions) {
+-    const { canceled, filePath } = await dialog.showSaveDialog(
+-      this.window,
+-      options
+-    )
++    const { canceled, filePath } = inTab ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(this.window, options)
+     return !canceled && filePath !== undefined ? filePath : null
+   }
+
+@@ -507,7 +528,7 @@ export class AppWindow {
+    * Method to show the open dialog and return the first file path it returns.
+    */
+   public async showOpenDialog(options: Electron.OpenDialogOptions) {
+-    const { filePaths } = await dialog.showOpenDialog(this.window, options)
++    const { filePaths } = inTab ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(this.window, options)
+     return filePaths.length > 0 ? filePaths[0] : null
+   }
+ }
+diff --git a/app/src/main-process/main.ts b/app/src/main-process/main.ts
+index 06295e2..aeb3672 100644
+--- a/app/src/main-process/main.ts
++++ b/app/src/main-process/main.ts
+@@ -524,7 +524,10 @@ app.on('ready', () => {
+         spellCheckMenuItems
+       )
+
+-      menu.popup({ window, callback: () => resolve(null) })
++      menu.popup({
++        ...(process.env.AGENT_NATIVE_GIT_TAB === '1' ? {} : { window }),
++        callback: () => resolve(null),
++      })
+     })
+   })
+
+diff --git a/app/src/main-process/tab-surface.ts b/app/src/main-process/tab-surface.ts
+new file mode 100644
+index 0000000..9fc9a8c
+--- /dev/null
++++ b/app/src/main-process/tab-surface.ts
+@@ -0,0 +1,59 @@
++import { app, BrowserWindow } from 'electron'
++import { Socket } from 'net'
++import { createInterface } from 'readline'
++
++// Descriptor 3 is a private full-duplex pipe inherited from the tab host.
++// No HTTP listener, shared files, or renderer access to the parent process.
++export function attachTab(window: BrowserWindow, visibility: (visible: boolean) => void) {
++  app.dock?.hide()
++  const pipe = new Socket({ fd: 3, readable: true, writable: true })
++  const page = window.webContents
++  page.setFrameRate(24)
++  let waiting = false
++  let dirty = false
++  let visible = true
++  page.on('paint', (_event, _rect, image) => {
++    if (!visible || image.isEmpty()) return
++    if (waiting) {
++      dirty = true
++      return
++    }
++    waiting = true
++    pipe.write(image.toJPEG(92).toString('base64') + '\n')
++  })
++  pipe.on('error', () => pipe.destroy())
++  pipe.on('close', () => app.quit())
++  window.on('closed', () => pipe.destroy())
++  createInterface({ input: pipe }).on('line', line => {
++    if (page.isDestroyed()) return
++    const command = JSON.parse(line)
++    if (command.type === 'ack') {
++      waiting = false
++      if (dirty) page.invalidate()
++      dirty = false
++    } else if (command.type === 'size') {
++      window.setContentSize(command.width, command.height)
++      if (!visible) visibility(true)
++      visible = true
++      page.startPainting()
++      page.invalidate()
++    } else if (command.type === 'hide') {
++      if (visible) visibility(false)
++      visible = false
++      page.stopPainting()
++    } else if (command.type === 'text') {
++      void page.insertText(command.text)
++    } else if (command.type === 'edit') {
++      switch (command.key) {
++        case 'a': page.selectAll(); break
++        case 'c': page.copy(); break
++        case 'x': page.cut(); break
++        case 'v': page.paste(); break
++        case 'z': page.undo(); break
++        case 'y': page.redo(); break
++      }
++    } else {
++      page.sendInputEvent(command)
++    }
++  })
++}

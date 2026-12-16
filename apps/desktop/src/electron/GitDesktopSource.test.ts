@@ -164,6 +164,7 @@ describe("Agent Native Git source pin", () => {
     ]);
     expect(githubDesktopSource.patches.map((patch) => patch.name)).toEqual([
       "002-rebrand-and-gates.patch",
+      "006-tab.patch",
     ]);
     await readVerifiedPatches(modsDir, [githubDesktopSource.agentBridge!]);
     await expect(

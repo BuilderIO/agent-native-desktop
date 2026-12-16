@@ -201,14 +201,14 @@ describe("gitDesktopBridge findings and chips", () => {
       1,
       GIT_SELECTION_KEY,
       "agent-native-git",
-      "Agent Native Git",
+      "GitHub Desktop",
       chip,
     );
     expect(publishAppSelection).toHaveBeenNthCalledWith(
       2,
       GIT_SELECTION_KEY,
       "agent-native-git",
-      "Agent Native Git",
+      "GitHub Desktop",
       null,
     );
   });

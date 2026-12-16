@@ -20,6 +20,7 @@ import {
   defaultGitDesktopRunner,
   gitDesktopUnavailable,
 } from "./GitDesktopApp.ts";
+import { createGitDesktopTab } from "./GitDesktopTab.ts";
 import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
@@ -157,7 +158,7 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
   const parent = owner && BrowserWindow.fromWebContents(owner);
   const options: Electron.MessageBoxOptions = {
     type: "question",
-    message: m(msg("Set up Agent Native Git?")),
+    message: m(msg("Build GitHub Desktop from source?")),
     detail: [
       m(
         msg(
@@ -353,6 +354,7 @@ export const sourceRequest = Schema.Struct({
     "blenderRemove",
     "gitStatus",
     "gitInstall",
+    "gitTab",
     "gitLaunch",
     "gitAction",
     "gitRemove",
@@ -503,6 +505,7 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const gitTab = createGitDesktopTab();
   const gitRoot = NodePath.join(root, "agent-native-git");
   const gitPatchesDir = () => resolveBundledEditorDir("editor-mods", "github-desktop");
   // The edition hooks need the source module, and the source module needs the app's Node lookup.
@@ -518,7 +521,8 @@ export function createSourceLauncher(
     t3Supported,
   );
   const gitSource = (gitEditions.source = createGitDesktopSource({
-    root: NodePath.join(gitRoot, "source-v2"),
+    // Pre-tab editions have no frame transport. Leave their editable checkouts intact.
+    root: NodePath.join(gitRoot, "source-v3"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
     unavailable: gitDesktopUnavailable(t3Supported),
@@ -1161,6 +1165,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
+      case "gitTab":
       case "gitStatus":
       case "gitAction":
       case "gitSourceStatus":
@@ -1458,11 +1463,20 @@ export function createSourceLauncher(
     if (action === "gitStatus") return { git: await gitDesktop.status() };
     if (action === "gitInstall") {
       const status = await gitDesktop.status();
-      if (!status.installed && status.supported) {
+      if ((!status.installed || status.outdated) && status.supported) {
         // The build downloads pinned source and runs its install scripts on this Mac.
         if (!(await confirmGitDesktopSetup(owner))) return { git: status };
       }
       return { git: await gitDesktop.install() };
+    }
+    if (action === "gitTab") {
+      if (!owner || owner.isDestroyed() || disposed)
+        throw new Error("GitHub Desktop requires an active tab.");
+      if (gitParams?.type === "open") {
+        if (gitTab.attached(owner)) return { git: await gitDesktop.status() };
+        return { git: await gitDesktop.launch({ tabSpawn: gitTab.spawnFor(owner) }) };
+      }
+      return { gitResult: gitTab.exchange(owner, gitParams ?? {}) };
     }
     if (action === "gitLaunch")
       return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
@@ -2391,6 +2405,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      gitTab.dispose();
       const draining = gets.dispose();
       clearInterval(appUpdates);
       installer.close();

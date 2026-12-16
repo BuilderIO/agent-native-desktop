@@ -31,7 +31,6 @@
   "b4bdf3e804287b6f": "Если настройка не удастся, текущая версия останется доступной.",
   "c193540d6298ce6a": "Настроить",
   "00ad8aeed0a6c461": "Отмена",
-  "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
   "2db43a626a041845": "Если не установлены ни Node.js 22, ни Node.js 24, дополнительно загрузится проверенная копия Node.js 22 (около 50 МБ).",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
@@ -147,5 +146,6 @@
   "9c1b20fbc881de5d": "Конфигурация десктопа",
   "1b14230874f19eb9": "Изображения",
   "7607c3ebcdc47641": "Не удалось загрузить выбранную сборку {name}.",
-  "db038b047f9babbd": "Лаунчер попробует запустить предыдущую сборку или исходное приложение. Перед продолжением проверьте изменения в разделе «Моды»."
+  "db038b047f9babbd": "Лаунчер попробует запустить предыдущую сборку или исходное приложение. Перед продолжением проверьте изменения в разделе «Моды».",
+  "e816061ce586af39": "Собрать GitHub Desktop из исходного кода?"
 }

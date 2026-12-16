@@ -1,13 +1,7 @@
-import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
-import {
-  ExternalLinkIcon,
-  GitBranchIcon,
-  RefreshCwIcon,
-  ScanSearchIcon,
-  XIcon,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { EllipsisIcon, GitBranchIcon, ScanSearchIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { GitDesktopViewport } from "./GitDesktopViewport";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -16,8 +10,6 @@ import { deliverGitRequest, useGitDesktopBridge } from "./gitDesktopBridge";
 import {
   gitAction,
   gitInstall,
-  gitLaunch,
-  gitRemove,
   gitStatus,
   type GitDesktopFinding,
   type GitDesktopRequest,
@@ -26,22 +18,11 @@ import {
 
 export function GitDesktopSurface({ visible = true }: { readonly visible?: boolean } = {}) {
   const gt = useGT();
-  const externalCaptureReason = gt(
-    "Agent Native Git runs in its own window and cannot be captured here.",
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reports truthfully that the external native window is not captured via Electron.
-  useLayoutEffect(() => {
-    if (!visible) return;
-    return registerAppCaptureTarget({
-      key: "editor:agent-native-git",
-      appId: "agent-native-git",
-      appName: "GitHub Desktop",
-      kind: "unsupported",
-      token: "agent-native-git:external",
-      unsupportedReason: externalCaptureReason,
-    });
-  }, [visible, externalCaptureReason]);
-
+  const [more, setMore] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [retry, setRetry] = useState(0);
+  const attempted = useRef(-1);
+  const [started, setStarted] = useState(false);
   const [state, setState] = useState<GitDesktopStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -62,33 +43,33 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   const repoPath = bridge?.repository?.path;
   const shownFindings = running ? findings : [];
 
-  async function refresh() {
-    try {
-      setState(await gitStatus());
-      setError("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Could not check Agent Native Git."));
-    }
-  }
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the native install state when the tab opens.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start only after activation. A restored tab may predate the Store's install receipt.
   useEffect(() => {
+    if (!visible || attempted.current === retry) return;
     let live = true;
-    void gitStatus().then(
-      (next) => {
-        if (live) setState(next);
-      },
-      (cause: unknown) => {
-        if (live)
-          setError(
-            cause instanceof Error ? cause.message : gt("Could not check Agent Native Git."),
-          );
-      },
-    );
+    void gitStatus()
+      .then(async (next) => {
+        if (!live) return;
+        attempted.current = retry;
+        setState(next);
+        if (!next.supported) return;
+        if (!next.installed || next.outdated) {
+          setBusy("install");
+          next = await gitInstall();
+          setState(next);
+        }
+        setStarted(next.installed && !next.outdated);
+      })
+      .catch((cause: unknown) => {
+        if (live || attempted.current === retry) setFailure(String(cause));
+      })
+      .finally(() => {
+        if (live || attempted.current === retry) setBusy(null);
+      });
     return () => {
       live = false;
     };
-  }, [gt]);
+  }, [visible, retry]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the app's local findings over the loopback bridge whenever its count changes.
   useEffect(() => {
@@ -114,7 +95,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     try {
       await work();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Agent Native Git action failed."));
+      setError(cause instanceof Error ? cause.message : gt("GitHub Desktop action failed."));
     }
     setBusy(null);
   }
@@ -123,7 +104,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     await run("review", async () => {
       const result = await gitAction("request_review", repoPath ? { repoPath } : undefined);
       const request = result.request as GitDesktopRequest | undefined;
-      if (!request) throw new Error(gt("Open a repository in Agent Native Git first."));
+      if (!request) throw new Error(gt("Open a repository in GitHub Desktop first."));
       if ((request.review?.files.length ?? 0) === 0) {
         setNotice(gt("Nothing has changed since the last agent pass."));
         return;
@@ -148,247 +129,201 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   }
 
   return (
-    <div className="flex size-full min-h-0 flex-col overflow-y-auto scrollbar-gutter-both bg-background text-foreground">
-      <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">
-                <T>GitHub Desktop</T>
-              </h1>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              <T>
-                This unofficial fork opens as Agent Native Git. Use your own Git credentials to push
-                and pull. GitHub sign-in is unavailable.
-              </T>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!busy}
-              onClick={() => void run("refresh", refresh)}
-            >
-              <RefreshCwIcon className={busy === "refresh" ? "animate-spin" : ""} />
-              <T>Refresh</T>
-            </Button>
-            {!state?.installed ? (
+    <div className="relative flex size-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      {started && !failure ? (
+        <GitDesktopViewport visible={visible && !more} onStatus={setState} onFailure={setFailure} />
+      ) : (
+        <div className="grid flex-1 place-items-center">
+          <div className="max-w-md space-y-3 text-center text-sm text-muted-foreground">
+            {failure ? (
+              <p role="alert">{failure}</p>
+            ) : state?.unavailable ? (
+              <p role="status">{state.unavailable}</p>
+            ) : busy === "install" ? (
+              <p role="status">
+                <T>Building… this takes several minutes</T>
+              </p>
+            ) : !state ? (
+              <p role="status">
+                <T>Opening GitHub Desktop…</T>
+              </p>
+            ) : null}
+            {(failure || state?.supported) && !busy ? (
               <Button
-                size="sm"
-                disabled={!!busy || state?.supported === false}
-                onClick={() =>
-                  void run("install", async () => {
-                    setState(await gitInstall());
-                    setNotice(gt("Built Agent Native Git from the pinned source."));
-                  })
-                }
+                onClick={() => {
+                  setFailure("");
+                  setStarted(false);
+                  setState(null);
+                  setRetry((n) => n + 1);
+                }}
               >
-                {busy === "install" ? (
-                  <T>Building… this takes several minutes</T>
-                ) : (
-                  <T>Set up Agent Native Git</T>
-                )}
+                <T>Open GitHub Desktop</T>
               </Button>
-            ) : state.outdated ? (
-              <Button
-                size="sm"
-                disabled={!!busy || state.running}
-                onClick={() =>
-                  void run("install", async () => {
-                    setState(await gitInstall());
-                    setNotice(gt("Rebuilt Agent Native Git from the pinned source."));
-                  })
-                }
-              >
-                {busy === "install" ? (
-                  <T>Building… this takes several minutes</T>
-                ) : (
-                  <T>Update Agent Native Git</T>
-                )}
-              </Button>
-            ) : (
-              <>
-                <Button
-                  size="sm"
-                  disabled={!!busy}
-                  onClick={() =>
-                    void run("launch", async () => {
-                      setState(await gitLaunch());
-                      setNotice(gt("Opened Agent Native Git."));
-                    })
-                  }
-                >
-                  <ExternalLinkIcon />
-                  {busy === "launch" ? <T>Opening…</T> : <T>Open</T>}
-                </Button>
-                {!state.running ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!busy}
-                    onClick={() => void run("remove", async () => setState(await gitRemove()))}
-                  >
-                    <T>Remove</T>
-                  </Button>
-                ) : null}
-              </>
-            )}
+            ) : null}
           </div>
-        </header>
+        </div>
+      )}
+      {started ? (
+        <Button
+          size="icon-sm"
+          variant="outline"
+          className="absolute right-2 bottom-2 z-10"
+          aria-label={gt("More options")}
+          aria-expanded={more}
+          onClick={() => setMore(!more)}
+        >
+          {more ? <XIcon /> : <EllipsisIcon />}
+        </Button>
+      ) : null}
+      {more ? (
+        <div className="absolute inset-0 overflow-y-auto scrollbar-gutter-both bg-background">
+          <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
+            <h1 className="font-semibold">
+              <T>GitHub Desktop</T>
+            </h1>
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/40 px-4 py-2.5 text-sm text-destructive"
+              >
+                {error}
+              </p>
+            ) : null}
+            {notice ? (
+              <p
+                role="status"
+                className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
+              >
+                {notice}
+              </p>
+            ) : null}
 
-        {state?.outdated ? (
-          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
-            <T>Update to the current base build. You can add agent features in Mods.</T>
-          </p>
-        ) : null}
-        {state?.outdated && state.running ? (
-          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
-            <T>Quit Agent Native Git, then update.</T>
-          </p>
-        ) : null}
-        {state?.unavailable ? (
-          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
-            {state.unavailable}
-          </p>
-        ) : null}
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/40 px-4 py-2.5 text-sm text-destructive"
-          >
-            {error}
-          </p>
-        ) : null}
-        {notice ? (
-          <p
-            role="status"
-            className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
-          >
-            {notice}
-          </p>
-        ) : null}
+            {delivery ? (
+              <p
+                role="status"
+                className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
+              >
+                {delivery.delivered
+                  ? gt("Sent a question from GitHub Desktop. Open the Agents tab to follow along.")
+                  : delivery.reason}
+              </p>
+            ) : null}
 
-        {delivery ? (
-          <p
-            role="status"
-            className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
-          >
-            {delivery.delivered
-              ? gt("Sent a question from Agent Native Git. Open the Agents tab to follow along.")
-              : delivery.reason}
-          </p>
-        ) : null}
-
-        {bridge ? (
-          <div className="space-y-4">
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <GitBranchIcon className="size-4 text-muted-foreground" />
-                <span className="font-medium">
-                  {bridge.repository ? bridge.repository.name : <T>No repository open</T>}
-                </span>
-                {bridge.reviewEnabled &&
-                  (recipients.length > 0 ? (
-                    <Select
-                      value={chosenAgent?.handle ?? ""}
-                      onValueChange={(value) => setReviewAgent(value ?? "")}
-                    >
-                      <SelectTrigger aria-label={gt("Agent for reviews")} size="sm">
-                        <SelectValue>
-                          {chosenAgent ? chosenAgent.name : <T>Choose an agent</T>}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectPopup align="start" alignItemWithTrigger={false}>
-                        {recipients.map((entry) => (
-                          <SelectItem key={entry.handle} value={entry.handle}>
-                            {entry.name}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                  ) : (
-                    <Badge variant="outline">
-                      <T>No agent connected</T>
-                    </Badge>
-                  ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                {bridge.askEnabled && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                    <Switch
-                      size="sm"
-                      aria-label={gt("Share selection with chat")}
-                      checked={shareSelection}
-                      onCheckedChange={setShareSelection}
-                    />
-                    <T>Share selection with chat</T>
-                  </label>
-                )}
-                {bridge.reviewEnabled && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!busy || !bridge.repository || !chosenAgent}
-                    onClick={() => void reviewSinceLastPass()}
-                  >
-                    <ScanSearchIcon className="size-3.5" />
-                    {busy === "review" ? <T>Sending…</T> : <T>Review since last pass</T>}
-                  </Button>
-                )}
-              </div>
-            </section>
-
-            <section className="space-y-2 rounded-xl border p-4">
-              <h2 className="font-semibold">
-                <T>Findings</T>
-              </h2>
-              {shownFindings.length === 0 ? (
-                bridge.askEnabled ? (
-                  <p className="text-sm text-muted-foreground">
-                    <T>
-                      Right-click a line number or hunk in the diff and choose Ask Agent. Type your
-                      question and pick an agent. Line findings appear here and on the diff, and
-                      stay on this computer.
-                    </T>
-                  </p>
-                ) : null
-              ) : (
-                <ul className="divide-y">
-                  {shownFindings.map((finding) => (
-                    <li key={finding.id} className="flex items-start justify-between gap-3 py-2">
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="truncate text-sm font-medium">{finding.title}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {finding.filePath}:{finding.line}
-                        </p>
-                        <p className="text-sm text-muted-foreground">{finding.body}</p>
-                      </div>
+            {bridge ? (
+              <div className="space-y-4">
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <GitBranchIcon className="size-4 text-muted-foreground" />
+                    <span className="font-medium">
+                      {bridge.repository ? bridge.repository.name : <T>No repository open</T>}
+                    </span>
+                    {bridge.reviewEnabled &&
+                      (recipients.length > 0 ? (
+                        <Select
+                          value={chosenAgent?.handle ?? ""}
+                          onValueChange={(value) => setReviewAgent(value ?? "")}
+                        >
+                          <SelectTrigger aria-label={gt("Agent for reviews")} size="sm">
+                            <SelectValue>
+                              {chosenAgent ? chosenAgent.name : <T>Choose an agent</T>}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup align="start" alignItemWithTrigger={false}>
+                            {recipients.map((entry) => (
+                              <SelectItem key={entry.handle} value={entry.handle}>
+                                {entry.name}
+                              </SelectItem>
+                            ))}
+                          </SelectPopup>
+                        </Select>
+                      ) : (
+                        <Badge variant="outline">
+                          <T>No agent connected</T>
+                        </Badge>
+                      ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {bridge.askEnabled && (
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                        <Switch
+                          size="sm"
+                          aria-label={gt("Share selection with chat")}
+                          checked={shareSelection}
+                          onCheckedChange={setShareSelection}
+                        />
+                        <T>Share selection with chat</T>
+                      </label>
+                    )}
+                    {bridge.reviewEnabled && (
                       <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label={gt("Dismiss finding")}
-                        onClick={() =>
-                          void gitAction("dismiss_finding", { id: finding.id }).then(() =>
-                            setFindings((current) => current.filter((c) => c.id !== finding.id)),
-                          )
-                        }
+                        size="sm"
+                        variant="outline"
+                        disabled={!!busy || !bridge.repository || !chosenAgent}
+                        onClick={() => void reviewSinceLastPass()}
                       >
-                        <XIcon />
+                        <ScanSearchIcon className="size-3.5" />
+                        {busy === "review" ? <T>Sending…</T> : <T>Review since last pass</T>}
                       </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                    )}
+                  </div>
+                </section>
+
+                <section className="space-y-2 rounded-xl border p-4">
+                  <h2 className="font-semibold">
+                    <T>Findings</T>
+                  </h2>
+                  {shownFindings.length === 0 ? (
+                    bridge.askEnabled ? (
+                      <p className="text-sm text-muted-foreground">
+                        <T>
+                          Right-click a line number or hunk in the diff and choose Ask Agent. Type
+                          your question and pick an agent. Line findings appear here and on the
+                          diff, and stay on this computer.
+                        </T>
+                      </p>
+                    ) : null
+                  ) : (
+                    <ul className="divide-y">
+                      {shownFindings.map((finding) => (
+                        <li
+                          key={finding.id}
+                          className="flex items-start justify-between gap-3 py-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="truncate text-sm font-medium">{finding.title}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {finding.filePath}:{finding.line}
+                            </p>
+                            <p className="text-sm text-muted-foreground">{finding.body}</p>
+                          </div>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={gt("Dismiss finding")}
+                            onClick={() =>
+                              void gitAction("dismiss_finding", { id: finding.id }).then(() =>
+                                setFindings((current) =>
+                                  current.filter((c) => c.id !== finding.id),
+                                ),
+                              )
+                            }
+                          >
+                            <XIcon />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            ) : state?.installed ? (
+              <p className="text-sm text-muted-foreground">
+                <T>Add optional features in the Mods tab.</T>
+              </p>
+            ) : null}
           </div>
-        ) : state?.installed ? (
-          <p className="text-sm text-muted-foreground">
-            <T>Add optional features in the Mods tab.</T>
-          </p>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

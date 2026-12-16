@@ -31,7 +31,6 @@
   "b4bdf3e804287b6f": "如果设置失败，你仍可使用当前版本。",
   "c193540d6298ce6a": "设置",
   "00ad8aeed0a6c461": "取消",
-  "f410ff59aeaba6c6": "Set up Agent Native Git?",
   "efddd855ba5aaf22": "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
   "2db43a626a041845": "如果尚未安装 Node.js 22 或 24，还会下载经过验证的 Node.js 22（约 50 MB）。",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
@@ -147,5 +146,6 @@
   "9c1b20fbc881de5d": "桌面配置",
   "1b14230874f19eb9": "图片",
   "7607c3ebcdc47641": "无法加载所选的 {name} 版本。",
-  "db038b047f9babbd": "启动器将尝试打开旧版本或原始应用。继续前请在“模组”中检查更改。"
+  "db038b047f9babbd": "启动器将尝试打开旧版本或原始应用。继续前请在“模组”中检查更改。",
+  "e816061ce586af39": "从源代码构建 GitHub Desktop？"
 }

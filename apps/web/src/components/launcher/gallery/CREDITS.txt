@@ -1167,9 +1167,8 @@ AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application ic
 Edited AppFlowy builds are labelled as modified. This listing is not made or endorsed by AppFlowy.
 
 Agent Native Git
-The tile icon is the rebranded icon of the Agent Native Git fork, unchanged. It ships in this repository as
-app/static/logos/prod/icon-logo-legacy.icns inside agent-native/mods/github-desktop/002-rebrand-and-gates.patch,
-released under the MIT license of this repository. It does not use GitHub's logo or mascot.
+The GitHub mark identifies the upstream project in the Store and tab. Source: apps/mobile/assets/link-icons/github.png.
+GitHub is a trademark of GitHub, Inc. The fork retains its own executable icon and bundle identity.
 The card artwork (previews/agent-native-git.webp) is an original illustration made for this project under the same
 license. It shows abstract added and removed lines and a comment bubble, not a capture of the app.
 Agent Native Git is an unofficial fork of GitHub Desktop (MIT, https://github.com/desktop/desktop). It is not made or

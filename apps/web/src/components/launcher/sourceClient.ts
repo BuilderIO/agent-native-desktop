@@ -224,6 +224,7 @@ type Request = {
     | "blenderRemove"
     | "gitStatus"
     | "gitInstall"
+    | "gitTab"
     | "gitLaunch"
     | "gitAction"
     | "gitRemove"
