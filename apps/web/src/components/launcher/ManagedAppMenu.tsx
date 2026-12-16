@@ -15,7 +15,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatLauncherError } from "./launcherError";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
-import type { HistorySlot } from "./CheckpointPopover";
+import { OriginalMark, type HistorySlot } from "./historySlot";
 import { source, supportsProductionBuild, productionBuild } from "./sourceClient";
 
 type Action = "install" | "update" | "remove";
@@ -40,7 +40,13 @@ export function ManagedAppMenu({
   if (!showMacActions && !builds && !history) return null;
   const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
-    <Menu open={open} onOpenChange={setOpen}>
+    <Menu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) history?.onOpen?.();
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -50,6 +56,7 @@ export function ManagedAppMenu({
                 <Button
                   size="icon-sm"
                   variant="ghost"
+                  className="relative"
                   aria-label={label}
                   aria-busy={busy}
                   disabled={busy}
@@ -59,6 +66,7 @@ export function ManagedAppMenu({
           }
         >
           {busy ? <Spinner /> : <EllipsisIcon />}
+          <OriginalMark slot={history} />
         </TooltipTrigger>
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
@@ -68,6 +76,7 @@ export function ManagedAppMenu({
         {history && (
           <>
             {(showMacActions || builds) && <MenuSeparator />}
+            {history.compare}
             {history.item}
           </>
         )}

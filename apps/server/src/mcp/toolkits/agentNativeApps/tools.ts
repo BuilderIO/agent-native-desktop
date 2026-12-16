@@ -329,11 +329,15 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
 const ApplySourceTool = Tool.make("agent_native_apply_source", {
   ...shared,
   description:
-    "Build the visible side chat app's edited source checkout, save it and reload the running app. Call once after your last source edit in the turn. Never write a .patch file instead. Success only on applied=true; otherwise tell the user the message.",
+    "Build and save the visible side chat app's edited source checkout. Call once after your last source edit in the turn. Never write a .patch file instead. applied=true means saved, not seen: follow the message and confirm the change on screen before claiming it; otherwise tell the user the message.",
   parameters: Tool.EmptyParams,
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    loaded: Schema.optional(Schema.Boolean),
+    message: Schema.String,
+  }),
 })
-  .annotate(Tool.Title, "Build and reload app source")
+  .annotate(Tool.Title, "Build and save app source")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);

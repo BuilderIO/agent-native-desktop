@@ -7,7 +7,7 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { preparedSourceWorkspace, sourceBaseline, sourceSavedSince } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline, sourceSaved } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
@@ -145,7 +145,7 @@ function SourceResult({
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
           gt("Could not check source changes."))
         : !after
-          ? completed && !failed && baseline && sourceSavedSince(id, workspace, baseline.at)
+          ? completed && !failed && baseline && sourceSaved(messageId)
             ? gt("Saved")
             : before
               ? gt("Earlier edits were cleared. No source changes remain.")
@@ -171,6 +171,7 @@ function SourceResult({
             workspace={workspace}
             digest={after}
             baseline={build}
+            owner={messageId}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
@@ -179,6 +180,7 @@ function SourceResult({
             id={id}
             workspace={workspace}
             digest={after}
+            owner={messageId}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
@@ -203,12 +205,14 @@ function AutoBuild({
   workspace,
   digest,
   baseline,
+  owner,
   record,
 }: {
   id: string;
   workspace: string;
   digest: string;
   baseline: Baseline;
+  owner: string;
   record: Parameters<typeof SourceDraftReview>[0]["record"];
 }) {
   const gt = useGT();
@@ -218,7 +222,7 @@ function AutoBuild({
     let current = true;
     let build = builds.get(baseline);
     if (!build) {
-      build = buildSourceEdits(id, workspace, digest);
+      build = buildSourceEdits(id, workspace, digest, owner);
       builds.set(baseline, build);
     }
     void build.then((next) => {
@@ -227,9 +231,20 @@ function AutoBuild({
     return () => {
       current = false;
     };
-  }, [id, workspace, digest, baseline]);
+  }, [id, workspace, digest, baseline, owner]);
   if (!result) return <span>{gt("Building preview…")}</span>;
-  if (result.applied) return <SavedDraft id={id} changeId={result.changeId} />;
-  if (result.reason === "clean") return <span>{gt("No source changes found.")}</span>;
-  return <SourceDraftReview id={id} workspace={workspace} digest={digest} record={record} />;
+  // A turn that joined another turn's build saved nothing of its own.
+  if (result.applied && result.owner === owner)
+    return <SavedDraft id={id} changeId={result.changeId} />;
+  if (result.applied || result.reason === "clean")
+    return <span>{gt("No source changes found.")}</span>;
+  return (
+    <SourceDraftReview
+      id={id}
+      workspace={workspace}
+      digest={digest}
+      owner={owner}
+      record={record}
+    />
+  );
 }

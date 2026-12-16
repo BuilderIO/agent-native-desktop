@@ -391,14 +391,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         {(history) => (
           <>
             {current && <WindowModeMenu appId={current.id} />}
-            {current && (current.id === "t3" || !pickerOpen) && (
-              <ManagedAppMenu
-                key={current.id}
-                appId={current.id}
-                showMacActions={current.id === "t3" && hasT3Shortcut}
-                history={history}
-              />
-            )}
             {selected && !pickerOpen && (
               <WorkspaceAppNavButtons key={`nav-${selectedKey}`} app={selected} />
             )}
@@ -421,7 +413,15 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {history && selected && <AppMoreMenu slot={history} />}
+            {current && (current.id === "t3" || !pickerOpen) && (
+              <ManagedAppMenu
+                key={current.id}
+                appId={current.id}
+                showMacActions={current.id === "t3" && hasT3Shortcut}
+                history={history}
+              />
+            )}
+            {history && !current && <AppMoreMenu slot={history} />}
           </>
         )}
       </AppHistory>

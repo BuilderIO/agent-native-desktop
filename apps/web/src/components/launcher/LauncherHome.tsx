@@ -582,6 +582,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     };
   }, [active]);
   const [creating, setCreating] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [creationError, setCreationError] = useState(false);
   const chat = useSourceChat();
   const providersByEnvironment = useEnvironmentProviders();
@@ -1036,13 +1037,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
                 ) : null}
-                {page === "home" ? (
-                  <SharingWaitlist
-                    kind="app"
-                    key={signedInEmail}
-                    signedInEmail={signedInEmail ?? ""}
-                  />
-                ) : null}
                 {hasSource && (!inStore || tab === "discover" || tab === "apps") ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
@@ -1081,6 +1075,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ))}
             </div>
           ) : null}
+          <SharingWaitlist
+            kind="app"
+            key={signedInEmail}
+            signedInEmail={signedInEmail ?? ""}
+            open={sharing}
+            onOpenChange={setSharing}
+          />
           {creationError ? (
             <p role="alert" className="text-sm text-destructive">
               {gt("Could not start a new app. Try again.")}
@@ -1231,9 +1232,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         !isLocalApp(app) &&
                         canUninstall(app, !!library.installed[app.id]);
                       const menu = (event: ReactMouseEvent) => {
-                        if (!removable) return;
                         event.preventDefault();
-                        void showAppMenu(event, app, gt, () => open(app));
+                        void showAppMenu(event, gt, {
+                          open: () => open(app),
+                          share: () => setSharing(true),
+                          uninstall: removable ? () => uninstallApp(app, gt) : undefined,
+                        });
                       };
                       return (
                         <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
@@ -1244,7 +1248,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                             className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => open(app)}
                             onContextMenu={menu}
-                            onKeyDown={removable ? openContextMenuFromKeyboard : undefined}
+                            onKeyDown={openContextMenuFromKeyboard}
                           >
                             <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
                               <LaunchTile app={app} pending={pending} />

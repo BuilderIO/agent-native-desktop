@@ -1,6 +1,7 @@
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
 import { msg, useGT, useMessages } from "gt-react";
 import {
+  ApertureIcon,
   ArrowUpRightIcon,
   AudioLinesIcon,
   BracesIcon,
@@ -67,6 +68,16 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Darkroom Layout"),
+        patchSha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+        patchSummary: msg(
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        ),
+        icon: ApertureIcon,
+        instructions:
+          "Add a Darkroom workspace and open on it once: Layers, Channels and Paths in a sidebar at the start edge, the tools in a column at the end edge with Properties beside them, and the canvas between. Pair it with a graphite Darkroom theme. Keep every tool, panel, shortcut and Window › Workspace choice working, so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),

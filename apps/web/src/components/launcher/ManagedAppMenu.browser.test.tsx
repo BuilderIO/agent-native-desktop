@@ -48,7 +48,15 @@ function setup(appId: string, status = { installed: false, onDesktop: false }, h
         key={appId}
         appId={appId}
         showMacActions={appId === "t3"}
-        history={history ? { anchor: vi.fn(), item: <MenuItem>History</MenuItem> } : null}
+        history={
+          history
+            ? {
+                anchor: vi.fn(),
+                compare: <MenuItem>View original</MenuItem>,
+                item: <MenuItem>History</MenuItem>,
+              }
+            : null
+        }
       />
     </GTProvider>,
   );
@@ -97,6 +105,7 @@ it("retains version history in the same menu as Mac app and build actions", asyn
   await using _view = await setup("t3", { installed: true, onDesktop: false }, true);
   await trigger().click();
   await expect.element(item("History")).toBeVisible();
+  await expect.element(item("View original")).toBeVisible();
   await expect.element(item("Update Mac app")).toBeVisible();
   await expect.element(item("Rebuild")).toBeVisible();
   expect(page.getByRole("menu").elements()).toHaveLength(1);
@@ -203,9 +212,10 @@ it("shares Drawing options with the local edition without adding a second button
     copy: vi.fn(),
   });
   try {
-    await using _view = await setup("excalidraw");
+    await using _view = await setup("excalidraw", undefined, true);
     await expect.element(page.getByRole("button", { name: "App options" })).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Drawing options" }).click();
+    await expect.element(item("View original")).toBeVisible();
     await expect.element(page.getByRole("menuitemradio", { name: "Local edition" })).toBeVisible();
     await item("Rebuild").click();
     await menuClosed();
@@ -218,7 +228,14 @@ it("shares Drawing options with the local edition without adding a second button
 
 it("keeps T3 build controls available without Mac shortcut support", async () => {
   const anchor = vi.fn();
-  const history = { anchor, item: <MenuItem>History</MenuItem> };
+  const onOpen = vi.fn();
+  const history = {
+    anchor,
+    onOpen,
+    marked: true,
+    compare: <MenuItem>Back to my version</MenuItem>,
+    item: <MenuItem>History</MenuItem>,
+  };
   vi.clearAllMocks();
   mocks.build.mockResolvedValue({ paused: false, building: false });
   await using _view = await render(
@@ -229,6 +246,9 @@ it("keeps T3 build controls available without Mac shortcut support", async () =>
   const button = page.getByRole("button", { name: "App options" });
   await button.click();
   expect(anchor).toHaveBeenCalledWith(button.element());
+  expect(onOpen).toHaveBeenCalledOnce();
+  expect(button.element().querySelector("[data-original-mark]")).not.toBeNull();
+  await expect.element(item("Back to my version")).toBeVisible();
   await expect.element(item("History")).toBeVisible();
   await expect.element(item("Rebuild")).toBeVisible();
   await expect.element(item("Install as Mac app")).not.toBeInTheDocument();

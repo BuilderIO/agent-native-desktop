@@ -438,7 +438,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 )}
               >
                 {pendingMods?.size ? (
-                  <ReviewedActivation appId={app.id} pending={pendingMods} />
+                  <ReviewedActivation
+                    appId={app.id}
+                    pending={pendingMods}
+                    onReload={() => void reloadEdition(app.id)}
+                  />
                 ) : null}
                 {isLocalApp(app) ? (
                   <LocalAppEditor
