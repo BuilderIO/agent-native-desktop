@@ -1,9 +1,8 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
-import { DatabaseIcon, ExternalLinkIcon, RefreshCwIcon, Undo2Icon } from "lucide-react";
+import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { rememberNativeInstall } from "./library";
 import { useAppFlowyBridge } from "./appflowyBridge";
@@ -17,7 +16,6 @@ import {
   ensureAppFlowy,
   appflowySourcePreview,
   appflowySourceReview,
-  appflowySourceRollback,
   appflowySourceSave,
   appflowySourceStatus,
   appflowyStatus,
@@ -42,15 +40,12 @@ function BuildSection({
 }) {
   const gt = useGT();
   const [patch, setPatch] = useState("");
-  if (!source?.prepared) return null;
   const kept = state?.source === "edition";
   const previewReady = Boolean(source?.previewReady);
-  const needsReview = Boolean(source?.changed) && !patch;
+  if (!source?.prepared || !(source.changed || previewReady)) return null;
+  const needsReview = Boolean(source.changed) && !patch;
   return (
-    <details open={source.changed || previewReady} className="space-y-3 rounded-xl border p-4">
-      <summary className="cursor-pointer text-sm font-medium">
-        <T>Edit AppFlowy&apos;s source (optional)</T>
-      </summary>
+    <section className="space-y-3 rounded-xl border p-4">
       <Button
         size="sm"
         variant={previewReady || kept ? "outline" : "default"}
@@ -130,12 +125,6 @@ function BuildSection({
           </Button>
         </div>
       )}
-      <p className="text-sm text-muted-foreground">
-        {gt(
-          "Ask your assistant to change Dart files under frontend/appflowy_flutter/lib/ in {path}, review the changes here, then build again.",
-          { path: source?.workspace ?? "" },
-        )}
-      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -149,43 +138,13 @@ function BuildSection({
         >
           <T>Review changes</T>
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!!busy || !source?.canRollback || !!source?.changed || previewReady}
-          onClick={() =>
-            void run("rollback", async () => {
-              if (
-                !(await requestConfirmDialog(
-                  gt("Restore the previous version of {name}?", { name: "AppFlowy" }),
-                ))
-              )
-                return;
-              await appflowySourceRollback();
-              setPatch("");
-              await refresh();
-              setNotice(gt("Rolled back."));
-            })
-          }
-        >
-          <Undo2Icon className="size-3.5" />
-          <T>Roll back</T>
-        </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        <T>
-          Roll back returns to the AppFlowy you kept before this one. If there is none, it removes
-          this one and the source goes back to the reviewed starting point, so there is nothing to
-          launch until you build again. It does not change your pages, and it does not bring back
-          the official app.
-        </T>
-      </p>
       {patch ? (
         <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs">
           {patch}
         </pre>
       ) : null}
-    </details>
+    </section>
   );
 }
 
@@ -370,23 +329,11 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
       <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">
-                <T>AppFlowy</T>
-              </h1>
-              {state?.source === "edition" ? (
-                <Badge variant="outline">
-                  <DatabaseIcon className="size-3" />
-                  <T>Your edition</T>
-                </Badge>
-              ) : null}
-            </div>
+            <h1 className="text-xl font-semibold tracking-tight">
+              <T>AppFlowy</T>
+            </h1>
             <p className="text-sm text-muted-foreground">
-              <T>
-                Notes and docs on this Mac. You build it here from AppFlowy&apos;s open source, so
-                it opens with its own local workspace. No account or server is needed and your own
-                AppFlowy data is never read.
-              </T>
+              <T>Notes and docs that stay on this Mac.</T>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -475,18 +422,6 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
           />
         ) : null}
         <AppFlowyCards state={state} setState={setState} busy={!!busy} assistants={assistants} />
-        <section className="space-y-1 rounded-xl border p-4">
-          <h2 className="font-semibold">
-            <T>Bring pages from Notion</T>
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Notion sync is not included, because AppFlowy&apos;s own Notion import needs AppFlowy
-              Cloud. Export from Notion as Markdown and CSV, then use AppFlowy&apos;s Import to add
-              the files.
-            </T>
-          </p>
-        </section>
       </div>
     </div>
   );
