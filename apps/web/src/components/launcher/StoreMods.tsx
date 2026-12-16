@@ -33,7 +33,7 @@ import {
 import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
-import { orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
+import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
@@ -545,6 +545,7 @@ export function WorkspaceModAction({
 }
 
 export function BuiltInMods({
+  sidebar = false,
   children,
   onManage,
   query,
@@ -552,6 +553,7 @@ export function BuiltInMods({
   store = false,
 }: {
   readonly children?: ((active: string) => ReactNode) | undefined;
+  readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
   readonly onManage?: () => void;
@@ -670,6 +672,13 @@ export function BuiltInMods({
                 catalogId
                   ? m(mod.tagline)
                   : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
+              }
+              installedStatus={
+                sidebar &&
+                status === "installed" &&
+                !mods.activity?.some((entry) => entry.id === mod.id && entry.phase !== "done") && (
+                  <InstalledMod />
+                )
               }
               action={<WorkspaceModAction mod={mod} mods={mods} />}
             >
