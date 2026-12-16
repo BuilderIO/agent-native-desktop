@@ -560,9 +560,12 @@ describe("workspace account switch isolation through real handlers", () => {
             app: alphaKey,
             tool: alpha.toolName(2),
           });
-          expect(newRead.structuredContent).toMatchObject({ status: "ok" });
+          expect(newRead.structuredContent).toMatchObject({
+            status: "ok",
+            paneContext: { appId: alphaKey, url: `${alphaOrigin}/notes/acct2-current` },
+          });
           const guideAfter = yield* apps.runtimeContext(threadId);
-          expect(guideAfter).toContain("acct2-current");
+          expect(guideAfter).not.toContain("acct2-current");
           expect(guideAfter).not.toContain("acct1-private-secret");
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
