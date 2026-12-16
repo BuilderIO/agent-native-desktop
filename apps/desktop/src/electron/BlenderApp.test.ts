@@ -54,7 +54,6 @@ function makeRunner(overrides: Partial<BlenderRunner> = {}): BlenderRunner {
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("not mocked", { status: 500 }),
     systemSearchPaths: [],
-    allowRepairedMod: false,
     ...overrides,
   };
 }
@@ -95,8 +94,8 @@ afterEach(async () => {
   }
 });
 
-describe("BlenderApp production default-off containment", () => {
-  it("eagerly purges legacy v1.0.0 add-ons before status and never contacts a running legacy bridge", async () => {
+describe("BlenderApp default v1.0.4 opt-in availability and legacy containment", () => {
+  it("enables v1.0.4 availability by default while eagerly purging legacy scripts and staying opt-in off", async () => {
     const root = await makeTempDir();
     const launcherDir = NodePath.join(root, "launcher-blender");
     const systemApp = NodePath.join(root, "SystemApps", "Blender.app");
@@ -138,7 +137,7 @@ describe("BlenderApp production default-off containment", () => {
         }),
       );
 
-      // Eager startup purge removes legacy files even before status() is called.
+      // Eager startup purge removes legacy scripts and non-1.0.4 bridge.json before status() is called.
       await vi.waitFor(async () => {
         expect(await hasActiveBlenderMod(launcherDir)).toBe(false);
         expect(
@@ -152,18 +151,13 @@ describe("BlenderApp production default-off containment", () => {
       const st = await blender.status();
       expect(st.installed).toBe(true);
       expect(st.verified).toBe(true);
-      expect(st.modAvailable).toBe(false);
+      expect(st.modAvailable).toBe(true);
       expect(st.modEnabled).toBe(false);
       expect(st.running).toBe(false);
       expect(st.bridge).toBeNull();
 
-      await expect(blender.setMod(true)).rejects.toThrow(/temporarily disabled/);
-      await expect(blender.setMod(false)).rejects.toThrow(/temporarily disabled/);
-      await expect(blender.action("apply_studio_showcase")).rejects.toThrow(/temporarily disabled/);
-      await expect(blender.action("revert_changes")).rejects.toThrow(/temporarily disabled/);
-      await expect(blender.action("revert_and_unregister")).rejects.toThrow(/temporarily disabled/);
-
-      await blender.launch({ modEnabled: true });
+      // Launching without opting in launches official Blender cleanly with no add-on scripts.
+      await blender.launch();
       expect(spawnedEnvs).toHaveLength(1);
       expect(spawnedArgs[0]).toEqual([
         "--python-expr",
@@ -174,6 +168,12 @@ describe("BlenderApp production default-off containment", () => {
       expect(spawnedEnvs[0]?.AGENT_NATIVE_BLENDER_BRIDGE_FILE).toBeUndefined();
       expect(spawnedEnvs[0]?.PYTHONDONTWRITEBYTECODE).toBe("1");
       expect(spawnedEnvs[0]?.PYTHONPYCACHEPREFIX).toContain("pycache");
+      expect(bridge.received).toHaveLength(0);
+
+      // Explicit opt-in Get enables v1.0.4 and writes the bytecode-safe script.
+      const optedIn = await blender.setMod(true);
+      expect(optedIn.modEnabled).toBe(true);
+      expect(await hasActiveBlenderMod(launcherDir)).toBe(true);
 
       await blender.remove();
       expect(
@@ -186,6 +186,30 @@ describe("BlenderApp production default-off containment", () => {
     } finally {
       await bridge.close();
     }
+  });
+
+  it("blocks mod mutations cleanly when allowRepairedMod is explicitly false", async () => {
+    const root = await makeTempDir();
+    const launcherDir = NodePath.join(root, "launcher-blender");
+    const systemApp = NodePath.join(root, "SystemApps", "Blender.app");
+    await createFakeBlenderBundle(systemApp, "5.3.1");
+
+    const blender = createBlenderApp(
+      launcherDir,
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        allowRepairedMod: false,
+      }),
+    );
+
+    const st = await blender.status();
+    expect(st.modAvailable).toBe(false);
+    expect(st.modEnabled).toBe(false);
+    await expect(blender.setMod(true)).rejects.toThrow(/disabled in this environment/);
+    await expect(blender.action("apply_studio_showcase")).rejects.toThrow(
+      /disabled in this environment/,
+    );
   });
 
   it("still rejects untrusted Apple Team IDs and bad SHA-256 downloads", async () => {
@@ -459,12 +483,19 @@ class _FakeObject(_FakeID):
         self.data = data
         self.type = "EMPTY" if data is None else ("MESH" if isinstance(data, _FakeMesh) else "LIGHT")
         self.location = [0.0, 0.0, 0.0]
+        self.parent = None
         self.rotation_euler = [0.0, 0.0, 0.0]
         self.material_slots = []
         self.empty_display_type = "SPHERE"
         self.empty_display_size = 0.14
         self.show_name = False
         self._selected = False
+    @property
+    def matrix_world(self):
+        if self.parent is not None:
+            pw = self.parent.matrix_world.translation
+            return types.SimpleNamespace(translation=[pw[i] + self.location[i] for i in range(3)])
+        return types.SimpleNamespace(translation=list(self.location))
     def select_set(self, val):
         self._selected = bool(val)
 
@@ -673,7 +704,45 @@ rev2 = api["revert_agent_changes"]()
 assert rev2["ok"] and rev2["noop"] is True
 assert "AFTER_APPLY" in all_bodies()
 
-# 3. Per-conversation draft/send/recipient scoping, explicit uncheck persistence, and load_post clear
+# 3. Grouped collections, parent/child world coordinates, rescue, and fail-closed managed-parent guard
+hero_group = cols.new("Hero_Group")
+sub_group = cols.new("Props_Subgroup")
+scene.collection.children.link(hero_group)
+hero_group.children.link(sub_group)
+parent_rig = objs.new("Parent_Rig", _FakeMesh("Parent_Rig_Mesh"))
+parent_rig.location = [4.0, -2.0, 0.5]
+child_part = objs.new("Child_Part", _FakeMesh("Child_Part_Mesh"))
+child_part.parent = parent_rig
+child_part.location = [0.0, 1.5, 1.0]
+hero_group.objects.link(parent_rig)
+sub_group.objects.link(child_part)
+
+sel_child = api["_selection_payload"](scene, target_obj=child_part)
+assert sel_child["metadata"]["parent"] == "Parent_Rig"
+assert sel_child["metadata"]["locationX"] == 4.0 and sel_child["metadata"]["locationY"] == -0.5
+
+child_thread = api["create_thread"](scope="object", target_name="Child_Part", text="Check child seam", send_to_assistant=False)["thread"]
+assert abs(child_thread["location"][0] - 4.0) < 0.7 and abs(child_thread["location"][1] - (-0.5)) < 0.7
+
+# If a user parents a user object to a generated studio object, Revert MUST fail closed without mutating the scene
+assert api["apply_studio_showcase"]()["ok"]
+studio_floor = bpy.data.objects.get("AN_Studio_Floor")
+user_attached = objs.new("User_Attached_Prop", None)
+user_attached.parent = studio_floor
+sub_group.objects.link(user_attached)
+blocked = api["revert_agent_changes"]()
+assert blocked["ok"] is False and blocked["blockedReason"] == "user_child_of_managed_object"
+assert "AN_Studio_Floor" in scene.objects
+assert user_attached.parent == studio_floor
+
+# Once unparented, Revert succeeds and preserves Hero_Group, Props_Subgroup, Parent_Rig, and Child_Part hierarchy
+user_attached.parent = None
+ok_rev = api["revert_agent_changes"]()
+assert ok_rev["ok"] and ok_rev["reverted"] is True
+assert child_part.parent == parent_rig
+assert "Parent_Rig" in hero_group.objects and "Child_Part" in sub_group.objects
+
+# 4. Per-conversation draft/send/recipient scoping, explicit uncheck persistence, and load_post clear
 props = scene.agent_native_props
 api["_set_conv_draft"](props, "@Fixture check bevel")
 assert api["_get_conv_send"](props) is True

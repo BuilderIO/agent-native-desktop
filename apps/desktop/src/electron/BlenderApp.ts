@@ -32,8 +32,7 @@ export const BLENDER_RELEASE = {
 } as const;
 
 const maxDownloadBytes = 600 * 1024 * 1024;
-const MOD_DISABLED_MESSAGE =
-  "Blender native mod actions are temporarily disabled while safety verification completes.";
+const MOD_DISABLED_MESSAGE = "Blender native mod actions are disabled in this environment.";
 
 interface BlenderBridgeContext {
   readonly ok: boolean;
@@ -135,7 +134,7 @@ export interface BlenderRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
-  /** Production stays disabled (false) until independent signed QA approves the v1.0.4 mod. */
+  /** Defaults to enabled (true); tests or hosts may pass false to disable native mod actions. */
   readonly allowRepairedMod?: boolean | undefined;
 }
 
@@ -159,7 +158,7 @@ const defaultRunner: BlenderRunner = {
     "/Applications/Blender.app",
     NodePath.join(NodeOS.homedir(), "Applications", "Blender.app"),
   ],
-  // Production defaults off; explicit QA verification may opt in via AGENT_NATIVE_BLENDER_MOD_REPAIR_PREVIEW=1.
+  // Defaults to enabled for verified v1.0.4; runner.allowRepairedMod=false can disable mod actions.
   allowRepairedMod: undefined,
 };
 
@@ -223,8 +222,7 @@ export function createBlenderApp(
   const statePath = NodePath.join(base, "state.json");
   const runtimeDir = NodePath.join(base, "runtime");
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
-  const modAvailable =
-    runner.allowRepairedMod ?? process.env.AGENT_NATIVE_BLENDER_MOD_REPAIR_PREVIEW === "1";
+  const modAvailable = runner.allowRepairedMod ?? true;
   const signatureCache = new Map<
     string,
     { mtimeMs: number; verified: boolean; teamId: string | null }
@@ -273,21 +271,43 @@ export function createBlenderApp(
     await NodeFSP.rename(temp, statePath);
   }
 
+  async function cleanStaleBridgeFile() {
+    if (!modAvailable) {
+      await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      return;
+    }
+    try {
+      const parsed = JSON.parse(
+        await NodeFSP.readFile(bridgeFilePath, "utf8"),
+      ) as Partial<BridgeDescriptor>;
+      const invalid =
+        typeof parsed.pid !== "number" ||
+        !isProcessAlive(parsed.pid) ||
+        parsed.modVersion !== BLENDER_MOD.version;
+      if (invalid) {
+        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      }
+    } catch {
+      await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+    }
+  }
+
   async function reconcileDiskScripts(enabled: boolean) {
     if (!modAvailable || !enabled) {
       await syncBlenderModFiles(base, false);
-      if (!modAvailable) {
-        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
-      }
+      await cleanStaleBridgeFile();
       return;
     }
     await syncBlenderModFiles(base, true);
   }
 
-  // Eagerly purge any legacy 0.2.862 add-on scripts at startup before the user even opens Blender status.
-  const eagerPurge = !modAvailable
-    ? serialize(() => reconcileDiskScripts(false)).catch(() => {})
-    : null;
+  // Eagerly purge legacy add-on scripts and non-1.0.4 bridge descriptors at startup when v1.0.4 is not opted in.
+  const eagerPurge = serialize(async () => {
+    const state = await readState();
+    if (!state.modEnabled) {
+      await reconcileDiskScripts(false);
+    }
+  }).catch(() => {});
 
   async function verifyCached(appPath: string, mtimeMs: number) {
     const cached = signatureCache.get(appPath);
@@ -414,7 +434,7 @@ export function createBlenderApp(
   }
 
   async function status(): Promise<BlenderStatus> {
-    if (eagerPurge) await eagerPurge;
+    await eagerPurge;
     return statusImpl();
   }
 
@@ -627,6 +647,7 @@ export function createBlenderApp(
     params?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (!supported) throw new Error("Blender requires an Apple silicon Mac.");
+    await eagerPurge;
     if (!modAvailable) {
       await reconcileDiskScripts(false);
       throw new Error(MOD_DISABLED_MESSAGE);
