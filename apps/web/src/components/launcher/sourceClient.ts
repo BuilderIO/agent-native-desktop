@@ -114,9 +114,13 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type Request = {
+  /** A prerequisite Get stages the runtime without opening an app. */
+  background?: boolean;
+  requestId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
+    | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
     | "reviewedStage"
@@ -336,6 +340,7 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
   modDraft?: ProposedMod;

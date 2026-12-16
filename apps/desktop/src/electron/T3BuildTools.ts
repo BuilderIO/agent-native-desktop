@@ -64,10 +64,10 @@ function compatible(name: Tool, version: string) {
   return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
 
-export async function verifyTool(path: string, expected: string) {
+export async function verifyTool(path: string, expected: string, signal?: AbortSignal) {
   if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid tool.");
   const hash = NodeCrypto.createHash("sha256");
-  await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash);
+  await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash, { signal });
   if (hash.digest("hex") !== expected) throw new Error("The tool checksum did not match.");
 }
 
@@ -98,7 +98,7 @@ export async function unpackPinnedTool(
     NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
     { signal },
   );
-  await verifyTool(archive, spec.hash);
+  await verifyTool(archive, spec.hash, signal);
   await execFile("/usr/bin/tar", ["-xf", archive, "-C", stage, ...entries], {
     env: { PATH: "/usr/bin:/bin" },
     timeout: 60_000,
@@ -111,7 +111,7 @@ export async function unpackNodeWithNpm(stage: string, signal: AbortSignal) {
   const prefix = NodePath.dirname(NodePath.dirname(spec.entries[0]!));
   await unpack(stage, "node", [...spec.entries, prefix + "/lib/node_modules/npm"], signal);
   const distribution = NodePath.join(stage, prefix);
-  await verifyTool(NodePath.join(distribution, "bin/node"), spec.executable);
+  await verifyTool(NodePath.join(distribution, "bin/node"), spec.executable, signal);
   return distribution;
 }
 

@@ -29,7 +29,18 @@ async function directory(path: string) {
   return NodeFSP.realpath(path);
 }
 
-async function install(root: string, signal: AbortSignal) {
+export async function installStudioRuntime(
+  base: string,
+  signal: AbortSignal,
+  beforePublish: () => void,
+) {
+  const root = await directory(base);
+  signal.throwIfAborted();
+  await install(root, AbortSignal.any([signal, AbortSignal.timeout(300_000)]), beforePublish);
+  return version;
+}
+
+async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
   if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) return runtime;
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
@@ -51,6 +62,8 @@ async function install(root: string, signal: AbortSignal) {
     );
     await NodeFSP.access(NodePath.join(cwd, cli));
     await directory(NodePath.dirname(runtime));
+    signal.throwIfAborted();
+    beforePublish?.();
     await NodeFSP.rename(cwd, runtime);
     return runtime;
   } finally {
