@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import type { HistorySlot } from "./CheckpointPopover";
+import { OriginalMark, type HistorySlot } from "./historySlot";
 import { formatLauncherError } from "./launcherError";
 import { hasT3Shortcut, source } from "./sourceClient";
 
@@ -61,7 +61,12 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
 
   const label = hasT3Shortcut ? gt("Mac app options") : gt("More");
   return (
-    <Menu onOpenChange={(open) => void refresh(open)}>
+    <Menu
+      onOpenChange={(open) => {
+        void refresh(open);
+        if (open) history?.onOpen?.();
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -71,6 +76,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
                 <Button
                   size="icon-sm"
                   variant="ghost"
+                  className="relative"
                   aria-label={label}
                   aria-busy={busy}
                   disabled={busy}
@@ -80,6 +86,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
           }
         >
           {busy ? <Spinner /> : <EllipsisIcon />}
+          <OriginalMark slot={history} />
         </TooltipTrigger>
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
@@ -108,6 +115,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
         {history && (
           <>
             {hasT3Shortcut && <MenuSeparator />}
+            {history.compare}
             {history.item}
           </>
         )}

@@ -353,6 +353,7 @@ export const sourceRequest = Schema.Struct({
     "editorCheckpoints",
     "editorCheckpointSave",
     "editorCheckpointRestore",
+    "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -684,6 +685,10 @@ export function createSourceLauncher(
   }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    bundledStock: (id) => {
+      const dir = resolveBundledEditorDir("editor-defaults", id);
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? dir : undefined;
+    },
     onFallback: reportFallback,
     onStage: reportGetStage,
     ...editorEditionsOptions,
@@ -2221,6 +2226,7 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
+          void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
@@ -2274,6 +2280,8 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorViewOriginal":
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
