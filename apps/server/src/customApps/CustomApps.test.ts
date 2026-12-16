@@ -381,25 +381,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const labs = yield* cloneLabs(fixture.base, fixture.root);
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const { path, modTrailer } = yield* apps.installMod("mail-2", "mail-triage-lanes");
-          const file = (name: string) => fixture.join(path, "templates/mail-2", name);
+          const { path, modTrailer } = yield* apps.installMod("tasks-2", "mail-triage-lanes");
+          const file = (name: string) => fixture.join(path, "templates/tasks-2", name);
           const exists = (name: string) => fixture.fs.exists(file(name));
           const titles = () =>
             apps
-              .checkpoints("mail-2")
+              .checkpoints("tasks-2")
               .pipe(Effect.map((result) => result.checkpoints.map((entry) => entry.title)));
           yield* fixture.fs.writeFileString(file("lanes"), "added");
-          const mod = yield* apps.publish("mail-2", "Add lanes", modTrailer);
+          const mod = yield* apps.publish("tasks-2", "Add lanes", modTrailer);
           yield* fixture.fs.writeFileString(file("second"), "added");
-          yield* apps.publish("mail-2", "Second");
-          const data = fixture.join(path, "../../local-server/mail-2/notes.db");
+          yield* apps.publish("tasks-2", "Second");
+          const data = fixture.join(path, "../../local-server/tasks-2/notes.db");
           yield* fixture.fs.makeDirectory(fixture.join(data, ".."), { recursive: true });
           yield* fixture.fs.writeFileString(data, "user data");
           yield* fixture.fs.writeFileString(file("notes"), "unsaved");
-          expect((yield* apps.checkpoints("mail-2")).dirty).toBe(true);
+          expect((yield* apps.checkpoints("tasks-2")).dirty).toBe(true);
           expect(yield* titles()).toEqual(["Second", "Add lanes", "Original"]);
 
-          const back = yield* apps.restoreCheckpoint("mail-2", mod.build.sha);
+          const back = yield* apps.restoreCheckpoint("tasks-2", mod.build.sha);
           expect(back.conflicts).toEqual([]);
           expect(back.record?.installedMods?.map((entry) => entry.commitSha)).toEqual([
             mod.build.sha,
@@ -414,17 +414,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             "Add lanes",
             "Original",
           ]);
-          const listed = yield* apps.checkpoints("mail-2");
+          const listed = yield* apps.checkpoints("tasks-2");
           expect(listed.dirty).toBe(false);
           expect(listed.checkpoints[0]?.current).toBe(true);
 
           // The unsaved edits a restore replaced are one restore away.
-          const undo = yield* apps.restoreCheckpoint("mail-2", listed.checkpoints[1]!.id);
+          const undo = yield* apps.restoreCheckpoint("tasks-2", listed.checkpoints[1]!.id);
           expect(undo.record?.installedMods).toHaveLength(1);
           expect(yield* fixture.fs.readFileString(file("notes"))).toBe("unsaved");
           expect(yield* exists("second")).toBe(true);
 
-          const original = yield* apps.restoreCheckpoint("mail-2", "original");
+          const original = yield* apps.restoreCheckpoint("tasks-2", "original");
           expect(original.record?.installedMods ?? []).toEqual([]);
           expect(yield* exists("lanes")).toBe(false);
           expect(yield* labs.git(path, "log", "-1", "--format=%b")).toContain(
@@ -433,7 +433,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(yield* labs.git(path, "status", "--porcelain")).toBe("");
           expect(yield* fixture.fs.readFileString(data)).toBe("user data");
           expect(
-            (yield* apps.restoreCheckpoint("mail-2", "f".repeat(40)).pipe(Effect.flip)).reason,
+            (yield* apps.restoreCheckpoint("tasks-2", "f".repeat(40)).pipe(Effect.flip)).reason,
           ).toBe("invalid_input");
         }).pipe(Effect.provide(fixture.layer));
       }),

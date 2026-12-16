@@ -3,8 +3,8 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { HistoryIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { EllipsisIcon, HistoryIcon, PlusIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
 import { useCustomAppAgentChat } from "~/components/customApps/CustomAppMenu";
 import {
@@ -21,7 +21,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { Button } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { noteModChanges, setEditor } from "./library";
@@ -46,14 +47,25 @@ export type CheckpointHistory = {
   readonly ask: (request: string) => Promise<void>;
 };
 
-export function CheckpointPopover({
+/** What an app's `...` menu needs to offer History: its item, and the trigger the popover opens beside. */
+export type HistorySlot = {
+  readonly anchor: (trigger: HTMLButtonElement | null) => void;
+  readonly item: ReactNode;
+};
+
+/** Owns one app's History popover and hands its menu item to the `...` menu that hosts it. */
+export function CheckpointHistoryHost({
   history,
   appName,
+  children,
 }: {
   readonly history: CheckpointHistory;
   readonly appName: string;
+  readonly children: (slot: HistorySlot) => ReactNode;
 }) {
   const gt = useGT();
+  const [trigger, anchor] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
   const [list, setList] = useState<CheckpointList | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CheckpointEntry | null>(null);
@@ -85,112 +97,141 @@ export function CheckpointPopover({
     );
   const ask = (request: string) =>
     act("ask", () => history.ask(request), gt("Could not open the chat."));
+  const show = () => {
+    setConflict(null);
+    setOpen(true);
+    void refresh();
+  };
+  const item = (
+    <MenuItem onClick={show}>
+      <HistoryIcon />
+      {gt("History")}
+    </MenuItem>
+  );
   return (
-    <Popover
-      onOpenChange={(open) => {
-        if (open) void refresh();
-        else setConflict(null);
-      }}
-    >
-      <Tooltip>
-        <TooltipTrigger
-          render={<PopoverTrigger render={<Button size="icon-sm" variant="ghost" />} />}
+    <>
+      {children({ anchor, item })}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverPopup
+          padding="none"
+          align="end"
+          anchor={trigger}
+          className="w-100"
           aria-label={gt("History")}
         >
-          <HistoryIcon />
-        </TooltipTrigger>
-        <TooltipPopup>{gt("History")}</TooltipPopup>
-      </Tooltip>
-      <PopoverPopup padding="none" className="w-75" aria-label={gt("History")}>
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <span className="text-sm font-semibold">{gt("History")}</span>
-          <Button
-            size="xs"
-            variant={list?.dirty ? "secondary" : "ghost"}
-            disabled={busy !== null || list === null}
-            onClick={() => void act("save", history.save, gt("Could not save a checkpoint."))}
-          >
-            <PlusIcon />
-            {gt("Save checkpoint")}
-          </Button>
-        </div>
-        {conflict && (
-          <div role="alert" className="space-y-2 border-b border-border px-3 py-2 text-xs">
-            <p className="text-muted-foreground">
-              {gt("{title} no longer fits the current version of {appName}.", {
-                title: conflict.title,
-                appName,
-              })}
-            </p>
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <span className="text-sm font-semibold">{gt("History")}</span>
             <Button
               size="xs"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() =>
-                void ask(
-                  `Bring back the "${conflict.title}" version of ${appName} on top of the current app. It no longer applies cleanly, so resolve the differences and keep the newer upstream changes.`,
-                )
-              }
+              variant={list?.dirty ? "secondary" : "ghost"}
+              disabled={busy !== null || list === null}
+              onClick={() => void act("save", history.save, gt("Could not save a checkpoint."))}
             >
-              {gt("Ask agent to fix")}
+              <PlusIcon />
+              {gt("Save checkpoint")}
             </Button>
           </div>
-        )}
-        <ol className="max-h-96 overflow-y-auto py-1" aria-busy={list === null}>
-          {list?.checkpoints.map((entry) => (
-            <li
-              key={entry.id}
-              data-current={entry.current || undefined}
-              className="group/checkpoint relative flex min-h-11 items-center gap-2.5 px-3 py-1.5"
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2 shrink-0 rounded-full border",
-                  entry.current ? "border-primary bg-primary" : "border-muted-foreground/40",
-                )}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{entry.title}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {entry.current
-                    ? gt("Current")
-                    : entry.at
-                      ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
-                      : gt("Where you started")}
+          {conflict && (
+            <div role="alert" className="space-y-2 border-b border-border px-3 py-2 text-xs">
+              <p className="text-muted-foreground">
+                {gt("{title} no longer fits the current version of {appName}.", {
+                  title: conflict.title,
+                  appName,
+                })}
+              </p>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() =>
+                  void ask(
+                    `Bring back the "${conflict.title}" version of ${appName} on top of the current app. It no longer applies cleanly, so resolve the differences and keep the newer upstream changes.`,
+                  )
+                }
+              >
+                {gt("Ask agent to fix")}
+              </Button>
+            </div>
+          )}
+          <ol className="max-h-96 overflow-y-auto py-1" aria-busy={list === null}>
+            {list?.checkpoints.map((entry) => (
+              <li
+                key={entry.id}
+                data-current={entry.current || undefined}
+                className="group/checkpoint relative flex min-h-11 items-center gap-2.5 px-3 py-1.5"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full border",
+                    entry.current ? "border-primary bg-primary" : "border-muted-foreground/40",
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{entry.title}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {entry.current
+                      ? gt("Current")
+                      : entry.at
+                        ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
+                        : gt("Where you started")}
+                  </span>
                 </span>
-              </span>
-              {!entry.current && (
-                <span className="absolute inset-y-0 right-0 flex items-center gap-1 bg-linear-to-l from-popover from-75% to-transparent pr-3 pl-8 pointer-fine:opacity-0 group-hover/checkpoint:opacity-100 has-[:focus-visible]:opacity-100">
-                  {entry.id !== "original" && (
+                {!entry.current && (
+                  <span className="flex shrink-0 items-center gap-1 overflow-hidden pointer-fine:max-w-0 group-hover/checkpoint:max-w-none has-[:focus-visible]:max-w-none">
+                    {entry.id !== "original" && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void ask(
+                            `Undo the changes made to ${appName} after the "${entry.title}" version. Keep that version and everything before it.`,
+                          )
+                        }
+                      >
+                        {gt("Ask agent to undo")}
+                      </Button>
+                    )}
                     <Button
                       size="xs"
-                      variant="ghost"
+                      variant="outline"
                       disabled={busy !== null}
-                      onClick={() =>
-                        void ask(
-                          `Undo the changes made to ${appName} after the "${entry.title}" version. Keep that version and everything before it.`,
-                        )
-                      }
+                      onClick={() => void restore(entry)}
                     >
-                      {gt("Ask agent to undo")}
+                      {busy === entry.id ? gt("Restoring…") : gt("Restore")}
                     </Button>
-                  )}
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => void restore(entry)}
-                  >
-                    {busy === entry.id ? gt("Restoring…") : gt("Restore")}
-                  </Button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </PopoverPopup>
-    </Popover>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </PopoverPopup>
+      </Popover>
+    </>
+  );
+}
+
+/** The `...` menu for apps whose header has no menu of its own. History is its only item. */
+export function AppMoreMenu({ slot: { anchor, item } }: { readonly slot: HistorySlot }) {
+  const gt = useGT();
+  return (
+    <Menu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              ref={anchor}
+              render={<Button size="icon-sm" variant="ghost" aria-label={gt("More")} />}
+            />
+          }
+        >
+          <EllipsisIcon />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("More")}</TooltipPopup>
+      </Tooltip>
+      <MenuPopup align="end">{item}</MenuPopup>
+    </Menu>
   );
 }
 
@@ -198,7 +239,13 @@ function supportsSourceHistory(id: string) {
   return id === "t3" ? hasT3 : hasSource && isSourceEditableEditor(id);
 }
 
-function SourceHistory({ app }: { readonly app: ArtcraftApp }) {
+function SourceHistory({
+  app,
+  children,
+}: {
+  readonly app: ArtcraftApp;
+  readonly children: (slot: HistorySlot) => ReactNode;
+}) {
   const chat = useSourceChat(true);
   const t3 = app.id === "t3";
   const history: CheckpointHistory = {
@@ -230,17 +277,23 @@ function SourceHistory({ app }: { readonly app: ArtcraftApp }) {
       setEditor(app.id, true, { source: reply.workspace });
     },
   };
-  return <CheckpointPopover history={history} appName={app.name} />;
+  return (
+    <CheckpointHistoryHost history={history} appName={app.name}>
+      {children}
+    </CheckpointHistoryHost>
+  );
 }
 
 function CustomAppHistory({
   environmentId,
   appId,
   appName,
+  children,
 }: {
   readonly environmentId: EnvironmentId;
   readonly appId: string;
   readonly appName: string;
+  readonly children: (slot: HistorySlot) => ReactNode;
 }) {
   const list = useAtomCommand(customAppCheckpoints);
   const publish = useAtomCommand(publishCustomApp);
@@ -264,16 +317,22 @@ function CustomAppHistory({
     },
     ask: (request) => agent.open(appId, appName, request),
   };
-  return <CheckpointPopover history={history} appName={appName} />;
+  return (
+    <CheckpointHistoryHost history={history} appName={appName}>
+      {children}
+    </CheckpointHistoryHost>
+  );
 }
 
-/** The History button beside Mods, for apps whose source this computer keeps. */
-export function AppHistoryButton({
+/** Offers History to the app header's `...` menu, for apps whose source this computer keeps. */
+export function AppHistory({
   current,
   selected,
+  children,
 }: {
   readonly current: ArtcraftApp | undefined;
   readonly selected: ShellAppEntry | null | undefined;
+  readonly children: (slot: HistorySlot | null) => ReactNode;
 }) {
   const environmentId = usePrimaryEnvironmentId();
   const editing = usePrimarySettings((settings) => settings.localAppEditingEnabled);
@@ -288,10 +347,18 @@ export function AppHistoryButton({
         environmentId={environmentId}
         appId={appId}
         appName={selected.displayName}
-      />
-    ) : null;
+      >
+        {children}
+      </CustomAppHistory>
+    ) : (
+      children(null)
+    );
   }
   return current && supportsSourceHistory(current.id) ? (
-    <SourceHistory key={current.id} app={current} />
-  ) : null;
+    <SourceHistory key={current.id} app={current}>
+      {children}
+    </SourceHistory>
+  ) : (
+    children(null)
+  );
 }

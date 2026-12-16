@@ -243,7 +243,7 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await expect.element(button("New tab")).toHaveFocus();
 });
 
-it("shows History beside Mods for a source editor and restores a version from it", async () => {
+it("opens History from the app's More menu and restores a version from it", async () => {
   bridge.selected = null;
   bridge.guests = [];
   const checkpoints = [
@@ -258,9 +258,12 @@ it("shows History beside Mods for a source editor and restores a version from it
   setPickerOpen(false);
   order(tabKey(editor));
   await using _ = await render(<Pane />);
-  await button("History").click();
+  await expect.element(button("History")).not.toBeInTheDocument();
+  await button("More").click();
+  await page.getByRole("menuitem", { name: "History" }).click();
   await expect.element(page.getByText("Added dark canvas")).toBeVisible();
   expect(bridge.source).toHaveBeenCalledWith({ action: "editorCheckpoints", id: editor.id });
+  await userEvent.hover(page.getByRole("listitem").nth(1));
   await button("Restore").click();
   expect(bridge.source).toHaveBeenCalledWith({
     action: "editorCheckpointRestore",
