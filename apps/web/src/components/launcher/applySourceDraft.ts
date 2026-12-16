@@ -57,6 +57,11 @@ export type SourceBuild =
 
 const building = new Map<string, Promise<SourceBuild>>();
 
+// Whether a build of this checkout is still running.
+export function sourceBuildRunning(id: string, workspace: string) {
+  return building.has(JSON.stringify([id, workspace]));
+}
+
 // Builds and saves the checkout's current edits. One build per checkout at a time.
 export function buildSourceEdits(id: string, workspace: string, expected?: string) {
   const key = JSON.stringify([id, workspace]);

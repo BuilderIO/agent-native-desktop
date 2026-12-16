@@ -1,5 +1,5 @@
 import { SavedDraft, SourceDraftReview } from "./SourceDraftReview";
-import { buildSourceEdits, type SourceBuild } from "./applySourceDraft";
+import { buildSourceEdits, sourceBuildRunning, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
@@ -80,14 +80,22 @@ function SourceResult({
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
-  const [check, setCheck] = useState<{ digest: string | null; detail?: string }>();
+  const [check, setCheck] = useState<{
+    digest: string | null;
+    detail?: string;
+    joined?: boolean;
+  }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
     void source({ action: "sourceDraft", id, workspace }).then(
       (result) => {
         if (current) {
-          setCheck({ digest: result.draftDigest ?? null });
+          // A turn that settles while an earlier build of this checkout runs joins that build.
+          setCheck({
+            digest: result.draftDigest ?? null,
+            joined: sourceBuildRunning(id, workspace),
+          });
           if (result.hasProposal || result.proposalStamp) {
             const changed =
               baseline?.digest != null &&
@@ -111,10 +119,14 @@ function SourceResult({
   const after = check?.digest;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
   const canReview = completed && !failed && !!after && proposal !== "changed";
-  // Build only edits this turn made on top of a known baseline. An unknown baseline or
-  // an unchanged digest (earlier edits only) keeps the explicit Review option.
+  // Build only edits this turn made on top of a known baseline, or join a build that is
+  // still running. An unknown baseline or earlier edits alone keep the Review option.
   const build =
-    canReview && baseline && before !== null && before !== after && autoTurn(turn, messageId)
+    canReview &&
+    baseline &&
+    before !== null &&
+    (before !== after || check?.joined) &&
+    autoTurn(turn, messageId)
       ? baseline
       : undefined;
   const edit =
@@ -136,10 +148,10 @@ function SourceResult({
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
           gt("Could not check source changes."))
         : !after
-          ? before
-            ? gt("Earlier edits were cleared. No source changes remain.")
-            : completed && !failed && baseline && sourceSavedSince(id, workspace, baseline.at)
-              ? gt("Saved")
+          ? completed && !failed && baseline && sourceSavedSince(id, workspace, baseline.at)
+            ? gt("Saved")
+            : before
+              ? gt("Earlier edits were cleared. No source changes remain.")
               : gt("No source changes found.")
           : before === null
             ? gt("Source edits available for review.")
@@ -219,7 +231,7 @@ function AutoBuild({
       current = false;
     };
   }, [id, workspace, digest, baseline]);
-  if (!result) return <span>{gt("Building…")}</span>;
+  if (!result) return <span>{gt("Building preview…")}</span>;
   if (result.applied) return <SavedDraft id={id} changeId={result.changeId} />;
   if (result.reason === "clean") return <span>{gt("No source changes found.")}</span>;
   return <SourceDraftReview id={id} workspace={workspace} digest={digest} record={record} />;

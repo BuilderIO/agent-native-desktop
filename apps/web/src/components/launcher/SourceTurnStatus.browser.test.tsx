@@ -11,9 +11,11 @@ import "~/index.css";
 const source = vi.hoisted(() => vi.fn<() => Promise<{ draftDigest?: string }>>());
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
 const build = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<SourceBuild>>());
+const running = vi.hoisted(() => vi.fn(() => false));
 vi.mock("./applySourceDraft", async (original) => ({
   ...(await original<typeof import("./applySourceDraft")>()),
   buildSourceEdits: build,
+  sourceBuildRunning: running,
 }));
 const workspace = "/managed/figcraft";
 function open(id = "figcraft", path = workspace) {
@@ -23,6 +25,7 @@ function open(id = "figcraft", path = workspace) {
       setEditor(null);
       source.mockReset();
       build.mockReset();
+      running.mockReturnValue(false);
     },
   };
 }
@@ -232,7 +235,7 @@ it.each(["t3", "excalidraw"])(
     source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
     await rememberSourceDraft(workspace, "edit");
     await using screen = await render(view("edit", finished("edit")));
-    await expect.element(screen.getByText("Building…")).toBeVisible();
+    await expect.element(screen.getByText("Building preview…")).toBeVisible();
     expect(build).toHaveBeenCalledWith(id, workspace, "edited");
     done.resolve({ applied: true, changeId: "change" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
@@ -260,4 +263,23 @@ it("keeps Review without building for board-only, approval-required and unknown-
   await screen.rerender(view("unknown", finished("unknown")));
   await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
   expect(build).not.toHaveBeenCalled();
+});
+
+it("keeps building and then shows Installed for a follow-up sent before the first build saves", async () => {
+  using _editor = open();
+  const done = Promise.withResolvers<SourceBuild>();
+  build.mockReturnValue(done.promise);
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
+  await rememberSourceDraft(workspace, "first");
+  await using screen = await render(view("first", finished("first")));
+  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+
+  running.mockReturnValue(true);
+  await rememberSourceDraft(workspace, "follow");
+  await screen.rerender(view("follow", finished("follow")));
+  await expect.poll(() => build.mock.calls.length).toBe(2);
+  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+  done.resolve({ applied: true, changeId: "change" });
+  await expect.element(screen.getByText("Installed")).toBeVisible();
+  expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
 });
