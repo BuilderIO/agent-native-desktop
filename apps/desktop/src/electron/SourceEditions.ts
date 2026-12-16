@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import * as Schema from "effect/Schema";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
@@ -48,6 +49,26 @@ interface State extends ReviewedState {
   saved?: Edition | undefined;
   previous?: Edition | undefined;
   preview?: Edition | undefined;
+}
+
+class MissingVitePlusRuntime extends Schema.TaggedError<MissingVitePlusRuntime>()(
+  "MissingVitePlusRuntime",
+  { message: Schema.String },
+) {}
+const isMissingVitePlusRuntime = Schema.is(MissingVitePlusRuntime);
+
+function missingVitePlusRuntime(output: string) {
+  // Match the missing module itself. A source error can also have vp in its stack.
+  const missing = /Cannot find (?:module|package) ['"]([^'"]+)['"]/.exec(output)?.[1];
+  return (
+    (missing !== undefined &&
+      (/\/node_modules\/vite-plus\/(?:dist|binding)\//.test(missing) ||
+        /(?:^|\/node_modules\/)@voidzero-dev\/vite-plus-darwin-(?:arm64|x64)(?:\/|$)/.test(
+          missing,
+        ))) ||
+    (output.includes("Cannot find native binding") &&
+      output.includes("/node_modules/vite-plus/binding/"))
+  );
 }
 
 async function exists(path: string) {
@@ -175,7 +196,13 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
               error.code === "ENOENT"
                 ? "Open the editor again to repair the T3 build tools."
                 : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
-            reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
+            const failure = `${NodePath.basename(program)} failed. ${message}`;
+            // Classify before losing the beginning of a long native loader diagnostic.
+            reject(
+              args[0] === "build" && missingVitePlusRuntime(stderr || stdout)
+                ? new MissingVitePlusRuntime({ message: failure })
+                : new Error(failure),
+            );
           } else resolve(stdout);
         },
       );
@@ -283,6 +310,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
+    const repair = NodePath.join(workspace, ".git", "launcher-vp-repair");
     // pnpm's executable shim can survive deletion of the package it launches.
     async function buildReady() {
       const shim = await exists(vp);
@@ -480,6 +508,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       };
       try {
         await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
         if (before !== (await snapshot()))
@@ -490,6 +519,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         return candidate;
       } catch (error) {
         await NodeFSP.rm(stage, { recursive: true, force: true });
+        // Offer the normal consented setup once, even across restarts. A persistent
+        // loader failure must not send each retry back through dependency install.
+        if (isMissingVitePlusRuntime(error) && !(await exists(repair))) {
+          await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
+          await NodeFSP.writeFile(repair, revision, { flag: "wx" });
+        }
         throw error;
       }
     }

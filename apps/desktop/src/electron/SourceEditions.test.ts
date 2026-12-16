@@ -505,6 +505,72 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
   expect(await reopened.diff()).toBe(draft);
 });
 
+it("offers one repair for a missing vp runtime and keeps saved work and the draft", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 vp "));
+  const { update } = await setup(root.path);
+  const pin = await update(
+    "body {}\n",
+    `#!/bin/sh
+if test -f ../../.git/failure; then
+  cat ../../.git/failure >&2
+  exit 1
+fi
+${builder}`,
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(fixture.origin, "fixture-pnpm"),
+    "#!/bin/sh\necho repair >> .git/attempts\n",
+    { mode: 0o755 },
+  );
+  const path = NodePath.join(root.path, "local");
+  const engine = createSourceEditions(path, pin);
+  await engine.ensureTools(async () => true);
+  const workspace = await engine.prepare();
+  const failure = NodePath.join(workspace, ".git/failure");
+  const attempts = NodePath.join(workspace, ".git/attempts");
+  const css = NodePath.join(workspace, "apps/web/src/index.css");
+  await NodeFSP.writeFile(css, "body { color: green; }\n");
+  await engine.preview(await engine.diff());
+  const saved = await engine.save();
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  const draft = await engine.diff();
+  const fail = async (message: string) => {
+    await NodeFSP.writeFile(failure, message);
+    await expect(engine.preview(draft)).rejects.toThrow("vp failed");
+    expect(await engine.diff()).toBe(draft);
+    expect(await engine.current()).toBe(saved);
+  };
+  await fail(
+    "Cannot find module './missing' imported from src/app.ts\n at /node_modules/vite-plus/dist/bin.js",
+  );
+  expect((await engine.status()).prepared).toBe(true);
+  const missing = "Cannot find module '/project/node_modules/vite-plus/dist/bin.js'";
+  await fail(missing);
+  const reopened = createSourceEditions(path, pin);
+  expect((await reopened.status()).prepared).toBe(false);
+  await expect(reopened.preview(draft)).rejects.toThrow("Confirm T3 setup");
+  await reopened.ensureTools(async () => true);
+  await expect(reopened.preview(draft)).rejects.toThrow("vp failed");
+  await fail(missing);
+  expect((await engine.status()).prepared).toBe(true);
+  expect(await NodeFSP.readFile(attempts, "utf8")).toBe("repair\n");
+
+  await NodeFSP.unlink(failure);
+  await engine.preview(draft);
+  await fail(
+    "Cannot find native binding\n at /node_modules/vite-plus/binding/index.cjs\n" +
+      "x".repeat(1600),
+  );
+  expect((await engine.status()).prepared).toBe(false);
+  await engine.ensureTools(async () => true);
+  await NodeFSP.unlink(failure);
+  const repaired = await engine.preview(draft);
+  expect(await NodeFSP.readFile(NodePath.join(repaired, "index.html"), "utf8")).toContain("blue");
+  expect(await NodeFSP.readFile(attempts, "utf8")).toBe("repair\nrepair\n");
+  expect(await engine.current()).toBe(saved);
+  expect(await engine.diff()).toBe(draft);
+});
+
 it("recognizes saved mods across draft drift and failed preview retries", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-saved-"));
   const { engine, cwd, pin } = await setup(root.path);
