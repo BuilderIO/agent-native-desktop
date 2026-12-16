@@ -59,6 +59,14 @@ The most common defect in this repo is a change that works on the path you teste
 - **Languages.** Translate user-facing copy in `apps/{web,mobile}/src/i18n/translations` (`vp run i18n:generate` / `vp run i18n:check`) and `apps/marketing/src/i18n`. See [14_i18n.md](docs/internals/14_i18n.md).
 - **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
 
+## Consolidate, don't duplicate
+
+- **One surface = one component, one pipeline.** Never create a second card, modal, or install flow for another app type. When you find two or more ways of doing or rendering the same thing, consolidate onto the simpler one and delete the rest.
+- **Zero internal engineering jargon in user UI.** Never expose `draft`, `preview`, `reviewed`, `local review`, `adaptation`, `approval-required`, or account emails in product chrome. Keep actions seamless (one `Get` button -> spinner -> silent install or auto-open chat in Auto mode).
+- **Own the user journey, not a file hunk.** Verify the real end-to-end user flow in the running app rather than trusting synthetic/fixture tests alone.
+- **QA sweeps fix reproducible bugs only.** Never ship subjective UX or copy opinions from QA sweeps without explicit direction from Steve.
+- **When unsure which pattern is better, Telegram Steve.** Send one concise message with the two options and your recommendation rather than leaving multiple competing patterns in the codebase.
+
 ## Dev servers and test data
 
 See [00_development.md](docs/operations/00_development.md) for setup, ports, seeding (`vp run migrate-dev-db`), and [reusable dev auth](docs/operations/00_development.md#reusable-dev-credential). Agent-specific rules:
