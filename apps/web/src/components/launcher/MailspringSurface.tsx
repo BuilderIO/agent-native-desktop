@@ -1,10 +1,8 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
-  BotIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
-  KeyboardIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
   Undo2Icon,
@@ -12,7 +10,9 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { ScreenshotGallery } from "./StoreGallery";
+import palette from "./gallery/mailspring-2.webp";
+import { NativeMods, type NativeMod } from "./NativeMods";
 import {
   mailspringLaunch,
   mailspringRevealSource,
@@ -62,102 +62,66 @@ function useMailspring() {
   return { state, busy, error, run };
 }
 
-function ModRow({
-  state,
-  busy,
-  run,
-}: {
-  readonly state: MailspringStatus | null;
-  readonly busy: string | null;
-  readonly run: ReturnType<typeof useMailspring>["run"];
-}) {
-  const gt = useGT();
+export function MailspringDetailMods() {
+  const { state, run, error, busy } = useMailspring();
   return (
-    <div className="space-y-3">
-      <article className="flex flex-wrap items-center gap-4 rounded-xl border p-4">
-        <div className="min-w-52 flex-1 space-y-1">
-          <div className="flex items-center gap-2">
-            <KeyboardIcon className="size-4 text-muted-foreground" />
-            <h3 className="font-semibold">
-              <T>Keyboard palette</T>
-            </h3>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to
-              return to stock Mailspring.
-            </T>
-          </p>
-        </div>
-        <Switch
-          size="sm"
-          aria-label={gt("Enable keyboard palette")}
-          checked={Boolean(state?.modEnabled)}
-          disabled={!state?.installed || busy !== null}
-          onCheckedChange={(checked) => void run("mod", () => mailspringSetMod(checked))}
-        />
-      </article>
-      <article className="flex flex-wrap items-center gap-4 rounded-xl border p-4">
-        <div className="min-w-52 flex-1 space-y-1">
-          <div className="flex items-center gap-2">
-            <BotIcon className="size-4 text-muted-foreground" />
-            <h3 className="font-semibold">
-              <T>Local agents</T>
-            </h3>
-            {state?.agentsEnabled ? (
-              <Badge variant="outline">
-                <T>Read-only</T>
-              </Badge>
-            ) : null}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {state?.agentsConnected ? (
-              <T>
-                Connected. Agent Native's agents can search and read your mail while Mailspring is
-                open. Turn it off to disconnect right away.
-              </T>
-            ) : state?.agentsEnabled ? (
-              <T>
-                Agent Native's agents connect once Mailspring is open and has an account. They can
-                search and read but never send, move or delete.
-              </T>
-            ) : state?.running ? (
-              <T>Close Mailspring to turn this on, then open it again.</T>
-            ) : (
-              <T>
-                Let Agent Native's agents on this Mac read your mail through Mailspring's own local
-                MCP server. They can search and read but never send, move or delete.
-              </T>
-            )}
-          </p>
-        </div>
-        <Switch
-          size="sm"
-          aria-label={gt("Allow local agents to read mail")}
-          checked={Boolean(state?.agentsEnabled)}
-          disabled={!state?.installed || (state.running && !state.agentsEnabled) || busy !== null}
-          onCheckedChange={(checked) => void run("agents", () => mailspringSetAgents(checked))}
-        />
-      </article>
-    </div>
+    <>
+      {error && <p role="alert">{error}</p>}
+      <MailspringCards state={state} busy={busy} run={run} />
+    </>
   );
 }
 
-export function MailspringDetailMods() {
-  const { state, busy, error, run } = useMailspring();
-  return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold tracking-tight">
-        <T>Mailspring mods</T>
-      </h2>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <ModRow state={state} busy={busy} run={run} />
-    </section>
-  );
+function MailspringCards({
+  state,
+  busy,
+  run,
+}: Pick<ReturnType<typeof useMailspring>, "state" | "busy" | "run">) {
+  const gt = useGT();
+  const mods: NativeMod[] = state
+    ? [
+        {
+          id: "keyboard-palette",
+          name: gt("Keyboard palette"),
+          summary: gt(
+            "Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to return to stock Mailspring.",
+          ),
+          installed: state.modEnabled,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          detail: (
+            <ScreenshotGallery
+              name={gt("Mailspring's keyboard palette listing mail commands")}
+              images={[palette]}
+            />
+          ),
+          get: () => run("mod", () => mailspringSetMod(true)),
+          remove: () => run("mod", () => mailspringSetMod(false)),
+        },
+        {
+          id: "local-agents",
+          name: gt("Local agents"),
+          summary: state.agentsConnected
+            ? gt(
+                "Connected. Agent Native's agents can search and read your mail while Mailspring is open. Turn it off to disconnect right away.",
+              )
+            : gt(
+                "Let Agent Native's agents on this Mac read your mail through Mailspring's own local MCP server. They can search and read but never send, move or delete.",
+              ),
+          installed: state.agentsEnabled,
+          unavailable: !state.installed
+            ? gt("Mailspring is not installed.")
+            : state.running
+              ? gt("Close Mailspring to turn this on, then open it again.")
+              : undefined,
+          consent: gt(
+            "Let Agent Native's agents on this Mac read your mail through Mailspring? They can search and read but never send, move or delete.",
+          ),
+          get: () => run("agents", () => mailspringSetAgents(true)),
+          remove: () => run("agents", () => mailspringSetAgents(false)),
+        },
+      ]
+    : [];
+  return <NativeMods appId="mailspring" mods={mods} busy={!!busy} />;
 }
 
 export function MailspringSurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -250,7 +214,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
           </p>
         ) : null}
 
-        <ModRow state={state} busy={busy} run={run} />
+        <MailspringCards state={state} busy={busy} run={run} />
 
         {state?.installed ? (
           <section className="space-y-3 rounded-xl border p-4">

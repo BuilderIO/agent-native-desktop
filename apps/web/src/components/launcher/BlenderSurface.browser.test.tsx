@@ -10,7 +10,12 @@ const deliver = vi.hoisted(() => vi.fn(async () => true));
 const workspaceAppAssistantMentions = vi.hoisted(() => vi.fn());
 const subscribeWorkspaceAppAssistantMentions = vi.hoisted(() => vi.fn(() => () => {}));
 
+const confirm = vi.hoisted(() => vi.fn());
+const rememberNativeInstall = vi.hoisted(() => vi.fn());
+
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
+vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("@agent-native/shell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@agent-native/shell")>();
   return {
@@ -166,4 +171,47 @@ it("keeps selection sharing and Send to assistant off by default in opt-in previ
   await screen.getByRole("button", { name: "@Claude" }).click();
   await expect.element(sendSwitch).toBeChecked();
   await expect.element(screen.getByRole("button", { name: "Send to @Claude" })).toBeVisible();
+});
+
+it("shows the paused Blender mod as one card with no Get", async () => {
+  resetMocks();
+  source.mockResolvedValue({ blender: baseStatus });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <BlenderDetailMods />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Paused")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+});
+
+it("installs Blender from Get, remembers it, then turns the mod on", async () => {
+  resetMocks();
+  confirm.mockReset();
+  rememberNativeInstall.mockReset();
+  const calls: string[] = [];
+  let enabled = false;
+  const missing = { ...baseStatus, installed: false, modAvailable: true, version: null };
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    calls.push(req.action);
+    if (req.action === "blenderInstall") return { blender: { ...baseStatus, modAvailable: true } };
+    if (req.action === "blenderSetMod") enabled = req.enabled === true;
+    return {
+      blender: { ...missing, installed: calls.includes("blenderInstall"), modEnabled: enabled },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <BlenderDetailMods />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get Agent Native Bridge & Scene Comments" });
+  await expect.element(screen.getByText("Installs Blender first")).toBeVisible();
+  await get.click();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove Agent Native Bridge & Scene Comments" }))
+    .toBeEnabled();
+  expect(calls).toEqual(["blenderStatus", "blenderInstall", "blenderSetMod"]);
+  expect(rememberNativeInstall).toHaveBeenCalledWith("blender", "5.3.1");
 });
