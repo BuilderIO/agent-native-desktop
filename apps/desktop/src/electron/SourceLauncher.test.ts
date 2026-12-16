@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as NodeEvents from "node:events";
+import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
@@ -6,6 +8,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import lock from "./hyperframes.lock.json" with { type: "json" };
+import { intelMac } from "./MacToolReleases.ts";
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
@@ -13,7 +17,7 @@ import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: 
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
-import { createSourceLauncher } from "./SourceLauncher.ts";
+import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
@@ -24,6 +28,7 @@ const desktop = vi.hoisted(() => ({
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  install: vi.fn(async (_signal: AbortSignal, _commit: () => void) => "fixture"),
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
@@ -128,6 +133,148 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     },
   };
 }
+function windowOwner() {
+  return Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+  }) as Electron.WebContents;
+}
+
+it("prepares a background T3 Get without opening a guest and stops only the matching request", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const decode = Schema.decodeSync(sourceRequest);
+  const request = decode({ action: "open", background: true, requestId: "selected" });
+  const ready = Promise.withResolvers<AbortSignal>();
+  desktop.install.mockImplementationOnce((signal) => {
+    ready.resolve(signal);
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+    );
+  });
+  const job = app.handle(request, owner);
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(request).toMatchObject({ background: true, requestId: "selected" });
+  const signal = await ready.promise;
+  const cancel = decode({ action: "cancelOpen", requestId: "selected" });
+  expect(await app.handle(cancel, windowOwner())).toEqual({ cancelled: false });
+  expect(await app.handle({ ...cancel, requestId: "old" }, owner)).toEqual({ cancelled: false });
+  expect(signal.aborted).toBe(false);
+  expect(await app.handle(cancel, owner)).toEqual({ cancelled: true });
+  expect(await job).toEqual({ setupIssue: "cancelled" });
+  expect(signal.aborted).toBe(true);
+  expect(owner.listenerCount("destroyed")).toBe(0);
+  expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({
+    version: "fixture",
+  });
+  expect(await app.handle(cancel, owner)).toEqual({ cancelled: false });
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
+});
+
+it.each(["hyperframes", "plannotator", "opencode"])(
+  "drains a background %s Get mid-transfer without touching a project or another Get",
+  async (id) => {
+    await using app = await fixture();
+    const owner = windowOwner();
+    const request = Schema.decodeSync(sourceRequest)({
+      action: "open",
+      id,
+      requestId: "studio",
+      background: true,
+    });
+    expect(request).toMatchObject({ background: true, requestId: "studio" });
+    const root = NodePath.join(app.root, id);
+    await NodeFSP.mkdir(NodePath.join(root, "project"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(root, "project", "index.html"), "draft");
+    const pulling = Promise.withResolvers<void>();
+    const transfer = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+      },
+      pull() {
+        pulling.resolve();
+      },
+    });
+    using download = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected fetch"))
+      .mockResolvedValueOnce(new Response(transfer));
+    const job = app.handle(request, owner);
+    await pulling.promise;
+    expect(
+      await app.handle({ action: "open", background: true, requestId: "other" }, owner),
+    ).toEqual({ version: "fixture" });
+    expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
+      cancelled: true,
+    });
+    expect(await job).toEqual({ setupIssue: "cancelled" });
+    expect(download.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect((await NodeFSP.readdir(root)).sort()).toEqual(
+      id === "hyperframes" ? ["project"] : ["project", "runtime"],
+    );
+    if (id === "hyperframes") {
+      // A completed runtime from a separate install is reusable without starting Studio.
+      const version = lock.packages[""].dependencies.hyperframes;
+      const cli = NodePath.join(
+        root,
+        "runtime",
+        intelMac ? version + "-x64" : version,
+        "node_modules/hyperframes/dist/cli.js",
+      );
+      await NodeFSP.mkdir(NodePath.dirname(cli), { recursive: true });
+      await NodeFSP.writeFile(cli, "kept");
+      expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({ version });
+      expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
+        cancelled: false,
+      });
+      expect(await NodeFSP.readFile(cli, "utf8")).toBe("kept");
+      expect(download).toHaveBeenCalledTimes(1);
+    } else {
+      expect(await NodeFSP.readdir(NodePath.join(root, "runtime"))).toEqual([]);
+    }
+    expect(await NodeFSP.readFile(NodePath.join(root, "project", "index.html"), "utf8")).toBe(
+      "draft",
+    );
+    expect(desktop.open).not.toHaveBeenCalled();
+  },
+);
+
+it("honors the background Get publish boundary and drains before acknowledging cancellation", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const request = { action: "open", background: true, requestId: "one" } as const;
+  const publish = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<string>();
+  desktop.install.mockImplementationOnce((_, beforePublish) => {
+    beforePublish();
+    publish.resolve();
+    return finish.promise;
+  });
+  const job = app.handle(request, owner);
+  await publish.promise;
+  await expect(app.handle({ ...request, requestId: "two" }, owner)).rejects.toThrow(
+    "already in progress",
+  );
+  const cancel = app.handle({ action: "cancelOpen", requestId: "one" }, owner);
+  finish.resolve("complete");
+  expect(await cancel).toEqual({ cancelled: false });
+  expect(await job).toEqual({ version: "complete" });
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+
+it("discards late background Get results after the requesting page disappears", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const finish = Promise.withResolvers<string>();
+  desktop.install.mockImplementationOnce(() => finish.promise);
+  const job = app.handle({ action: "open", background: true, requestId: "reload" }, owner);
+  owner.emit("did-navigate");
+  finish.resolve("late");
+  expect(await job).toEqual({ setupIssue: "cancelled" });
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(owner.listenerCount("render-process-gone")).toBe(0);
+});
+
 it("defers Mac agent setup only when explicitly exploring without AI", async () => {
   await using app = await fixture();
   await app.handle({ action: "open", deferMacAgents: true });

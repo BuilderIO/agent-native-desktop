@@ -33,25 +33,39 @@ async function directory(path: string) {
   return NodeFSP.realpath(path);
 }
 
-async function install(root: string, signal: AbortSignal) {
+export async function installOpenCodeRuntime(
+  base: string,
+  signal: AbortSignal,
+  beforePublish: () => void,
+) {
+  const root = await directory(base);
+  signal.throwIfAborted();
+  await install(root, AbortSignal.any([signal, AbortSignal.timeout(300_000)]), beforePublish);
+  return opencodeVersion;
+}
+
+async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = await directory(NodePath.join(root, "runtime"));
   const tool = NodePath.join(runtime, intelMac ? opencodeVersion + "-x64" : opencodeVersion);
   try {
-    await verifyTool(tool, digest);
+    await verifyTool(tool, digest, signal);
     return tool;
   } catch {
     // Missing or damaged: fetch the pinned release again.
   }
+  signal.throwIfAborted();
   const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
   try {
     await unpackPinnedTool(stage, release, ["opencode"], signal);
     const extracted = NodePath.join(stage, "opencode");
-    await verifyTool(extracted, digest);
+    await verifyTool(extracted, digest, signal);
     await exec("/usr/bin/codesign", ["--verify", "--strict", extracted], { signal });
     const { stderr } = await exec("/usr/bin/codesign", ["-dv", extracted], { signal });
     if (!stderr.split("\n").includes(`TeamIdentifier=${teamId}`))
       throw new Error("The OpenCode signature did not match.");
     await NodeFSP.chmod(extracted, 0o700);
+    signal.throwIfAborted();
+    beforePublish?.();
     await NodeFSP.rename(extracted, tool);
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
