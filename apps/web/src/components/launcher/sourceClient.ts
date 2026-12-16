@@ -185,6 +185,9 @@ type Request = {
     | "editorSave"
     | "editorDiscard"
     | "editorRollback"
+    | "editorCheckpoints"
+    | "editorCheckpointSave"
+    | "editorCheckpointRestore"
     | "editorUpgrade"
     | "editorShare"
     | "editorExport"
@@ -207,6 +210,9 @@ type Request = {
     | "save"
     | "discard"
     | "rollback"
+    | "checkpoints"
+    | "checkpointSave"
+    | "checkpointRestore"
     | "apply"
     | "submit"
     | "sync"
@@ -298,6 +304,7 @@ type Request = {
   reviewedCss?: string;
   reviewedDigest?: string;
   receiptId?: string;
+  checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   gitAction?: string;
@@ -431,6 +438,10 @@ type Reply = Partial<SourceStatus> & {
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
+  checkpoints?: import("./CheckpointPopover").CheckpointEntry[];
+  dirty?: boolean;
+  /** The chosen version no longer fits the current app. */
+  conflict?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

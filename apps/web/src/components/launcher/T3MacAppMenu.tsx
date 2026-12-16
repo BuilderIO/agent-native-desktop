@@ -2,10 +2,11 @@ import { useGT } from "gt-react";
 import { DownloadIcon, EllipsisIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { HistorySlot } from "./CheckpointPopover";
 import { formatLauncherError } from "./launcherError";
 import { hasT3Shortcut, source } from "./sourceClient";
 
@@ -15,12 +16,12 @@ type Action = "install" | "update" | "remove";
  * The `...` menu beside the window layout menu: install, refresh or remove the standalone
  * T3 (Custom) Mac app. Do not fold these into the layout menu; they are not layouts.
  */
-export function T3MacAppMenu() {
+export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlot | null }) {
   const gt = useGT();
   const [installed, setInstalled] = useState(false);
   const [onDesktop, setOnDesktop] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!hasT3Shortcut) return null;
+  if (!hasT3Shortcut && !history) return null;
 
   async function refresh(open: boolean) {
     if (!open) return;
@@ -58,17 +59,19 @@ export function T3MacAppMenu() {
     setBusy(false);
   }
 
+  const label = hasT3Shortcut ? gt("Mac app options") : gt("More");
   return (
     <Menu onOpenChange={(open) => void refresh(open)}>
       <Tooltip>
         <TooltipTrigger
           render={
             <MenuTrigger
+              ref={history?.anchor}
               render={
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label={gt("Mac app options")}
+                  aria-label={label}
                   aria-busy={busy}
                   disabled={busy}
                 />
@@ -78,26 +81,36 @@ export function T3MacAppMenu() {
         >
           {busy ? <Spinner /> : <EllipsisIcon />}
         </TooltipTrigger>
-        <TooltipPopup>{gt("Mac app options")}</TooltipPopup>
+        <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
       <MenuPopup align="end">
-        {installed ? (
-          <MenuItem onClick={() => void run("update")}>
-            <RefreshCwIcon className="text-muted-foreground" />
-            {gt("Update Mac app")}
-          </MenuItem>
-        ) : (
-          <MenuItem onClick={() => void run("install")}>
-            <DownloadIcon className="text-muted-foreground" />
-            {gt("Install as Mac app")}
-          </MenuItem>
+        {hasT3Shortcut && (
+          <>
+            {installed ? (
+              <MenuItem onClick={() => void run("update")}>
+                <RefreshCwIcon className="text-muted-foreground" />
+                {gt("Update Mac app")}
+              </MenuItem>
+            ) : (
+              <MenuItem onClick={() => void run("install")}>
+                <DownloadIcon className="text-muted-foreground" />
+                {gt("Install as Mac app")}
+              </MenuItem>
+            )}
+            {onDesktop ? (
+              <MenuItem onClick={() => void run("remove")}>
+                <Trash2Icon className="text-muted-foreground" />
+                {gt("Remove from Desktop")}
+              </MenuItem>
+            ) : null}
+          </>
         )}
-        {onDesktop ? (
-          <MenuItem onClick={() => void run("remove")}>
-            <Trash2Icon className="text-muted-foreground" />
-            {gt("Remove from Desktop")}
-          </MenuItem>
-        ) : null}
+        {history && (
+          <>
+            {hasT3Shortcut && <MenuSeparator />}
+            {history.item}
+          </>
+        )}
       </MenuPopup>
     </Menu>
   );

@@ -32,6 +32,13 @@ import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
+import {
+  checkpointTitleForPatch,
+  createCheckpoints,
+  originalCheckpoint,
+  reviewedTitle,
+  type CheckpointEntry,
+} from "./Checkpoints.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
 import {
@@ -827,6 +834,36 @@ export function createEditorSourceEditions(
       }
     }
 
+    // Names the version the next published save creates. Calls for one app are serialized.
+    let checkpointTitle: string | undefined;
+    // Every saved version lands in the history. History never blocks a save.
+    async function track(old: State | undefined, next: State) {
+      const moved = !!old && old.active.id !== next.active.id;
+      if (!moved && old?.saved?.id === next.saved?.id) return;
+      const title = checkpointTitle ?? "Saved changes";
+      checkpointTitle = undefined;
+      try {
+        const repo = checkout(next.active);
+        const book = createCheckpoints(repo.git);
+        if (old && moved) await book.carry(checkout(old.active).workspace);
+        const entry = {
+          baseTree: await repo.baseTree(),
+          baseRevision: next.active.revision,
+          basePatchDigest: next.active.basePatchDigest,
+        };
+        // Versions kept before history existed become its first entry.
+        if (!moved && old?.saved && !(await book.list()).length)
+          await book.record({
+            ...entry,
+            tree: await repo.savedTree(old.saved),
+            title: "Earlier changes",
+          });
+        await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+      } catch {
+        // A missing history entry only shortens the list.
+      }
+    }
+
     async function publish(
       old: State | undefined,
       next: State,
@@ -841,6 +878,8 @@ export function createEditorSourceEditions(
         await NodeFSP.rm(stage, { force: true });
         throw error;
       }
+      // Before cleanup, so a retired checkout can still hand its history over.
+      await track(old, next);
       if (old && !opts.deferCleanup) {
         await cleanupRetired(old, next);
       }
@@ -1692,6 +1731,7 @@ export function createEditorSourceEditions(
 
       return {
         workspace,
+        git,
         prepared: async () =>
           !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
           !!(await exists(entryFile))?.isFile(),
@@ -2167,6 +2207,7 @@ export function createEditorSourceEditions(
         await verify(current.saved);
         const stored = await readAdapted(current.saved && paths.dir(current.saved));
         const resolved = adaptedChange(stored, change, addition);
+        checkpointTitle = reviewedTitle(change);
         const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
         const removing = stored.find(affected)?.draftPatch;
         let draftPatch = addition?.draftPatch ?? removing;
@@ -2228,6 +2269,76 @@ export function createEditorSourceEditions(
         return cleaned;
       }
       return state;
+    }
+
+    async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+      const state = await read();
+      if (!state) return { checkpoints: [], dirty: false };
+      const repo = checkout(state.active);
+      if (!(await repo.prepared())) return { checkpoints: [], dirty: false };
+      const saved = await repo.savedTree(state.saved);
+      const draft = await repo.snapshot().catch(() => saved);
+      return {
+        checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
+        dirty: draft !== saved,
+      };
+    }
+
+    async function saveCheckpoint() {
+      const state = await read();
+      if (!state) throw new Error(`Open ${spec.name} before saving a checkpoint.`);
+      const repo = checkout(state.active);
+      const saved = await repo.savedTree(state.saved);
+      const draft = await repo.snapshot();
+      await createCheckpoints(repo.git).record({
+        tree: draft,
+        baseTree: await repo.baseTree(),
+        baseRevision: state.active.revision,
+        basePatchDigest: state.active.basePatchDigest,
+        title:
+          draft === saved ? "Checkpoint" : checkpointTitleForPatch(await repo.patch(saved, draft)),
+      });
+    }
+
+    // Restoring only ever adds versions: unsaved edits are saved first, then the target is rebuilt.
+    async function restoreCheckpoint(checkpointId: string) {
+      const existing = await read();
+      if (!existing) throw new Error(`Open ${spec.name} before restoring a version.`);
+      const state = await recoverPending(existing);
+      if (state.preview || state.pendingTree)
+        throw new Error("Keep or discard the current preview first.");
+      const repo = checkout(state.active);
+      await verify(state.saved);
+      const book = createCheckpoints(repo.git);
+      const baseTree = await repo.baseTree();
+      const target =
+        checkpointId === originalCheckpoint ? undefined : await book.find(checkpointId);
+      const title = target?.title ?? "Original";
+      const draft = await repo.snapshot();
+      const saved = await repo.savedTree(state.saved);
+      if (draft !== saved)
+        await book.record({
+          tree: draft,
+          baseTree,
+          baseRevision: state.active.revision,
+          basePatchDigest: state.active.basePatchDigest,
+          title: `Before restoring ${title}`,
+        });
+      const tree = target ? await book.replay(target, baseTree) : baseTree;
+      if (tree === saved) {
+        await repo.replace(draft, saved, state);
+        return status();
+      }
+      await repo.replace(draft, tree, state);
+      checkpointTitle = `Restored: ${title}`;
+      try {
+        await preview(await repo.patch(saved, tree), repo.workspace);
+      } catch (error) {
+        checkpointTitle = undefined;
+        await repo.replace(tree, draft).catch(() => undefined);
+        throw error;
+      }
+      return status();
     }
 
     const proposalHost = (): ModProposalHost => ({
@@ -2456,6 +2567,9 @@ export function createEditorSourceEditions(
       const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
       // A partial write mixed with newer edits must remain private to this workspace.
       await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      checkpointTitle ??= checkpointTitleForPatch(
+        await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
+      );
       await publish(state, {
         active: state.active,
         ...(state.stock ? { stock: state.stock } : {}),
@@ -2521,6 +2635,7 @@ export function createEditorSourceEditions(
         });
         await active.replace(before, await active.savedTree(previous), state);
       }
+      checkpointTitle = "Undid last change";
       await publish(state, {
         active: prior ?? state.active,
         ...(state.stock && !prior ? { stock: state.stock } : {}),
@@ -2652,6 +2767,7 @@ export function createEditorSourceEditions(
           await old.assertClean(state.saved);
         }
         install?.signal.throwIfAborted();
+        checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
         await publish(state, next);
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
@@ -3074,6 +3190,9 @@ export function createEditorSourceEditions(
       save,
       discard,
       rollback,
+      checkpoints,
+      saveCheckpoint,
+      restoreCheckpoint,
       upgrade,
       inspectPackageStatus,
       preparePackageRollback,
@@ -3150,6 +3269,10 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).discard(reviewedPatch)),
     rollback: (id: string, failedUpgrade?: string) =>
       serial(id, () => appManager(id).rollback(failedUpgrade)),
+    checkpoints: (id: string) => serial(id, () => appManager(id).checkpoints()),
+    saveCheckpoint: (id: string) => serial(id, () => appManager(id).saveCheckpoint()),
+    restoreCheckpoint: (id: string, checkpointId: string) =>
+      serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
     inspectPackageStatus: (
       id: string,

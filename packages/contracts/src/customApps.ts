@@ -99,6 +99,25 @@ export const CustomAppRevertModResult = Schema.Struct({
   record: Schema.optionalKey(CustomAppRecord),
 });
 export type CustomAppRevertModResult = typeof CustomAppRevertModResult.Type;
+export const CustomAppCheckpointsInput = Schema.Struct({ appId: CustomAppId });
+export const CustomAppCheckpoint = Schema.Struct({
+  /** A commit on the app's branch, or "original" for where it started. */
+  id: Schema.String,
+  title: Schema.String,
+  /** Seconds since the epoch. */
+  at: Schema.optionalKey(Schema.Number),
+  current: Schema.Boolean,
+});
+export type CustomAppCheckpoint = typeof CustomAppCheckpoint.Type;
+export const CustomAppCheckpointsResult = Schema.Struct({
+  checkpoints: Schema.Array(CustomAppCheckpoint),
+  dirty: Schema.Boolean,
+});
+export type CustomAppCheckpointsResult = typeof CustomAppCheckpointsResult.Type;
+export const CustomAppRestoreCheckpointInput = Schema.Struct({
+  appId: CustomAppId,
+  checkpointId: Schema.String.check(Schema.isPattern(/^(?:original|[0-9a-f]{40})$/)),
+});
 export const CustomAppForkResult = Schema.Struct({
   path: Schema.String,
   appPath: Schema.String,
@@ -359,6 +378,8 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsTransferMod: "customApps.transferMod",
   customAppsListMods: "customApps.listMods",
   customAppsRevertMod: "customApps.revertMod",
+  customAppsCheckpoints: "customApps.checkpoints",
+  customAppsRestoreCheckpoint: "customApps.restoreCheckpoint",
   customAppsGithubAuth: "customApps.githubAuth",
   customAppsGithubSignIn: "customApps.githubSignIn",
 } as const;
