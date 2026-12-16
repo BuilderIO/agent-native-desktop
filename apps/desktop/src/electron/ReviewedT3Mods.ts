@@ -3,6 +3,7 @@ import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json"
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
+import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
@@ -14,7 +15,8 @@ const previousSidebarId = "4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa
 const sidebarV3Id = "3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a";
 const sidebarV4Id = "ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
 const sidebarV5Id = "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad";
-const sidebarId = "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
+const sidebarV6Id = "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
+const sidebarId = "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
 const sidebarV2Id = "878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e";
 
 const inboxV2Id = "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0";
@@ -25,6 +27,7 @@ export const reviewedRevisions = [
     current: sidebar,
     id: sidebarId,
     previous: [
+      { id: sidebarV6Id, payload: sidebarV6 },
       { id: sidebarV5Id, payload: sidebarV5 },
       { id: sidebarV4Id, payload: sidebarV4 },
       { id: sidebarV3Id, payload: sidebarV3 },
