@@ -477,7 +477,7 @@ export function createVoiceFlow(options: {
         }
         unbind = remove;
         try {
-          await warm?.enable();
+          await warm?.prepare();
         } catch (error) {
           await remove();
           unbind = undefined;
@@ -539,7 +539,7 @@ export function createVoiceFlow(options: {
             "Shortcut registration failed. Check Input Monitoring permission and save again.",
           );
         registeredShortcut = shortcut;
-        await warm?.enable();
+        await warm?.prepare();
       } catch (error) {
         report(error);
         throw error;

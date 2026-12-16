@@ -125,6 +125,47 @@ beforeEach(() => {
     );
 });
 
+it("keeps an enabled dictation shortcut silent until pressed and releases the mic before transcribing", async () => {
+  const started = deferred<void>();
+  const text = deferred<string>();
+  const f = fixture(
+    "local",
+    {
+      transcribe: async () => {
+        started.resolve();
+        return text.promise;
+      },
+    },
+    true,
+  );
+  const methods = () => mock.captureRequest.mock.calls.map(([method]) => method);
+  try {
+    await f.flow.enable();
+    await f.flow.refreshPreferences();
+    expect(methods()).not.toContain("capture.voice.arm");
+    await f.flow.down();
+    expect(methods()).toEqual(["capture.voice.arm", "capture.voice.mark", "capture.voice.start"]);
+    const released = f.flow.up();
+    await started.promise;
+    expect(methods().slice(-2)).toEqual(["capture.voice.stop", "capture.voice.disarm"]);
+    text.resolve("hello");
+    await released;
+    await f.flow.down();
+    await f.flow.cancel();
+    expect(methods().slice(-5)).toEqual([
+      "capture.voice.arm",
+      "capture.voice.mark",
+      "capture.voice.start",
+      "capture.voice.stop",
+      "capture.voice.disarm",
+    ]);
+    expect(mock.paste).toHaveBeenCalledTimes(1);
+  } finally {
+    text.resolve("hello");
+    await f.flow.dispose();
+  }
+});
+
 it("release during capture startup stops and transcribes once", async () => {
   const start = deferred<void>();
   const requested = deferred<void>();
@@ -354,12 +395,14 @@ it("marks immediately and unmarks when cancelled during the subsequent identity 
     return pending.promise;
   });
   const down = f.flow.down();
-  expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.mark", {});
+  expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.arm", expect.any(Object));
   await checking.promise;
+  expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.mark", {});
   await f.flow.cancel();
   pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
   await down;
   expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.unmark", {});
+  expect(mock.captureRequest).toHaveBeenLastCalledWith("capture.voice.disarm", {});
   expect(mock.captureRequest.mock.calls.some(([method]) => method === "capture.voice.start")).toBe(
     false,
   );
