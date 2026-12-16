@@ -552,6 +552,10 @@ export function openDrawingChat() {
   if (session.panel !== "chat") toggleEditorChat();
   focusComposerOnceVisible(() => activeEditorChat() === excalidraw.id);
 }
+/** Reveal the existing conversation without changing the active editor, document or workspace. */
+export function revealEditorChat() {
+  if (session.active) patch({ sideChat: true, panel: "chat", appPaneHidden: false });
+}
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.
   if (session.sideChat && !session.appPaneHidden)

@@ -2,21 +2,29 @@ import { expect, it, vi } from "vite-plus/test";
 import { modJobGateway } from "./modJobGateway";
 
 const { command, shell } = vi.hoisted(() => ({
-  command: vi.fn(async () => ({
+  command: vi.fn(async (): Promise<unknown> => ({
     _tag: "Success",
-    value: { id: "scratch", defaultModelSelection: { instanceId: "local", model: "model" } },
+    value: { id: "scratch", defaultModelSelection: { instanceId: "codex", model: "configured" } },
   })),
   shell: vi.fn<() => { runtimeMode: string } | null>(() => null),
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: command }));
 vi.mock("~/state/entities", () => ({ readThreadShell: shell }));
 vi.mock("~/lib/utils", () => ({ newThreadId: () => "job", newMessageId: () => "message" }));
-vi.mock("../../rpc/atomRegistry", () => ({
-  appAtomRegistry: { get: () => ({ defaultRuntimeMode: "auto" }) },
-}));
+vi.mock("../../rpc/atomRegistry", async () => {
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  return {
+    appAtomRegistry: {
+      get: (atom: string) => (atom === "providers" ? [] : DEFAULT_SERVER_SETTINGS),
+    },
+  };
+});
 vi.mock("../../state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("../../state/projects", () => ({ projectEnvironment: { openScratch: "scratch" } }));
-vi.mock("../../state/server", () => ({ primaryServerSettingsAtom: {} }));
+vi.mock("../../state/server", () => ({
+  primaryServerSettingsAtom: "settings",
+  primaryServerProvidersAtom: "providers",
+}));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: { create: "create", startTurn: "send" },
 }));
@@ -30,7 +38,12 @@ it("starts a mod job in Auto and honors changes to the conversation on follow-up
   expect(command).toHaveBeenLastCalledWith(
     expect.anything(),
     "create",
-    input("auto"),
+    expect.objectContaining({
+      input: expect.objectContaining({
+        runtimeMode: "auto",
+        modelSelection: { instanceId: "codex", model: "configured" },
+      }),
+    }),
     expect.anything(),
   );
   await modJobGateway.sendTurn(thread, "Add Inbox");
@@ -46,6 +59,29 @@ it("starts a mod job in Auto and honors changes to the conversation on follow-up
     expect.anything(),
     "send",
     input("approval-required"),
+    expect.anything(),
+  );
+});
+
+it("opens an empty scratch chat in Explore without AI when no model is configured", async () => {
+  command.mockClear().mockResolvedValueOnce({
+    _tag: "Success",
+    value: { id: "scratch", defaultModelSelection: null },
+  });
+  const thread = await modJobGateway.createThread("Mods · HyperFrames");
+  expect(thread).toEqual({ environmentId: "local", threadId: "job" });
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(command).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "create",
+    {
+      environmentId: "local",
+      input: expect.objectContaining({
+        projectId: "scratch",
+        title: "Mods · HyperFrames",
+        modelSelection: { instanceId: expect.any(String), model: expect.any(String) },
+      }),
+    },
     expect.anything(),
   );
 });
