@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Verify the guest preference file across independent temporary homes.
 import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,7 +12,9 @@ import {
   saveAppearance,
   t3Appearance,
 } from "./T3Appearance.ts";
-import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
+import { localModWorkActive } from "./LocalModActivity.ts";
+import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
+import { createT3AppearanceStore, drainT3Writes } from "./T3AppearanceStore.ts";
 import { readDrafts, saveDrafts, t3Drafts } from "./T3Drafts.ts";
 
 it("restores the independent guest theme on pop-out, including a change made while docked", () => {
@@ -284,4 +287,49 @@ it("ignores unreadable settings and creates a fresh file only after a valid upda
   await store.drain();
   expect(await NodeFSP.readFile(file, "utf8")).toBe(view.read());
   expect(await NodeFSP.readdir(temp.path)).toEqual(["appearance.json"]);
+});
+
+it("blocks idle install immediately and drains drafts accepted during quit", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-drain-"));
+  const store = createT3AppearanceStore(temp.path);
+  await NodeFSP.mkdir(NodePath.join(temp.path, "profile"));
+  const writer = guest(4100);
+  await writer.bind(store);
+  const canInstall = () =>
+    shouldAutoApplyUpdate({ enabled: true, idleSeconds: 600, busy: localModWorkActive() });
+  const save = (a: string, b?: string) =>
+    writer.saveDrafts(
+      JSON.stringify({
+        store: {
+          version: 9,
+          state: {
+            draftsByThreadKey: { "local:a": { prompt: a }, ...(b && { "local:b": { prompt: b } }) },
+          },
+        },
+      }),
+    );
+  save("original");
+  await store.drain();
+  expect(canInstall()).toBe(true);
+  save("revision");
+  const eligibleAtEnqueue = canInstall();
+  const readSaved = () =>
+    NodeFS.readFileSync(NodePath.join(temp.path, "profile", "launcher-drafts.json"), "utf8");
+  const quit = store.drain().then(readSaved);
+  const update = drainT3Writes().then(readSaved);
+  save("revision", "unsent B");
+  const eligibleDuringQuit = canInstall();
+  const [onQuit, onUpdate] = await Promise.all([quit, update]);
+  expect(onUpdate).toBe(writer.readDrafts());
+  expect({ eligibleAtEnqueue, eligibleDuringQuit, onQuit }).toEqual({
+    eligibleAtEnqueue: false,
+    eligibleDuringQuit: false,
+    onQuit: writer.readDrafts(),
+  });
+  expect(canInstall()).toBe(true);
+  const cold = guest(4101);
+  await cold.bind(createT3AppearanceStore(temp.path));
+  expect(cold.readDrafts()).toBe(writer.readDrafts());
+  expect(cold.readDrafts()).toContain("revision");
+  expect(cold.readDrafts()).toContain("unsent B");
 });
