@@ -1153,6 +1153,14 @@ export async function acquire(
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
     }
+    const waitForChoice = () => {
+      readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
+      return requestedFrom === selection ? beforeOpen?.() : undefined;
+    };
+    // A hosted editor is ready immediately. A mod can finish while the picker
+    // is open, before there is a tab to notify, so choose the edition at Open.
+    const hostedEditor = sourceEditable && !!app.url;
+    if (beforeOpen && hostedEditor) await waitForChoice();
     const managedSourceEdition =
       action !== "check" && sourceEditable
         ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
@@ -1189,10 +1197,7 @@ export async function acquire(
                     checkedAt: Date.now(),
                   }
                 : { url: app.url, version: "web", checkedAt: Date.now() };
-    // First Get can prepare the app behind an optional selection of reviewed mods.
-    // Hold only presentation. The user's choice never waits for a mod build.
-    readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
-    if (beforeOpen && requestedFrom === selection) await beforeOpen();
+    if (beforeOpen && !hostedEditor) await waitForChoice();
     if (appFlowyVersion && !prerequisite && action !== "check" && requestedFrom === selection) {
       setGetStage(app.id, "opening");
       const launched = await appflowyLaunch();

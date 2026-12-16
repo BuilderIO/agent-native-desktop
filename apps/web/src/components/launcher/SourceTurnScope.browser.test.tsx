@@ -2,7 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { act, render, stubGlobal } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { startEditorFeature } from "./editorFeatureRequest";
 import { setEditor } from "./library";
@@ -82,7 +82,6 @@ const status = (messageId: string, threadId: string) => (
     />
   </GTProvider>
 );
-const settle = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
 // A managed checkout whose first editing chat was prepared clean. Saving clears its edits.
 async function preparedChat() {
@@ -179,8 +178,9 @@ it.each(["tool", "completion"])(
       if (flow === "tool") {
         expect((await applySource("second", "second", messageId)).applied).toBe(false);
       } else {
+        using _timers = fakeTimers();
         await using screen = await render(status(messageId, "second"));
-        await settle(300);
+        await act(() => vi.advanceTimersByTimeAsync(300));
         expect(screen.container.textContent).toBe("");
       }
       expect(host.patches).toEqual([]);
