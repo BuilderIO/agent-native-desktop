@@ -104,9 +104,8 @@ function setup() {
   };
 }
 
-it("keeps an isolated preview, reopens it from the desktop list and edits the same app", async () => {
-  using fixture = setup();
-  await using screen = await render(
+function renderLauncher() {
+  return render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <TooltipProvider>
         <div className="h-screen">
@@ -117,6 +116,11 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
       </TooltipProvider>
     </GTProvider>,
   );
+}
+
+it("keeps an isolated preview after recovering from a stale save", async () => {
+  using fixture = setup();
+  await using screen = await renderLauncher();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const frame = () => screen.container.querySelector("iframe");
   await button("Create new app").click();
@@ -173,8 +177,18 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   await option("Preview");
   await option("Keep in My Apps");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
-  await act(() => closeEditor("local:reading"));
+  expect(fixture.state.saved).toBe(1);
+  expect(mocks.chat.mock.calls).toEqual([["/projects/reading", ""]]);
+});
+
+it("reopens a saved app, edits it and removes it only after confirmation", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  fixture.state.ready = true;
   fixture.state.broken = true;
+  await using screen = await renderLauncher();
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const frame = () => screen.container.querySelector("iframe");
   await button("Reading list").click();
   await options().click();
   await expect.element(item("Preview")).toBeVisible();
@@ -190,10 +204,7 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   expect(frame()?.getAttribute("src")).toBe("about:blank#saved");
   await item("Edit with agent").click();
   await expect.element(screen.getByText("Compact chat")).toBeVisible();
-  expect(mocks.chat.mock.calls).toEqual([
-    ["/projects/reading", ""],
-    ["/projects/reading", ""],
-  ]);
+  expect(mocks.chat.mock.calls).toEqual([["/projects/reading", ""]]);
   await option("Refresh preview");
   await options().click();
   await expect.element(item("Save changes")).toBeVisible();
@@ -207,12 +218,17 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
   await option("Undo last save");
   await vi.waitFor(() => expect(frame()).not.toBe(beforeUndo));
   expect(fixture.state.saved).toBe(1);
+  const retained = frame();
+  expect(retained?.getAttribute("src")).toBe("about:blank#saved");
   mocks.confirm.mockResolvedValueOnce(false);
   await option("Remove from My Apps");
   await expect.element(options()).toBeEnabled();
   expect(fixture.state.saved).toBe(1);
+  expect(frame()).toBe(retained);
+  expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localRemove" }));
   await option("Remove from My Apps");
   await expect.element(button("Create new app")).toBeVisible();
+  expect(mocks.source).toHaveBeenCalledWith({ action: "localRemove", id: "reading" });
   expect(fixture.state.saved).toBe(0);
   expect(frame()).toBeNull();
 });
@@ -220,17 +236,7 @@ it("keeps an isolated preview, reopens it from the desktop list and edits the sa
 it("keeps an unsaved note when opening and closing a local app listing twice", async () => {
   using fixture = setup();
   fixture.state.saved = 1;
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <TooltipProvider>
-        <div className="h-screen">
-          <LauncherSurface>
-            <Content />
-          </LauncherSurface>
-        </div>
-      </TooltipProvider>
-    </GTProvider>,
-  );
+  await using screen = await renderLauncher();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("Reading list").click();
   await option("Edit with agent");
