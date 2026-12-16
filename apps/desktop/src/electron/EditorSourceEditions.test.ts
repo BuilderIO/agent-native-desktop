@@ -1113,10 +1113,9 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   }
 });
 
-it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));
-  const upstream = NodePath.join(tmp.path, "upstream");
-  const bin = NodePath.join(tmp.path, "bin");
+async function excalidrawBuildTools(root: string) {
+  const upstream = NodePath.join(root, "upstream");
+  const bin = NodePath.join(root, "bin");
   await NodeFSP.mkdir(bin);
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\nset -eu\n${script}\n`, { mode: 0o755 });
@@ -1135,6 +1134,10 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     if [ ! -f "$INSTALL_LOG.incomplete" ]; then echo "export {}" > node_modules/vite/dist/node/cli.js; fi
     /bin/mkdir -p node_modules/@fixture/native
     echo binding > node_modules/@fixture/native/binding.node
+    /bin/mkdir -p node_modules/@rollup/rollup-darwin-arm64
+    if [ ! -f "$INSTALL_LOG.broken" ]; then
+      echo binding > node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node
+    fi
     : > packages/utils/node_modules/needed
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
@@ -1151,6 +1154,13 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
     test -f ../packages/utils/node_modules/needed
     if [ -f "$INSTALL_LOG.error" ]; then /bin/cat "$INSTALL_LOG.error" >&2; exit 1; fi
+    binding="$(cd .. && pwd)/node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node"
+    if [ ! -f "$binding" ]; then
+      echo "Error: Cannot find module @rollup/rollup-darwin-arm64" >&2
+      echo "  [cause]: Error: Cannot find module '$binding'" >&2
+      echo "  code: 'MODULE_NOT_FOUND'" >&2
+      exit 1
+    fi
     test -s "$1" && test -s ../node_modules/vite/dist/node/cli.js || exit 0
     while [ "$1" != "--outDir" ]; do shift; done
     /bin/mkdir -p "$2"
@@ -1166,7 +1176,118 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     "excalidraw-app/package.json": "{}",
     "excalidraw-app/index.html": "Excalidraw stock\n",
   });
-  const log = NodePath.join(tmp.path, "installs");
+  const log = NodePath.join(root, "installs");
+  return { upstream, revision, bin, log };
+}
+
+it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as const)(
+  "bounds missing Rollup recovery during reviewed Excalidraw Get (%s)",
+  async (scenario) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-get-"));
+    const { upstream, revision, bin, log } = await excalidrawBuildTools(tmp.path);
+    const id = "excalidraw";
+    const file = "excalidraw-app/reviewed.ts";
+    const patch = [
+      `diff --git a/${file} b/${file}`,
+      "new file mode 100644",
+      "--- /dev/null",
+      `+++ b/${file}`,
+      "@@ -0,0 +1 @@",
+      "+export const reviewed = true;",
+      "",
+    ].join("\n");
+    const digest = NodeCrypto.hash("sha256", patch);
+    const stop = new AbortController();
+    const modId = id + ":" + digest;
+    await NodeFSP.mkdir(NodePath.join(tmp.path, "reviewed"));
+    await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", revision + ".patch"), patch);
+    await NodeFSP.writeFile(log, "");
+    const freeBytes = vi.fn(async () => 10_000_000_000);
+    const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+      resolveSpec: () => ({
+        ...editorSourceById(id)!,
+        source: upstream,
+        revision,
+        reviewedPatchSha256: digest,
+      }),
+      env: { PATH: bin, INSTALL_LOG: log },
+      basePatchesDir: () => tmp.path,
+      freeBytes,
+    });
+    const get = (signal: AbortSignal) =>
+      editions.applyReviewed(id, {
+        operation: "install",
+        signal,
+        patches: [{ id: modId, name: "Test", patch }],
+      });
+    await editions.ensureTools(id, async () => true);
+    const workspace = await editions.prepare(id);
+    const entry = NodePath.join(workspace, "excalidraw-app/index.html");
+    await NodeFSP.writeFile(entry, "Excalidraw saved\n");
+    await editions.preview(id, await editions.diff(id));
+    await editions.save(id);
+    const prior = await editions.activeDist(id);
+    const index = NodePath.join(workspace, ".git/index");
+    const staged = await NodeFSP.readFile(index);
+    const binding = NodePath.join(
+      workspace,
+      "node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node",
+    );
+    if (scenario === "syntax") await NodeFSP.writeFile(log + ".error", "SyntaxError: invalid edit");
+    else await NodeFSP.unlink(binding);
+    if (scenario === "cold")
+      await NodeFSP.unlink(NodePath.join(workspace, "node_modules/.yarn-integrity"));
+    if (scenario === "persistent" || scenario === "cold")
+      await NodeFSP.writeFile(log + ".broken", "");
+    if (scenario === "disk") freeBytes.mockResolvedValueOnce(0);
+    if (scenario === "cancel" || scenario === "edit") {
+      freeBytes.mockResolvedValueOnce(10_000_000_000).mockImplementationOnce(async () => {
+        if (scenario === "cancel") stop.abort();
+        else await NodeFSP.writeFile(entry, "Excalidraw new draft\n");
+        return 10_000_000_000;
+      });
+    }
+
+    const result = get(stop.signal);
+    if (scenario === "success") {
+      await result;
+      expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
+      expect((await editions.status(id)).coldBuild).toBe(false);
+    } else {
+      const error = {
+        persistent: /MODULE_NOT_FOUND/,
+        cold: /MODULE_NOT_FOUND/,
+        syntax: /SyntaxError/,
+        disk: /free space/,
+        cancel: /abort/i,
+        edit: /draft changed/i,
+      }[scenario];
+      await expect(result).rejects.toThrow(error);
+      expect(await editions.activeDist(id)).toEqual(prior);
+      if (scenario !== "edit")
+        await expect(NodeFSP.stat(NodePath.join(workspace, file))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+    }
+    const installs = scenario === "syntax" || scenario === "disk" ? 1 : 2;
+    expect(await NodeFSP.readFile(log, "utf8")).toBe("installed\n".repeat(installs));
+    expect(await NodeFSP.readFile(index)).toEqual(staged);
+    expect(await NodeFSP.readFile(entry, "utf8")).toBe(
+      scenario === "edit" ? "Excalidraw new draft\n" : "Excalidraw saved\n",
+    );
+    if (scenario === "persistent") {
+      expect((await editions.status(id)).coldBuild).toBe(true);
+      await NodeFSP.unlink(log + ".broken");
+      await get(new AbortController().signal);
+      expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
+      expect(await NodeFSP.readFile(log, "utf8")).toBe("installed\n".repeat(3));
+    }
+  },
+);
+
+it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));
+  const { upstream, revision, bin, log } = await excalidrawBuildTools(tmp.path);
   const makeEditions = () =>
     createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
       resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
