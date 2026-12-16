@@ -129,6 +129,9 @@ import Migration0117 from "./Migrations/117_AlwaysOnCardPatterns.ts";
 import Migration0119 from "./Migrations/119_AlwaysOnExternalAssistants.ts";
 import Migration0120 from "./Migrations/120_ActionReceipts.ts";
 import Migration0121 from "./Migrations/121_ModSharingWaitlist.ts";
+import Migration0122 from "./Migrations/122_LayoutCommandApprovals.ts";
+import Migration0123 from "./Migrations/123_WorkflowSkippedRuns.ts";
+import Migration0124 from "./Migrations/124_WorkflowRunIndexes.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -253,6 +256,9 @@ const migrationEntries = [
   [119, "AlwaysOnExternalAssistants", Migration0119],
   [120, "ActionReceipts", Migration0120],
   [121, "ModSharingWaitlist", Migration0121],
+  [122, "LayoutCommandApprovals", Migration0122],
+  [123, "WorkflowSkippedRuns", Migration0123],
+  [124, "WorkflowRunIndexes", Migration0124],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

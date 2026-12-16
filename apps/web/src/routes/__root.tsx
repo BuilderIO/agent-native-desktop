@@ -25,6 +25,7 @@ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachine
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { ModTransferDialogHost } from "../components/customApps/ModTransfer";
 import { SaveAsModDialogHost } from "../components/customApps/SaveAsModItem";
+import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
@@ -239,6 +240,7 @@ function RootRouteBranch() {
       <ConfirmDialogHost />
       {isElectron ? <SaveAsModDialogHost /> : null}
       {isElectron ? <ModTransferDialogHost /> : null}
+      <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <GuestShareDialogHost />
       <ProjectCloneToastCoordinator />
