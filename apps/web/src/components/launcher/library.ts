@@ -1044,6 +1044,18 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+/** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
+export async function acquireById(id: string, action: "get" | "open") {
+  const app = editors.find((entry) => entry.id === id);
+  if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
+    return { status: "unavailable" as const };
+  if (session.busy) return { status: "busy" as const };
+  await acquire(app, action);
+  if (session.tabs.some((tab) => tab.app.id === app.id))
+    return { status: "opened" as const, detail: app.name };
+  return { status: "failed" as const, detail: session.error };
+}
+
 export async function acquire(
   app: ArtcraftApp,
   request: "get" | "open" | "storeOpen" | "check",
