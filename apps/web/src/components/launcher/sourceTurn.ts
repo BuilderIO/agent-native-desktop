@@ -16,8 +16,11 @@ async function readSourceDigest(id: string, workspace: string) {
   }
 }
 
-export async function rememberSourceDraft(workspace: string, messageId: string) {
-  const id = activeSourceChat(workspace);
+export async function rememberSourceDraft(
+  workspace: string,
+  messageId: string,
+  id = activeSourceChat(workspace),
+) {
   if (!id) return;
   // A long preview can hold the checkout lock. Send normally with an unknown baseline in that case.
   let timer: ReturnType<typeof setTimeout> | undefined;
