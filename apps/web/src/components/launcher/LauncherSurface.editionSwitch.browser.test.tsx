@@ -671,3 +671,27 @@ it.each([t3App, ...editors.filter((app) => app.id === "hyperframes")])(
     }
   },
 );
+
+it("keeps the cold local board mounted and contacts the website only on request", async () => {
+  const { ExcalidrawEditions } = await import("./ExcalidrawEditions");
+  const local = "t3code://excalidraw.artcraft.invalid/";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={local} edition={1} visible />
+    </GTProvider>,
+  );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const board = page.getByLabelText("excalidraw unsaved board");
+  expect(screen.container.querySelectorAll("iframe")).toHaveLength(1);
+  expect(button("Copy website drawing").query()).toBeNull();
+  await board.fill("edited local Code window");
+  await button("Website drawing").click();
+  await expect.element(board).toHaveValue("");
+  await board.fill("hosted rectangle");
+  await button("Local edition").click();
+  await expect.element(board).toHaveValue("edited local Code window");
+  await expect.element(button("Copy website drawing")).toBeEnabled();
+  await button("Website drawing").click();
+  await expect.element(board).toHaveValue("hosted rectangle");
+  expect(screen.container.querySelectorAll("iframe")).toHaveLength(2);
+});

@@ -96,9 +96,12 @@ export async function appflowyEditionVersion() {
 
 // The Store and assistant mod share one acquisition. Only an explicit app open
 // launches the edition, and enabling the assistant is a separate user choice.
-export function ensureAppFlowy() {
+export function ensureAppFlowy(signal?: AbortSignal) {
   if (pending) return pending.result;
   const requestId = randomUUID();
+  signal?.throwIfAborted();
+  const cancel = () => void cancelAppFlowyInstall(requestId).catch(() => undefined);
+  signal?.addEventListener("abort", cancel, { once: true });
   const result = source({ action: "open", id: "appflowy", background: true, requestId })
     .then(async (reply) => {
       if (reply.setupIssue === "cancelled") return null;
@@ -107,6 +110,7 @@ export function ensureAppFlowy() {
       return reply.version;
     })
     .finally(() => {
+      signal?.removeEventListener("abort", cancel);
       pending = undefined;
       for (const listener of listeners) listener();
     });

@@ -417,10 +417,10 @@ const CanvasSpan = Schema.Int.check(Schema.isBetween({ minimum: -4095, maximum: 
 // Rejections quote these so a model can copy a shape that passes. The tests decode them.
 const ink = "#1e1e1e";
 const DRAWING_EXAMPLE = JSON.stringify([
-  { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: ink },
+  { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: "#a5d8ff" },
   { type: "text", x: 60, y: 23, width: 80, height: 24, color: ink, text: "Start" },
   { type: "arrow", x: 100, y: 70, width: 0, height: 60, color: ink },
-  { type: "rectangle", x: 0, y: 130, width: 200, height: 70, color: ink },
+  { type: "rectangle", x: 0, y: 130, width: 200, height: 70, color: "#a5d8ff" },
   { type: "text", x: 60, y: 153, width: 80, height: 24, color: ink, text: "Next" },
 ]);
 const SCREEN_EXAMPLE = JSON.stringify([
