@@ -1,3 +1,27 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 7b1c0fc..5253563 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7266,6 +7266,7 @@ dependencies = [
+  "egui",
+  "js-sys",
+  "log",
++ "photocraft-compose",
+  "photocraft-doc",
+  "photocraft-engine",
+  "photocraft-io",
+diff --git a/apps/photocraft-web/Cargo.toml b/apps/photocraft-web/Cargo.toml
+index 8171db5..9a8cbbd 100644
+--- a/apps/photocraft-web/Cargo.toml
++++ b/apps/photocraft-web/Cargo.toml
+@@ -25,6 +25,7 @@ photocraft-codecs = { workspace = true }
+ photocraft-doc = { workspace = true }
+ photocraft-ui-egui = { workspace = true }
+ photocraft-raster = { workspace = true }
++photocraft-compose = { workspace = true }
+ egui = { workspace = true }
+ log = { workspace = true }
+ serde_json = { workspace = true }
 diff --git a/apps/photocraft-web/agent-native.js b/apps/photocraft-web/agent-native.js
 new file mode 100644
 index 0000000..f9027c3
