@@ -14,7 +14,6 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
 import { openApps } from "./openApps";
-import { T3_NAME } from "./appNames";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -53,7 +52,7 @@ const excalidraw: ArtcraftApp = {
 };
 export const t3App: ArtcraftApp = {
   id: "t3",
-  name: T3_NAME,
+  name: "T3",
   get summary() {
     return m(msg("Customize the code editor and agent workspace."));
   },

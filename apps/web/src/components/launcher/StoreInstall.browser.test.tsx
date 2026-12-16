@@ -153,7 +153,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: /T3 Code View app/ }).click();
+  await screen.getByRole("button", { name: /T3 View app/ }).click();
   await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -218,7 +218,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect.element(screen.getByRole("button", { name: "Get T3 Code" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -551,7 +551,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   try {
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
-    const t3 = screen.getByRole("button", { name: "T3 Code", exact: true });
+    const t3 = screen.getByRole("button", { name: "T3", exact: true });
     const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
@@ -597,7 +597,7 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 Code View app/, /^Run coding agents/, /native T3 Connect sign-in/],
+    ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
     ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
     [
       "Discover",
@@ -646,7 +646,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
       </GTProvider>,
     );
     const rows = screen.getByText("Creative tools", { exact: true });
-    await expect.element(screen.getByRole("button", { name: /T3 Code View app/ })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /T3 View app/ })).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(rows).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
@@ -701,7 +701,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: /T3 Code View app/ }).click();
+    await screen.getByRole("button", { name: /T3 View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
@@ -784,7 +784,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     );
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 Code View app/).click();
+    await button(/T3 View app/).click();
     await screen.getByRole("tab", { name: "Overview" }).click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
@@ -817,7 +817,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     );
     await button("Cancel History wipe").click();
     await button("Back").click();
-    await button(/T3 Code View app/).click();
+    await button(/T3 View app/).click();
     await tab.click();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
@@ -831,11 +831,11 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect
       .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
       .toBeVisible();
-    await expect.element(button("Open T3 Code")).toBeVisible();
-    await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
+    await expect.element(button("Open T3")).toBeVisible();
+    await expect.element(button("Get T3")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3 Code")).toBeVisible();
-    await button(/T3 Code View app/).click();
+    await expect.element(button("Open T3")).toBeVisible();
+    await button(/T3 View app/).click();
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));

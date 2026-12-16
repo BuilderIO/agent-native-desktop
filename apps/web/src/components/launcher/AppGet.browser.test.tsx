@@ -178,7 +178,7 @@ it("queues three choices before setup and opens once on immediate dismissal", as
   await page.viewport(1180, 780);
   await using job = fixture();
   await using screen = await render(<Store />);
-  const get = screen.getByRole("button", { name: "Get T3 Code", exact: true }).first();
+  const get = screen.getByRole("button", { name: "Get T3", exact: true }).first();
   await get.click();
   await expect.element(dialog(), { timeout: 3000 }).toBeVisible();
   await expect.element(action("Skip for now")).toBeEnabled();
@@ -230,10 +230,10 @@ it("queues three choices before setup and opens once on immediate dismissal", as
 it("retries the app download after Skip without adding a mod or repeating onboarding", async () => {
   await using job = fixture();
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
   await action("Skip for now").click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
-  await expect.element(screen.getByText("Could not download T3 Code")).toBeVisible();
+  await expect.element(screen.getByText("Could not download T3")).toBeVisible();
   expect(screen.getByRole("alert").element().textContent).not.toContain("503");
   expect(activeEditor()).toBeNull();
   await screen.getByRole("button", { name: "Retry", exact: true }).click();
@@ -247,8 +247,8 @@ it("keeps a failed download recoverable while another Get is pending", async () 
   await page.viewport(405, 760);
   await using job = fixture();
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
-  await expect.element(dialog().getByText("Preparing T3 Code…")).toBeVisible();
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
+  await expect.element(dialog().getByText("Preparing T3…")).toBeVisible();
   await act(async () => {
     job.opening.resolve({ version: "1" });
     await job.opening.promise;
@@ -269,7 +269,7 @@ it("keeps a failed download recoverable while another Get is pending", async () 
   expect(job.actions.filter((a) => a === "reviewedInstall")).toHaveLength(2);
   await expect.element(dialog().getByRole("alert")).not.toBeInTheDocument();
   await expect.element(dialog().getByText("Queued")).toBeVisible();
-  await action("Open T3 Code").click();
+  await action("Open T3").click();
   await expect.element(dialog()).not.toBeInTheDocument();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   expect(job.actions.filter((a) => a === "open")).toHaveLength(1);
@@ -286,7 +286,7 @@ it("keeps the choice open if both app and mod finish first and bypasses it for a
   await page.viewport(405, 760);
   await using job = fixture();
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
   await action("Get Inbox").click();
   await act(async () => {
     job.opening.resolve({ version: "1" });
@@ -295,10 +295,10 @@ it("keeps the choice open if both app and mod finish first and bypasses it for a
   });
   await expect.element(dialog().getByText("Installed", { exact: true })).toBeVisible();
   expect(activeEditor()).toBeNull();
-  await action("Open T3 Code").click();
+  await action("Open T3").click();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   await act(() => closeEditor("t3"));
-  await screen.getByRole("button", { name: "Open T3 Code", exact: true }).first().click();
+  await screen.getByRole("button", { name: "Open T3", exact: true }).first().click();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   await expect.element(dialog()).not.toBeInTheDocument();
   expect(job.actions.filter((action) => action === "open")).toHaveLength(2);
@@ -309,7 +309,7 @@ it.each(["skip", "escape"])(
   async (method) => {
     await using job = fixture();
     await using screen = await render(<Store />);
-    await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
+    await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
     await expect.element(action("Skip for now")).toBeVisible();
     if (method === "skip") await action("Skip for now").click();
     else await userEvent.keyboard("{Escape}");

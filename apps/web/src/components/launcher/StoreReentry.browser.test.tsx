@@ -123,7 +123,7 @@ it.each(["slow", "failed"])(
       await expect.element(login).not.toBeInTheDocument();
       await filter("Mail");
       await expect.element(login).toBeVisible();
-      await filter("T3 Code");
+      await filter("T3");
       await expect.element(login).not.toBeInTheDocument();
       await expect.element(button("Cancel Inbox")).toBeVisible();
       if (mode === "failed") {

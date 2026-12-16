@@ -39,7 +39,7 @@ import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { storeCollections } from "./storeCollections";
-import { T3_NAME, workspaceAppName, workspaceLine } from "./appNames";
+import { workspaceAppName, workspaceLine } from "./appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -126,6 +126,7 @@ const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].ind
 const match = (app: App, q: string) =>
   [
     label(app),
+    ...(app === t3App ? ["t3 code"] : []),
     ...("appId" in app
       ? [app.workspaceName, app.description]
       : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
@@ -1056,7 +1057,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <LauncherErrorDetails
                   summary={errorText.summary}
                   detail={errorText.detail}
-                  subject={preparing?.name ?? T3_NAME}
+                  subject={preparing?.name ?? "T3"}
                 />
               </div>
             </div>

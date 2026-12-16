@@ -84,7 +84,7 @@ it("shows the live window or brings it back even with the mods drawer closed", a
     act(() => notify(true));
     await expect.element(button("Open in separate window")).not.toBeInTheDocument();
     await button("Close mods").click();
-    await expect.element(screen.getByText("T3 Code is open in another window")).toBeVisible();
+    await expect.element(screen.getByText("T3 is open in another window")).toBeVisible();
     await button("Show window").click();
     expect(mocks.call.mock.calls.filter(([request]) => request.action === "pop")).toHaveLength(2);
     state.fail = "dock";
@@ -507,7 +507,7 @@ it("opens the managed source chat with a publish request instead of a form", asy
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", expect.any(String));
   const prompt = mocks.chat.mock.calls[0]?.[1] ?? "";
-  expect(prompt.split("\n", 1)[0]).toBe("Publish my change · T3 Code");
+  expect(prompt.split("\n", 1)[0]).toBe("Publish my change · T3");
   expect(prompt).toContain(".agent-native-mod-guide.md");
   expect(prompt).toContain(".agent-native-proposal/");
   expect(prompt).toMatch(/ask me/i);
@@ -739,7 +739,7 @@ it("drafts Needs You in the managed guest without installing an existing mod", a
     "/managed/app",
     expect.stringContaining("Needs You inbox"),
   );
-  expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe("Needs You · T3 Code");
+  expect(mocks.chat.mock.calls[0]?.[1].split("\n", 1)[0]).toBe("Needs You · T3");
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
 });
 

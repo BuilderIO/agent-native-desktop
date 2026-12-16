@@ -323,7 +323,7 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await filter.click();
-  await expect.element(page.getByRole("option", { name: "T3 Code", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: "T3", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "Squoosh", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect

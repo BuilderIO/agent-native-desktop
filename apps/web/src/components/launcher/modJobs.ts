@@ -1,4 +1,3 @@
-import { T3_NAME } from "./appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -189,7 +188,7 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
 
 /** Threads can outlive the local activity list. Never persist a transient status as their title. */
 export function modJobTitle(job: ModJob): string {
-  const names = job.kind === "t3-update" ? T3_NAME : job.items.map((item) => item.name).join(", ");
+  const names = job.kind === "t3-update" ? "T3" : job.items.map((item) => item.name).join(", ");
   return (m(msg("Mods")) + " · " + names).slice(0, 80);
 }
 
