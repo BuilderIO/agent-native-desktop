@@ -10,7 +10,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { openAppWithChat } from "../appChatStore";
-import { dispatchMenuAction } from "../shortcuts/dispatcher";
+import { dispatchMenuAction, registerMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -2970,6 +2970,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
   useEffect(() => {
+    const navigateByCommand = (command: string) => {
+      const navigateToRowKey = (targetRowKey: string | null) => {
+        if (!targetRowKey) return false;
+        const targetDraftId = draftIdByRowKey.get(targetRowKey);
+        const targetThread = threadByKey.get(targetRowKey);
+        if (targetDraftId === undefined && !targetThread) return false;
+        if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
+        else if (targetThread)
+          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+        return true;
+      };
+      const traversalDirection = threadTraversalDirectionFromCommand(command);
+      if (traversalDirection !== null) {
+        return navigateToRowKey(
+          resolveAdjacentThreadId({
+            threadIds: orderedRowKeys,
+            currentThreadId: routeRowKey,
+            direction: traversalDirection,
+          }),
+        );
+      }
+      const jumpIndex = threadJumpIndexFromCommand(command);
+      return jumpIndex !== null && navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
+    };
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
         return;
@@ -2978,35 +3002,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),
       });
-      const navigateToRowKey = (targetRowKey: string | null) => {
-        if (!targetRowKey) return false;
-        const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread = threadByKey.get(targetRowKey);
-        if (targetDraftId === undefined && !targetThread) return false;
+      if (command && navigateByCommand(command)) {
         event.preventDefault();
         event.stopPropagation();
-        if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
-        else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
-        return true;
-      };
-      const traversalDirection = threadTraversalDirectionFromCommand(command);
-      if (traversalDirection !== null) {
-        navigateToRowKey(
-          resolveAdjacentThreadId({
-            threadIds: orderedRowKeys,
-            currentThreadId: routeRowKey,
-            direction: traversalDirection,
-          }),
-        );
-        return;
       }
-      const jumpIndex = threadJumpIndexFromCommand(command ?? "");
-      if (jumpIndex === null) return;
-      navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
     window.addEventListener("keydown", onWindowKeyDown);
-    return () => window.removeEventListener("keydown", onWindowKeyDown);
+    // Shortcuts pressed inside an embedded app arrive as menu actions.
+    const menuCommands = [
+      "thread.previous",
+      "thread.next",
+      ...Array.from({ length: 9 }, (_, i) => `thread.jump.${i + 1}`),
+    ];
+    const releaseMenu = menuCommands.map((command) =>
+      registerMenuAction(command, () => void navigateByCommand(command)),
+    );
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDown);
+      for (const release of releaseMenu) release();
+    };
   }, [
     draftIdByRowKey,
     keybindings,

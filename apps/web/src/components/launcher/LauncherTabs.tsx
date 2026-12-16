@@ -22,8 +22,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
-import { type ContextMenuItem, APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
-import { threadJumpIndexFromCommand } from "~/keybindings";
+import type { ContextMenuItem } from "@t3tools/contracts";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
@@ -31,12 +30,7 @@ import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import {
-  type CommandHandlers,
-  dispatchMenuAction,
-  registerCommands,
-  registerMenuAction,
-} from "~/shortcuts/dispatcher";
+import { dispatchMenuAction, registerCommands, registerMenuAction } from "~/shortcuts/dispatcher";
 import { toggleChatBesideApp } from "~/lib/revealChatPane";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
@@ -98,41 +92,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
-    // Reuse the thread navigation bindings only when the window has app tabs.
-    // The rendered order includes workspace guests and individual FigCraft documents.
-    const commands: CommandHandlers = {};
-    const cleanups: Array<() => void> = [];
-    if (ordered.length) {
-      for (const command of APP_TAB_NAVIGATION_COMMANDS) {
-        const activate = () => {
-          const buttons = Array.from(
-            node.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
-          );
-          if (!buttons.length) return;
-          const activeIndex = buttons.findIndex((button) => button.hasAttribute("aria-current"));
-          const jump = threadJumpIndexFromCommand(command);
-          if (jump !== null) {
-            buttons.at(jump === 8 ? -1 : jump)?.click();
-            return;
-          }
-          const next =
-            command === "thread.next"
-              ? (activeIndex + 1) % buttons.length
-              : (activeIndex <= 0 ? buttons.length : activeIndex) - 1;
-          buttons[next]?.click();
-        };
-        commands[command] = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!event.repeat) activate();
-        };
-        cleanups.push(registerMenuAction(command, activate));
-      }
-    }
-    const releaseTabs = registerCommands(commands, {
-      capture: true,
-      when: (event) => event.metaKey || event.ctrlKey,
-    });
     const unregister = registerCommands({
       "workspaceApp.newTab": (event) => {
         event.preventDefault();
@@ -142,8 +101,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     });
     const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
     return () => {
-      releaseTabs();
-      for (const cleanup of cleanups) cleanup();
       unregister();
       unsubscribe();
     };
