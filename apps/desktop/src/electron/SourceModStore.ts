@@ -1,15 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Catalog files require exclusive creation and bounded, no-follow reads.
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { directory } from "./ModDirectory.ts";
 import { lastProject } from "./PackagedT3.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
   extractPatchFiles,
   validateSourceModPackage,
   type SourceModPackage,
 } from "./SourceModPackage.ts";
+
+export { directory };
 
 export type SourceMod = SourceModPackage & { readonly app: "t3" };
 
@@ -45,22 +47,6 @@ export function validPatch(patch: string) {
 
 export function validate(value: unknown): SourceMod {
   return validateSourceModPackage(value, { expectedApp: "t3" }) as SourceMod;
-}
-
-export async function directory(path: string) {
-  if (!NodePath.isAbsolute(path) || path.includes("\0")) throw new Error("Invalid mod folder");
-  // macOS exposes its system temporary directories through these aliases.
-  const folder =
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- Native filesystem aliases depend on the local OS.
-    NodeOS.platform() === "darwin" ? path.replace(/^\/(tmp|var)(?=\/|$)/, "/private/$1") : path;
-  let current = NodePath.parse(folder).root;
-  for (const part of folder.slice(current.length).split(NodePath.sep)) {
-    if (part === "..") throw new Error("Invalid mod folder");
-    current = NodePath.join(current, part);
-    if (!(await NodeFSP.lstat(current)).isDirectory())
-      throw new Error("Expected a folder without links");
-  }
-  return current;
 }
 
 export async function readJson(file: string, limit = maxBytes): Promise<unknown> {

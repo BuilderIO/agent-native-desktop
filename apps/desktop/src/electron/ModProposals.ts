@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import { directory } from "./SourceModStore.ts";
+import { directory } from "./ModDirectory.ts";
 import {
   extractPatchFiles,
   validateSourceModPackage,
