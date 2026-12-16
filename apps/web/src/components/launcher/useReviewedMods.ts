@@ -182,7 +182,7 @@ async function request(action: Command, ids: readonly string[] = [], queuedJobId
       : undefined;
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
-    if (action === "reviewedRetry") trackedFinishedJobs.delete(job.id);
+    const resumed = trackedFinishedJobs.delete(job.id);
     if (!queuedJobId) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {
@@ -191,7 +191,7 @@ async function request(action: Command, ids: readonly string[] = [], queuedJobId
         modKind: "reviewed",
         jobKind: job.kind,
         modCount: job.items.length,
-        action: action === "reviewedRetry" ? "retry" : "install",
+        action: action === "reviewedRetry" || resumed ? "retry" : "install",
       });
     }
   } else if (
