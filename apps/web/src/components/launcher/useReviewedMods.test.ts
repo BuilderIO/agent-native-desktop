@@ -45,6 +45,8 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
   }));
   const [first, second, saved, cancelled] = rows;
   const interrupted = modJobStore.begin([first!.id], rows)!;
+  const thread = { environmentId: "local", threadId: "original" };
+  modJobStore.patch(interrupted.id, (job) => ({ ...job, chat: "ready", thread }));
   modJobStore.begin([saved!.id], rows);
   modJobStore.begin([cancelled!.id], rows);
   modJobStore.observe({
@@ -55,6 +57,7 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
       { ...cancelled!, phase: "cancelled" },
     ],
   });
+  first!.disabledReason = "Keep or discard your T3 preview first.";
   saved!.installed = true;
   source.mockImplementation(async ({ action, ids }) => {
     if (action === "reviewedInstall") rows.find((row) => row.id === ids[0])!.installed = true;
@@ -64,18 +67,27 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
   try {
     const { useReviewedMods: snapshot } = await import("./useReviewedMods");
     await snapshot().refresh();
+    expect(snapshot().items[0]).toMatchObject({
+      phase: "idle",
+      disabledReason: first!.disabledReason,
+    });
+    expect(snapshot().canRetry).toBe(false);
+    expect(modJobStore.get(interrupted.id)?.status).toBe("failed");
+    delete first!.disabledReason;
+    await snapshot().refresh();
     expect(snapshot().items.map((row) => row.phase)).toEqual(["failed", "idle", "idle", "idle"]);
     expect(snapshot().canRetry).toBe(true);
-    expect(source).toHaveBeenCalledExactlyOnceWith({ action: "reviewedList", ids: [] });
+    expect(source).toHaveBeenCalledTimes(2);
     await snapshot().install([second!.id]);
     expect(snapshot().items[0]?.phase).toBe("failed");
-    await snapshot().retry(first!.id);
+    await Promise.all([snapshot().retry(first!.id), snapshot().retry(first!.id)]);
     expect(source.mock.calls.map(([request]) => request)).toEqual([
+      { action: "reviewedList", ids: [] },
       { action: "reviewedList", ids: [] },
       { action: "reviewedInstall", ids: [second!.id] },
       { action: "reviewedInstall", ids: [first!.id] },
     ]);
-    expect(modJobStore.get(interrupted.id)?.status).toBe("succeeded");
+    expect(modJobStore.get(interrupted.id)).toMatchObject({ status: "succeeded", thread });
     expect(snapshot().canRetry).toBe(false);
     first!.installed = false;
     await snapshot().refresh();
