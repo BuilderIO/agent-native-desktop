@@ -6,6 +6,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  customAppUsesLabs,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
   type CustomAppGithubAuth,
@@ -237,11 +238,14 @@ function CustomAppVersionSubmenu({
   const [open, setOpen] = useState(false);
   const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
   const [accessUnreadable, setAccessUnreadable] = useState(false);
-  const hasLabsAccess = github?.labsAccess === "allowed";
-  const canTransferMods = saveAsModAvailable(appId, record, hasLabsAccess);
+  // Public apps are open to everyone, so only Labs apps wait on a sign-in and an access check.
+  const usesLabs = customAppUsesLabs(appId);
+  const hasAccess = !usesLabs || github?.labsAccess === "allowed";
+  const canTransferMods = saveAsModAvailable(appId, record, hasAccess);
   const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);
   const awaitingSignIn = open && deviceCode !== null && github?.signedIn !== true;
   const refreshGithub = useEffectEvent(async () => {
+    if (!usesLabs) return;
     const result = await checkGithub({ environmentId, input: {} });
     if (result._tag === "Success") {
       setAccessUnreadable(result.value.labsAccess === undefined);
@@ -277,7 +281,7 @@ function CustomAppVersionSubmenu({
 
   const changeMode = async (mode: string) => {
     if (unavailable || !record || !canSelect || (mode !== "custom" && mode !== "prod")) return;
-    if (mode === "custom" && (!hasLabsAccess || selectReason)) return;
+    if (mode === "custom" && (!hasAccess || selectReason)) return;
     setBusy(true);
     const result = await select({ environmentId, input: { appId, mode } });
     reportFailure(result);
@@ -386,7 +390,7 @@ function CustomAppVersionSubmenu({
                 </span>
               </MenuRadioItem>
             </DisabledReason>
-            {hasLabsAccess ? (
+            {hasAccess ? (
               <DisabledReason reason={selectReason}>
                 <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
                   <span className="flex items-center justify-between gap-3">
@@ -399,7 +403,7 @@ function CustomAppVersionSubmenu({
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
-        {github && !github.signedIn ? (
+        {usesLabs && github && !github.signedIn ? (
           <>
             <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
               <T>Sign in to GitHub to customize this app's code and install mods.</T>
@@ -456,7 +460,7 @@ function CustomAppVersionSubmenu({
             <MenuGroupLabel>{gt("Could not verify app repository access")}</MenuGroupLabel>
           </MenuGroup>
         ) : null}
-        {hasLabsAccess && !record && state.isSuccess ? (
+        {hasAccess && !record && state.isSuccess ? (
           <MenuItem disabled>
             <T>Ask the AI to change this app</T>
           </MenuItem>
@@ -466,7 +470,7 @@ function CustomAppVersionSubmenu({
             <T>Switch to production app</T>
           </MenuItem>
         ) : null}
-        {hasLabsAccess || record?.localPreview ? (
+        {hasAccess || record?.localPreview ? (
           <MenuItem
             disabled={unavailable || (record?.localPreview ? !canStop : !canPrepare)}
             onClick={() => void localEditing()}
@@ -474,7 +478,7 @@ function CustomAppVersionSubmenu({
             {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
           </MenuItem>
         ) : null}
-        {editWithAgentAvailable(appId, record, hasLabsAccess) ? (
+        {editWithAgentAvailable(appId, record, hasAccess) ? (
           <EditWithAgentItem
             environmentId={environmentId}
             appId={appId}
@@ -500,7 +504,7 @@ function CustomAppVersionSubmenu({
             />
           </>
         ) : null}
-        {hasLabsAccess && record ? (
+        {hasAccess && record ? (
           <>
             <MenuItem
               disabled={unavailable || resyncReason !== null}
@@ -519,7 +523,7 @@ function CustomAppVersionSubmenu({
             </MenuItem>
           </>
         ) : null}
-        {hasLabsAccess && record?.installedMods && record.installedMods.length > 0 ? (
+        {hasAccess && record?.installedMods && record.installedMods.length > 0 ? (
           <MenuGroup>
             <MenuSeparator />
             <MenuGroupLabel>
@@ -569,7 +573,7 @@ function CustomAppVersionSubmenu({
             })}
           </MenuGroup>
         ) : null}
-        {hasLabsAccess && menu.conflicts.length > 0 ? (
+        {hasAccess && menu.conflicts.length > 0 ? (
           <MenuGroup>
             <MenuSeparator />
             <MenuGroupLabel>
