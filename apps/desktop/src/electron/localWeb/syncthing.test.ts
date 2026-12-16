@@ -71,7 +71,12 @@ it("ships two starter mods that only add to the page", () => {
 });
 
 async function summary(states: Record<string, string>, fail = false) {
-  const line: { textContent: string; isConnected: boolean; setAttribute: () => void; style: object } = {
+  const line: {
+    textContent: string;
+    isConnected: boolean;
+    setAttribute: () => void;
+    style: object;
+  } = {
     textContent: "",
     isConnected: false,
     setAttribute: () => {},
@@ -109,7 +114,7 @@ async function summary(states: Record<string, string>, fail = false) {
     decodeURIComponent,
     setInterval: () => 0,
   });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
   return { line, requests };
 }
 
@@ -121,7 +126,9 @@ it("summarizes folder health with read-only requests to its own origin", async (
 
 it("says so when nothing is shared or the status cannot be read", async () => {
   expect((await summary({})).line.textContent).toBe("No folders are shared yet.");
-  expect((await summary({ a: "idle" }, true)).line.textContent).toBe("Sync status is not available right now.");
+  expect((await summary({ a: "idle" }, true)).line.textContent).toBe(
+    "Sync status is not available right now.",
+  );
 });
 
 it("copies a count-only status for an assistant only when the button is clicked", async () => {
@@ -144,8 +151,15 @@ it("copies a count-only status for an assistant only when the button is clicked"
   };
   const answers: Record<string, unknown> = {
     "/rest/config/folders": [{ id: "secret-folder-id", label: "Taxes", path: "/Users/x/Taxes" }],
-    "/rest/db/status?folder=secret-folder-id": { state: "idle", needFiles: 2, errors: 1, error: "/Users/x/Taxes/a.pdf" },
-    "/rest/system/connections": { connections: { ABCDEFG: { connected: true }, HIJKLMN: { connected: false } } },
+    "/rest/db/status?folder=secret-folder-id": {
+      state: "idle",
+      needFiles: 2,
+      errors: 1,
+      error: "/Users/x/Taxes/a.pdf",
+    },
+    "/rest/system/connections": {
+      connections: { ABCDEFG: { connected: true }, HIJKLMN: { connected: false } },
+    },
     "/rest/system/error": { errors: [{ message: "/Users/x/Taxes failed" }] },
   };
   const fetch = async (path: string) => {
@@ -167,6 +181,7 @@ it("copies a count-only status for an assistant only when the button is clicked"
   expect(copied).toBe(
     "Syncthing status for sync help:\nFolder 1: idle, 2 files to sync, 1 errors\nOther devices: 2 listed, 1 connected.\nRecent system errors: 1.",
   );
-  for (const private_ of ["Taxes", "secret-folder-id", "ABCDEFG", "/Users"]) expect(copied).not.toContain(private_);
+  for (const private_ of ["Taxes", "secret-folder-id", "ABCDEFG", "/Users"])
+    expect(copied).not.toContain(private_);
   expect(button.textContent).toBe("Copied. Paste it into the assistant chat.");
 });

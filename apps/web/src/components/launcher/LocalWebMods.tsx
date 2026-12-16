@@ -41,7 +41,9 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     ],
     "sync-help": [
       gt("Sync help"),
-      gt("Add a button that copies a short sync status for an assistant, without folder paths or device IDs."),
+      gt(
+        "Add a button that copies a short sync status for an assistant, without folder paths or device IDs.",
+      ),
     ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],

@@ -141,7 +141,11 @@ const syncthingApp: ArtcraftApp = {
   id: "syncthing",
   name: "Syncthing",
   get summary() {
-    return m(msg("Keep folders in step with your other devices, privately and only once you choose to connect one."));
+    return m(
+      msg(
+        "Keep folders in step with your other devices, privately and only once you choose to connect one.",
+      ),
+    );
   },
   get category() {
     return m(msg("Productivity"));

@@ -409,14 +409,16 @@ function Detail({
               : app.id === "syncthing"
                 ? gt("Remove Syncthing? Your synced folders stay where they are on this Mac.")
                 : app.id === "memos"
-                ? gt("Remove Memos? Your notes stay in this app's folder on this Mac.")
-                : app.id === "appflowy"
-                  ? gt(
-                      "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
-                    )
-                  : hosted
-                    ? gt("Remove {name} from My Apps?", { name: app.name })
-                    : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+                  ? gt("Remove Memos? Your notes stay in this app's folder on this Mac.")
+                  : app.id === "appflowy"
+                    ? gt(
+                        "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
+                      )
+                    : hosted
+                      ? gt("Remove {name} from My Apps?", { name: app.name })
+                      : gt("Remove {name} and disable its mods on this device?", {
+                          name: app.name,
+                        }),
         { variant: "destructive" },
       )
     )

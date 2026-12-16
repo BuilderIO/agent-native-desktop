@@ -165,7 +165,8 @@ export const syncthing: LocalWebManifest = {
     {
       id: "sync-help",
       name: "Sync help",
-      description: "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+      description:
+        "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
       script: helpScript,
     },
   ],
