@@ -893,3 +893,72 @@ it("requests the exact Store digest when building a publicly selected T3 mod", a
   expect(state.patch).toBe(applied);
   expect(state.savedPatch).toBe("");
 });
+
+it("keeps active cards clear while later queued T3 editions build", async () => {
+  vi.clearAllMocks();
+  edition();
+  const original = mocks.call.getMockImplementation()!;
+  const names = ["Simple Sidebar", "Browser Element Picker", "Inbox"];
+  let saved = 0;
+  let active = 0;
+  mocks.call.mockImplementation(async (request) => {
+    if (request.action !== "reviewedList") return original(request);
+    return {
+      reviewedStatus: {
+        busy: saved < names.length,
+        t3Current: active > 0 && active === saved,
+        items: names.map((name, index) => ({
+          appId: t3App.id,
+          id: "t3:" + index,
+          name,
+          description: name,
+          installed: index < saved,
+          phase: index < saved ? "installed" : index === saved ? "building" : "waiting",
+          ...(index >= active && index < saved ? { reopenRequired: true } : {}),
+        })),
+      },
+    };
+  });
+  await openEditorMods(t3App);
+  try {
+    await using screen = await render(<Surface />);
+    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
+    const badge = screen.getByText("Reopen to finish updating");
+    const building = (name: string) =>
+      screen.getByRole("progressbar", { name: "Installing… " + name });
+    await expect.element(building("Simple Sidebar")).toBeVisible();
+    await act(() => toggleDrawer());
+    await expect.element(building("Simple Sidebar")).not.toBeInTheDocument();
+    active = 1;
+    saved = 1;
+    await act(() => toggleDrawer());
+    await expect.element(building("Browser Element Picker")).toBeVisible();
+    expect(notice.query()).toBeNull();
+    expect(badge.query()).toBeNull();
+    active = 2;
+    saved = 2;
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-source-updated"));
+    });
+    await expect.element(building("Inbox")).toBeVisible();
+    expect(notice.query()).toBeNull();
+    expect(badge.query()).toBeNull();
+    saved = 3;
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-source-updated"));
+    });
+    await expect.element(notice).toBeVisible();
+    await expect.element(badge).toBeVisible();
+    active = 3;
+    await act(() => {
+      window.dispatchEvent(new Event("launcher-source-updated"));
+    });
+    await expect.element(notice).not.toBeInTheDocument();
+    await expect.element(badge).not.toBeInTheDocument();
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "reopenT3" });
+  } finally {
+    saved = names.length;
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});

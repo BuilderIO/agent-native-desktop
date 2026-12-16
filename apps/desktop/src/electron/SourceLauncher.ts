@@ -743,11 +743,13 @@ export function createSourceLauncher(
     | { clientDir: string | undefined; running: ReadonlySet<string> | undefined }
     | undefined;
   let loaded: { clientDir: string | undefined } | undefined;
+  let publishedClient: typeof loaded;
   let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
     loaded = undefined;
+    publishedClient = undefined;
     pendingClient = undefined;
     clearTimeout(activationTimer);
     activationTimer = undefined;
@@ -1010,6 +1012,7 @@ export function createSourceLauncher(
   async function publishT3Client(clientDir: string | undefined, runningBefore?: Set<string>) {
     clearTimeout(activationTimer);
     activationTimer = undefined;
+    publishedClient = { clientDir };
     if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
     else if (loaded || busy === "open") {
       // Capture the pre-commit IDs only once. An update can replace one
@@ -1476,18 +1479,27 @@ export function createSourceLauncher(
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
-      const result = await installer.handle(action, ids);
+      const { reviewedStatus } = await installer.handle(action, ids);
+      // Report successful activation even while a later build holds the edition lock.
+      // Missing pending metadata alone cannot prove the requested client loaded.
+      const t3Current =
+        loaded &&
+        publishedClient &&
+        !pendingClient &&
+        !previewing &&
+        loaded.clientDir === publishedClient.clientDir;
       const running = pendingClient?.running;
-      if (!running) return result;
-      const { reviewedStatus } = result;
       return {
         reviewedStatus: {
           ...reviewedStatus,
-          items: reviewedStatus.items.map((item) =>
-            item.appId === "t3" && running.has(item.id) !== item.installed
-              ? { ...item, reopenRequired: true }
-              : item,
-          ),
+          ...(t3Current && { t3Current: true }),
+          ...(running && {
+            items: reviewedStatus.items.map((item) =>
+              item.appId === "t3" && running.has(item.id) !== item.installed
+                ? { ...item, reopenRequired: true }
+                : item,
+            ),
+          }),
         },
       };
     }
