@@ -37,7 +37,6 @@ const mocks = vi.hoisted(() => ({
   connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
   refreshConnections: vi.fn(),
   connectionsPending: false,
-  connectBuilder: vi.fn(),
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -50,7 +49,6 @@ vi.mock(import("../../state/server"), async (original) => {
     providersIgnoringCheckedAtAtom: (() => mocks.providers()) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
-      connectBuilder: mocks.connectBuilder as never,
       startProviderAuth: mocks.start as never,
       completeProviderAuth: mocks.complete as never,
       cancelProviderAuth: mocks.cancel as never,
@@ -169,19 +167,19 @@ it("preserves pending ChatGPT sign-in across Back and while setting up Claude", 
     </AppAtomRegistryProvider>,
   );
 
-  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await screen.getByRole("button", { name: /ChatGPT/ }).click();
   await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
 
   await screen.getByRole("button", { name: "Back" }).click();
   expect(mocks.cancel).not.toHaveBeenCalled();
   expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await screen.getByRole("button", { name: /ChatGPT/ }).click();
   await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   expect(mocks.start).toHaveBeenCalledTimes(1);
 
   await screen.getByRole("button", { name: "Back" }).click();
-  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: /Claude/ }).click();
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   await act(() => bridge.callback.resolve(callbackUrl));
   expect(mocks.complete).toHaveBeenCalledExactlyOnceWith({
@@ -190,9 +188,7 @@ it("preserves pending ChatGPT sign-in across Back and while setting up Claude", 
   });
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   await screen.getByRole("button", { name: "Back" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /ChatGPT Connected/ })).toBeVisible();
   expect(mocks.cancel).not.toHaveBeenCalled();
   expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
 });
@@ -206,10 +202,10 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
     </AppAtomRegistryProvider>,
   );
 
-  await screen.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await screen.getByRole("button", { name: /ChatGPT/ }).click();
   await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   await screen.getByRole("button", { name: "Back" }).click();
-  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: /Claude/ }).click();
   await screen.getByRole("button", { name: "Cancel" }).click();
 
   expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
@@ -218,9 +214,7 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   });
   expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
   await act(() => bridge.callback.resolve(callbackUrl));
-  await expect
-    .element(screen.getByRole("button", { name: /ChatGPT plan Connected/ }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /ChatGPT Connected/ })).toBeVisible();
 });
 
 it("reopens a failed ChatGPT handoff and ignores a late callback after cancellation", async () => {
@@ -436,7 +430,7 @@ it("keeps the Claude code box open after a partial code and accepts the full one
     </AppAtomRegistryProvider>,
   );
 
-  await screen.getByRole("button", { name: /Claude plan/ }).click();
+  await screen.getByRole("button", { name: /Claude/ }).click();
   await screen.getByRole("button", { name: "Have a sign-in code?" }).click();
   const code = screen.getByPlaceholder("Paste sign-in code");
   await code.fill("abc123");
@@ -596,7 +590,7 @@ it("asks for the Agent-Native account after AI setup, and only gates the apps st
     </AppAtomRegistryProvider>,
   );
 
-  await expect.element(screen.getByRole("button", { name: /ChatGPT plan/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /ChatGPT/ })).toBeVisible();
   expect(readAgentNativeAccount).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Skip for now" }).click();
   await expect
@@ -1075,66 +1069,4 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
   await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("chatgpt"), {
     timeout: 3500,
   });
-});
-
-it("keeps one Builder sign-in open through provider discovery until connected", async () => {
-  const bridge = setup();
-  const openExternal = vi.fn(async () => true);
-  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
-  mocks.connectBuilder.mockReset().mockResolvedValue({
-    _tag: "Success",
-    value: { authUrl: authorizationUrl, expiresInMs: 60000 },
-  });
-  const onDone = vi.fn();
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: /^Builder Sign in with your Builder/ }).click();
-  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
-  const builder = provider(BUILDER_PROVIDER_INSTANCE_ID, "pi");
-  await act(() => appAtomRegistry.set(bridge.providers, [builder]));
-  await act(() => appAtomRegistry.set(bridge.providers, []));
-  await act(() => appAtomRegistry.set(bridge.providers, [{ ...builder, status: "ready" }]));
-  await expect.element(screen.getByRole("button", { name: "Continue" })).toBeVisible();
-  expect(openExternal).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
-  expect(mocks.connectBuilder).toHaveBeenCalledOnce();
-  await screen.getByRole("button", { name: "Continue" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  expect(onDone).toHaveBeenCalledExactlyOnceWith("builder");
-});
-
-it("opens a fresh Builder sign-in only on a new attempt and ignores the canceled response", async () => {
-  const bridge = setup();
-  const openExternal = vi.fn(async () => true);
-  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
-  const first = Promise.withResolvers<unknown>();
-  mocks.connectBuilder
-    .mockReset()
-    .mockReturnValueOnce(first.promise)
-    .mockResolvedValue({
-      _tag: "Success",
-      value: { authUrl: authorizationUrl, expiresInMs: 60000 },
-    });
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: /^Builder Sign in with your Builder/ }).click();
-  await screen.getByRole("button", { name: "Back" }).click();
-  await screen.getByRole("button", { name: /^Builder Sign in with your Builder/ }).click();
-  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
-  await act(() =>
-    first.resolve({
-      _tag: "Success",
-      value: { authUrl: "https://example.com/old", expiresInMs: 60000 },
-    }),
-  );
-  expect(openExternal).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
-  await screen.getByRole("button", { name: "Open sign-in page" }).click();
-  expect(openExternal).toHaveBeenNthCalledWith(2, authorizationUrl);
-  expect(mocks.connectBuilder).toHaveBeenCalledTimes(2);
 });

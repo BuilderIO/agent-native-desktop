@@ -1,7 +1,6 @@
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -34,7 +33,6 @@ import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
-import { m as resolveMessage } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { ensureLocalApi } from "../../localApi";
@@ -154,7 +152,7 @@ function usePlanCopy(plan: OnboardingPlanId) {
   const gt = useGT();
   if (plan === "chatgpt") {
     return {
-      buttonTitle: gt("ChatGPT plan"),
+      buttonTitle: gt("ChatGPT"),
       shortName: "ChatGPT",
       subtitle: gt("Use your ChatGPT Plus, Pro, or Team subscription"),
       settingUp: gt("Setting up ChatGPT..."),
@@ -164,7 +162,7 @@ function usePlanCopy(plan: OnboardingPlanId) {
   }
   if (plan === "claude") {
     return {
-      buttonTitle: gt("Claude plan"),
+      buttonTitle: gt("Claude"),
       shortName: "Claude",
       subtitle: gt("Use your Claude Pro, Max, or Team subscription"),
       settingUp: gt("Setting up Claude..."),
@@ -236,8 +234,7 @@ export function SimpleOnboardingPage({
 
   const chatgpt = deriveOnboardingPlanSummary("chatgpt", providers, providerInstances);
   const claude = deriveOnboardingPlanSummary("claude", providers, providerInstances);
-  const builder = deriveOnboardingPlanSummary("builder", providers, providerInstances);
-  const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude, builder];
+  const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude];
   const firstConnected = summaries.find((item) => item.status === "connected");
 
   // Apps need an Agent-Native account; AI accounts do not, so the account step sits between them.
@@ -350,15 +347,9 @@ export function SimpleOnboardingPage({
                     {directToStore ? <T>Connect your AI</T> : <T>Connect your AI accounts</T>}
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
-                    {directToStore ? (
-                      <>
-                        <T>Connect an account to start chatting.</T>
-                        <br />
-                        <T>You can connect more than one.</T>
-                      </>
-                    ) : (
-                      <T>Connect an account to start chatting. You can connect more than one.</T>
-                    )}
+                    <T>Connect an account to start chatting.</T>
+                    <br />
+                    <T>You can connect more than one.</T>
                   </p>
                 </>
               ) : null}
@@ -385,7 +376,7 @@ export function SimpleOnboardingPage({
               />
             ) : activePlan === null ? (
               <div className="mt-7 flex flex-col gap-3">
-                {(directToStore ? [chatgpt, claude] : summaries).map((summary) => (
+                {summaries.map((summary) => (
                   <PlanChoiceButton
                     key={summary.id}
                     summary={summary}
@@ -448,15 +439,6 @@ export function SimpleOnboardingPage({
                     )}
                   </div>
                 )}
-              </div>
-            ) : activePlan === "builder" ? (
-              <div className="mt-6">
-                <BuilderConnectStep
-                  environmentId={environmentId}
-                  summary={builder}
-                  onBack={() => setActivePlan(null)}
-                  onConnected={() => advanceAfterPlan("builder")}
-                />
               </div>
             ) : null}
             {(
@@ -659,151 +641,6 @@ function ProgressBar({ percent }: { readonly percent: number | null }) {
         <div className="h-full w-1/3 rounded-full bg-foreground/70" />
       )}
     </div>
-  );
-}
-
-function BuilderConnectStep({
-  environmentId,
-  summary,
-  onBack,
-  onConnected,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly summary: OnboardingPlanSummary;
-  readonly onBack: () => void;
-  readonly onConnected: () => void;
-}) {
-  const gt = useGT();
-  const copy = usePlanCopy("builder");
-  const connectBuilder = useAtomCommand(serverEnvironment.connectBuilder, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const [phase, setPhase] = useState<"preparing" | "waiting" | "error">("preparing");
-  const [authUrl, setAuthUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const attemptRef = useRef(0);
-  const expiryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  const runConnect = async (resetState: boolean) => {
-    const attempt = ++attemptRef.current;
-    clearTimeout(expiryRef.current);
-    if (resetState) {
-      setPhase("preparing");
-      setError(null);
-    }
-    const result = await connectBuilder({ environmentId, input: {} });
-    if (attemptRef.current !== attempt) return;
-    if (result._tag !== "Success") {
-      if (!isAtomCommandInterrupted(result)) {
-        const failure = squashAtomCommandFailure(result);
-        setError(
-          failure instanceof Error
-            ? (thrownErrorMessage(failure, resolveMessage) ?? failure.message)
-            : gt("Could not start Builder sign-in. Try again."),
-        );
-        setPhase("error");
-      }
-      return;
-    }
-    const url = result.value.authUrl;
-    setAuthUrl(url);
-    setPhase("waiting");
-    expiryRef.current = setTimeout(() => {
-      if (attemptRef.current !== attempt) return;
-      setError(gt("Builder sign-in timed out. Try again."));
-      setPhase("error");
-    }, result.value.expiresInMs);
-    try {
-      await ensureLocalApi().shell.openExternal(url);
-    } catch {
-      // The user can still click "Open sign-in page" below.
-    }
-  };
-
-  const connected = summary.status === "connected";
-  const kickOff = useEffectEvent(() => {
-    void runConnect(false);
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins Builder connection immediately when the user clicks Builder
-  useEffect(() => {
-    if (!connected) {
-      // oxlint-disable-next-line react/set-state-in-effect -- Dispatches an async server command and updates state only after it settles.
-      kickOff();
-    }
-    return () => {
-      attemptRef.current += 1;
-      clearTimeout(expiryRef.current);
-    };
-  }, [connected]);
-
-  if (connected) {
-    return (
-      <StepCardFrame plan="builder" onBack={onBack} showBack={false}>
-        <ConnectedConfirmation plan="builder" email={summary.email} onStart={onConnected} />
-      </StepCardFrame>
-    );
-  }
-
-  return (
-    <StepCardFrame plan="builder" onBack={onBack}>
-      {phase === "preparing" ? (
-        <>
-          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            <T>Getting everything ready for sign-in...</T>
-          </p>
-          <ProgressBar percent={null} />
-          <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner size="sm" />
-            <T>This only takes a moment</T>
-          </div>
-        </>
-      ) : phase === "error" ? (
-        <>
-          <h2 className="mt-4 text-lg font-semibold text-foreground">
-            <T>Could not connect Builder</T>
-          </h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {error ?? gt("Please try again in a moment.")}
-          </p>
-          <div className="mt-6 flex w-full flex-col gap-2">
-            <Button size="lg" className="w-full" onClick={() => void runConnect(true)}>
-              <T>Try again</T>
-            </Button>
-            <Button size="sm" variant="ghost-muted" onClick={onBack}>
-              <T>Choose another plan</T>
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.signInHeading}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            <T>Complete sign-in in your browser.</T>
-          </p>
-          <div className="mt-6 flex w-full flex-col gap-2">
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={!authUrl}
-              onClick={() => {
-                if (authUrl) {
-                  void ensureLocalApi().shell.openExternal(authUrl);
-                }
-              }}
-            >
-              <ExternalLinkIcon className="size-4" />
-              <T>Open sign-in page</T>
-            </Button>
-            <Button size="sm" variant="ghost-muted" onClick={onBack}>
-              <T>Cancel</T>
-            </Button>
-          </div>
-        </>
-      )}
-    </StepCardFrame>
   );
 }
 
