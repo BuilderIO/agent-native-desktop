@@ -695,6 +695,61 @@ describe("workspace selection upgrade compatibility", () => {
   });
 });
 
+it("only reports a visible connected Notes guest on the local environment", async () => {
+  const app = await setup();
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { connectWorkspace } = await import("./connectedWorkspaces");
+  const { reportWorkspaceAccount } = await import("./workspaceAccount");
+  const { workspaceAppLinkEntries } = await import("./useWorkspaceAppEntries");
+  const origin = "https://workspace.example";
+  const workspaceId = connectedWorkspaceId(origin);
+  connectWorkspace({
+    origin,
+    workspaceId,
+    displayName: "Example",
+    apps: [
+      {
+        appId: "notes",
+        displayName: "Notes",
+        origin,
+        startPath: "/notes",
+        source: "workspace-app",
+        capabilities: ["preview"],
+      },
+    ],
+  });
+  const entry = workspaceAppLinkEntries().find(
+    (row) => row.workspaceId === workspaceId && row.appId === "notes",
+  )!;
+  app.setWorkspaceAppEnvironment(EnvironmentId.make("local"));
+  await app.openWorkspaceApp(entry);
+  reportWorkspaceAccount(origin, "alpha");
+  let hidden = false;
+  const guest = {
+    getURL: () => entry.url,
+    checkVisibility: () => true,
+    closest: () => (hidden ? {} : null),
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      {
+        dataset: { workspaceApp: shellAppKey(entry), workspaceAppEnvironment: "local" },
+        querySelector: () => guest,
+      },
+    ],
+  });
+  expect(app.activeWorkspaceNotes("local")).toMatchObject({
+    appId: workspaceId + ":notes",
+    account: "alpha",
+  });
+  expect(app.activeWorkspaceNotes("remote")).toBeUndefined();
+  hidden = true;
+  expect(app.activeWorkspaceNotes("local")).toBeUndefined();
+  hidden = false;
+  reportWorkspaceAccount(origin, null);
+  expect(app.activeWorkspaceNotes("local")).toBeUndefined();
+});
+
 it("retains vetoed dynamic guests when the catalog is temporarily unavailable", async () => {
   const defaults = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const dynamic: ShellAppEntry = {

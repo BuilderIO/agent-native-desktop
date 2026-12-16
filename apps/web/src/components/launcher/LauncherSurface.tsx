@@ -17,7 +17,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { useWorkspaceApp } from "@agent-native/shell";
+import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -382,10 +382,17 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       !listing &&
       document.visibilityState === "visible" &&
       readPrimaryEnvironmentId() === command.environmentId &&
-      (command.action === "open" ? home : show && active === command.appId),
+      (command.action === "workspaceNotes"
+        ? !show
+        : command.action === "open"
+          ? home
+          : show && active === command.appId),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher may receive Desktop commands.
-  useLayoutEffect(() => subscribeLauncherControl(allowControl), [allowControl]);
+  useLayoutEffect(
+    () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
+    [allowControl],
+  );
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
       {enabled && <ModNotifications />}
