@@ -356,9 +356,9 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(mocks.mountCount[sibling.id]).toBe(1);
 
     await boardInput.fill("local edits");
-    await button("Website drawing").click();
+    await chooseEdition("Website drawing");
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
-    await button("Local edition").click();
+    await chooseEdition("Local edition");
     await expect.element(boardInput).toHaveValue("local edits");
     expect(mocks.mountCount.excalidraw).toBe(2);
     expect(previewCalls).toBe(1);
@@ -680,26 +680,38 @@ it.each([t3App, ...editors.filter((app) => app.id === "hyperframes")])(
   },
 );
 
+async function chooseEdition(name: string) {
+  await page.getByRole("button", { name: "Drawing options", exact: true }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+}
+
 it("keeps the cold local board mounted and contacts the website only on request", async () => {
   const { ExcalidrawEditions } = await import("./ExcalidrawEditions");
+  const { ExcalidrawEditionMenu } = await import("./excalidrawEditionControls");
   const local = "t3code://excalidraw.artcraft.invalid/";
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
+      <div className="relative z-10 w-fit">
+        <ExcalidrawEditionMenu />
+      </div>
       <ExcalidrawEditions url={local} edition={1} visible />
     </GTProvider>,
   );
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const board = page.getByLabelText("excalidraw unsaved board");
   expect(screen.container.querySelectorAll("iframe")).toHaveLength(1);
-  expect(button("Copy website drawing").query()).toBeNull();
   await board.fill("edited local Code window");
-  await button("Website drawing").click();
+  await page.getByRole("button", { name: "Drawing options", exact: true }).click();
+  expect(page.getByRole("menuitem", { name: "Copy website drawing" }).query()).toBeNull();
+  await page.getByRole("menuitemradio", { name: "Website drawing", exact: true }).click();
   await expect.element(board).toHaveValue("");
   await board.fill("hosted rectangle");
-  await button("Local edition").click();
+  await chooseEdition("Local edition");
   await expect.element(board).toHaveValue("edited local Code window");
-  await expect.element(button("Copy website drawing")).toBeEnabled();
-  await button("Website drawing").click();
+  await page.getByRole("button", { name: "Drawing options", exact: true }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Copy website drawing", exact: true }))
+    .toBeEnabled();
+  await page.getByRole("menuitemradio", { name: "Website drawing", exact: true }).click();
   await expect.element(board).toHaveValue("hosted rectangle");
   expect(screen.container.querySelectorAll("iframe")).toHaveLength(2);
 });
