@@ -171,6 +171,7 @@ import {
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
 import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
+import { ChatSidebarTabs } from "./launcher/ChatSidebarTabs";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
@@ -200,7 +201,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
-import { copyTabsForNewChat, useLauncherThreads } from "~/launcherThreadTabs";
+import {
+  chatTabRoute,
+  chatTabsFor,
+  closeChatSidebarTab,
+  newSideChatOptions,
+  useChatSidebarTabs,
+} from "~/chatSidebarTabs";
+import { useLauncherThreads } from "~/launcherThreadTabs";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
 import { composerRequiresModifier } from "../composer-logic";
 import {
@@ -1326,12 +1334,23 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadKey ? threads.get(activeThreadKey) : undefined,
   );
   const hasAppTabs = !!appTabs?.active;
+  const groupedChatTabs = useChatSidebarTabs((state) => chatTabsFor(state.groups, activeThreadKey));
+  const chatTabs =
+    groupedChatTabs.length > 0 ? groupedChatTabs : activeThreadKey ? [activeThreadKey] : [];
+  const selectChatTab = (key: string) => {
+    const ref = parseScopedThreadKey(key);
+    if (ref) void navigate(chatTabRoute(ref));
+  };
+  const closeChatTab = (key: string) => {
+    const next = closeChatSidebarTab(key);
+    if (next && key === activeThreadKey) selectChatTab(next);
+  };
   const handleNewThreadInActiveProject = () => {
     if (launcherChat) {
       if (activeProjectRef)
         void handleNewThread(activeProjectRef, {
           fresh: true,
-          ...copyTabsForNewChat(activeThreadKey, activeProjectRef.environmentId),
+          ...newSideChatOptions(activeThreadKey, activeProjectRef.environmentId),
           localSource: true,
           envMode: "local",
           startFromOrigin: false,
@@ -3838,6 +3857,7 @@ export default function ChatView(props: ChatViewProps) {
   } satisfies PanelLayoutControlsProps;
   // Keep editor actions and panel toggles in one row so the title yields to both.
   const inlineChatControls = compactComposer || (editorPaneHidden && !rightPanelPresent);
+  const tabbedChats = inlineChatControls && (launcherChat || workspaceCompact);
   const appChatActions = launcherChat
     ? {
         onNewChatBesideApp: handleNewThreadInActiveProjectStable,
@@ -3949,7 +3969,16 @@ export default function ChatView(props: ChatViewProps) {
               : null}
             {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
-            {brandedHeader && appearance ? (
+            {tabbedChats ? (
+              <ChatSidebarTabs
+                tabs={chatTabs}
+                activeKey={activeThreadKey ?? ""}
+                appearance={appearance}
+                onSelect={selectChatTab}
+                onClose={closeChatTab}
+              />
+            ) : null}
+            {tabbedChats ? null : brandedHeader && appearance ? (
               <SidebarBrand
                 iconOnly={isServerThread}
                 appearance={appearance}
@@ -3957,7 +3986,7 @@ export default function ChatView(props: ChatViewProps) {
                 provider={override ? selectedProviderEntry?.displayName : undefined}
               />
             ) : null}
-            {!brandedHeader || !appearance || isServerThread ? (
+            {tabbedChats ? null : !brandedHeader || !appearance || isServerThread ? (
               <ChatHeader
                 activeThreadEnvironmentId={activeThread.environmentId}
                 activeThreadId={activeThread.id}

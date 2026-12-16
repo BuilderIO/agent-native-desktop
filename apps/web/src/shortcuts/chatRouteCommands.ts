@@ -1,4 +1,4 @@
-import { copyTabsForNewChat } from "../launcherThreadTabs";
+import { newSideChatOptions } from "../chatSidebarTabs";
 import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
@@ -145,7 +145,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         await scratch.startScratchThread(environmentId, {
           fresh: true,
           originApp,
-          ...(target ? copyTabsForNewChat(threadAppKeyForRoute(target), environmentId) : {}),
+          ...(target ? newSideChatOptions(threadAppKeyForRoute(target), environmentId) : {}),
         });
       } else if (IS_AGENT_NATIVE) {
         await router.navigate({ to: "/", search: { newThread: true } });

@@ -223,8 +223,9 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
       await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
     ).toEqual(docsRef);
     await userEvent.click(editor);
-    const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
-    await vi.waitFor(() => expect(heading()).toBe("Claude"));
+    const heading = () =>
+      app.container.querySelector('[data-chat-sidebar-tab][aria-current="page"]')?.textContent;
+    await vi.waitFor(() => expect(heading()).toBe("Agent Native Docs"));
     await userEvent.keyboard("{End}{Enter}");
     await vi.waitFor(
       () =>
@@ -247,7 +248,7 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
       1,
     );
     // Deliver the asynchronous shell update, then reload the route without its window-local tabs.
-    expect(heading()).toBe("Claude");
+    expect(heading()).toBe("Agent Native Docs");
     await act(() => {
       launchFakeThread({
         id: docsRef.threadId,
@@ -395,11 +396,12 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
       });
       return ref;
     };
-    const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
+    const heading = () =>
+      app.container.querySelector('[data-chat-sidebar-tab][aria-current="page"]')?.textContent;
     const tab = () =>
       app.container.querySelector('[data-launcher-tab-target][aria-current="page"]')?.textContent;
     const drawing = await open(board);
-    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["Excalidraw", "ChatGPT"]));
+    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["Excalidraw", "Excalidraw"]));
     // Open the second editor from My Apps. Opening it inside the first chat
     // would correctly add a FigCraft tab to the drawing's own tab strip.
     await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
@@ -408,7 +410,7 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
     expect(useLauncherThreads.getState().get(scopedThreadKey(drawing))?.active).toBe(
       "editor:excalidraw",
     );
-    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["FigCraft", "ChatGPT"]));
+    await vi.waitFor(() => expect([tab(), heading()]).toEqual(["FigCraft", "FigCraft"]));
     await act(() => {
       launchFakeThread({ id: drawing.threadId, title: "Signup flowchart", runs: [], items: [] });
     });
@@ -418,7 +420,7 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
           ?.textContent,
       ).toContain("Signup flowchart"),
     );
-    expect([tab(), heading()]).toEqual(["FigCraft", "ChatGPT"]);
+    expect([tab(), heading()]).toEqual(["FigCraft", "FigCraft"]);
     await act(() => router.navigate({ to: "/$environmentId/$threadId", params: drawing }));
     await vi.waitFor(() => expect([tab(), heading()]).toEqual(["Excalidraw", "Signup flowchart"]));
     expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
@@ -493,7 +495,13 @@ it.each(["Docs", "closed"])(
       const editor = page.getByTestId("composer-editor");
       await expect.element(editor).toBeVisible();
       await vi.waitFor(() =>
-        expect(app.container.querySelector("[data-chat-header] h2")?.textContent).toBe("ChatGPT"),
+        expect(
+          app.container.querySelector(
+            pane === "closed"
+              ? "[data-chat-header] h2"
+              : '[data-chat-sidebar-tab][aria-current="page"]',
+          )?.textContent,
+        ).toBe(pane === "closed" ? "ChatGPT" : "Calendar"),
       );
       expect(useLauncherThreads.getState().get(key)?.active).toBe(
         pane === "closed" ? null : `workspace:${shellAppKey(docs)}`,

@@ -1,5 +1,6 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import { useChatSidebarTabs } from "../chatSidebarTabs";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -142,7 +143,18 @@ export function useAllEnvironmentProjectSnapshotsReady(): boolean {
 
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
 export function useDelegatedUnderParent(): ReadonlySet<string> {
-  return useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
+  const delegated = useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
+  const sideChats = useChatSidebarTabs((state) => state.sideChats);
+  return withSideChats(delegated, sideChats);
+}
+
+/** Chats that live in a chat sidebar's tabs stay out of the thread lists. */
+function withSideChats(
+  delegated: ReadonlySet<string>,
+  sideChats: Readonly<Record<string, true>>,
+): ReadonlySet<string> {
+  const keys = Object.keys(sideChats);
+  return keys.length === 0 ? delegated : new Set([...delegated, ...keys]);
 }
 
 export function useThreadShellsForProjectRefs(
@@ -397,7 +409,10 @@ export function readThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
 }
 
 export function readDelegatedUnderParent(): ReadonlySet<string> {
-  return appAtomRegistry.get(environmentThreadShells.delegatedUnderParentAtom);
+  return withSideChats(
+    appAtomRegistry.get(environmentThreadShells.delegatedUnderParentAtom),
+    useChatSidebarTabs.getState().sideChats,
+  );
 }
 
 function shellParentThreadId(
