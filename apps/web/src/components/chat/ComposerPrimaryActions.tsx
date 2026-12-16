@@ -137,7 +137,8 @@ function useStopPhase(input: {
       return () => clearTimeout(timeout);
     }
   }, [stopPhase]);
-  return [stopPhase, setStopPhase] as const;
+  const showStop = canInterrupt || stopPhase === "pending" || stopPhase === "timedOut";
+  return { stopPhase, setStopPhase, showStop };
 }
 
 function StopGenerationButton({
@@ -191,7 +192,7 @@ function StopGenerationButton({
   );
 }
 
-/** The collapsed mobile composer's Stop, shown in place of `children` while a turn can be stopped. */
+/** Keep Stop at the right edge of the collapsed composer, even with a follow-up. */
 export function CollapsedComposerStopAction({
   children,
   canOperateThread,
@@ -209,28 +210,36 @@ export function CollapsedComposerStopAction({
   isEditingQueuedMessage: boolean;
   onInterrupt: () => void;
 }) {
-  const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
-  if (
-    !(canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") ||
-    hasSendableContent ||
-    isEditingQueuedMessage
-  ) {
-    return children;
-  }
+  const { stopPhase, setStopPhase, showStop } = useStopPhase({
+    runId,
+    canInterrupt,
+    canOperateThread,
+  });
+  if (!showStop && stopPhase !== "landed") return children;
   return (
     <span
       data-chat-composer-transition-actions="true"
       data-chat-composer-collapsed-controls="true"
-      className="flex shrink-0"
+      className="flex shrink-0 items-center gap-2"
+      onClickCapture={(event) => {
+        // A second tap where Stop was must not send the draft or resume the turn.
+        if (stopPhase === "landed") {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
     >
-      <StopGenerationButton
-        stopPhase={stopPhase}
-        canOperateThread={canOperateThread}
-        insidePendingAction={false}
-        preserveComposerFocusOnPointerDown
-        onStopRequested={() => setStopPhase("pending")}
-        onInterrupt={onInterrupt}
-      />
+      {!showStop || hasSendableContent || isEditingQueuedMessage ? children : null}
+      {showStop ? (
+        <StopGenerationButton
+          stopPhase={stopPhase}
+          canOperateThread={canOperateThread}
+          insidePendingAction={false}
+          preserveComposerFocusOnPointerDown
+          onStopRequested={() => setStopPhase("pending")}
+          onInterrupt={onInterrupt}
+        />
+      ) : null}
     </span>
   );
 }
@@ -268,7 +277,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
-  const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
+  const { stopPhase, setStopPhase, showStop } = useStopPhase({
+    runId,
+    canInterrupt,
+    canOperateThread,
+  });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
     : undefined;
@@ -302,9 +315,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const withStopButton = (action: ReactNode) => (
     <>
       {action}
-      {stopPhase === "pending" || stopPhase === "timedOut"
-        ? renderStopGenerationButton(false)
-        : null}
+      {showStop ? renderStopGenerationButton(false) : null}
     </>
   );
 
@@ -364,25 +375,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             m,
           )}
         </button>
-        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
-          ? renderStopGenerationButton(true)
-          : null}
+        {showStop ? renderStopGenerationButton(true) : null}
       </div>
     );
   }
 
-  if (
-    (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
-    !hasSendableContent &&
-    !isEditingQueuedMessage &&
-    !isSendHeld
-  ) {
-    return (
-      <>
-        {children}
-        {renderStopGenerationButton(false)}
-      </>
-    );
+  if (showStop && !hasSendableContent && !isEditingQueuedMessage && !isSendHeld) {
+    return withStopButton(children);
   }
 
   const showResume = canResume && !hasSendableContent && !isEditingQueuedMessage;
