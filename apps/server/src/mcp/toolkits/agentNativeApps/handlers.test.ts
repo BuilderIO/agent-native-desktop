@@ -789,6 +789,69 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("builds and reloads the side chat's source within the turn in auto mode", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true });
+          expect(invocations).toEqual([
+            expect.objectContaining({
+              operation: "workspaceApp",
+              input: { operation: "applySource" },
+              timeoutMs: 600_000,
+            }),
+          ]);
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      { paneResponse: () => ({ applied: true, changeId: "c1" }) },
+    ),
+  );
+  it.effect("reports a clean checkout or failed build as not applied", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("No source changes");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "clean" }) },
+    ),
+  );
+  it.effect("leaves source for Review under a restricted ceiling and in plan mode", () =>
+    Effect.gen(function* () {
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.structuredContent).toMatchObject({ applied: false });
+            expect(text(result)).toContain("Review changes");
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
+      );
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.isError).toBe(true);
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        undefined,
+        { planMode: true },
+      );
+    }),
+  );
+
   it.effect("opens the Dispatch apps pane for a show-my-apps ask (K-DISP-1-2)", () =>
     run(["preview"], (call, invocations) =>
       Effect.gen(function* () {

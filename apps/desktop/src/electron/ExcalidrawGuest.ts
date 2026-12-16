@@ -439,9 +439,11 @@ function installDrawing(origin: string, url: string) {
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
         ) {
-          // Give an in-progress edit time to finish. A new interaction while
-          // waiting for an earlier save invalidates that snapshot.
-          if (expected === undefined) retry = window.setTimeout(() => reload(deadline), 400);
+          // Wait for an in-progress edit or focused field to finish, then give the
+          // save a fresh window. A new interaction while waiting for an earlier
+          // save invalidates that snapshot.
+          if (expected === undefined)
+            retry = window.setTimeout(() => reload(performance.now() + 6000), 400);
           return;
         }
         try {

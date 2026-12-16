@@ -544,6 +544,8 @@ export const EditorContentRequest = Schema.Struct({
   confirm: Schema.Boolean,
 });
 
+/** Asks the visible side chat to build its edited source checkout and reload the running app. */
+export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
 const SceneColor = Schema.String.check(Schema.isPattern(/^(#[0-9a-fA-F]{6}|transparent)$/));
 const SceneElementId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,100}$/));
 

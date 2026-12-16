@@ -1,4 +1,5 @@
-import { SourceDraftReview } from "./SourceDraftReview";
+import { SavedDraft, SourceDraftReview } from "./SourceDraftReview";
+import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
@@ -6,12 +7,27 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline, sourceSavedSince } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
-// The clean diff after Apply is expected. Tie the receipt to the original
-// baseline object, which is evicted with its message and replaced on retry.
-const applied = new WeakSet<NonNullable<ReturnType<typeof sourceBaseline>>>();
+type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
+
+// One automatic build per turn baseline, kept across remounts.
+const builds = new WeakMap<Baseline, Promise<SourceBuild>>();
+
+// Auto turns build their own edits. Approval-required turns keep explicit review.
+function autoTurn(turn: SourceTurn | undefined, messageId: string) {
+  if (!turn) return false;
+  const { run, projection } = turn;
+  const attempts = projection.attempts.filter((attempt) => attempt.runId === run.id);
+  return (
+    projection.thread.runtimeMode === "auto" &&
+    run.userMessageId === messageId &&
+    run.status === "completed" &&
+    attempts.length > 0 &&
+    attempts.every((attempt) => attempt.startedModes?.runtimeMode === "auto")
+  );
+}
 
 type Props = {
   turn?: SourceTurn | undefined;
@@ -64,14 +80,20 @@ function SourceResult({
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
-  const [check, setCheck] = useState<{ digest: string | null; detail?: string }>();
+  const [check, setCheck] = useState<{
+    digest: string | null;
+    detail?: string;
+    running?: string | null;
+  }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
     void source({ action: "sourceDraft", id, workspace }).then(
-      (result) => {
+      async (result) => {
+        // A turn that settles while a build of this checkout runs may join it, if it saves the same edit.
+        const running = (await runningSourceBuild(id, workspace)) ?? null;
         if (current) {
-          setCheck({ digest: result.draftDigest ?? null });
+          setCheck({ digest: result.draftDigest ?? null, running });
           if (result.hasProposal || result.proposalStamp) {
             const changed =
               baseline?.digest != null &&
@@ -94,9 +116,19 @@ function SourceResult({
   const before = baseline?.digest ?? null;
   const after = check?.digest;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
-  const canReview = completed && !failed && before === "" && after && proposal !== "changed";
+  const canReview = completed && !failed && !!after && proposal !== "changed";
+  // Build only edits made on top of a clean checkout, or join a running build of this same edit.
+  // Earlier unsaved edits or an unknown baseline keep the Review option.
+  const build =
+    canReview &&
+    baseline &&
+    (before === "" || (!!after && check?.running === after)) &&
+    autoTurn(turn, messageId)
+      ? baseline
+      : undefined;
   const edit =
     canReview &&
+    before === "" &&
     ordinaryChat &&
     id !== "t3" &&
     baseline?.prepared &&
@@ -113,10 +145,10 @@ function SourceResult({
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
           gt("Could not check source changes."))
         : !after
-          ? before
-            ? gt("Earlier edits were cleared. No source changes remain.")
-            : completed && !failed && baseline && applied.has(baseline)
-              ? gt("Saved")
+          ? completed && !failed && baseline && sourceSavedSince(id, workspace, baseline.at)
+            ? gt("Saved")
+            : before
+              ? gt("Earlier edits were cleared. No source changes remain.")
               : gt("No source changes found.")
           : before === null
             ? gt("Source edits available for review.")
@@ -127,20 +159,26 @@ function SourceResult({
     <div role="status" className="mb-2 flex items-start gap-2 text-xs leading-5">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
-        {!listingOnly && !canReview && (
+        {!listingOnly && (!canReview || (!build && before !== "")) && (
           <span>
             {failed && <strong>{gt("Turn failed.")} </strong>}
             {label}
           </span>
         )}
-        {canReview && after && (
+        {canReview && after && build && (
+          <AutoBuild
+            id={id}
+            workspace={workspace}
+            digest={after}
+            baseline={build}
+            record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
+          />
+        )}
+        {canReview && after && !build && (
           <SourceDraftReview
             id={id}
             workspace={workspace}
             digest={after}
-            onSaved={() => {
-              if (baseline) applied.add(baseline);
-            }}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
@@ -158,4 +196,40 @@ function SourceResult({
       </div>
     </div>
   );
+}
+
+function AutoBuild({
+  id,
+  workspace,
+  digest,
+  baseline,
+  record,
+}: {
+  id: string;
+  workspace: string;
+  digest: string;
+  baseline: Baseline;
+  record: Parameters<typeof SourceDraftReview>[0]["record"];
+}) {
+  const gt = useGT();
+  const [result, setResult] = useState<SourceBuild>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start this turn's single build and show its outcome. Ignore late results after navigation.
+  useEffect(() => {
+    let current = true;
+    let build = builds.get(baseline);
+    if (!build) {
+      build = buildSourceEdits(id, workspace, digest);
+      builds.set(baseline, build);
+    }
+    void build.then((next) => {
+      if (current) setResult(next);
+    });
+    return () => {
+      current = false;
+    };
+  }, [id, workspace, digest, baseline]);
+  if (!result) return <span>{gt("Building preview…")}</span>;
+  if (result.applied) return <SavedDraft id={id} changeId={result.changeId} />;
+  if (result.reason === "clean") return <span>{gt("No source changes found.")}</span>;
+  return <SourceDraftReview id={id} workspace={workspace} digest={digest} record={record} />;
 }
