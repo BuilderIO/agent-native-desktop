@@ -588,6 +588,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
+          // Canonicalize both paths when present so a symlinked stateDir or cwd still matches.
+          const sourceWorkspace =
+            input.runtimePolicy.cwd && !input.runtimePolicy.workspace
+              ? yield* Effect.all([
+                  fileSystem.realPath(cwd),
+                  fileSystem.realPath(host.paths.stateDir),
+                ]).pipe(
+                  Effect.map(([realCwd, realStateDir]) => ({
+                    cwd: realCwd,
+                    stateDir: realStateDir,
+                  })),
+                  Effect.orElseSucceed(() => ({ cwd, stateDir: host.paths.stateDir })),
+                )
+              : undefined;
           const launch = buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
             environment: {
@@ -601,9 +615,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
             noProject: input.runtimePolicy.noProject,
-            ...(input.runtimePolicy.cwd && !input.runtimePolicy.workspace
-              ? { workspace: { cwd, stateDir: host.paths.stateDir } }
-              : {}),
+            ...(sourceWorkspace ? { workspace: sourceWorkspace } : {}),
           });
           const scopedLaunch = yield* agentScope.wrap({
             command: options.settings.binaryPath || "pi",
@@ -1957,17 +1969,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           turn?.turnInput.threadId ?? state?.providerThread.appThreadId ?? input.threadId;
         const providerThreadId = state?.providerThread.id ?? null;
         const providerTurnId = turn?.providerTurn.id ?? null;
-        const runtimeRequest: OrchestrationV2RuntimeRequest = {
-          id: requestId,
-          nodeId,
-          providerTurnId,
-          nativeRequestRef: providerRef(nativeRequestId),
-          kind: method === "confirm" ? "command" : "user_input",
-          status: "pending",
-          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
-          createdAt,
-          resolvedAt: null,
-        };
         const node: OrchestrationV2ExecutionNode = {
           id: nodeId,
           threadId,
@@ -2020,6 +2021,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 requestId,
                 questions: [askUser?.question ?? piQuestion(nativeRequestId, method, title, event)],
               };
+        const runtimeRequest: OrchestrationV2RuntimeRequest = {
+          id: requestId,
+          nodeId,
+          providerTurnId,
+          nativeRequestRef: providerRef(nativeRequestId),
+          kind: turnItem.type === "approval_request" ? turnItem.requestKind : "user_input",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
+          createdAt,
+          resolvedAt: null,
+        };
         const pending: PendingPiPrompt = {
           nativeRequestId,
           method,
