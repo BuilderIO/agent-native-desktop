@@ -6,7 +6,10 @@ import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
 const mocks = vi.hoisted(() => ({
-  source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
+  source: vi.fn(
+    async (_request: Record<string, unknown>, _onPreparing?: () => void) =>
+      ({}) as Record<string, unknown>,
+  ),
   chat: vi.fn(async (_path: string, _prompt: string) => {}),
   editor: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
@@ -75,11 +78,16 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   };
   let currentPatch = "";
 
-  mocks.source.mockImplementation(async (request) => {
+  const approval = Promise.withResolvers<void>();
+  const checkout = Promise.withResolvers<void>();
+  mocks.source.mockImplementation(async (request, onPreparing) => {
     switch (request.action) {
       case "editorStatus":
         return { ...state };
       case "editorPrepare":
+        await approval.promise;
+        onPreparing?.();
+        await checkout.promise;
         state.prepared = true;
         return { workspace: "/local/editor-source/figcraft/workspace" };
       case "editorReview":
@@ -109,6 +117,13 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   await using screen = await render(<Surface visible onEditionChange={onEditionChange} />);
 
   await button("Make your own mod").click();
+  const preparing = page.getByText("Preparing FigCraft source…");
+  expect(preparing.query()).toBeNull();
+  expect(mocks.chat).not.toHaveBeenCalled();
+  await act(async () => approval.resolve());
+  await expect.element(preparing).toBeVisible();
+  expect(mocks.chat).not.toHaveBeenCalled();
+  await act(async () => checkout.resolve());
   await vi.waitFor(() =>
     expect(mocks.editor).toHaveBeenCalledWith("figcraft", true, {
       source: "/local/editor-source/figcraft/workspace",
@@ -433,7 +448,10 @@ it("opens the managed source chat with a publish request instead of a form", asy
   expect(prompt).toContain(".agent-native-proposal/");
   expect(prompt).toMatch(/ask me/i);
   expect(prompt).toMatch(/not any unsaved edits/);
-  expect(mocks.source).toHaveBeenCalledWith({ action: "editorPrepare", id: "figcraft" });
+  expect(mocks.source).toHaveBeenCalledWith(
+    { action: "editorPrepare", id: "figcraft" },
+    expect.any(Function),
+  );
   for (const action of ["editorShare", "editorExport", "editorReview"]) {
     expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
   }
