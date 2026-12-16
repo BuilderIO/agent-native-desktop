@@ -923,7 +923,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
   syncthing: [
     [
       msg("Your devices, no cloud"),
-      msg("Folders copy straight between your own computers and phones, end to end encrypted."),
+      msg("Folders copy straight between your own devices, encrypted on the way."),
       msg("Choose what to share and what each device may change."),
     ],
     [
@@ -933,7 +933,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Working in Agent Native"),
-      msg("The Sync help mod writes a short, path-free summary of your folders for an assistant."),
+      msg("The Sync help mod copies a short status, with no names or paths, for an assistant."),
       msg("The Sync summary mod shows how many folders are up to date at the top of the page."),
     ],
   ],

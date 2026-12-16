@@ -15079,5 +15079,20 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "9ba40da98bb747b6": "Mantenha as pastas sincronizadas com seus outros dispositivos, com privacidade e só quando você escolher conectar um.",
+  "caaa088eb9fa0e14": "Remover o Syncthing? Suas pastas sincronizadas continuam onde estão neste Mac.",
+  "b362270fa69f733d": "O Syncthing mantém as pastas sincronizadas entre os seus próprios dispositivos, sem nuvem no meio. Ele começa privado: nada é compartilhado, anunciado ou encontrado na rede até você adicionar uma pasta e um dispositivo. Cada Mac guarda a própria cópia das configurações do Syncthing em uma pasta do app. Esta é uma edição não oficial: o Agent Native executa no seu Mac a versão publicada do Syncthing.",
+  "8055dd934a3a70af": "Seus dispositivos, sem nuvem",
+  "607fadba6e1e4001": "As pastas são copiadas direto entre os seus próprios dispositivos, criptografadas no caminho.",
+  "68a197b47e03024f": "Escolha o que compartilhar e o que cada dispositivo pode alterar.",
+  "030c146051a18211": "Privado até você decidir",
+  "b0ac3dd16ac1862b": "Uma cópia nova não compartilha nada, e nem descoberta, nem retransmissão, nem relatório de uso ficam ativados.",
+  "0a372293bfb5ea57": "Ative cada um deles nas configurações do próprio Syncthing quando quiser.",
+  "bb7d0fc0cceb616a": "O mod Ajuda de sincronização copia um status curto, sem nomes nem caminhos, para um assistente.",
+  "149d92596fb0ae8a": "O mod Resumo de sincronização mostra no topo da página quantas pastas estão em dia.",
+  "c69e15a88f7079e4": "Resumo de sincronização",
+  "a425697a20004974": "Mostra quantas pastas estão em dia, trabalhando ou precisam de atenção.",
+  "5d95bf102ef30498": "Ajuda de sincronização",
+  "c9797f925ae8387f": "Adiciona um botão que copia um status de sincronização curto para um assistente, sem nomes de pastas, caminhos nem IDs de dispositivos."
 }

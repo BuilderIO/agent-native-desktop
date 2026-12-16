@@ -15087,5 +15087,20 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "9ba40da98bb747b6": "Keep folders in step with your other devices, privately and only once you choose to connect one.",
+  "caaa088eb9fa0e14": "Remove Syncthing? Your synced folders stay where they are on this Mac.",
+  "b362270fa69f733d": "Syncthing keeps folders in step between your own devices, with no cloud in the middle. It starts private: nothing is shared, announced or found on the network until you add a folder and a device yourself. Each Mac keeps its own copy of Syncthing's settings in an app folder. This is an unofficial edition: Agent Native runs the published Syncthing release on your Mac.",
+  "8055dd934a3a70af": "Your devices, no cloud",
+  "607fadba6e1e4001": "Folders copy straight between your own devices, encrypted on the way.",
+  "68a197b47e03024f": "Choose what to share and what each device may change.",
+  "030c146051a18211": "Private until you say so",
+  "b0ac3dd16ac1862b": "A new copy shares nothing, and no discovery, relay or usage report is switched on.",
+  "0a372293bfb5ea57": "Turn each of them on from Syncthing's own settings when you want them.",
+  "bb7d0fc0cceb616a": "The Sync help mod copies a short status, with no names or paths, for an assistant.",
+  "149d92596fb0ae8a": "The Sync summary mod shows how many folders are up to date at the top of the page.",
+  "c69e15a88f7079e4": "Sync summary",
+  "a425697a20004974": "Show how many folders are up to date, working or need attention.",
+  "5d95bf102ef30498": "Sync help",
+  "c9797f925ae8387f": "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs."
 }
