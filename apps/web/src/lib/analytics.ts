@@ -35,6 +35,36 @@ export function setDesktopEventTransportForTest(next: DesktopEventTransport | nu
   readEnvironmentId = () => null;
   pendingQueue.length = 0;
   recentErrors.clear();
+  lastScreenKey = null;
+  appEntered = false;
+}
+
+/**
+ * The route template (`/settings/providers`, `/:environmentId/:threadId`), never the resolved
+ * path, so thread and project ids cannot reach analytics. Pathless layout segments (`_chat`) drop.
+ */
+export function routeTemplate(routeId: string): string {
+  const segments = routeId
+    .split("/")
+    .filter((segment) => segment !== "" && !segment.startsWith("_"))
+    .map((segment) => (segment.startsWith("$") ? `:${segment.slice(1) || "splat"}` : segment));
+  return `/${segments.join("/")}`;
+}
+
+let lastScreenKey: string | null = null;
+let appEntered = false;
+
+/** One `pageview` per distinct route (and open app), however often the router re-renders. */
+export function trackScreenView(routeId: string, appId?: string | null): void {
+  const route = routeTemplate(routeId);
+  const key = `${route}|${appId ?? ""}`;
+  if (key === lastScreenKey) return;
+  lastScreenKey = key;
+  trackDesktopEvent("pageview", { route, ...(appId ? { appId } : {}) });
+  if (!appEntered) {
+    appEntered = true;
+    trackDesktopEvent("app_entered", { route });
+  }
 }
 
 export function classifyErrorCategory(error: unknown): string {

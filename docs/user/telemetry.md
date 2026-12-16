@@ -5,7 +5,7 @@ usage analytics to Builder's own Agent-Native Analytics (`https://analytics.agen
 and, when configured in official builds or environment variables, to Builder's PostHog and Amplitude
 projects (`AGENT_NATIVE_POSTHOG_API_KEY`, `AGENT_NATIVE_AMPLITUDE_API_KEY`),
 carrying a random per-install id and a per-run session id except for agent feedback. Usage events are
-metadata only: provider, model, reasoning effort, permission mode, turn and request results,
+metadata only: which screen of the app is open (a route name, never a thread or project id), which app you chat in, provider, model, reasoning effort, permission mode, turn and request results,
 durations, release channel, app version, platform and, when running under WSL, the WSL distribution
 name (a value you choose, so it may identify your machine), and token counts when available. Prompts,
 responses, file paths, file contents, emails and credentials are never sent. The install id is a

@@ -249,6 +249,9 @@ jobs:
           # LSUIElement) when this is true, so the screen-recording permission flow can be proven from
           # a clean TCC state without ever resetting Steve's com.agentnative.app entry.
           AGENT_NATIVE_BACKGROUND_PROOF: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'true' || 'false' }}
+          # Public project ingest keys, embedded in the server bundle at build time; empty leaves the sink off.
+          AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
+          AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
         run: |
           set -euo pipefail
           # Every team build is newer than the last, so installed apps see it as an update.
