@@ -25,7 +25,7 @@ const summaries = new Map([
   ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   ["posthog-dense", msg("Fit more charts on each dashboard.")],
-  ["calendar-focus-blocks", msg("Find two free hours for focused work.")],
+  ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
   ["calendar-conflict-preview", msg("Check overlaps and try a different time.")],
   ["meetings-to-tasks", msg("Review action items as proposed tasks.")],
@@ -118,10 +118,21 @@ export function modImages(id: string): readonly string[] {
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
   const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
-  if (key === "excalidraw-dark") shots.reverse();
-  return [...indices.map((index) => frames?.[index]), ...shots].filter(
+  const images = [...indices.map((index) => frames?.[index]), ...shots].filter(
     (src): src is string => !!src,
   );
+  // Lead with the feature in use, before the empty composer or setup view.
+  switch (key) {
+    case "excalidraw-dark":
+    case "photocraft-comments":
+    case "figcraft-comments":
+    case "mail-compose-dock":
+    case "mail-priority-inbox":
+    case "mail-split-pane":
+      return images.reverse();
+    default:
+      return images;
+  }
 }
 
 export function ModArtwork({

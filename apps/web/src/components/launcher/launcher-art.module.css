@@ -64,8 +64,9 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  text-align: left;
-  padding: clamp(16px, 5cqw, 30px) 58% 72px 5%;
+  text-align: start;
+  padding-block: clamp(16px, 5cqw, 30px) 72px;
+  padding-inline: 5% 58%;
   min-height: clamp(172px, 41cqw, 265px);
   outline-offset: -4px;
 }
@@ -88,7 +89,7 @@
 .action {
   position: absolute;
   bottom: 11%;
-  left: 5%;
+  inset-inline-start: 5%;
 }
 .previewLink,
 .action button {
@@ -108,43 +109,39 @@
 }
 .screen {
   position: absolute;
-  top: 13%;
-  left: 43%;
-  width: 63%;
-  max-width: none;
+  top: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 4%;
+  width: auto;
+  max-height: 90%;
+  max-width: 53%;
   height: auto;
   border-radius: 7px;
   box-shadow:
     0 9px 24px #0003,
     0 0 0 1px #0001;
 }
-.cover[data-art="orca"] .screen {
-  left: 42%;
-  width: 63%;
-}
-@container (width < 350px) {
+@container (width < 390px) {
   .feature {
     padding: 16px 16px 0;
     min-height: 0;
   }
-  .coverName {
-    padding-right: 4rem;
+  .feature .coverName {
+    padding-inline-end: 4rem;
   }
-  .screen,
-  .cover[data-art="orca"] .screen {
+  .screen {
     position: relative;
     inset: auto;
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
-    object-position: top left;
+    transform: none;
+    max-height: none;
+    max-width: none;
     width: 100%;
-    margin: 14px 0 -8px;
+    margin: 14px 0 16px;
   }
   .action {
     top: 19px;
-    right: 12px;
+    inset-inline: auto 12px;
     bottom: auto;
-    left: auto;
   }
   .previewLink {
     position: static;
@@ -211,6 +208,7 @@
 }
 [data-mod="simple-sidebar"]:is(.cover, .galleryFrame),
 [data-mod^="mail-"]:is(.cover, .galleryFrame),
+[data-mod="figcraft-comments"]:is(.cover, .galleryFrame),
 [data-mod="figcraft-classic"]:is(.cover, .galleryFrame) {
   background: linear-gradient(125deg, #d5efff, #85adff);
   color: #122d5b;
@@ -221,6 +219,7 @@
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
 }
+[data-mod="photocraft-comments"]:is(.cover, .galleryFrame),
 [data-mod="agent-inbox"]:is(.cover, .galleryFrame),
 [data-mod^="calendar-"]:is(.cover, .galleryFrame),
 [data-mod="excalidraw-code"]:is(.cover, .galleryFrame) {
@@ -243,7 +242,8 @@
   align-items: flex-start;
   min-height: clamp(206px, 44cqw, 265px);
   width: 100%;
-  padding: 4.5% 56% 4.5% 5%;
+  padding-block: 4.5%;
+  padding-inline: 5% 56%;
 }
 .modFeature > img {
   width: clamp(32px, 8cqw, 44px);
@@ -258,7 +258,7 @@
 .modFeature .coverName {
   display: block;
   text-wrap: balance;
-  font-size: clamp(18px, 4.65cqw, 30px);
+  font-size: clamp(18px, 4.17cqw, 30px);
 }
 .modFeature .coverPitch {
   overflow-wrap: anywhere;
@@ -277,7 +277,7 @@
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  left: 46%;
+  inset-inline-end: 4%;
   width: 50%;
   aspect-ratio: 16 / 10;
 }
@@ -304,9 +304,13 @@
   background: var(--muted);
 }
 .galleryFrame[data-mod] {
-  padding: 4% 6%;
+  padding: 3% 5%;
 }
-@container (width < 390px) {
+.galleryFrame[data-mod="local-assistant-mentions"] .capture,
+.featureFrame[data-mod="local-assistant-mentions"] .capture {
+  background: #1b1b1b;
+}
+@container (width < 450px) {
   .modFeature {
     min-height: 0;
     padding: 16px 16px 0;
@@ -323,6 +327,6 @@
     inset: auto;
     width: 100%;
     transform: none;
-    margin: 14px 0 -6px;
+    margin: 14px 0 16px;
   }
 }

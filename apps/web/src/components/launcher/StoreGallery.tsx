@@ -49,11 +49,13 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
 export function ScreenshotGallery({
   name,
   images,
+  heading,
   variant = "mod",
   modId,
 }: {
   readonly name: string;
   readonly images: readonly string[];
+  readonly heading?: string | undefined;
   readonly variant?: "app" | "mod";
   readonly modId?: string | undefined;
 }) {
@@ -101,7 +103,9 @@ export function ScreenshotGallery({
   ) : null;
   return (
     <div className="@container space-y-2" role="group" aria-label={gt("Screenshots")}>
-      <h2 className="text-lg font-semibold tracking-tight">{gt("Screenshots")}</h2>
+      <h2 className="text-lg font-semibold tracking-tight text-balance wrap-anywhere">
+        {heading ?? gt("Screenshots")}
+      </h2>
       <Dialog>
         <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
           {images.map((src, i) => (
@@ -187,19 +191,69 @@ const focus = new Map<string, readonly Focus[]>([
       [1.12, 50, 38],
     ],
   ],
-  ["photocraft-comments", [[1.8, 33, 42]]],
-  ["figcraft-comments", [[2.4, 66, 53]]],
-  ["figcraft:agent-mentions", [[2, 60, 49]]],
-  ["photocraft:agent-mentions", [[1.35, 40, 38]]],
+  [
+    "photocraft-comments",
+    [
+      [2.15, 91, 47],
+      [1.8, 33, 42],
+    ],
+  ],
+  [
+    "figcraft-comments",
+    [
+      [2.1, 72, 56],
+      [2.4, 66, 53],
+    ],
+  ],
+  [
+    "figcraft:agent-mentions",
+    [
+      [2, 60, 49],
+      [2.2, 40, 79],
+    ],
+  ],
+  [
+    "photocraft:agent-mentions",
+    [
+      [2.85, 44, 77],
+      [2.85, 44, 77],
+    ],
+  ],
   ["squoosh-batch", [[1.35, 15, 0]]],
   ["hyperframes-narration", [[2, 100, 19]]],
   ["pdfcraft-ocr", [[1.95, 100, 0]]],
   ["super-productivity-focus3", [[1.32, 65, 5]]],
   ["super-productivity-alltasks", [[1.38, 66, 0]]],
   ["super-productivity-freshstart", [[1.34, 65, 12]]],
-  ["mail-priority-inbox", [[1.85, 0, 0]]],
-  ["mail-split-pane", [[1.5, 0, 0]]],
-  ["mail-compose-dock", [[1.65, 60, 100]]],
+  [
+    "mail-priority-inbox",
+    [
+      [1.75, 0, 0],
+      [1.85, 0, 0],
+    ],
+  ],
+  [
+    "mail-split-pane",
+    [
+      [1.14, 0, 0],
+      [1.28, 0, 0],
+    ],
+  ],
+  [
+    "mail-compose-dock",
+    [
+      [2, 100, 100],
+      [1.65, 60, 100],
+    ],
+  ],
+  [
+    "calendar-focus-blocks",
+    [
+      [1.26, 50, 100],
+      [2.2, 100, 0],
+    ],
+  ],
+  ["calendar-meeting-briefs", [[2.8, 100, 93]]],
   [
     "mail-unanswered-questions",
     [
@@ -277,7 +331,10 @@ export function StoreScreenshot({
         <img
           src={src}
           alt={alt}
-          className={cn("size-full", modId ? "object-cover" : "object-contain")}
+          className={cn(
+            "size-full",
+            modId && modId !== "local-assistant-mentions" ? "object-cover" : "object-contain",
+          )}
           style={{
             objectPosition: point,
             transformOrigin: point,
