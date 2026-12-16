@@ -579,7 +579,7 @@ export function BuiltInMods({
             ) : activity?.phase === "failed" && !mods.error ? (
               <div className="flex items-center gap-2">
                 <span role="status" className="text-xs text-muted-foreground">
-                  {gt("Couldn’t save")}
+                  {gt("Could not save")}
                 </span>
                 <Button
                   size="sm-pill"
