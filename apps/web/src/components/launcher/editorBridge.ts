@@ -22,7 +22,7 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   activeCraftChat,
@@ -372,7 +372,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    ((app !== "figcraft" && app !== "photocraft" && app !== "posthog") ||
+    (!isEditorMentionApp(app) ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
@@ -383,7 +383,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
   // Use the same gate for the visible picker and late posts from a mounted guest.
-  let mentionsEnabled = app === "posthog";
+  let mentionsEnabled = app === "posthog" || app === "univer";
   const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();

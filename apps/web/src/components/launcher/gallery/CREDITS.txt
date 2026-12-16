@@ -1204,6 +1204,13 @@ captures are test fixtures. The frames show the change, not its release status.
 PostHog icon
 Original artwork drawn for this listing. It does not use the PostHog logo or mascot.
 
+Univer Sheets icon
+Original artwork drawn for this listing. It does not use the Univer logo.
+
+Univer 1.6.3, the software Agent Native downloads and runs, and its modifiable source
+https://github.com/dream-num/univer/blob/fbd23961232b6704a14c4ff91ab567f20d89023e/LICENSE
+Apache License 2.0, Copyright 2023-present DreamNum Co., Ltd.
+
 OpenCode 2.5.1, the software Agent Native downloads and runs, and its modifiable source
 https://github.com/anomalyco/opencode/blob/d98c6c183c72d0f9aa66108721b2a27c04936df2/LICENSE
 MIT License

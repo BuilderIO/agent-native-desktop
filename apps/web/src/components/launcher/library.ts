@@ -9,7 +9,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isSourceEditableEditor, univerStoreEnabled } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -87,6 +87,21 @@ export const posthogApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/PostHog/posthog",
 };
+export const univerApp: ArtcraftApp = {
+  id: "univer",
+  name: "Univer Sheets",
+  get summary() {
+    return m(msg("Build spreadsheets that save on this Mac and ask your agent about selected cells."));
+  },
+  get category() {
+    return m(msg("Spreadsheets", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/dream-num/univer",
+};
+// These apps have no packaged build. Each is built from its pinned source on this device.
+export const isLocalBuild = (app: ArtcraftApp) =>
+  app.id === posthogApp.id || app.id === univerApp.id;
 const skylineApp: ArtcraftApp = {
   id: "skyline",
   name: "Skyline",
@@ -210,6 +225,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
   ...openApps,
@@ -254,8 +270,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog has no packaged build. It is built from its pinned source on this device.
-  if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
+  if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
@@ -1099,7 +1114,7 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && app.id === posthogApp.id) {
+    if (action === "get" && isLocalBuild(app)) {
       const installed = await source({ action: "editorInstall", id: app.id });
       if (installed.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });

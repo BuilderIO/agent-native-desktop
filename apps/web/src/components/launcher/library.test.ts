@@ -49,6 +49,15 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
+it("keeps Univer out of the Store until it is enabled, and builds it on this device like PostHog", async () => {
+  setup();
+  const { editors, isLocalBuild, posthogApp, univerApp } = await import("./library");
+  expect(editors.map((app) => app.id)).not.toContain("univer");
+  expect(isLocalBuild(univerApp)).toBe(true);
+  expect(isLocalBuild(posthogApp)).toBe(true);
+  expect(isLocalBuild(editors[0]!)).toBe(false);
+});
+
 it("records an app installed by a mod without opening it or replacing user settings", async () => {
   const { saved, ensure } = setup();
   const { rememberNativeInstall, preferences, activeEditor } = await import("./library");

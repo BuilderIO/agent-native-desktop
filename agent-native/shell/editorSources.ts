@@ -64,11 +64,9 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
-// A pnpm monorepo that is checked out without its non-MIT directories, built with Node and
-// esbuild, and served from the local app shell.
-export interface PnpmEsbuildEditorSourceSpec {
-  readonly kind: "pnpm-esbuild";
-  readonly id: "posthog";
+// A pnpm monorepo built on this device. The manifest names the install filters, the build command
+// and its output directory, so another pnpm app needs no new runner branch.
+interface PnpmWorkspaceEditorSourceSpec {
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -78,14 +76,36 @@ export interface PnpmEsbuildEditorSourceSpec {
   readonly pnpmVersion: string;
   readonly entryMarker: string;
   readonly editableRoots: readonly string[];
-  /** Sparse-checkout rules. Directories under another license are never written to disk. */
-  readonly sparseRules: readonly string[];
+  /** `pnpm install --filter` selectors, so only what the web bundle needs is installed. */
+  readonly installFilters: readonly string[];
   /** Workspace packages that must be built before the web bundle, in order. */
   readonly workspacePrereqs: readonly {
     readonly dir: string;
     readonly filters?: readonly string[];
   }[];
+  /** Run in `webDir`. `pnpm` runs a package script or binary, `node` runs a file. */
+  readonly build: { readonly program: "node" | "pnpm"; readonly args: readonly string[] };
+  /** The build output, relative to `webDir`. */
+  readonly distDir: string;
+  /** Sparse-checkout rules. Directories under another license are never written to disk. */
+  readonly sparseRules?: readonly string[];
 }
+
+export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
+  readonly kind: "pnpm-esbuild";
+  readonly id: "posthog";
+  readonly sparseRules: readonly string[];
+}
+
+export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
+  readonly kind: "pnpm-vite";
+  readonly id: "univer";
+}
+
+export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
+
+export const isPnpmEditorSource = (spec: { readonly kind: string }): spec is PnpmEditorSourceSpec =>
+  spec.kind === "pnpm-esbuild" || spec.kind === "pnpm-vite";
 
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
@@ -111,7 +131,7 @@ export type EditorSourceSpec = (
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
-  | PnpmEsbuildEditorSourceSpec
+  | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) & {
   readonly reviewedPatchSha256?: string;
@@ -139,6 +159,37 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
     "index.html",
     "plugins/webManifest.ts",
     "src/assets/localization/fallback.strings",
+  ],
+};
+
+
+// Univer stays out of the Store until its checks pass on a signed build.
+export const univerStoreEnabled: boolean = false;
+
+export const univerEditorSpec: PnpmViteEditorSourceSpec = {
+  kind: "pnpm-vite",
+  id: "univer",
+  name: "Univer Sheets",
+  source: "https://github.com/dream-num/univer",
+  version: "1.6.3",
+  revision: "fbd23961232b6704a14c4ff91ab567f20d89023e",
+  webDir: "examples",
+  nodeMajor: 26,
+  pnpmVersion: "12.21.0",
+  entryMarker: "univer",
+  editableRoots: ["examples/index.html", "examples/src/"],
+  installFilters: ["univer-examples..."],
+  workspacePrereqs: [],
+  build: { program: "pnpm", args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"] },
+  distDir: "dist",
+  reviewedPatchSha256: "ce2ad0c95f93b9832f2ebbff74dbd0a44f474b757dcc7208700440b9b987848c",
+  additionalReviewedPatches: [
+    {
+      name: "Formula Helper",
+      description:
+        "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
+      sha256: "572f88353c59ab33cd4dafbe403a0064f866d5ccc005004841b4c13fc8e7ef49",
+    },
   ],
 };
 
@@ -292,6 +343,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     pnpmVersion: "11.28.5",
     entryMarker: "root",
     editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    installFilters: ["@posthog/frontend..."],
+    build: { program: "node", args: ["build.mjs"] },
+    distDir: "dist",
     sparseRules: [
       "/*",
       "!/ee/",
@@ -331,6 +385,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     workspacePrereqFilters: [],
   },
   ...(skylineRelease ? [skylineEditorSpec] : []),
+  ...(univerStoreEnabled ? [univerEditorSpec] : []),
 ];
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
@@ -359,6 +414,8 @@ export const editorPatchIntents = {
     "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
   "super-productivity":
     "Add a Daily Focus 3 cap on the Today list. Let me pin up to 3 top tasks, show X / 3 done progress and collapse the remaining non-urgent queue without deleting anything. Keep urgent and due-today deadline tasks visible even when the queue is collapsed. Persist my picks for the day and verify completing, reopening and toggling Focus 3 off.",
+  univer:
+    "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
   posthog:
     "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
 } as const;

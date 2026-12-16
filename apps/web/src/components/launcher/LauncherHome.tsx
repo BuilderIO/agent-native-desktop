@@ -72,7 +72,7 @@ import {
   preferences,
   recordLaunch,
   removeEditor,
-  posthogApp,
+  isLocalBuild,
   t3App,
   togglePin,
   useLibrary,
@@ -497,7 +497,7 @@ function Detail({
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
                             })
-                          : app.id === posthogApp.id || (!app.url && canOpenSourceEdition(app))
+                          : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
                             ? gt("Built on this device")
                             : app.url
                               ? editionLabel

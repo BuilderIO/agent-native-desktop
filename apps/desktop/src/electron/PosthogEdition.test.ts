@@ -77,7 +77,10 @@ it("installs the stock PostHog build from a sparse MIT-only checkout with base p
       entryMarker: "root",
       editableRoots: ["frontend/src/", "frontend/build.mjs"],
       sparseRules: ["/*", "!/ee/"],
+      installFilters: ["@posthog/frontend..."],
       workspacePrereqs: [],
+      build: { program: "node", args: ["build.mjs"] },
+      distDir: "dist",
     };
     const built: string[] = [];
     const editions = createEditorSourceEditions(NodePath.join(base, "store"), {

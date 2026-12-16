@@ -111,6 +111,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.posthog,
       },
     ],
+    univer: [
+      {
+        name: msg("Ask about selection"),
+        patchSummary: msg(
+          "Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+        ),
+        icon: ScanTextIcon,
+        instructions: editorPatchIntents.univer,
+      },
+    ],
     opencode: [
       {
         name: msg("Review progress"),

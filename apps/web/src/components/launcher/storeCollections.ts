@@ -23,6 +23,7 @@ const collections = [
       "notecraft",
       "wordcraft",
       "gridcraft",
+      "univer",
       "deckcraft",
     ],
   },

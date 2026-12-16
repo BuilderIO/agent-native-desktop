@@ -1,0 +1,339 @@
+diff --git a/examples/index.html b/examples/index.html
+index cbc7b8c..08da26e 100644
+--- a/examples/index.html
++++ b/examples/index.html
+@@ -4,21 +4,12 @@
+         <meta charset="UTF-8" />
+         <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+         <link href="/favicon.svg" rel="icon" />
+-        <title>Univer Workbench</title>
++        <title>Univer Sheets</title>
+     </head>
+     <body>
+-        <header class="workbench-header" lang="en">
+-            <div class="workbench-primary">
+-                <span aria-label="Univer" class="workbench-brand" role="img"></span>
+-                <nav aria-label="Product workbenches">
+-                    <a data-example="sheets" href="#sheets">Sheets</a>
+-                    <a data-example="docs" href="#docs">Docs</a>
+-                </nav>
+-            </div>
+-            <div class="workbench-settings" id="workbench-settings"></div>
+-        </header>
+-        <div aria-live="polite" class="workbench-status" hidden id="workbench-status" role="status"></div>
+         <main id="app"></main>
+-        <script src="/src/main.ts" type="module"></script>
++        <div id="local-tools"></div>
++        <div aria-live="polite" id="local-status" role="status" hidden></div>
++        <script src="/src/saved/main.ts" type="module"></script>
+     </body>
+ </html>
+diff --git a/examples/src/saved/autosave.ts b/examples/src/saved/autosave.ts
+new file mode 100644
+index 0000000..a05db1f
+--- /dev/null
++++ b/examples/src/saved/autosave.ts
+@@ -0,0 +1,58 @@
++import type { FUniver } from '@univerjs/core/facade';
++import { CommandType } from '@univerjs/core';
++import { saveWorkbook } from './store';
++
++export type SaveState = 'saving' | 'saved' | 'failed';
++
++const DELAY_MS = 800;
++
++// Every edit reaches the workbook as a mutation. Saving waits for a pause, and always runs before the page hides.
++export function startAutosave(univerAPI: FUniver, onState: (state: SaveState) => void): () => void {
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    let dirty = false;
++    let queue = Promise.resolve();
++
++    function flush(): Promise<void> {
++        clearTimeout(timer);
++        timer = undefined;
++        if (!dirty) {
++            return queue;
++        }
++        dirty = false;
++        const workbook = univerAPI.getActiveWorkbook();
++        if (!workbook) {
++            return queue;
++        }
++        const snapshot = workbook.save();
++        onState('saving');
++        queue = queue.then(() => saveWorkbook(snapshot)).then(
++            () => onState(dirty ? 'saving' : 'saved'),
++            () => onState('failed')
++        );
++        return queue;
++    }
++
++    const subscription = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (event) => {
++        if (event.type !== CommandType.MUTATION) {
++            return;
++        }
++        dirty = true;
++        clearTimeout(timer);
++        timer = setTimeout(() => void flush(), DELAY_MS);
++    });
++    const onHidden = () => {
++        if (document.visibilityState === 'hidden') {
++            void flush();
++        }
++    };
++    const onPageHide = () => void flush();
++    document.addEventListener('visibilitychange', onHidden);
++    window.addEventListener('pagehide', onPageHide);
++
++    return () => {
++        subscription.dispose();
++        document.removeEventListener('visibilitychange', onHidden);
++        window.removeEventListener('pagehide', onPageHide);
++        void flush();
++    };
++}
+diff --git a/examples/src/saved/local.css b/examples/src/saved/local.css
+new file mode 100644
+index 0000000..cb44561
+--- /dev/null
++++ b/examples/src/saved/local.css
+@@ -0,0 +1,63 @@
++#local-status {
++    position: fixed;
++    z-index: 30;
++    right: 12px;
++    bottom: 8px;
++    padding: 2px 8px;
++    border-radius: 6px;
++    color: #64748b;
++    font-size: 12px;
++    line-height: 1.5;
++    pointer-events: none;
++}
++
++html.univer-dark #local-status {
++    color: #94a3b8;
++}
++
++#local-status[data-state='failed'],
++#local-status[data-error='true'] {
++    color: #991b1b;
++    background: #fee2e2;
++}
++
++html.univer-dark #local-status[data-state='failed'],
++html.univer-dark #local-status[data-error='true'] {
++    color: #fecaca;
++    background: #450a0a;
++}
++
++#local-tools {
++    position: fixed;
++    z-index: 30;
++    bottom: 8px;
++    left: 12px;
++    display: flex;
++    gap: 6px;
++}
++
++#local-tools button {
++    padding: 2px 10px;
++    border: 1px solid #cbd5e1;
++    border-radius: 6px;
++    color: #1e293b;
++    background: #fff;
++    font: inherit;
++    font-size: 12px;
++    line-height: 1.5;
++    cursor: pointer;
++}
++
++#local-tools button:hover {
++    background: #f1f5f9;
++}
++
++html.univer-dark #local-tools button {
++    border-color: #334155;
++    color: #e2e8f0;
++    background: #1e293b;
++}
++
++html.univer-dark #local-tools button:hover {
++    background: #334155;
++}
+diff --git a/examples/src/saved/main.ts b/examples/src/saved/main.ts
+new file mode 100644
+index 0000000..5f7d665
+--- /dev/null
++++ b/examples/src/saved/main.ts
+@@ -0,0 +1,44 @@
++import type { WorkbenchLocale } from '../workbench-settings';
++import { getDefaultWorkbenchSettings, getWorkbenchTheme, WORKBENCH_LOCALE_META, WORKBENCH_LOCALES } from '../workbench-settings';
++import { mount } from '../sheets/mount';
++import '../global.css';
++import './local.css';
++
++const host = document.querySelector<HTMLElement>('#app');
++const status = document.querySelector<HTMLElement>('#local-status');
++if (!host || !status) {
++    throw new Error('The sheet could not start.');
++}
++
++function pickLocale(): WorkbenchLocale {
++    const language = navigator.language.toLowerCase();
++    const exact = WORKBENCH_LOCALES.find((locale) => WORKBENCH_LOCALE_META[locale].tag.toLowerCase() === language);
++    const sameLanguage = WORKBENCH_LOCALES.find(
++        (locale) => WORKBENCH_LOCALE_META[locale].tag.slice(0, 2).toLowerCase() === language.slice(0, 2)
++    );
++    return exact ?? sameLanguage ?? 'enUS';
++}
++
++const defaults = getDefaultWorkbenchSettings();
++const locale = pickLocale();
++const dark = window.matchMedia('(prefers-color-scheme: dark)');
++const settings = {
++    ...defaults,
++    locale,
++    direction: WORKBENCH_LOCALE_META[locale].direction,
++    darkMode: dark.matches,
++    theme: getWorkbenchTheme(dark.matches ? 'dark-blue' : 'blue'),
++};
++
++document.documentElement.lang = WORKBENCH_LOCALE_META[locale].tag;
++document.documentElement.dir = settings.direction;
++document.documentElement.classList.toggle('univer-dark', settings.darkMode);
++
++// A mod is one file in src/mods. It starts when the sheet is ready and is removed by deleting that file.
++import.meta.glob('../mods/*.ts', { eager: true });
++
++mount(host, settings).then(() => document.dispatchEvent(new Event('univer-ready'))).catch((error: unknown) => {
++    status.hidden = false;
++    status.dataset.error = 'true';
++    status.textContent = error instanceof Error ? error.message : String(error);
++});
+diff --git a/examples/src/saved/status.ts b/examples/src/saved/status.ts
+new file mode 100644
+index 0000000..ebaa76e
+--- /dev/null
++++ b/examples/src/saved/status.ts
+@@ -0,0 +1,17 @@
++import type { SaveState } from './autosave';
++
++const COPY: Record<SaveState, string> = {
++    saved: 'Saved on this Mac',
++    saving: 'Saving…',
++    failed: 'Could not save. Free some space and keep this window open.',
++};
++
++export function showSaveState(state: SaveState): void {
++    const status = document.querySelector<HTMLElement>('#local-status');
++    if (!status) {
++        return;
++    }
++    status.hidden = false;
++    status.dataset.state = state;
++    status.textContent = COPY[state];
++}
+diff --git a/examples/src/saved/store.ts b/examples/src/saved/store.ts
+new file mode 100644
+index 0000000..17b9597
+--- /dev/null
++++ b/examples/src/saved/store.ts
+@@ -0,0 +1,38 @@
++import type { IWorkbookData } from '@univerjs/core';
++
++const DATABASE = 'univer-local';
++const STORE = 'workbooks';
++const KEY = 'current';
++
++function open(): Promise<IDBDatabase> {
++    return new Promise((resolve, reject) => {
++        const request = indexedDB.open(DATABASE, 1);
++        request.onupgradeneeded = () => request.result.createObjectStore(STORE);
++        request.onsuccess = () => resolve(request.result);
++        request.onerror = () => reject(request.error ?? new Error('Could not open local storage.'));
++    });
++}
++
++async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
++    const database = await open();
++    try {
++        return await new Promise<T>((resolve, reject) => {
++            const transaction = database.transaction(STORE, mode);
++            const request = work(transaction.objectStore(STORE));
++            transaction.oncomplete = () => resolve(request.result);
++            transaction.onerror = () => reject(transaction.error ?? new Error('Could not use local storage.'));
++            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
++        });
++    } finally {
++        database.close();
++    }
++}
++
++export async function loadWorkbook(): Promise<Partial<IWorkbookData> | undefined> {
++    const value = await run<unknown>('readonly', (store) => store.get(KEY));
++    return value && typeof value === 'object' ? (value as Partial<IWorkbookData>) : undefined;
++}
++
++export async function saveWorkbook(data: IWorkbookData): Promise<void> {
++    await run('readwrite', (store) => store.put(data, KEY));
++}
+diff --git a/examples/src/sheets/mount.ts b/examples/src/sheets/mount.ts
+index c1cb547..e535d08 100644
+--- a/examples/src/sheets/mount.ts
++++ b/examples/src/sheets/mount.ts
+@@ -25,7 +25,9 @@ import type { IWorkbenchMountOptions } from '../workbench-settings';
+ import { applyWorkbenchUIChrome, createMountedUniver, replacePresetPlugins } from '../mount-example';
+ import { getEffectiveWorkbenchRegion } from '../workbench-settings';
+ import { applyWorkbookZoom } from './apply-workbook-zoom';
+-import { createSheetFixture } from './create-sheet-fixture';
++import { startAutosave } from '../saved/autosave';
++import { showSaveState } from '../saved/status';
++import { loadWorkbook } from '../saved/store';
+ import './global.css';
+ 
+ const UNIVER_LOCALES = {
+@@ -71,7 +73,7 @@ const MOBILE_PLUGINS = new Map<string, PluginCtor<Plugin>>([
+ MOBILE_PLUGINS.set(UniverUIPlugin.pluginName, UniverMobileUIPlugin);
+ 
+ export const mount: MountExample = async (host, options) => {
+-    const { darkMode, direction, locale, ribbonType, theme, zoomRatio } = options;
++    const { darkMode, direction, locale, ribbonType, theme } = options;
+     const univerLocale = UNIVER_LOCALES[locale];
+     const localePack = await loadSheetLocale(locale);
+     const presets = [
+@@ -101,8 +103,18 @@ export const mount: MountExample = async (host, options) => {
+ 
+     try {
+         applyWorkbenchUIChrome(univerAPI, options.uiChrome);
+-        univerAPI.createWorkbook(createSheetFixture(univerLocale, direction, zoomRatio));
+-        return createMountedUniver(
++        // A sheet that could not be read stays untouched: saving only starts once the stored copy was read.
++        let saved: Awaited<ReturnType<typeof loadWorkbook>>;
++        let readable = true;
++        try {
++            saved = await loadWorkbook();
++        } catch {
++            readable = false;
++            showSaveState('failed');
++        }
++        univerAPI.createWorkbook(saved ?? {});
++        const stopAutosave = readable ? startAutosave(univerAPI, showSaveState) : () => {};
++        const mounted = createMountedUniver(
+             host,
+             univer,
+             univerAPI,
+@@ -110,6 +122,13 @@ export const mount: MountExample = async (host, options) => {
+             loadSheetLocale,
+             (nextOptions) => applyWorkbookZoom(univerAPI, nextOptions)
+         );
++        return {
++            ...mounted,
++            dispose() {
++                stopAutosave();
++                mounted.dispose();
++            },
++        };
+     } catch (error) {
+         univer.dispose();
+         host.replaceChildren();
