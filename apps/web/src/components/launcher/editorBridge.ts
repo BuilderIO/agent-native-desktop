@@ -163,7 +163,10 @@ export async function createVisibleContent(
   const id = activeEditorChat();
   const bridge = id && editors.get(id);
   if (!bridge || !bridge.canvas || !bridge.grant) return false;
-  if (id !== "excalidraw" && input.elements.some((element) => element.type === "arrow"))
+  if (
+    id !== "excalidraw" &&
+    (input.placement || input.elements.some((element) => element.type === "arrow"))
+  )
     return false;
   const groups = groupFrames(input.elements);
   if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame")) return false;
@@ -486,7 +489,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           id: requestId,
           target: input.target,
           ...(input.operation === "createContent"
-            ? { elements: input.elements }
+            ? { elements: input.elements, ...(input.placement && { placement: input.placement }) }
             : { name: input.name, opacity: input.opacity, fill: input.fill }),
           expires: Date.now() + 4000,
         },
