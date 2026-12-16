@@ -53,6 +53,7 @@ import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
+  threadSelection,
   visitThreadTabs,
   showThreadTab,
   useLauncherThreads,
@@ -778,14 +779,6 @@ export const Route = createFileRoute("/_chat")({
     retainThreadFindForRoute({ modalPage: false, threadRef: null });
   },
 });
-
-// The route lifecycle and lazy layout share one live selection across split modules.
-const threadSelection: { current: string | null; shortcut: string | null; restore: string | null } =
-  {
-    restore: null,
-    current: null,
-    shortcut: null,
-  };
 
 function handleThreadRouteSelection(
   modalPage: boolean,

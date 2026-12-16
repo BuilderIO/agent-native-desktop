@@ -99,3 +99,14 @@ export function forgetThreadTab(key: string, tab: LauncherTabKey) {
   });
   useLauncherThreads.setState(next, true);
 }
+
+// The route lifecycle and lazy layout share one live selection across split modules.
+export const threadSelection: {
+  current: string | null;
+  shortcut: string | null;
+  restore: string | null;
+} = {
+  restore: null,
+  current: null,
+  shortcut: null,
+};

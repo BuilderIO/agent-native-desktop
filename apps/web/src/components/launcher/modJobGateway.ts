@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
-  ModelSelection,
   OrchestrationMessageContext,
   RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -17,37 +16,12 @@ import { readPrimaryEnvironmentId } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { primaryServerSettingsAtom } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
+import { launcherThreadDefaults } from "./launcherThreadDefaults";
 import { modJobStore } from "./modJobs";
 import { type ModJobGateway, resumeModJobChats } from "./modJobChat";
 
 function settle<A, E>(result: AtomCommandResult<A, E>) {
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-}
-
-/**
- * The scratch project (the app's own no-repo workspace) and the configured model, if both exist.
- * Never an arbitrary repo: the job conversation must not appear under someone's code project.
- */
-async function target(): Promise<{
-  environmentId: EnvironmentId;
-  projectId: string;
-  model: ModelSelection;
-} | null> {
-  const environmentId = readPrimaryEnvironmentId();
-  if (!environmentId) return null;
-  const opened = await runAtomCommand(
-    appAtomRegistry,
-    projectEnvironment.openScratch,
-    { environmentId, input: {} },
-    { reportFailure: false },
-  );
-  if (opened._tag === "Failure") return null;
-  const project = opened.value;
-  const model =
-    project.defaultModelSelection ??
-    appAtomRegistry.get(primaryServerSettingsAtom).defaultModelSelection ??
-    null;
-  return model ? { environmentId, projectId: project.id, model } : null;
 }
 
 const options = { reportFailure: false } as const;
@@ -63,21 +37,29 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
  */
 export const modJobGateway: ModJobGateway = {
   async createThread(title) {
-    const found = await target();
-    if (!found) return null;
+    const environmentId = readPrimaryEnvironmentId();
+    if (!environmentId) return null;
+    // Keep job chats in the app's scratch workspace, never in the user's active repo.
+    const opened = await runAtomCommand(
+      appAtomRegistry,
+      projectEnvironment.openScratch,
+      { environmentId, input: {} },
+      options,
+    );
+    if (opened._tag === "Failure") return null;
+    const project = opened.value;
     const threadId = newThreadId();
     settle(
       await runAtomCommand(
         appAtomRegistry,
         threadEnvironment.create,
         {
-          environmentId: found.environmentId,
+          environmentId,
           input: {
             threadId,
-            projectId: found.projectId as never,
+            projectId: project.id,
             title,
-            modelSelection: found.model,
-            runtimeMode: appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
+            ...launcherThreadDefaults(project),
             interactionMode: "default",
             branch: null,
             worktreePath: null,
@@ -87,7 +69,7 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
-    return { environmentId: found.environmentId, threadId };
+    return { environmentId, threadId };
   },
   async sendTurn(thread, text, context?: OrchestrationMessageContext) {
     const pending = ref(thread);
