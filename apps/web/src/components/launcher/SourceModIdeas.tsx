@@ -71,13 +71,13 @@ const ideas = new Map(
       },
       {
         name: msg("Darkroom Layout"),
-        patchSha256: "86d9b12c6a414464b9f84bf8a370939ed89686ab433801929173cdab3157a400",
+        patchSha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
         patchSummary: msg(
-          "Open on a graphite Mac-style workspace with a quiet canvas surround, softer panels and blue highlights.",
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
         ),
         icon: ApertureIcon,
         instructions:
-          "Make a Darkroom theme the default dark look: graphite chrome and docks, a darker canvas surround, rounded cards and the Graphite blue accent. Keep every tool, panel, shortcut and saved theme choice unchanged.",
+          "Add a Darkroom workspace and open on it once: Layers, Channels and Paths in a sidebar at the start edge, the tools in a column at the end edge with Properties beside them, and the canvas between. Pair it with a graphite Darkroom theme. Keep every tool, panel, shortcut and Window › Workspace choice working, so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),
