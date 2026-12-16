@@ -11,7 +11,7 @@ const catalog = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source: catalog }));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: () => ({}) }));
 
-it.each(["Classic tools", "History wipe", "Code window"])(
+it.each(["Classic UI", "History wipe", "Code window"])(
   "uses the same Get for a legacy conflict on %s",
   async (name) => {
     const item: ReviewedMod = {

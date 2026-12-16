@@ -1,3 +1,4 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
@@ -113,13 +114,16 @@ export type SourceStatus = {
   updateError?: string;
   hostCapabilities?: readonly string[];
 };
+type BuildCommand = "status" | "pause" | "resume" | "rebuild";
 type Request = {
+  command?: BuildCommand;
   /** A prerequisite Get stages the runtime without opening an app. */
   background?: boolean;
   requestId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
+    | "productionBuild"
     | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
@@ -341,6 +345,7 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  paused?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
@@ -423,7 +428,7 @@ const bridge = (
     launcherPackages?: {
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
-      source?: (request: Request) => Promise<Reply>;
+      source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
       onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
@@ -442,7 +447,19 @@ export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | 
 export function subscribeToT3Window(listener: (separate: boolean) => void) {
   return bridge?.onT3WindowChange?.(listener);
 }
-export function source(request: Request) {
+export function source(request: Request, onPreparing?: () => void) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
-  return bridge.source(request);
+  return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
+}
+
+export function supportsProductionBuild(id: string) {
+  return id === "t3" ? hasT3 : hasSource && !!editorSourceById(id);
+}
+
+export async function productionBuild(id: string, command: BuildCommand) {
+  const { paused, building } = await source({ action: "productionBuild", id, command });
+  if (typeof paused !== "boolean" || typeof building !== "boolean")
+    throw new Error("App build controls are unavailable.");
+  if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
+  return { paused, building };
 }

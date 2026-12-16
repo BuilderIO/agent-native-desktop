@@ -4,6 +4,7 @@ import { useId } from "react";
 import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
+import { classifyFailure } from "./modJobs";
 import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
@@ -34,12 +35,12 @@ export function useReviewedError(item: ReviewedMod) {
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
     return;
   }
-  if (
-    /needs adaptation to the current source|discard or keep .* staged changes/i.test(
-      item.error ?? "",
-    )
-  )
-    return;
+  if (/needs adaptation to the current source/i.test(item.error ?? "")) return;
+  const kind = classifyFailure(item.error);
+  if (kind === "unsaved-edits")
+    return gt("Your unsaved changes are in the way. Save or discard them, then try again.");
+  if (kind === "edits-conflict")
+    return gt("Your unsaved changes overlap with this update, so nothing was changed.");
   if (!item.error) return gt("The install did not finish.");
   if (/download|fetch failed|network/i.test(item.error))
     return gt("Check your connection and try again.");

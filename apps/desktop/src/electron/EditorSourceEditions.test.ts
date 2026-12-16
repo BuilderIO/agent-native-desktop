@@ -2426,7 +2426,9 @@ async function excalidrawFixture(
         );
         await NodeFSP.writeFile(
           NodePath.join(distDir, "index.html"),
-          `${html}<!-- ${app.trim()} -->`,
+          app.includes("CodeWindow")
+            ? html.replace("</body>", '<button id="CodeWindow">Code window</button></body>')
+            : html,
         );
       },
     });
@@ -2442,6 +2444,42 @@ async function excalidrawFixture(
   };
   return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
 }
+
+it("refreshes an open local Excalidraw board after removing its last reviewed mod", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-remove-"));
+  const { mgr1, makeMgr, change } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await mgr1.applyReviewed(id, change);
+  const editions = makeMgr();
+  const packages = createLauncherPackages(tmp.path, "t3code-dev://app", [], Date.now, {
+    resolveEdition: (app) => editions.activeDist(app),
+  });
+  try {
+    // A loaded board keeps its current document until a replacement is available on its origin.
+    const button = '<button id="CodeWindow">Code window</button>';
+    let tab = "";
+    async function refresh() {
+      const response = await packages.serve(
+        new Request("t3code-dev://excalidraw.artcraft.invalid/"),
+      );
+      if (response.ok) tab = await response.text();
+    }
+    await refresh();
+    expect(tab).toContain(button);
+    await editions.applyReviewed(id, { ...change, operation: "remove" });
+    expect((await editions.batchPatch(id))?.installed).toBe(false);
+    await refresh();
+    expect(tab).not.toContain(button);
+    expect(tab).toContain("Excalidraw Stock");
+    expect(await makeMgr().activeDist(id)).toBeDefined();
+
+    await editions.applyReviewed(id, { ...change, operation: "undo" });
+    await refresh();
+    expect(tab).toContain(button);
+  } finally {
+    packages.close();
+  }
+});
 
 it("applies a bundled base change with Get, abandoning the candidate on cancellation", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-get-"));
@@ -2494,6 +2532,50 @@ it("keeps a dirty draft, index and last good build across a bundled base change"
   expect(await NodeFSP.readFile(index)).toEqual(staged);
 });
 
+it("carries tracked and untracked unsaved edits through a reviewed install on a new base", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-carry-"));
+  const { makeMgr, wsDir, change, appFile } = await excalidrawFixture(tmp.path, undefined, [
+    "export const width = 800;",
+    "export const height = 600;",
+    "export const scale = 1;",
+    "export const color = 'blue';",
+  ]);
+  const id = "excalidraw";
+  await NodeFSP.appendFile(appFile, "export const mine = 1;\n");
+  const notes = NodePath.join(wsDir, "excalidraw-app/notes.ts");
+  await NodeFSP.writeFile(notes, "export const note = 'keep me';\n");
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  await cold.applyReviewed(id, change);
+  const next = await cold.prepare(id);
+  expect(next).not.toBe(wsDir);
+  const read = (file: string) => NodeFSP.readFile(NodePath.join(next, file), "utf8");
+  expect(await read("excalidraw-app/defaults.ts")).toContain("Bundled change");
+  const app = await read("excalidraw-app/app.ts");
+  expect(app).toContain("CodeWindow");
+  expect(app).toContain("export const mine = 1;");
+  expect(await read("excalidraw-app/notes.ts")).toBe("export const note = 'keep me';\n");
+  expect((await cold.batchPatch(id))?.installed).toBe(true);
+});
+
+it("names the conflicting files and leaves the old workspace alone when unsaved edits overlap", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-clash-"));
+  const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await NodeFSP.writeFile(appFile, "export const title = 'Mine';\n");
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  const error = await cold.applyReviewed(id, change).then(
+    () => undefined,
+    (cause: unknown) => cause as Error,
+  );
+  expect(error?.message).toContain("excalidraw-app/app.ts");
+  expect(error?.message).toMatch(/unsaved/i);
+  expect(error?.message).not.toMatch(/draft|staged/i);
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Mine';\n");
+  expect(await mgr1.prepare(id)).toBe(wsDir);
+});
+
 it("installs reviewed Excalidraw without publishing staged or unrelated draft files", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-draft-"));
   const { makeMgr, wsDir, change, mgr1 } = await excalidrawFixture(tmp.path);
@@ -2525,7 +2607,7 @@ it.each(["undo", "remove"] as const)(
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-shared-"));
     const build = vi.fn(async (workspace: string) => {
       const app = await NodeFSP.readFile(NodePath.join(workspace, "excalidraw-app/app.ts"), "utf8");
-      expect(app).toContain("CodeWindow");
+      expect(app).toContain(build.mock.calls.length === 1 ? "CodeWindow" : "Stock");
       expect(app).not.toContain("localTheme");
     });
     const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path, build, [
@@ -2549,7 +2631,7 @@ it.each(["undo", "remove"] as const)(
     expect(await makeMgr().diff(id)).toBe(draft);
     expect(await NodeFSP.readFile(appFile, "utf8")).toBe(original);
     expect(await index()).toEqual(before);
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(build).toHaveBeenCalledTimes(operation === "remove" ? 2 : 1);
   },
 );
 
@@ -3215,4 +3297,40 @@ it("preserves adapted mod receipts across an unrelated Preview and Keep in a man
   });
   expect(await NodeFSP.readFile(NodePath.join(cwd, menu), "utf8")).toContain("Default");
   expect(await NodeFSP.readFile(secondFile, "utf8")).toContain("// user edit");
+});
+
+it("rebuilds saved production for an editor without promoting a preview or changing draft bytes", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-rebuild-"),
+  );
+  const harness = await createTestHarness(root.path);
+  const id = "figcraft";
+  const mgr = harness.makeManager();
+  await mgr.ensureTools(id, async () => true);
+  const workspace = await mgr.prepare(id);
+  const patch = await mgr.stageReviewed(id);
+  await mgr.applyDraft(id, workspace, patch);
+  const saved = await mgr.activeDist(id);
+  const file = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.appendFile(file, "// draft\n");
+  await expect(mgr.rebuild(id)).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(file, "utf8")).toContain("// draft");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.discard(id, await mgr.diff(id));
+  const failed = harness.makeManager(async () => {
+    throw new Error("compiler failed");
+  });
+  await expect(failed.rebuild(id)).rejects.toThrow("compiler failed");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.rebuild(id);
+  const cold = harness.makeManager();
+  const active = await cold.activeDist(id);
+  expect(active?.dir).not.toBe(saved?.dir);
+  expect(active?.preview).toBe(false);
+  expect(await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Custom V1",
+  );
+  expect((await cold.shareDiff(id))?.patch).toBe(patch);
+  await cold.rollback(id);
+  expect(await cold.activeDist(id)).toBeUndefined();
 });

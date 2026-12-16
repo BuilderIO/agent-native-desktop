@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
 const TURN_GRANT_APPS = [
@@ -442,6 +444,7 @@ const LABEL_EXAMPLE = JSON.stringify({
 const CanvasElement = Schema.Struct({
   type: Schema.Literals(["rectangle", "ellipse", "text", "arrow", "frame"]),
   name: EditorSelectionEdit.fields.name,
+  imageRef: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   x: CanvasPosition,
   y: CanvasPosition,
   width: CanvasSpan,
@@ -457,9 +460,9 @@ const CanvasElement = Schema.Struct({
     } else if (item.width <= 0 || item.height <= 0)
       return "Only arrows may have a zero or negative width or height.";
     if (item.x + item.width > 4096 || item.y + item.height > 4096) return "Fit within 4096 × 4096.";
-    if (item.type === "frame") {
-      if (!item.name?.trim()) return "A frame needs a name.";
-    } else if (item.name !== undefined) return "Only frames take a name.";
+    if (item.type === "frame" && !item.name?.trim()) return "A frame needs a name.";
+    if (item.name !== undefined && (!item.name.trim() || /\p{Cs}/u.test(item.name)))
+      return "Use a nonblank layer name without control characters.";
     if (item.type !== "text")
       return item.text === undefined
         ? undefined
@@ -477,31 +480,57 @@ export const EditorContent = Schema.Struct({
     }),
   ),
   target: Schema.String.check(Schema.isUUID(4)),
-  elements: Schema.Array(CanvasElement).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(64),
-    Schema.makeFilter((items) => {
-      // Name the way out: models repeat a rejected batch when the message does not.
-      if (
-        items.some((item) => item.type === "frame") &&
-        items.some((item) => item.type === "arrow")
-      )
-        return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
-      let frame: typeof CanvasElement.Type | undefined;
-      for (const item of items) {
-        if (item.type === "frame") {
-          if (!frame && item !== items[0])
-            return `Move the frame to the start of the batch. ${SCREEN_HINT} ${DRAWING_HINT}`;
-          frame = item;
-        } else if (
-          frame &&
-          (item.x + item.width > frame.width || item.y + item.height > frame.height)
+  elements: Schema.Array(CanvasElement)
+    .check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(64),
+      Schema.makeFilter((items) => {
+        // Name the way out: models repeat a rejected batch when the message does not.
+        if (
+          items.some((item) => item.type === "frame") &&
+          items.some((item) => item.type === "arrow")
         )
-          return `Fit each layer inside its frame, using frame-local coordinates. ${SCREEN_HINT} ${DRAWING_HINT}`;
-      }
-      return undefined;
-    }),
-  ),
+          return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
+        let frame: typeof CanvasElement.Type | undefined;
+        for (const item of items) {
+          if (
+            item.imageRef !== undefined &&
+            (!frame || (item.type !== "rectangle" && item.type !== "ellipse"))
+          )
+            return "An imageRef needs a rectangle or ellipse inside a FigCraft frame.";
+          if (item.type === "frame") {
+            if (!frame && item !== items[0])
+              return `Move the frame to the start of the batch. ${SCREEN_HINT} ${DRAWING_HINT}`;
+            frame = item;
+          } else if (!frame && item.name !== undefined) {
+            return "Remove name from layers outside a FigCraft frame.";
+          } else if (
+            frame &&
+            (item.x + item.width > frame.width || item.y + item.height > frame.height)
+          )
+            return `Fit each layer inside its frame, using frame-local coordinates. ${SCREEN_HINT} ${DRAWING_HINT}`;
+        }
+        return undefined;
+      }),
+    )
+    .pipe(
+      Schema.catchDecoding((issue) => {
+        // MCP collects all failures. Keep the first layer index for each distinct field and hint.
+        if (issue._tag !== "Composite" || issue.issues.length < 2) return Effect.fail(issue);
+        const format = SchemaIssue.makeFormatterDefault();
+        const hint = (error: SchemaIssue.Issue) =>
+          format(error._tag === "Pointer" ? error.issue : error);
+        const [first, ...rest] = issue.issues;
+        const seen = new Set([hint(first)]);
+        const other = rest.filter((error) => {
+          const key = hint(error);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        return Effect.fail(new SchemaIssue.Composite(issue.ast, [first, ...other]));
+      }),
+    ),
 });
 export const EditorContentRequest = Schema.Struct({
   ...EditorContent.fields,

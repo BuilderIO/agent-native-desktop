@@ -55,6 +55,7 @@ import {
   SNAP_SHOT_EVENT_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
+  WEB_LINK_OPEN_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import {
@@ -855,6 +856,14 @@ export const make = Effect.gen(function* () {
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);
       if (isRegisteredAppSession(contents.session)) {
+        // A guest's drag rectangles are applied to the host window in guest coordinates, so one
+        // from an embedded app lands over the host sidebar and swallows its clicks. The host
+        // header owns window dragging; guests never get to.
+        contents.on("dom-ready", () => {
+          void contents.insertCSS(
+            "*, *::before, *::after { -webkit-app-region: initial !important; }",
+          );
+        });
         contents.on("will-navigate", (event, url) => {
           ElectronShell.handleAgentShareNavigation(
             url,
@@ -926,8 +935,10 @@ export const make = Effect.gen(function* () {
                 ? appPopupGate(url, expectedOrigin, contents.getURL())
                 : undefined;
             if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin) && !gate) {
-              // Any other link a page opens in a new window goes to the default browser, like a standard browser tab.
-              if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+              // Any other link a page opens in a new window opens in the in-app browser, like a browser tab.
+              if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
+                openInAppBrowser(url);
+              } else if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
                 void runPromise(electronShell.openExternal(url));
               } else {
                 reportAppNavigationError();
@@ -1051,16 +1062,22 @@ export const make = Effect.gen(function* () {
         });
     });
 
+    const isPackageFrame = (url: string) =>
+      launcherEnabled && /\.(?:artcraft|localapp)\.invalid$/.test(URL.parse(url)?.hostname ?? "");
+    // Links an embedded app follows to another site open in the in-app browser, so the app stays intact.
+    const openInAppBrowser = (url: string) => {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed())
+        window.webContents.send(WEB_LINK_OPEN_CHANNEL, url);
+    };
     // Popups from every frame in this window arrive here without a caller, so only web links
     // pass. The app opens editors and other applications over IPC.
-    window.webContents.setWindowOpenHandler(({ url }) => {
+    window.webContents.setWindowOpenHandler(({ url, referrer }) => {
       if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
-        void runPromise(electronShell.openExternal(url));
+        if (isPackageFrame(referrer.url)) openInAppBrowser(url);
+        else void runPromise(electronShell.openExternal(url));
       }
       return { action: "deny" };
     });
-    const isPackageFrame = (url: string) =>
-      launcherEnabled && /\.(?:artcraft|localapp)\.invalid$/.test(URL.parse(url)?.hostname ?? "");
     if (launcherEnabled) {
       window.webContents.on("did-frame-finish-load", (_event, main, processId, routingId) => {
         if (main) return;
@@ -1083,8 +1100,11 @@ export const make = Effect.gen(function* () {
           source &&
           isPackageFrame(source) &&
           !isSameOriginRendererNavigation({ applicationUrl: source, navigationUrl: event.url })
-        )
+        ) {
           event.preventDefault();
+          if (Option.isSome(ElectronShell.parseWebExternalUrl(event.url)))
+            openInAppBrowser(event.url);
+        }
       });
     }
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it

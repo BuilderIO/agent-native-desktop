@@ -53,7 +53,7 @@ const summaries = new Map([
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
-  ["figcraft-classic", msg("Move labeled tools above the canvas.")],
+  ["figcraft-classic", msg("Dock the tools in a top bar, like classic Figma.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
@@ -73,11 +73,10 @@ const summaries = new Map([
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
-  ["figcraft-comments", msg("Start a discussion anywhere on the canvas.")],
   ["photocraft-comments", msg("Leave a note on the selected layer.")],
   ["original-tabs", msg("Open each file in its own launcher tab.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
-  ["agent-mentions", msg("Ask an assistant in a comment.")],
+  ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["alignment-grid", msg("Line up objects on an adjustable grid.")],
   ["layout-guides", msg("Check margins and columns on the canvas.")],
   ["device-frame", msg("Preview your layout inside a device frame.")],
@@ -89,7 +88,6 @@ const summaries = new Map([
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Find mail commands from your keyboard.")],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
-  ["blender-comments", msg("Discuss a selected object in your scene.")],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -98,7 +96,6 @@ const nativeKeys = new Map([
   ["posthog", "posthog-dense"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
-  ["blender:agent-native-studio", "blender-comments"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:local-agents", "mailspring-agents"],
 ]);
@@ -132,7 +129,6 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["photocraft-comments", ["photocraft-comments", 0]],
-  ["figcraft-comments", ["figcraft-comments", 0]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
   ["mail-split-pane", ["mail-2", 2]],
   ["mail-compose-dock", ["mail-compose-dock", 1]],
@@ -168,7 +164,6 @@ export function modImages(id: string): readonly string[] {
   // Lead with the feature in use, before the empty composer or setup view.
   switch (key) {
     case "photocraft-comments":
-    case "figcraft-comments":
     case "mail-compose-dock":
     case "mail-priority-inbox":
     case "mail-split-pane":

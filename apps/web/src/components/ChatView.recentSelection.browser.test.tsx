@@ -27,6 +27,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 it("keeps an unchanged Docs selection dismissed across Recent visits until the user reselects it", async () => {
   await using chat = await renderContentChat();
   const { editor, store, chip, entry, entries, key, publish, view } = chat;
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
   const text = "Rewrite the intro so it names the launch date.";
   // Recent remounts the composer while the guest keeps its native selection.
   const mail = entries.find((e) => e.displayName === "Mail")!;
@@ -41,10 +42,15 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
       store.setPrompt(threadRef, prompt);
     });
     expect(await waitForThreadShell(threadRef)).toBe(true);
+    const row = page
+      .getByRole("button", { name: new RegExp("^Thread " + name + "\\b") })
+      .and(page.getByTestId("sidebar-row-slim"));
+    await expect.element(row).toBeVisible();
     return {
       scope,
       async open() {
-        await page.getByRole("button", { name: new RegExp("^Thread " + name + "\\b") }).click();
+        await row.click();
+        await expect.element(row).toHaveAttribute("aria-current", "page");
         await expect.element(editor).toHaveTextContent(prompt);
         await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe(shellAppKey(app)));
       },
@@ -52,6 +58,8 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
   };
   const docsChat = await savedChat("saved-docs", entry, "Draft for Docs");
   const mailChat = await savedChat("saved-mail", mail, "Draft for Mail");
+  // The sidebar guards newly arrived rows against unintended presses for 500 ms.
+  clock.mockReturnValue(500);
   await docsChat.open();
   await publish(view(text));
   const docsPayload = () =>
@@ -81,4 +89,36 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
   });
   expect(chip()?.textContent?.trim()).toBe("Selected text");
   expectNoMessages();
+});
+
+it("leaves every sidebar control clickable while an app pane is open", async () => {
+  await using _chat = await renderContentChat();
+  const sidebar = document.querySelector<HTMLElement>("[data-slot='sidebar-container']")!;
+  const box = sidebar.getBoundingClientRect();
+  const controls = [...sidebar.querySelectorAll<HTMLElement>("button, a")].filter(
+    (el) => el.getBoundingClientRect().width > 0,
+  );
+  expect(controls.length).toBeGreaterThan(3);
+  for (const el of controls) {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    // Hover-revealed row actions are covered by their own row, never by anything outside the sidebar.
+    expect(sidebar.contains(hit), el.outerHTML.slice(0, 120)).toBe(true);
+  }
+  // Electron turns every drag rectangle into a native hole in the page, so none may overlap the sidebar.
+  const overlapping = [...document.querySelectorAll<HTMLElement>("*")].filter((el) => {
+    if (sidebar.contains(el) || el.contains(sidebar)) return false;
+    const style = getComputedStyle(el);
+    if (style.getPropertyValue("-webkit-app-region") !== "drag" || style.visibility === "hidden")
+      return false;
+    const r = el.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      r.left < box.right &&
+      r.right > box.left &&
+      r.top < box.bottom &&
+      r.bottom > box.top
+    );
+  });
+  expect(overlapping.map((el) => el.className)).toEqual([]);
 });

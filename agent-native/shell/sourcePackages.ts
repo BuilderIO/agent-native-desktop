@@ -19,11 +19,11 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 export const sourcePackages = {
   "simple-sidebar": {
     manifest: simpleSidebar,
-    patchId: "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91",
+    patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
   },
   "browser-element-picker": {
     manifest: browserElementPicker,
-    patchId: "3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6",
+    patchId: "52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168",
   },
   "agent-inbox": {
     manifest: agentInbox,
@@ -31,7 +31,7 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+    patchId: "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
   },
   "photocraft-history": {
     manifest: photocraftHistory,
@@ -101,6 +101,8 @@ export const t3Artwork = new Map<string, string>([
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
   ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
   ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
+  ["24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91", "simple-sidebar"],
+  ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],

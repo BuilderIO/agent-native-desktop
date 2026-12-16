@@ -1,6 +1,7 @@
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { StoreActionButton } from "./StoreActionButton";
 import { AppGet, OptionalMods } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
@@ -106,6 +107,8 @@ function Title({
     </div>
   );
 }
+// Notices float over the page. In the flow they push the listing down and scroll anchoring then moves the viewport.
+const noticeDock = "fixed right-4 bottom-4 z-50 w-[min(28rem,calc(100%-2rem))] text-sm shadow-lg/5";
 function isHosted(app: ArtcraftApp) {
   return Boolean(app.url) && !localPackage(app);
 }
@@ -654,6 +657,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     }
     setCreating(false);
   }
+  const communityActions = hasSource ? (
+    <div className="flex flex-wrap gap-2">
+      <GitHubImport
+        label={gt("Import repo")}
+        showInstaller={setDetail}
+        disabled={creating || !!busy}
+      />
+      <Button variant="outline" disabled={creating || !!busy} onClick={() => void createApp()}>
+        <PlusIcon />
+        {creating ? gt("Creating…") : gt("Create app")}
+      </Button>
+    </div>
+  ) : null;
   const preparing = [...editors, ...localApps].find((app) => app.id === busy);
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
@@ -824,15 +840,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </span>
         </button>
         {"appId" in app || isLocalApp(app) ? (
-          <Button
-            size="sm-pill"
-            variant="outline"
+          <StoreActionButton
+            installed
             disabled={!("appId" in app) && !!busy}
             onClick={() => open(app)}
             aria-label={gt("Open {name}", { name: label(app) })}
           >
             <T>Open</T>
-          </Button>
+          </StoreActionButton>
         ) : (
           <AppAction app={app} reviewed={reviewed} />
         )}
@@ -910,14 +925,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             {(!inStore || tab !== "apps") && (
               <div className={styles.action}>
                 {"appId" in app ? (
-                  <Button
-                    size="sm-pill"
-                    variant="outline"
+                  <StoreActionButton
+                    installed
                     onClick={() => open(app)}
                     aria-label={gt("Open {name}", { name: label(app) })}
                   >
                     <T>Open</T>
-                  </Button>
+                  </StoreActionButton>
                 ) : (
                   <AppAction app={app} reviewed={reviewed} />
                 )}
@@ -1015,7 +1029,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : null}
           {error ? (
             <div
-              className="sticky top-2 z-10 rounded-lg border bg-background p-3 text-sm text-destructive shadow-sm"
+              className={cn(noticeDock, "rounded-lg border bg-background p-3 text-destructive")}
               role="alert"
             >
               <div className="flex items-center gap-2">
@@ -1047,7 +1061,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           {appFlowyRequest ? (
             <div
               role="status"
-              className="sticky top-2 z-10 flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"
+              className={cn(noticeDock, "flex items-center gap-2 rounded-lg bg-muted px-4 py-2")}
             >
               <Spinner size="sm" aria-hidden />
               <GetProgressText app="appflowy" name="AppFlowy" />
@@ -1061,10 +1075,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </Button>
             </div>
           ) : busy && preparing?.web ? (
-            <div
-              role="status"
-              className="sticky top-2 z-10 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"
-            >
+            <div role="status" className={cn(noticeDock, "rounded-lg bg-muted px-4 py-2")}>
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
                   <Spinner size="md" aria-hidden />
@@ -1126,7 +1137,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : query ? (
               <>
                 {hasSource && inStore ? (
-                  <CommunityApps query={query} sort={appSort} empty={emptySearch} />
+                  <CommunityApps
+                    query={query}
+                    sort={appSort}
+                    empty={emptySearch}
+                    actions={communityActions}
+                  />
                 ) : (
                   emptySearch
                 )}
@@ -1206,7 +1222,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     ))}
                   </div>
                 </StoreListings>
-                {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+                {hasSource ? (
+                  <CommunityApps query={query} sort={appSort} actions={communityActions} />
+                ) : null}
               </>
             ) : (
               <>
@@ -1266,7 +1284,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           {list(items)}
                         </section>
                       ))}
-                    {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+                    {hasSource ? (
+                      <CommunityApps query={query} sort={appSort} actions={communityActions} />
+                    ) : null}
                     {otherWorkspace.length ? (
                       <section>
                         <Title>

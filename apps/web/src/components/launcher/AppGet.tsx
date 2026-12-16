@@ -9,6 +9,7 @@ import { Sheet, SheetHeader, SheetTitle, SheetDescription, SheetPopup } from "..
 import { ModCollection } from "./ModCard";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { GetProgressText } from "./getProgress";
+import { StoreActionButton } from "./StoreActionButton";
 import { Spinner } from "../ui/spinner";
 import { ReviewedCard, reviewedCardsForApp } from "./AppDetailMods";
 import { AppTile } from "./StoreArt";
@@ -70,15 +71,14 @@ export function AppGet({
       {busyAppId === app.id ? (
         <ReviewedProgress label={gt("Preparing…")} name={app.name} />
       ) : (
-        <Button
-          size="sm-pill"
-          variant={installed ? "outline" : "default"}
+        <StoreActionButton
+          installed={installed}
           disabled={!!busyAppId}
           aria-label={gt("{action} {name}", { action: actionLabel, name: app.name })}
           onClick={start}
         >
           {actionLabel}
-        </Button>
+        </StoreActionButton>
       )}
       {choice && <EditorOptions app={app} ready={ready} proceed={proceed} />}
     </>

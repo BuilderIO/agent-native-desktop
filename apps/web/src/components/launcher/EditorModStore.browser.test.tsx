@@ -84,7 +84,7 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
     };
   });
   await using screen = await render(<Drawer id="figcraft" />);
-  await expect.element(button("Get Classic tools")).toBeVisible();
+  await expect.element(button("Get Classic UI")).toBeVisible();
   for (const label of [
     "Load patch for review",
     "Team mods",
@@ -97,21 +97,21 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   const input = screen.getByRole("searchbox");
   await input.fill("no such mod");
   await expect.element(screen.getByText("No results found.")).toBeVisible();
-  await input.fill("Start a discussion");
-  await expect.element(button("Comment tool")).toBeVisible();
-  expect(button("Get Comment tool").query()).toBeNull();
-  await input.fill("labeled");
-  await button("Classic tools").click();
+  await input.fill("Tag your local agents");
+  await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
+  expect(screen.getByText("Comment tool").query()).toBeNull();
+  await input.fill("top bar");
+  await button("Classic UI").click();
   await expect
-    .element(screen.getByRole("button", { name: /^Enlarge Classic tools/ }).first())
+    .element(screen.getByRole("button", { name: /^Enlarge Classic UI/ }).first())
     .toBeVisible();
-  await button("Get Classic tools").click();
+  await button("Get Classic UI").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
   await button("Back to mods").click();
-  await expect.element(input).toHaveValue("labeled");
+  await expect.element(input).toHaveValue("top bar");
   await button("Undo").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
-  await expect.element(button("Get Classic tools")).toBeVisible();
+  await expect.element(button("Get Classic UI")).toBeVisible();
   await button("Custom mods").click();
   await expect.element(button("Review changes")).toBeVisible();
   expect(
@@ -319,6 +319,11 @@ it.each([
     name: "Simple Sidebar",
     previous: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
     current: "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91",
+  },
+  {
+    name: "Simple Sidebar",
+    previous: "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91",
+    current: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
   },
   {
     name: "Inbox",

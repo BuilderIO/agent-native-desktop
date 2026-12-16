@@ -14,6 +14,7 @@ import {
   type AppFlowySourceExec,
 } from "./AppFlowySource.ts";
 import { APPFLOWY_EDITION_BUNDLE_ID } from "./AppFlowyApp.ts";
+import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -97,6 +98,7 @@ async function fixture(onVerify?: () => void, prepareTools?: () => Promise<void>
         await NodeFSP.writeFile(
           NodePath.join(app, "Contents", "MacOS", "AppFlowy"),
           `build ${builds.length}`,
+          { mode: 0o755 },
         );
         await NodeFSP.writeFile(
           NodePath.join(app, "Contents", "Info.plist"),
@@ -494,7 +496,7 @@ describe("AppFlowy Get", () => {
     expect(f.builds).toHaveLength(0);
   });
 
-  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+  it("protects pending changes and refuses rollback until the previous edition is usable", async () => {
     const { base, repo, source } = await prepared();
     await source.preview(await editAndReview(repo, source, "const home = 'one';\n"));
     await source.save();
@@ -522,19 +524,6 @@ describe("AppFlowy Get", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
-    // Missing commit pointer must refuse before mutating editions.json or checkout.
-    const editionsFile = NodePath.join(base, "editions.json");
-    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
-      active: string | null;
-      previous: string | null;
-      commits: Record<string, string>;
-    };
-    saved.commits[saved.previous!] = "deadbeef".repeat(5);
-    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
-    await expect(source.rollback()).rejects.toThrow();
-    expect((await source.edition())!.appPath).toBe(activeBefore);
-    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
-      "const home = 'two';\n",
-    );
+    await checkNativeRollback(source, base, NodePath.join(repo, LIB, "home.dart"), "AppFlowy");
   });
 });

@@ -20,7 +20,7 @@ vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: wait }));
 const item: ReviewedMod = {
   id: "figcraft:current",
   appId: "figcraft",
-  name: "Classic tools",
+  name: "Classic UI",
   description: "Tools",
   installed: false,
   canUndo: false,

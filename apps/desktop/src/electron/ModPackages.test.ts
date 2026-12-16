@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
-import { sourcePackages, packageForPatch } from "@agent-native/shell/sourcePackages";
+import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile } from "./EditorModFile.ts";
@@ -60,13 +60,16 @@ it("binds every offered source mod to the reviewed package, base and installed i
   }
 });
 
-it("recognizes all seven previous revisions without offering them as current", () => {
+it("recognizes all nine previous revisions without offering them as current", () => {
   const old = reviewedRevisions.flatMap((row) => row.previous);
-  expect(old).toHaveLength(7);
+  expect(old).toHaveLength(9);
   for (const { id, payload } of old) {
     expect(NodeCrypto.hash("sha256", payload.base + payload.patch)).toBe(id);
-    expect(reviewedRevision(payload.patch)?.previous).toContainEqual({ id, payload });
+    const revision = reviewedRevision(payload.patch);
+    if (!revision) throw new Error("Missing revision for " + id);
+    expect(revision.previous).toContainEqual({ id, payload });
     expect(reviewedT3Mods.has(id)).toBe(false);
+    expect(t3Artwork.get(id)).toBe(t3Artwork.get(revision.id));
   }
 });
 

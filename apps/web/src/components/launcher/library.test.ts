@@ -316,7 +316,6 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
     "super-productivity",
     "figcraft",
     "t3",
-    "blender",
     "hyperframes",
   ]) {
     expect(library.canGet(byId(id))).toBe(true);
@@ -703,15 +702,7 @@ it("offers Intel Mac tabs independently of the ARM-only guest and native bundles
     macToolsSupported: true,
   });
   const { editors, canGet, canLaunch } = await import("./library");
-  for (const id of [
-    "hyperframes",
-    "plannotator",
-    "opencode",
-    "t3",
-    "blender",
-    "appflowy",
-    "dbeaver",
-  ]) {
+  for (const id of ["hyperframes", "plannotator", "opencode", "t3", "appflowy", "dbeaver"]) {
     const app = editors.find((entry) => entry.id === id)!;
     const supported = ["hyperframes", "plannotator", "opencode"].includes(id);
     expect(canGet(app), id).toBe(supported);

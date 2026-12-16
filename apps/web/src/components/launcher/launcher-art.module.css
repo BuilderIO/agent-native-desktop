@@ -208,7 +208,6 @@
 }
 [data-mod="simple-sidebar"]:is(.cover, .galleryFrame),
 [data-mod^="mail-"]:is(.cover, .galleryFrame),
-[data-mod="figcraft-comments"]:is(.cover, .galleryFrame),
 [data-mod="figcraft-classic"]:is(.cover, .galleryFrame) {
   background: linear-gradient(125deg, #d5efff, #85adff);
   color: #122d5b;

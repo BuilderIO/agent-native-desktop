@@ -112,7 +112,7 @@ it("retries the same editor after a failed first download without installing ext
     await expect
       .element(screen.getByRole("button", { name: "Remove Use Agent Native tabs" }))
       .toBeEnabled();
-    await expect.element(screen.getByText("Comment tool")).toBeVisible();
+    await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
     pending.reject(new Error("Fixture closed"));
@@ -172,9 +172,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen
-    .getByRole("button", { name: /^Plannotator .*Review one local Markdown plan/ })
-    .click();
+  await screen.getByRole("button", { name: /^Plannotator .*Review a local Markdown plan/ }).click();
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
@@ -680,7 +678,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   const pending = Promise.withResolvers<void>();
   const items = [
     ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "Inbox"],
-    ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
+    ["52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168", "Browser Element Picker"],
     ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "Simple Sidebar"],
   ].map(([digest, name]) => ({
     id: "t3:" + digest,
@@ -922,7 +920,7 @@ it("features real workspace previews and drills into the chosen app category", a
     .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Read and reply from your existing Gmail inbox."))
+    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
@@ -938,7 +936,9 @@ it("features real workspace previews and drills into the chosen app category", a
     "excalidraw",
   ]);
   await expect
-    .element(screen.getByText("Sync with your existing Google Calendar.").first())
+    .element(
+      screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
+    )
     .toBeVisible();
   for (const name of [
     "Productivity",

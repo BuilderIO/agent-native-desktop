@@ -16,6 +16,7 @@ import {
   patchPaths,
   type GitDesktopSourceExec,
 } from "./GitDesktopSource.ts";
+import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -120,6 +121,7 @@ async function fixture() {
         await NodeFSP.writeFile(
           NodePath.join(app, "Contents", "MacOS", up.spec.productName),
           `build ${builds.length}`,
+          { mode: 0o755 },
         );
         return { stdout: "", stderr: "" };
       }
@@ -393,7 +395,7 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
     expect(await source.previewEdition()).toBeNull();
   });
 
-  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+  it("protects pending changes and refuses rollback until the previous edition is usable", async () => {
     const { source, repo, base } = await prepared();
     await NodeFSP.writeFile(NodePath.join(repo, UI, "home.tsx"), "export const home = 'one';\n");
     await source.preview(await source.diff());
@@ -419,16 +421,12 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
-    const editionsFile = NodePath.join(base, "editions.json");
-    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
-      previous: string | null;
-      commits: Record<string, string>;
-    };
-    saved.commits[saved.previous!] = "deadbeef".repeat(5);
-    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
-    await expect(source.rollback()).rejects.toThrow();
-    expect((await source.edition())!.appPath).toBe(activeBefore);
-    expect(await NodeFSP.readFile(NodePath.join(repo, UI, "home.tsx"), "utf8")).toContain("two");
+    await checkNativeRollback(
+      source,
+      base,
+      NodePath.join(repo, UI, "home.tsx"),
+      "Agent Native Git",
+    );
   });
 });
 

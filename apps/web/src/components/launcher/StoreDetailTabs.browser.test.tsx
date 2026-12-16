@@ -13,7 +13,7 @@ vi.mock("./sourceClient", () => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
-it.each(["Blender", "PostHog"])("shows only Overview and Mods on %s", async (name) => {
+it.each(["DBeaver", "PostHog"])("shows only Overview and Mods on %s", async (name) => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>

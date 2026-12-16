@@ -14,7 +14,7 @@ import after from "./previews/compact-after.jpg";
 import { summaryFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
-import { Button } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
 import { ModIcon } from "./ModListing";
 import type { ReviewedMods } from "./useReviewedMods";
@@ -253,15 +253,13 @@ export function T3ModCard({
         ) : installed ? (
           <InstalledMod />
         ) : (
-          <Button
-            size="sm-pill"
-            className="min-w-14 shrink-0"
-            variant="secondary"
+          <StoreActionButton
+            installed={false}
             aria-label={gt("Get {name}", { name: mod.name })}
             onClick={onSelect}
           >
             {gt("Get")}
-          </Button>
+          </StoreActionButton>
         ))
       }
     >

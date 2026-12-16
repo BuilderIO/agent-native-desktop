@@ -1,7 +1,8 @@
+import { applyWorkspaceAppMode, selectedWorkspaceAppKey } from "@agent-native/shell";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { readThreadLayout } from "~/appChatStore";
+import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
@@ -56,4 +57,37 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
       });
   }
   focusComposerOnceVisible(() => threadSelection.current === key);
+}
+
+/** A mention from a canvas opens its conversation beside that canvas, never behind it. */
+export async function showEditorMention(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
+  if (!activeEditor()) return;
+  revealEditorChat();
+  await openModChat(router, ref).catch(() => {});
+}
+
+/**
+ * One path for every app that can tag a local assistant. The mention thread is keyed by app and
+ * comment thread on the server, so a reply stays in its chat and a new comment opens a new one.
+ * Show that chat beside the app the person is looking at so the run is visible and repliable.
+ */
+export async function showAppMention(
+  router: AnyRouter,
+  appKey: string,
+  ref: ScopedThreadRef,
+): Promise<void> {
+  if (appKey.startsWith("editor:")) {
+    if (appKey === "editor:" + activeEditor()) await showEditorMention(router, ref);
+    return;
+  }
+  rememberThreadApp(scopedThreadKey(ref), appKey);
+  if (readPrimaryEnvironmentId() !== ref.environmentId || selectedWorkspaceAppKey() !== appKey)
+    return;
+  applyWorkspaceAppMode("panel");
+  await router
+    .navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ref.environmentId, threadId: ref.threadId },
+    })
+    .catch(() => {});
 }

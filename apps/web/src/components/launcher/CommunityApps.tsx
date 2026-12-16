@@ -11,6 +11,7 @@ import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
 import { MenuItem } from "../ui/menu";
 import {
   Dialog,
@@ -289,31 +290,28 @@ export function GitHubImport({
   disabled,
   app,
   catalog,
+  label,
 }: {
   app?: CommunityListing | undefined;
   showInstaller?: ShowInstaller;
   disabled?: boolean;
   catalog?: CatalogRepo;
+  label?: string;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        variant="outline"
-        size={app || catalog ? "sm" : "default"}
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        {app || catalog ? (
-          gt("Get")
-        ) : (
-          <>
-            <IconBrandGithubFilled aria-hidden="true" />
-            {gt("Import")}
-          </>
-        )}
-      </Button>
+      {app || catalog ? (
+        <StoreActionButton installed={false} disabled={disabled} onClick={() => setOpen(true)}>
+          {gt("Get")}
+        </StoreActionButton>
+      ) : (
+        <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+          <IconBrandGithubFilled aria-hidden="true" />
+          {label ?? gt("Import")}
+        </Button>
+      )}
       {open && (
         <AgentSetup
           showInstaller={showInstaller}
@@ -333,10 +331,12 @@ export function CommunityApps({
   query,
   sort,
   empty,
+  actions,
 }: {
   query: string;
   sort: "stars" | "name";
   empty?: ReactNode;
+  actions?: ReactNode;
 }) {
   const gt = useGT();
   const { data, failure } = useStoreDirectory("communityList");
@@ -352,9 +352,12 @@ export function CommunityApps({
         (!apps ? (
           <CommunitySkeleton />
         ) : !rows?.length ? (
-          <p className="text-sm text-muted-foreground">
-            {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
+            </p>
+            {actions}
+          </div>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (

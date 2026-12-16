@@ -51,6 +51,7 @@ import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import { showAppMention } from "~/components/launcher/modAppChat";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
   threadSelection,
@@ -170,7 +171,7 @@ function useAppAssistantMentions(
   enabled: boolean,
   editors: boolean,
 ) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = (enabled || editors) && isElectron ? environmentId : null;
@@ -208,28 +209,12 @@ function useAppAssistantMentions(
           ),
         ),
       );
-      if (appKey.startsWith("editor:")) {
-        if (response) {
-          grantSelectedChartRead(appKey, threadId, deliveryId);
-          watchEditorAnswer(
-            { environmentId: activeEnvironmentId, threadId },
-            deliveryId,
-            response.signal,
-            response.send,
-          );
-        }
-        return true;
-      }
-      rememberThreadApp(scopedThreadKey({ environmentId: activeEnvironmentId, threadId }), appKey);
-      if (
-        readPrimaryEnvironmentId() === activeEnvironmentId &&
-        selectedWorkspaceAppKey() === appKey
-      ) {
-        applyWorkspaceAppMode("panel");
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId: activeEnvironmentId, threadId },
-        });
+      const ref = { environmentId: activeEnvironmentId, threadId };
+      // The prompt and its live answer belong in the visible chat beside the app.
+      void showAppMention(router, appKey, ref);
+      if (appKey.startsWith("editor:") && response) {
+        grantSelectedChartRead(appKey, threadId, deliveryId);
+        watchEditorAnswer(ref, deliveryId, response.signal, response.send);
       }
       return true;
     },

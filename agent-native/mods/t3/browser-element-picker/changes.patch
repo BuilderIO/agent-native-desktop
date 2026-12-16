@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/browser/GuestElementPicker.browser.test.tsx b/apps/web/src/browser/GuestElementPicker.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f11980e1ab0b0a97eeba246bb4b42049bf728b04
+index 0000000000..f11980e1ab
 --- /dev/null
 +++ b/apps/web/src/browser/GuestElementPicker.browser.test.tsx
 @@ -0,0 +1,198 @@
@@ -204,7 +204,7 @@ index 0000000000000000000000000000000000000000..f11980e1ab0b0a97eeba246bb4b42049
 +});
 diff --git a/apps/web/src/browser/GuestHostedBrowserSurface.tsx b/apps/web/src/browser/GuestHostedBrowserSurface.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..9b342acdabad9c550a59260da9b88aff5919bd06
+index 0000000000..9b342acdab
 --- /dev/null
 +++ b/apps/web/src/browser/GuestHostedBrowserSurface.tsx
 @@ -0,0 +1,157 @@
@@ -367,7 +367,7 @@ index 0000000000000000000000000000000000000000..9b342acdabad9c550a59260da9b88aff
 +}
 diff --git a/apps/web/src/browser/guestPreviewBridge.test.ts b/apps/web/src/browser/guestPreviewBridge.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..792dd45e33f4d8a2c5778655f6a7dd6692b4ad50
+index 0000000000..792dd45e33
 --- /dev/null
 +++ b/apps/web/src/browser/guestPreviewBridge.test.ts
 @@ -0,0 +1,271 @@
@@ -644,7 +644,7 @@ index 0000000000000000000000000000000000000000..792dd45e33f4d8a2c5778655f6a7dd66
 +});
 diff --git a/apps/web/src/browser/guestPreviewBridge.ts b/apps/web/src/browser/guestPreviewBridge.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee5ba05e14ef07992690ef1d8ea0b6139d1b6847
+index 0000000000..ee5ba05e14
 --- /dev/null
 +++ b/apps/web/src/browser/guestPreviewBridge.ts
 @@ -0,0 +1,349 @@
@@ -998,7 +998,7 @@ index 0000000000000000000000000000000000000000..ee5ba05e14ef07992690ef1d8ea0b613
 +  }
 +}
 diff --git a/apps/web/src/browser/previewRuntime.ts b/apps/web/src/browser/previewRuntime.ts
-index 8b68ff5e96aaab1b0b2d8ae4b5e9362e557be745..6f17108cc793b7520b7b2ce08d5bee2b66b44367 100644
+index 8b68ff5e96..6f17108cc7 100644
 --- a/apps/web/src/browser/previewRuntime.ts
 +++ b/apps/web/src/browser/previewRuntime.ts
 @@ -19,6 +19,7 @@ import {
@@ -1028,8 +1028,204 @@ index 8b68ff5e96aaab1b0b2d8ae4b5e9362e557be745..6f17108cc793b7520b7b2ce08d5bee2b
  }
  
  export function rendersServerTabNatively(
+diff --git a/apps/web/src/browser/webviewElementPicker.ts b/apps/web/src/browser/webviewElementPicker.ts
+new file mode 100644
+index 0000000000..497bf0146f
+--- /dev/null
++++ b/apps/web/src/browser/webviewElementPicker.ts
+@@ -0,0 +1,190 @@
++import type { T3GuestPickedElement } from "./guestPreviewBridge";
++
++export interface PickableWebview {
++  readonly executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>;
++}
++
++const PICKER_KEY = "__t3ElementPick";
++
++/**
++ * Self-contained page script: highlights the element under the cursor, resolves with a
++ * descriptor on the first click, and resolves with null on Escape or cancel. No popover, no
++ * toolbar; the host attaches the element as a composer chip.
++ */
++const PICK_SCRIPT = `(() => new Promise((resolve) => {
++  const key = ${JSON.stringify(PICKER_KEY)};
++  if (window[key]) window[key](null);
++  const box = document.createElement("div");
++  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #3b82f6;background:rgba(59,130,246,0.12);border-radius:2px;display:none;";
++  document.documentElement.appendChild(box);
++  const previousCursor = document.documentElement.style.cursor;
++  document.documentElement.style.cursor = "crosshair";
++  const clip = (value, max) => {
++    const text = String(value == null ? "" : value).replace(/\\s+/g, " ").trim();
++    return text ? (text.length > max ? text.slice(0, max - 1) + "\\u2026" : text) : null;
++  };
++  const esc = (value) => (window.CSS && CSS.escape ? CSS.escape(value) : String(value).replace(/[^\\w-]/g, "\\\\$&"));
++  const selectorFor = (el) => {
++    const parts = [];
++    for (let node = el; node && node.nodeType === 1 && parts.length < 5; node = node.parentElement) {
++      const tag = node.tagName.toLowerCase();
++      if (node.id) { parts.unshift(tag + "#" + esc(node.id)); break; }
++      const cls = typeof node.className === "string"
++        ? node.className.split(/\\s+/).filter(Boolean).slice(0, 2).map((c) => "." + esc(c)).join("")
++        : "";
++      const same = node.parentElement ? Array.from(node.parentElement.children).filter((c) => c.tagName === node.tagName) : [];
++      const nth = same.length > 1 ? ":nth-of-type(" + (same.indexOf(node) + 1) + ")" : "";
++      parts.unshift(tag + cls + nth);
++    }
++    return parts.join(" > ");
++  };
++  const reactInfo = (el) => {
++    const fiberKey = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
++    let fiber = fiberKey ? el[fiberKey] : null;
++    while (fiber) {
++      const type = fiber.type;
++      if (typeof type === "function" || (type && typeof type === "object")) {
++        const name = type.displayName || type.name || (type.render && type.render.name) || null;
++        if (name) {
++          const src = fiber._debugSource || (fiber._debugOwner && fiber._debugOwner._debugSource) || null;
++          return { name, src };
++        }
++      }
++      fiber = fiber.return;
++    }
++    return null;
++  };
++  const describe = (el) => {
++    const rect = el.getBoundingClientRect();
++    const react = reactInfo(el);
++    let cross = false;
++    if (el.tagName === "IFRAME") { try { cross = !el.contentDocument; } catch { cross = true; } }
++    return {
++      pageUrl: location.href,
++      pageTitle: clip(document.title, 200),
++      tagName: el.tagName.toLowerCase(),
++      role: el.getAttribute("role"),
++      accessibleName: clip(el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title"), 120),
++      textSnippet: clip(el.innerText || el.textContent, 160),
++      selector: clip(selectorFor(el), 240),
++      componentName: react ? react.name : null,
++      source: react && react.src && react.src.fileName
++        ? { componentName: react.name, functionName: react.name, fileName: String(react.src.fileName), lineNumber: Number(react.src.lineNumber) || 0, columnNumber: react.src.columnNumber == null ? null : Number(react.src.columnNumber) }
++        : null,
++      crossOriginFrame: cross,
++      frameOrigin: cross ? clip(new URL(el.src, location.href).origin, 120) : null,
++      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
++      pickedAt: new Date().toISOString(),
++    };
++  };
++  const target = (event) => document.elementFromPoint(event.clientX, event.clientY);
++  const onMove = (event) => {
++    const el = target(event);
++    if (!el) { box.style.display = "none"; return; }
++    const r = el.getBoundingClientRect();
++    box.style.display = "block";
++    box.style.left = r.left + "px";
++    box.style.top = r.top + "px";
++    box.style.width = r.width + "px";
++    box.style.height = r.height + "px";
++  };
++  const swallow = (event) => { event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); };
++  const finish = (value) => {
++    window.removeEventListener("mousemove", onMove, true);
++    window.removeEventListener("click", onClick, true);
++    window.removeEventListener("mousedown", swallow, true);
++    window.removeEventListener("mouseup", swallow, true);
++    window.removeEventListener("pointerdown", swallow, true);
++    window.removeEventListener("pointerup", swallow, true);
++    window.removeEventListener("keydown", onKey, true);
++    document.documentElement.style.cursor = previousCursor;
++    box.remove();
++    delete window[key];
++    resolve(value);
++  };
++  const onClick = (event) => {
++    swallow(event);
++    const el = target(event);
++    finish(el ? describe(el) : null);
++  };
++  const onKey = (event) => {
++    if (event.key !== "Escape") return;
++    swallow(event);
++    finish(null);
++  };
++  window[key] = finish;
++  window.addEventListener("mousemove", onMove, true);
++  window.addEventListener("click", onClick, true);
++  window.addEventListener("mousedown", swallow, true);
++  window.addEventListener("mouseup", swallow, true);
++  window.addEventListener("pointerdown", swallow, true);
++  window.addEventListener("pointerup", swallow, true);
++  window.addEventListener("keydown", onKey, true);
++}))()`;
++
++const CANCEL_SCRIPT = `(() => { const f = window[${JSON.stringify(PICKER_KEY)}]; if (f) f(null); })()`;
++
++function text(value: unknown, max: number): string | null {
++  return typeof value === "string" && value.length > 0 ? value.slice(0, max) : null;
++}
++
++function finite(value: unknown): number {
++  return typeof value === "number" && Number.isFinite(value) ? value : 0;
++}
++
++/** The page is untrusted: coerce its answer into a bounded descriptor or reject it. */
++function parsePicked(raw: unknown): T3GuestPickedElement | null {
++  if (!raw || typeof raw !== "object") return null;
++  const r = raw as Record<string, unknown>;
++  const tagName = text(r.tagName, 40);
++  const pageUrl = text(r.pageUrl, 2048);
++  if (!tagName || !pageUrl) return null;
++  const rect = (r.rect && typeof r.rect === "object" ? r.rect : {}) as Record<string, unknown>;
++  const src =
++    r.source && typeof r.source === "object" ? (r.source as Record<string, unknown>) : null;
++  const fileName = src ? text(src.fileName, 512) : null;
++  return {
++    pageUrl,
++    pageTitle: text(r.pageTitle, 200),
++    tagName: tagName.toLowerCase(),
++    role: text(r.role, 60),
++    accessibleName: text(r.accessibleName, 120),
++    textSnippet: text(r.textSnippet, 160),
++    selector: text(r.selector, 240),
++    componentName: text(r.componentName, 120),
++    source:
++      src && fileName
++        ? {
++            componentName: text(src.componentName, 120),
++            functionName: text(src.functionName, 120),
++            fileName,
++            lineNumber: finite(src.lineNumber),
++            columnNumber: typeof src.columnNumber === "number" ? finite(src.columnNumber) : null,
++          }
++        : null,
++    crossOriginFrame: r.crossOriginFrame === true,
++    frameOrigin: text(r.frameOrigin, 120),
++    rect: {
++      x: finite(rect.x),
++      y: finite(rect.y),
++      width: finite(rect.width),
++      height: finite(rect.height),
++    },
++    pickedAt: text(r.pickedAt, 40) ?? new Date().toISOString(),
++  };
++}
++
++/** Resolves with the clicked element, or null when cancelled (Escape, cancel, or navigation). */
++export async function pickElementInWebview(
++  webview: PickableWebview,
++): Promise<T3GuestPickedElement | null> {
++  try {
++    return parsePicked(await webview.executeJavaScript(PICK_SCRIPT, true));
++  } catch {
++    return null;
++  }
++}
++
++export function cancelWebviewElementPick(webview: PickableWebview): void {
++  void webview.executeJavaScript(CANCEL_SCRIPT).catch(() => undefined);
++}
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 470f4cd76b6af6aa2d83beac7133ae36237b9776..009f8f4a50a3dfdbf8af9afcb1a7463e04777f1d 100644
+index 470f4cd76b..009f8f4a50 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -219,6 +219,7 @@ import {
@@ -1051,7 +1247,7 @@ index 470f4cd76b6af6aa2d83beac7133ae36237b9776..009f8f4a50a3dfdbf8af9afcb1a7463e
    const limitRecoveryRun =
      serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index a5bd88ad88695f2197a1095ab510aae09679edd8..ea24149a59d3651876f5e98387655b3660cdc56b 100644
+index a5bd88ad88..ea24149a59 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -261,6 +261,8 @@ import {
@@ -1097,7 +1293,7 @@ index a5bd88ad88695f2197a1095ab510aae09679edd8..ea24149a59d3651876f5e98387655b36
                    "relative transition-opacity duration-150",
 diff --git a/apps/web/src/components/chat/ComposerPickedElementsRow.tsx b/apps/web/src/components/chat/ComposerPickedElementsRow.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..179c9f713b02612b53f931611e7ef79674cb9bdd
+index 0000000000..179c9f713b
 --- /dev/null
 +++ b/apps/web/src/components/chat/ComposerPickedElementsRow.tsx
 @@ -0,0 +1,49 @@
@@ -1151,7 +1347,7 @@ index 0000000000000000000000000000000000000000..179c9f713b02612b53f931611e7ef796
 +  );
 +}
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index 6fde79abf0ac3851452c705746d35768d4aa1446..d5bd097eac8b936c36e7673134226f8e6cf93825 100644
+index 6fde79abf0..d5bd097eac 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
 @@ -106,6 +106,7 @@ import {
@@ -1207,11 +1403,75 @@ index 6fde79abf0ac3851452c705746d35768d4aa1446..d5bd097eac8b936c36e7673134226f8e
      const replyTo =
        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
      const promptForSend = withReplyReference(draftPrompt, replyTo);
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.tsx b/apps/web/src/components/preview/PreviewChromeRow.tsx
+index 5e40614031..1d90b19006 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.tsx
+@@ -233,7 +233,7 @@ export function PreviewChromeRow({
+                 size="icon-xs"
+                 onClick={onPickElement}
+                 disabled={pickDisabled}
+-                aria-label={pickActive ? gt`Cancel annotation` : gt`Annotate preview`}
++                aria-label={pickActive ? gt`Cancel` : gt`Select element`}
+                 aria-pressed={pickActive ? "true" : "false"}
+                 type="button"
+               />
+@@ -242,8 +242,8 @@ export function PreviewChromeRow({
+               pickDisabled && pickDisabledReason
+                 ? pickDisabledReason
+                 : pickActive
+-                  ? gt`Cancel annotation (Esc)`
+-                  : gt`Annotate elements, regions, and drawings`
++                  ? gt`Cancel (Esc)`
++                  : gt`Select an element`
+             }
+           >
+             <MousePointerClick className={cn(pickActive && "text-primary")} />
 diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
-index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e31434194 100644
+index 2767e067d3..f2a06b1702 100644
 --- a/apps/web/src/components/preview/PreviewView.tsx
 +++ b/apps/web/src/components/preview/PreviewView.tsx
-@@ -98,6 +98,18 @@ import {
+@@ -4,7 +4,6 @@ import { useAtomValue } from "@effect/atom-react";
+ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+ import type {
+-  DesktopPreviewAnnotationVoiceConfig,
+   DesktopPreviewScreenshotArtifact,
+ } from "@t3tools/contracts";
+ import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
+@@ -13,7 +12,6 @@ import {
+   squashAtomCommandFailure,
+ } from "@t3tools/client-runtime/state/runtime";
+ import {
+-  AuthOrchestrationOperateScope,
+   DEFAULT_BROWSER_PROFILE_ID,
+   INCOGNITO_BROWSER_PROFILE_ID,
+   FILL_PREVIEW_VIEWPORT,
+@@ -41,8 +39,6 @@ import {
+   useThreadRecentHistory,
+ } from "~/browserHistoryStore";
+ import { type ComposerImageAttachment, useComposerDraftStore } from "~/composerDraftStore";
+-import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
+-import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
+ import { ensureLocalApi } from "~/localApi";
+ import { getClientSettings } from "~/hooks/useSettings";
+ import {
+@@ -65,13 +61,11 @@ import { previewEnvironment } from "~/state/preview";
+ import { usePreviewStreamAccess } from "~/state/previewStream";
+ import { useAtomCommand } from "~/state/use-atom-command";
+ import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
+-import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+ import { useRightPanelStore } from "~/rightPanelStore";
+ 
+-import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "~/keybindings";
++import { shortcutLabelForCommand } from "~/keybindings";
+ import { randomUUID } from "~/lib/utils";
+ import { primaryServerKeybindingsAtom } from "~/state/server";
+-import { PreviewAnnotationSpeech } from "./PreviewAnnotationSpeech";
+ import { previewBridge } from "./previewBridge";
+ import { subscribePreviewAction } from "./previewActionBus";
+ import { closePreviewSession } from "./closePreviewSession";
+@@ -98,6 +92,23 @@ import {
    useDesktopLoadsLoopback,
    useRendersServerTabNatively,
  } from "~/browser/previewRuntime";
@@ -1227,10 +1487,62 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
 +  setGuestPreviewTabUrl,
 +  type T3GuestPreviewTabState,
 +} from "~/browser/guestPreviewBridge";
++import {
++  cancelWebviewElementPick,
++  pickElementInWebview,
++  type PickableWebview,
++} from "~/browser/webviewElementPicker";
  import { ServerBrowserSurface, type ServerBrowserHandle } from "~/browser/ServerBrowserSurface";
  import { cn } from "~/lib/utils";
  import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
-@@ -246,6 +258,30 @@ export function PreviewView({
+@@ -173,10 +184,14 @@ function ServerTabFileNotShown(props: {
+   );
+ }
+ 
++function findPreviewWebview(runtimeTabId: string): (HTMLElement & PickableWebview) | null {
++  return document.querySelector<HTMLElement & PickableWebview>(
++    `[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`,
++  );
++}
++
+ function focusPreviewWebview(runtimeTabId: string) {
+-  document
+-    .querySelector<HTMLElement>(`[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`)
+-    ?.focus();
++  findPreviewWebview(runtimeTabId)?.focus();
+ }
+ 
+ function focusPreviewPage(runtimeTabId: string) {
+@@ -196,20 +211,14 @@ export function PreviewView({
+   tabId: requestedTabId,
+   configuredUrls,
+   visible,
+-  onSendAnnotation,
+ }: Props) {
+   const gt = useGT();
+   const messages = useMessages();
+   const urlInputRef = useRef<HTMLInputElement | null>(null);
+   const [find, setFind] = useState<{ tabId: string; requestId: number } | null>(null);
+   const [pickActive, setPickActive] = useState(false);
+-  const canSendAnnotation =
+-    useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) &&
+-    Boolean(onSendAnnotation);
+   const activeRecordingTabIds = useActiveBrowserRecordingTabIds();
+   const pickActiveRef = useRef<{ cancelled: boolean } | null>(null);
+-  const [annotationVoice, setAnnotationVoice] =
+-    useState<DesktopPreviewAnnotationVoiceConfig | null>(null);
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const previewState = useThreadPreviewState(threadRef);
+   const recentHistoryEntries = useThreadRecentHistory(
+@@ -217,7 +226,6 @@ export function PreviewView({
+     BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
+   );
+   const addPreviewAnnotation = useComposerDraftStore((store) => store.addPreviewAnnotation);
+-  const addImage = useComposerDraftStore((store) => store.addImage);
+   const composerRef = useComposerHandleContext();
+   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
+   const open = useAtomCommand(previewEnvironment.open);
+@@ -246,6 +254,30 @@ export function PreviewView({
    const isServerTab = snapshot?.runtime === "server" && !nativeServerTab;
    const serverOwnsRendering = snapshot?.runtime === "server";
    const serverSurfaceRef = useRef<ServerBrowserHandle | null>(null);
@@ -1261,7 +1573,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
    const serverSurfaceBoxRef = useRef<HTMLDivElement | null>(null);
    const [serverAspectRatio, setServerAspectRatio] = useState<number | null>(null);
    const [serverToolbarWidth, setServerToolbarWidth] = useState(0);
-@@ -276,7 +312,31 @@ export function PreviewView({
+@@ -276,7 +308,31 @@ export function PreviewView({
    const isUnreachable = navStatus._tag === "LoadFailed";
    const showEmptyState = navStatus._tag === "Idle";
    const serverStreamPending =
@@ -1294,7 +1606,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
    const controller = desktopOverlay?.controller ?? "none";
    const viewport = snapshot?.viewport ?? FILL_PREVIEW_VIEWPORT;
    const serverLockedAspectRatio = lockedViewportAspectRatio(serverAspectRatio, viewport);
-@@ -293,6 +353,18 @@ export function PreviewView({
+@@ -293,6 +349,18 @@ export function PreviewView({
  
    /** Resolves to the profile of the tab that loaded the URL, or null when nothing opened. */
    const navigateToResolvedUrl = async (resolvedUrl: string) => {
@@ -1313,7 +1625,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
      if (isServerTab && serverSurfaceRef.current) {
        if (serverInputDisabled) return null;
        serverSurfaceRef.current.navigate(resolvedUrl);
-@@ -365,12 +437,14 @@ export function PreviewView({
+@@ -365,12 +433,14 @@ export function PreviewView({
    };
  
    const handleRefresh = () => {
@@ -1330,7 +1642,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
      else if (previewBridge && runtimeTabId) void previewBridge.stopLoading(runtimeTabId);
    };
  
-@@ -465,12 +539,14 @@ export function PreviewView({
+@@ -465,12 +535,14 @@ export function PreviewView({
    };
  
    const handleBack = () => {
@@ -1347,7 +1659,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
      else if (previewBridge && runtimeTabId) void previewBridge.goForward(runtimeTabId);
    };
  
-@@ -785,6 +861,69 @@ export function PreviewView({
+@@ -785,13 +857,78 @@ export function PreviewView({
      );
    };
  
@@ -1415,11 +1727,151 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
 +  };
 +
    const handlePickElement = () => {
-     if (!previewBridge || !runtimeTabId) return;
+-    if (!previewBridge || !runtimeTabId) return;
++    if (!runtimeTabId) return;
++    const webview = findPreviewWebview(runtimeTabId);
      if (pickActiveRef.current) {
-@@ -1007,12 +1146,12 @@ export function PreviewView({
-         />
-       ) : null}
+       pickActiveRef.current.cancelled = true;
+-      void previewBridge.cancelPickElement(runtimeTabId).catch(() => undefined);
++      if (webview) cancelWebviewElementPick(webview);
+       return;
+     }
++    if (!webview) return;
+     // Capture app focus before main moves it into guest webContents.
+     const previouslyFocused =
+       typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+@@ -799,20 +936,11 @@ export function PreviewView({
+     let submitted = false;
+     pickActiveRef.current = pickRequest;
+     setPickActive(true);
+-    // The guest learns only the dictation chords, never the whole keybinding config.
+-    const voice: DesktopPreviewAnnotationVoiceConfig = {
+-      sessionId: randomUUID(),
+-      shortcuts: effectiveShortcutsForCommand(keybindings, "composer.dictation", {
+-        context: { previewFocus: true, previewOpen: true, editableFocus: true },
+-      }),
+-    };
+-    setAnnotationVoice(voice);
+     const finishPick = () => {
+       const isCurrentPick = pickActiveRef.current === pickRequest;
+       if (isCurrentPick) {
+         pickActiveRef.current = null;
+         setPickActive(false);
+-        setAnnotationVoice(null);
+       }
+       if (
+         (isCurrentPick || submitted) &&
+@@ -825,87 +953,35 @@ export function PreviewView({
+         } catch {}
+       }
+     };
+-    const bridge = previewBridge;
+     void settlePromise(async () => {
+-      await bridge.setAnnotationSendEnabled(
+-        runtimeTabId,
+-        Boolean(onSendAnnotation) &&
+-          readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+-      );
+       if (pickRequest.cancelled) return;
+-      // Main's WebContents.focus() cannot move the embedder's DOM focus into a guest, so key
+-      // presses would stay in the app; only focusing the <webview> element hands them to the page.
++      // Only focusing the <webview> element hands key presses (Escape) to the page.
+       focusPreviewWebview(runtimeTabId);
+-      const result = await bridge.pickElement(runtimeTabId, voice);
+-      if (!result || pickRequest.cancelled) return;
++      const picked = await pickElementInWebview(webview);
++      if (!picked || pickRequest.cancelled) return;
+       // The accepted pick must survive further clicks, tab changes, and unmount; stop cancellation here.
+       if (pickActiveRef.current === pickRequest) {
+         pickActiveRef.current = null;
+         setPickActive(false);
+-        setAnnotationVoice(null);
+         submitted = true;
+       }
+-      const { annotation: picked, submission, screenshotFailed = false } = result;
+-      // Send annotations even if the optional crop fails or stalls; drop failed screenshots so prompts cannot
+-      // claim an attachment.
+-      const capture = capturePreviewAnnotationScreenshot(picked);
+-      const cropDropped = screenshotFailed || capture.status === "failed";
+-      const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
+-      if (capture.status === "captured") await readComposerImageBytes(capture.file);
+-      addPreviewAnnotation(threadRef, annotation);
+-      if (cropDropped) {
+-        toastManager.add(
+-          stackedThreadToast({
+-            type: "error",
+-            title: gt`Could not capture the picked element`,
+-            description: gt`The annotation was kept without the screenshot.`,
+-          }),
+-        );
+-      }
+-      const screenshotFile = capture.status === "captured" ? capture.file : null;
+-      const image =
+-        screenshotFile && annotation.screenshot
+-          ? ({
+-              type: "image",
+-              id: annotation.id,
+-              name: screenshotFile.name,
+-              mimeType: screenshotFile.type,
+-              sizeBytes: screenshotFile.size,
+-              previewUrl: annotation.screenshot.dataUrl,
+-              file: screenshotFile,
+-            } satisfies ComposerImageAttachment)
+-          : null;
+-      if (image) {
+-        addImage(threadRef, image);
+-      }
+-      if (
+-        submission === "send" &&
+-        readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
+-      ) {
+-        onSendAnnotation?.(annotation, image);
+-      }
++      // One click attaches the element as a composer chip; the next message carries its context.
++      addPreviewAnnotation(threadRef, pickedElementToPreviewAnnotation(picked, randomUUID()), {
++        appendReference: false,
++      });
++      composerRef?.current?.focusAtEnd();
+     }).then(finishPick);
+   };
+ 
+-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the preview bridge whether an element pick may send annotations
+-  useEffect(() => {
+-    if (!pickActive || !previewBridge || !runtimeTabId) return;
+-    void previewBridge
+-      .setAnnotationSendEnabled(runtimeTabId, canSendAnnotation)
+-      .catch(() => undefined);
+-  }, [canSendAnnotation, pickActive, runtimeTabId]);
+-
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels an in-progress element pick on the preview bridge when the tab changes or on unmount
+   useEffect(() => {
+     return () => {
+       if (!pickActiveRef.current) return;
+       pickActiveRef.current.cancelled = true;
+       pickActiveRef.current = null;
+-      if (previewBridge && runtimeTabId) {
+-        void previewBridge.cancelPickElement(runtimeTabId).catch(() => undefined);
+-      }
++      const webview = runtimeTabId ? findPreviewWebview(runtimeTabId) : null;
++      if (webview) cancelWebviewElementPick(webview);
+       setPickActive(false);
+-      setAnnotationVoice(null);
+     };
+   }, [runtimeTabId]);
+ 
+@@ -997,22 +1073,13 @@ export function PreviewView({
+       data-thread-key={scopedThreadKey(threadRef)}
+       data-preview-view
+     >
+-      {pickActive && runtimeTabId && annotationVoice ? (
+-        <PreviewAnnotationSpeech
+-          key={annotationVoice.sessionId}
+-          threadRef={threadRef}
+-          tabId={runtimeTabId}
+-          config={annotationVoice}
+-          keybindings={keybindings}
+-        />
+-      ) : null}
        <PreviewChromeRow
 -        url={url}
 -        loading={loading || serverStreamPending}
@@ -1436,7 +1888,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
          urlInputRef={urlInputRef}
          onBack={handleBack}
          onForward={handleForward}
-@@ -1029,9 +1168,19 @@ export function PreviewView({
+@@ -1029,9 +1096,19 @@ export function PreviewView({
          pictureInPictureDisabled={
            isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
          }
@@ -1458,7 +1910,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
          pickDisabledReason={
            isUnreachable
              ? gt`Page didn't load. Pick is unavailable until the page renders`
-@@ -1079,7 +1228,51 @@ export function PreviewView({
+@@ -1079,7 +1156,51 @@ export function PreviewView({
        />
  
        <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
@@ -1511,7 +1963,7 @@ index 2767e067d3ca3cbc915da307beae5b7b14dc05e6..35896bb7b03bf59e0e248eb4fbf5238e
            <>
              {viewport._tag !== "fill" && !showEmptyState && !isUnreachable ? (
                <div className="absolute inset-x-0 top-0 z-10">
-@@ -1146,7 +1339,7 @@ export function PreviewView({
+@@ -1146,7 +1267,7 @@ export function PreviewView({
              </div>
            )
          ) : null}

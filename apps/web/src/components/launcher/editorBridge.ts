@@ -49,6 +49,7 @@ type Editor = {
         capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
         expires: number;
         confirming?: boolean;
+        imageSelection?: SelectedItem | undefined;
       }
     | undefined;
 };
@@ -96,15 +97,19 @@ export function editorForSend(
       if (!restored) return;
       bridge.grant = live.confirming ? undefined : { ...live, threadId: replacementThreadId };
     },
-    prepareCreateTarget() {
+    prepareCreateTarget(selection) {
       if (!current()) return;
       const target = randomUUID();
+      const imageSelection =
+        editor.id === "figcraft" && selection && typeof selection.metadata.imageRefs === "string"
+          ? selection
+          : undefined;
       // Preparing a follow-up can still fail validation or upload. Keep the live
       // request intact until the composer actually dispatches its replacement.
       return {
         target,
         activate() {
-          if (current()) bridge.grant = { target, threadId, capture, expires };
+          if (current()) bridge.grant = { target, threadId, capture, expires, imageSelection };
         },
       };
     },
@@ -171,6 +176,13 @@ export async function createVisibleContent(
   const groups = groupFrames(input.elements);
   if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame")) return false;
   const { grant, canvas } = bridge;
+  const images = input.elements.flatMap((e) => (e.imageRef === undefined ? [] : [e.imageRef]));
+  if (images.length) {
+    const refs = grant.imageSelection?.metadata.imageRefs;
+    if (!groups.length || typeof refs !== "string") return false;
+    const allowed = refs.split(",").map((pair) => pair.split("=")[1]);
+    if (images.some((ref) => !allowed.includes(ref))) return false;
+  }
   const live = () =>
     visible() &&
     id === activeEditorChat() &&
@@ -182,6 +194,7 @@ export async function createVisibleContent(
     grant.threadId === threadId &&
     grant.target === input.target &&
     grant.expires > Date.now() &&
+    (!images.length || grant.imageSelection === currentAppSelection(grant.capture.key)) &&
     grant.capture === visibleEditorFrame(grant.capture.key);
   if (grant.confirming || !live()) return false;
   // A correction can repeat entire screens alongside missing or edited ones.

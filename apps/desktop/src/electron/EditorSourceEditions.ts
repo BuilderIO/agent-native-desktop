@@ -8,6 +8,7 @@ import {
   writeAdapted,
   type AdaptedMod,
 } from "./AdaptedMods.ts";
+import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
@@ -46,6 +47,9 @@ import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceMo
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
+
+// @effect-diagnostics-next-line extendsNativeError:off - thrown and caught inside this git workspace code, outside an Effect runtime.
+class UnsavedEditsError extends Error {}
 
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
@@ -568,6 +572,9 @@ export function createEditorSourceEditions(
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
+  // Status and protocol reads recreate appManager. Dismissing the warning
+  // doesn't repair a build, so remember the broken selection across reads.
+  const failedSelections = new Map<string, string>();
   // appManager is created per request. Share the in-flight scan and its verified file
   // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
   let posthogAssets: { key: string; ready: Promise<VerifyAsset> } | undefined;
@@ -1241,7 +1248,7 @@ export function createEditorSourceEditions(
           !matches ||
           (await git(["diff", "--no-ext-diff", "--cached", "--name-only", ref.revision])).trim()
         ) {
-          throw new Error(
+          throw new UnsavedEditsError(
             `Discard or keep your ${spec.name} draft and clear staged changes before continuing.`,
           );
         }
@@ -1935,6 +1942,7 @@ export function createEditorSourceEditions(
             next = value;
           },
           build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
+          stockless: id === "excalidraw",
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
@@ -2193,7 +2201,8 @@ export function createEditorSourceEditions(
             build: (tree, delta) =>
               trackJob("preview", () => repo.build(tree, delta, resolved.mods, recovery)),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
-            stockless: spec.kind === "pnpm-esbuild",
+            // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
+            stockless: spec.kind === "pnpm-esbuild" || id === "excalidraw",
           });
         }
         const installed = (await read())?.saved;
@@ -2546,7 +2555,19 @@ export function createEditorSourceEditions(
       if (existing.preview) throw new Error("Keep or discard your preview first.");
       const state = await recoverPending(existing);
       await initialize(paths.appDir);
-      const expected = await old.assertClean(state.saved);
+      // A reviewed install carries unsaved edits onto the new base instead of refusing.
+      // The old workspace stays untouched until the new one is published.
+      let expected: string;
+      let carried: { readonly patch: string; readonly tree: string } | undefined;
+      try {
+        expected = await old.assertClean(state.saved);
+      } catch (error) {
+        if (!install || !(error instanceof UnsavedEditsError)) throw error;
+        expected = await old.savedTree(state.saved);
+        const tree = await old.snapshot();
+        const text = await old.patch(expected, tree);
+        carried = text ? { patch: text, tree } : undefined;
+      }
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "workspace-"));
       const nextRef: Checkout = {
         id: NodePath.basename(stage),
@@ -2604,8 +2625,36 @@ export function createEditorSourceEditions(
         // checkout live until both replay and the selected change have succeeded.
         const next = install ? await commitIsolated(updated, candidate, install, mods) : updated;
         if (install) installed = next.saved;
-        await candidate.assertClean(next.saved);
-        await old.assertClean(state.saved);
+        if (carried) {
+          const target = await candidate.savedTree(next.saved);
+          await candidate.indexed(["read-tree", target]);
+          try {
+            await candidate.indexed(
+              ["apply", "--cached", "--whitespace=nowarn", "-"],
+              carried.patch,
+            );
+          } catch (cause) {
+            const files = extractPatchFiles(spec.id, carried.patch) ?? [];
+            const reason = cause instanceof Error ? cause.message.trim() : String(cause);
+            throw new Error(
+              `Your unsaved ${spec.name} edits conflict with this update${files.length ? ` in ${files.join(", ")}` : ""}. Nothing was changed. ${reason}`,
+              { cause },
+            );
+          }
+          const withEdits = await candidate.tree();
+          await candidate.replace(target, withEdits);
+          if ((await candidate.snapshot()) !== withEdits) {
+            throw new Error(`Your unsaved ${spec.name} edits changed during the update.`);
+          }
+          if ((await old.snapshot()) !== carried.tree) {
+            throw new Error(
+              `Your unsaved ${spec.name} edits changed during the update. Try again.`,
+            );
+          }
+        } else {
+          await candidate.assertClean(next.saved);
+          await old.assertClean(state.saved);
+        }
         install?.signal.throwIfAborted();
         await publish(state, next);
       } catch (error) {
@@ -2830,10 +2879,23 @@ export function createEditorSourceEditions(
       };
     }
 
-    async function forServing(edition: Edition): Promise<Pick<EditorActiveDist, "verifyAsset">> {
+    async function forServing(
+      edition: Edition,
+      fallback = false,
+    ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
       if (id !== "posthog") {
-        await verify(edition);
-        return {};
+        if (!fallback) {
+          await verify(edition);
+          return {};
+        }
+        // The page may keep using this earlier build after the selected
+        // build is repaired. Verify each byte stream against this scan.
+        const files = new Map<string, string>();
+        await verify(edition, files);
+        return {
+          verifyAsset: (name, data) =>
+            files.get(NodePath.join("dist", name)) === NodeCrypto.hash("sha256", data),
+        };
       }
       const key = edition.id + ":" + edition.digest;
       if (posthogAssets?.key !== key) {
@@ -2855,10 +2917,17 @@ export function createEditorSourceEditions(
     }
 
     async function activeDist(): Promise<EditorActiveDist | undefined> {
-      const state = await read().catch(() => {
+      const warn = (key: string) => {
+        if (failedSelections.get(id) === key) return;
+        failedSelections.set(id, key);
         options.onFallback?.(spec.name);
-        return undefined;
+      };
+      const state = await read().catch(() => {
+        warn("unreadable");
+        return null;
       });
+      if (state === null) return undefined;
+      if (!state?.saved) failedSelections.delete(id);
       if (!state) return undefined;
       const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
@@ -2885,8 +2954,12 @@ export function createEditorSourceEditions(
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
-        const verified = await forServing(edition).catch(() => undefined);
-        if (!verified && edition === state.saved) options.onFallback?.(spec.name);
+        const fallback = !!state.saved && edition !== state.saved;
+        const verified = await forServing(edition, fallback).catch(() => undefined);
+        if (edition === state.saved) {
+          if (verified) failedSelections.delete(id);
+          else warn(edition.id + ":" + edition.digest);
+        }
         if (verified) {
           return {
             ...verified,
@@ -2980,6 +3053,26 @@ export function createEditorSourceEditions(
       baseInfo,
       shareDiff,
       stageImported,
+      async rebuild() {
+        const state = await read();
+        if (
+          !state?.saved ||
+          state.preview ||
+          state.pendingTree ||
+          state.pendingDraft ||
+          state.active.revision !== spec.revision ||
+          state.active.basePatchDigest !== (await loadBasePatches(spec, basePatchesDir(id))).digest
+        )
+          throw new Error("Finish reviewing or updating the app before rebuilding.");
+        const active = checkout(state.active);
+        await rebuildSaved(state.saved, paths.dir, {
+          clean: () => active.assertClean(state.saved),
+          build: (tree, latest, mods) =>
+            trackJob("preview", () => active.build(tree, latest, mods)),
+          verify,
+          publish: (saved) => publish(state, { ...state, saved }),
+        });
+      },
       preview,
       installBase,
       save,
@@ -3013,6 +3106,7 @@ export function createEditorSourceEditions(
 
   return {
     supported: (id: string) => !!resolveSpec(id),
+    building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>
       resolveSpec(id)?.kind === "npm-vite" && !skylineIdentityReady() ? "identity" : undefined,
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
@@ -3053,6 +3147,7 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).preview(reviewedPatch)),
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
+    rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>

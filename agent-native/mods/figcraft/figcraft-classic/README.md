@@ -1,10 +1,10 @@
-# Classic tools
+# Classic UI
 
-Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.
+Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.
 
 ## Behavior and checks
 
-Move the floating tools into a labeled toolbar above the canvas, with layers docked on the left and properties on the right. Reuse the existing tool actions and flyouts. Keep the selected artwork in place, preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.
+Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.
 
 ## Source and adaptation
 
@@ -13,11 +13,13 @@ Move the floating tools into a labeled toolbar above the canvas, with layers doc
 - `crates/engine/src/catalog.rs`
 - `crates/engine/src/cmd/view.rs`
 - `crates/engine/src/prefs.rs`
-- `crates/engine/src/view_behaviour_tests.rs`
-- `crates/engine/src/view_state.rs`
 - `crates/ui-egui/src/app.rs`
 - `crates/ui-egui/src/app/control.rs`
+- `crates/ui-egui/src/classic_ui_tests.rs`
+- `crates/ui-egui/src/lib.rs`
 - `crates/ui-egui/src/menus/palette.rs`
+- `crates/ui-egui/src/panels/right.rs`
+- `crates/ui-egui/src/theme.rs`
 - `crates/ui-egui/src/toolbar.rs`
 - `crates/ui-egui/src/widgets/board_picker.rs`
 
@@ -25,4 +27,4 @@ Start with the pinned figcraft source and read the hunks in `changes.patch` alon
 
 ## Verify and undo
 
-Build with the host adapter. Check “Move labeled tools above the canvas.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.
+Build with the host adapter. Check “Dock the tools in a top bar, like classic Figma.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.

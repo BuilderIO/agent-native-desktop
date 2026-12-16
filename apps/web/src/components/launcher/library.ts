@@ -104,11 +104,7 @@ const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
   get summary() {
-    return m(
-      msg(
-        "Review one local Markdown plan. Send returns notes here for copying. No agent is connected.",
-      ),
-    );
+    return m(msg("Review a local Markdown plan and copy your notes."));
   },
   get category() {
     return m(msg("Developer tools"));
@@ -127,18 +123,6 @@ const opencodeApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/anomalyco/opencode",
-};
-const blenderApp: ArtcraftApp = {
-  id: "blender",
-  name: "Blender",
-  get summary() {
-    return m(msg("Create 3D models, animated films and visual effects."));
-  },
-  get category() {
-    return m(msg("3D", { $context: "application category" }));
-  },
-  url: "",
-  source: "https://github.com/blender/blender",
 };
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
@@ -194,7 +178,6 @@ const dbeaverApp: ArtcraftApp = {
 };
 export function isNativeApp(app: ArtcraftApp) {
   return (
-    app.id === blenderApp.id ||
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
@@ -206,7 +189,6 @@ export const editors = [
   artcraftCatalog[1]!,
   excalidraw,
   t3App,
-  blenderApp,
   gitDesktopApp,
   appflowyApp,
   mailspringApp,
@@ -364,6 +346,8 @@ type Session = {
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
+  // A saved app is starting. The pane and chat layout show at once, before the tab exists.
+  opening: { id: string; name: string; chat: boolean } | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -409,6 +393,7 @@ let session: Session = {
   requestedDetail: null,
   pickerOpen: false,
   appPaneHidden: false,
+  opening: null,
 };
 // A download may finish after the user switches tabs or goes back to their chats.
 let selection = 0;
@@ -474,6 +459,8 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.sourceChat ??= false;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
+    // A saved app keeps its placeholder until its own tab takes over.
+    if (session.opening && next.active !== session.opening.id) next.opening = null;
     next.proposalMessage = undefined;
     next.proposalWorkspace = undefined;
   }
@@ -550,18 +537,24 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     if (!app || !session.library.installed[id]) return;
     const opening = pendingRestore;
     pendingRestore = { id, selection, chat, hidden };
+    // Show the saved layout now so the chat never fills the window while the app starts.
+    if (!hidden) patch({ opening: { id, name: app.name, chat } });
     if (opening) return;
 
     const requestedFrom = selection;
     void acquire(app, "open").then(() => {
       const latest = pendingRestore;
       pendingRestore = undefined;
-      if (!latest) return;
+      const settled = () => {
+        if (session.opening?.id === id) patch({ opening: null });
+      };
+      if (!latest) return settled();
       if (latest.selection === requestedFrom) {
-        if (session.active !== id || !session.tabs.some((tab) => tab.app.id === id)) return;
+        if (session.active !== id || !session.tabs.some((tab) => tab.app.id === id))
+          return settled();
       } else {
         // A different selection cancelled this open. Only retry the still-current Recent.
-        if (latest.selection !== selection) return;
+        if (latest.selection !== selection) return settled();
       }
       restoreEditorTab(latest.id, latest.chat, latest.hidden);
     });
@@ -575,6 +568,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   setEditor(id, true);
   if (hidden) setAppPaneHidden(true);
   else if (!chat) toggleEditorChat();
+  if (session.opening) patch({ opening: null });
 }
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
@@ -1063,10 +1057,6 @@ export async function acquire(
     }
     if (!prerequisite && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
-    const nativeBlender =
-      app.id === blenderApp.id
-        ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
-        : null;
     const nativeGit = isGitDesktopApp(app)
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
@@ -1099,7 +1089,15 @@ export async function acquire(
         patch({ busy: null });
         return;
       }
-      if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
+      if (!installed.editionUrl)
+        throw new Error(
+          m(
+            msg(
+              "Could not set up {name} source. Check your connection and free space, then try again.",
+            ),
+            { name: app.name },
+          ),
+        );
     } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
@@ -1119,12 +1117,10 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || appFlowyVersion || nativeDBeaver
+      : appFlowyVersion || nativeDBeaver
         ? {
             url: "",
-            version: nativeBlender
-              ? (nativeBlender.blender?.version ?? "5.3.1")
-              : (appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
+            version: appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
             checkedAt: Date.now(),
           }
         : nativeGit
@@ -1372,7 +1368,6 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
-    else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

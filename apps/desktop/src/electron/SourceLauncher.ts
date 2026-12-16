@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import { LAUNCHER_GET_STAGE_CHANNEL, LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
+import {
+  LAUNCHER_GET_STAGE_CHANNEL,
+  LAUNCHER_SOURCE_PREPARING_CHANNEL,
+  LAUNCHER_T3_UPDATE_CHANNEL,
+} from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -33,6 +37,7 @@ import { createDBeaverSource } from "./DBeaverSource.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
+import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
@@ -263,7 +268,9 @@ export const sourceRequest = Schema.Struct({
   ids: Schema.optional(
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
+  command: Schema.optional(Schema.Literals(["status", "pause", "resume", "rebuild"])),
   action: Schema.Literals([
+    "productionBuild",
     "cancelOpen",
     "reviewedAdapt",
     "reviewedApply",
@@ -508,6 +515,7 @@ export function createSourceLauncher(
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
 ) {
+  const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
@@ -607,12 +615,21 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const warned = new Set<string>();
+  const warnings = new AbortController();
   function reportFallback(name: string) {
     if (warned.has(name)) return;
     warned.add(name);
     void Promise.all([import("electron"), import("../i18n/messages.ts")])
-      .then(([{ dialog }, { m }]) =>
-        dialog?.showMessageBox({
+      .then(([{ BrowserWindow, dialog }, { m }]) => {
+        // A parentless message box runs synchronously on macOS and cannot
+        // be cancelled during quit. Keep the launcher free to serve assets.
+        if (warnings.signal.aborted) return;
+        const parent =
+          BrowserWindow.getFocusedWindow() ??
+          BrowserWindow.getAllWindows().find((window) => window.isVisible());
+        if (!parent || parent.isDestroyed()) return;
+        return dialog.showMessageBox(parent, {
+          signal: warnings.signal,
           type: "warning",
           message: m(msg("Could not load the selected build of {name}."), { name }),
           detail: m(
@@ -620,8 +637,8 @@ export function createSourceLauncher(
               "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
             ),
           ),
-        }),
-      )
+        });
+      })
       .catch(() => {
         // The shell can close before the native warning is presented.
       })
@@ -1215,6 +1232,7 @@ export function createSourceLauncher(
     return { item, source: "team" as const, ...(await catalog(item)) };
   }
   async function upgrade(automatic: boolean) {
+    if (automatic && (await builds.paused("t3"))) return false;
     if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
       return false;
     updating = true;
@@ -1244,7 +1262,44 @@ export function createSourceLauncher(
       updating = false;
     }
   }
+  async function productionBuild(
+    id: string,
+    command: NonNullable<typeof sourceRequest.Type.command>,
+    owner?: Electron.WebContents,
+  ) {
+    if (command === "pause" || command === "resume") {
+      await builds.setPaused(id, command === "pause");
+    } else if (command === "rebuild") {
+      await builds.rebuild(id, () =>
+        withLocalModWork(async () => {
+          if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
+          const reply = await dispatch({ action: "productionBuild", id, command }, owner);
+          if (!reply || !("applied" in reply) || !reply.applied)
+            throw new Error("The rebuild did not finish.");
+        }),
+      );
+    }
+    const status = await builds.status(id);
+    return {
+      ...status,
+      building:
+        status.building ||
+        installer.active(id) ||
+        (id === "t3" ? busy === "applyDraft" || updating : editorEditions.building(id)),
+    };
+  }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    if (request.action === "productionBuild") {
+      const { id, command } = request;
+      if (
+        disposed ||
+        !command ||
+        !id ||
+        !(id === "t3" ? t3Supported : editorEditions.supported(id))
+      )
+        return Promise.reject(new Error("Choose a supported app to rebuild."));
+      return productionBuild(id, command, owner);
+    }
     const requestApp = request.id ?? "t3";
     const isBackgroundOpen =
       request.action === "open" && (request.background || request.requestId !== undefined);
@@ -1307,6 +1362,7 @@ export function createSourceLauncher(
   async function dispatch(
     {
       action,
+      requestId,
       repo,
       revision,
       slug,
@@ -1348,6 +1404,24 @@ export function createSourceLauncher(
     target?: typeof pendingClient,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    // Only the initiating window and request should show progress, and only after consent.
+    let notified = false;
+    function reportPreparing() {
+      if (
+        notified ||
+        !requestId ||
+        (action !== "editorPrepare" && action !== "prepare") ||
+        !owner ||
+        owner.isDestroyed()
+      )
+        return;
+      notified = true;
+      try {
+        owner.send(LAUNCHER_SOURCE_PREPARING_CHANNEL, requestId);
+      } catch {
+        // The window can close while tools are being prepared.
+      }
+    }
     async function currentStoreMod(app: string) {
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Refresh the Mod Store.");
@@ -1982,7 +2056,7 @@ export function createSourceLauncher(
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
       };
     }
-    if (action.startsWith("editor")) {
+    if (action.startsWith("editor") || (action === "productionBuild" && id !== "t3")) {
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
       let identityBlocked = false;
@@ -2001,6 +2075,7 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(id!, async (plan) => {
             const approved = !disposed && (await confirmEditorSetup(plan, owner));
             cancelled = !approved || disposed;
+            if (!cancelled) reportPreparing();
             return !cancelled;
           });
           return disposed ? "cancelled" : undefined;
@@ -2011,6 +2086,7 @@ export function createSourceLauncher(
       async function prepareEditorSource() {
         const setupIssue = await setupEditor();
         if (setupIssue) return setupReply(setupIssue);
+        reportPreparing();
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
@@ -2048,6 +2124,15 @@ export function createSourceLauncher(
             if (ready.setupIssue) return ready;
           }
           return { patch: await editorEditions.diff(id, expectedWorkspace) };
+        }
+        case "productionBuild": {
+          const status = await editorEditions.status(id);
+          if (!status.saved || status.preview || status.updatePending)
+            throw new Error("Finish reviewing or updating the app before rebuilding.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          await editorEditions.rebuild(id);
+          return { applied: true };
         }
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
@@ -2202,6 +2287,7 @@ export function createSourceLauncher(
         await editions.ensureTools(async (plan) => {
           const approved = !closeRequested && !disposed && (await confirmSetup(plan, owner));
           cancelled = !approved || closeRequested || disposed;
+          if (!cancelled) reportPreparing();
           return !cancelled;
         });
         return closeRequested || disposed ? "cancelled" : undefined;
@@ -2212,6 +2298,7 @@ export function createSourceLauncher(
     async function prepareEditor() {
       const setupIssue = await setup();
       if (setupIssue) return { setupIssue };
+      reportPreparing();
       try {
         const workspace = await editions.prepare();
         return closeRequested || disposed ? { setupIssue: "cancelled" as const } : { workspace };
@@ -2338,6 +2425,15 @@ export function createSourceLauncher(
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
             installing = { item, patch };
           return { patch, matchesMod: patch === expected };
+        }
+        case "productionBuild": {
+          if (previewing || !(await editions.status()).saved)
+            throw new Error("Finish reviewing T3 before rebuilding.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          await publishT3Client(await editions.rebuild());
+          appliedDraft = true;
+          return { applied: true };
         }
         case "applyDraft": {
           if (
@@ -2481,6 +2577,9 @@ export function createSourceLauncher(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,
         );
       }
+      // Do not advance the package past an edition whose automatic replay is paused.
+      if (current.saved && current.updatePending && (await builds.paused(context.id)))
+        throw new Error("Resume automatic builds or update the saved edition in Mods first.");
       await editorEditions.upgrade(context.id, true);
     },
     async beforeEditorRollback(context: {
@@ -2553,6 +2652,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      warnings.abort();
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);

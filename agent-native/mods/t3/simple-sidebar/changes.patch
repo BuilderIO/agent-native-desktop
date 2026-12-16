@@ -147,7 +147,7 @@ index 13bbeb53fd..80e3ba8287 100644
                  onAcknowledgeWoke={noop}
                />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 0deb918a51..6f94d11133 100644
+index 0deb918a51..3fc0e40b4a 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -141,6 +141,7 @@ import { InlineButton } from "../ui/button";
@@ -322,10 +322,12 @@ index 0deb918a51..6f94d11133 100644
                <span
                  className={cn(
                    "flex shrink-0 items-center transition-opacity",
-@@ -1875,6 +1936,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1874,7 +1935,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               </span>
              )}
              {outline ? projectFavicon : null}
-             {draftIndicator}
+-            {draftIndicator}
++            {simpleRow ? null : draftIndicator}
 +            {simpleRow && providerEntry ? (
 +              <span data-simple-provider-logo className="inline-flex shrink-0">
 +                <ProviderInstanceIcon
@@ -346,10 +348,12 @@ index 0deb918a51..6f94d11133 100644
                titleLineItems
              ) : null}
 -            {pinIndicator}
-+            {simpleRow ? null : pinIndicator}
-             {hostPressureIcon}
-             {multiline || !shows("terminals") ? null : terminalStatusIcon}
+-            {hostPressureIcon}
+-            {multiline || !shows("terminals") ? null : terminalStatusIcon}
 -            {multiline || !shows("issues") ? null : issueBadge}
++            {simpleRow ? null : pinIndicator}
++            {simpleRow ? null : hostPressureIcon}
++            {multiline || simpleRow || !shows("terminals") ? null : terminalStatusIcon}
 +            {multiline || simpleRow || !shows("issues") ? null : issueBadge}
              {isRegeneratingTitle ? (
                <span role="status" className="sr-only">

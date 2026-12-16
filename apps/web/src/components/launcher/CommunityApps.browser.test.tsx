@@ -785,9 +785,9 @@ it("routes a known desktop repository to the supported installer instead of clon
   await screen.getByRole("button", { name: "Import", exact: true }).click();
   await page
     .getByRole("textbox", { name: "GitHub repository URL" })
-    .fill("https://github.com/Blender/blender.git");
-  await page.getByRole("button", { name: "View Blender in Store" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Blender", exact: true })).toBeVisible();
+    .fill("https://github.com/dbeaver/dbeaver.git");
+  await page.getByRole("button", { name: "View DBeaver in Store" }).click();
+  await expect.element(screen.getByRole("heading", { name: "DBeaver", exact: true })).toBeVisible();
   expect(start).not.toHaveBeenCalled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
 });

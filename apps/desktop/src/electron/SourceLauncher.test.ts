@@ -4,6 +4,7 @@ import {
   browserElementPicker as picker,
 } from "./PackagedT3.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -15,6 +16,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
+import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
@@ -22,7 +24,9 @@ import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json"
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
+import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
+import { createLauncherPackages } from "./LauncherPackages.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
@@ -73,6 +77,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  rebuild: vi.fn(async () => "rebuilt"),
   applyDraft: vi.fn(async (): Promise<string | undefined> => undefined),
   applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
@@ -95,7 +100,10 @@ const desktop = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   dialog: desktop,
   shell: { openPath: desktop.openPath },
-  BrowserWindow: { fromWebContents: vi.fn() },
+  BrowserWindow: {
+    fromWebContents: vi.fn(),
+    getFocusedWindow: () => ({ isDestroyed: () => false }),
+  },
 }));
 // Lets one test serve a synthetic proposal from disk without a managed source checkout.
 const proposalOnDisk = vi.hoisted(() => ({
@@ -959,6 +967,111 @@ it("reports the host's active fallback runtime version on open and updates", asy
   });
 });
 
+async function damagedEdition(root: string, id: string) {
+  const dir = NodePath.join(root, "editor-source", id);
+  async function seed(build: string) {
+    const hash = NodeCrypto.createHash("sha256");
+    const dist = NodePath.join(dir, build, "dist");
+    await NodeFSP.mkdir(dist, { recursive: true });
+    for (const file of ["app.css", "app.js", "index.html"]) {
+      const data = build + "/" + file;
+      await NodeFSP.writeFile(NodePath.join(dist, file), data);
+      hash.update(NodePath.join("dist", file)).update("\0").update(NodeCrypto.hash("sha256", data));
+    }
+    return { id: build, digest: hash.digest("hex"), sourceDigest: "0".repeat(64) };
+  }
+  const active = { id: "workspace", revision: "a".repeat(40), basePatchDigest: "0".repeat(64) };
+  const previous = await seed("edition-before");
+  const saved = await seed("edition-latest");
+  const entry = NodePath.join(dir, saved.id, "dist", "index.html");
+  const state = JSON.stringify({ active, previous, saved });
+  const file = NodePath.join(dir, "editions.json");
+  await NodeFSP.writeFile(file, state);
+  await NodeFSP.rename(entry, NodePath.join(dir, "held"));
+  return { dir, file, state, entry };
+}
+
+it("warns once and serves the verified earlier build across status, document and asset reads", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fallback-"));
+  const app = createSourceLauncher(root.path);
+  const resolveEdition = vi.fn(app.editorEdition);
+  const packages = createLauncherPackages(root.path, "t3code://app", [], Date.now, {
+    resolveEdition,
+  });
+  const read = async (id: string, file = "") => {
+    const response = await packages.serve(
+      new Request("t3code://" + id + ".artcraft.invalid/" + file),
+    );
+    await vi.dynamicImportSettled();
+    return response.text();
+  };
+  const id = "excalidraw";
+  try {
+    const { dir, file, state, entry } = await damagedEdition(root.path, id);
+    await app.handle({ action: "editorStatus", id });
+    await vi.dynamicImportSettled();
+    expect(await read(id)).toContain("edition-before/index.html");
+    expect(await read(id, "app.js")).toBe("edition-before/app.js");
+    expect(await read(id, "app.css")).toBe("edition-before/app.css");
+    await app.handle({ action: "editorStatus", id });
+    await vi.dynamicImportSettled();
+    expect(desktop.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: "warning",
+        message: expect.stringContaining("Excalidraw"),
+        detail: expect.stringContaining("Mods"),
+      }),
+    );
+    expect(resolveEdition).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(state);
+
+    await damagedEdition(root.path, "figcraft");
+    expect(await read("figcraft")).toContain("edition-before/index.html");
+    expect(desktop.showMessageBox).toHaveBeenCalledTimes(2);
+
+    await NodeFSP.rename(NodePath.join(dir, "held"), entry);
+    expect(await read(id, "app.js")).toBe("edition-before/app.js");
+    await NodeFSP.writeFile(NodePath.join(dir, "edition-before", "dist", "app.js"), "changed");
+    expect(
+      (await packages.serve(new Request("t3code://excalidraw.artcraft.invalid/app.js"))).status,
+    ).toBe(404);
+    expect(await read(id)).toContain("edition-latest/index.html");
+    expect(await read(id, "app.js")).toBe("edition-latest/app.js");
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "edition-before", "dist", "app.js"),
+      "edition-before/app.js",
+    );
+    await NodeFSP.unlink(entry);
+    expect(await read(id)).toContain("edition-before/index.html");
+    expect(desktop.showMessageBox).toHaveBeenCalledTimes(3);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(state);
+  } finally {
+    packages.close();
+    await app.dispose();
+  }
+});
+
+it("can quit while the fallback warning is open", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
+  await damagedEdition(root.path, "excalidraw");
+  const app = createSourceLauncher(root.path);
+  const dismissed = Promise.withResolvers<{ response: number }>();
+  desktop.showMessageBox.mockReturnValueOnce(dismissed.promise);
+  try {
+    expect((await app.editorEdition("excalidraw"))?.id).toBe("edition-before");
+    await vi.dynamicImportSettled();
+    expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+  } finally {
+    await app.dispose();
+    dismissed.resolve({ response: 0 });
+  }
+  expect(desktop.showMessageBox).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }),
+  );
+});
+
 it("exposes editor source status for supported editors and rejects unknown editor ids", async () => {
   await using app = await fixture();
   await expect(app.handle({ action: "editorStatus", id: "figcraft" })).resolves.toMatchObject({
@@ -1145,7 +1258,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
+    const newId = "t3:623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1255,6 +1368,7 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV6, sidebar],
   [sidebarV5, sidebar],
   [sidebarV4, sidebar],
   [sidebarV3, sidebar],
@@ -1262,6 +1376,7 @@ it.each([
   [sidebarV2, sidebar],
   [inboxV2, inbox],
   [previousInbox, inbox],
+  [pickerV1, picker],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
   desktop.installedPatches.mockResolvedValueOnce([old.patch]);
@@ -1758,6 +1873,51 @@ esac
   };
   return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
 }
+
+it("reports source preparation only after approval and only to the requesting window", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-consent-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const request = { action: "editorPrepare", id: "squoosh", requestId: "cancelled" } as const;
+  const channel = "desktop:launcher-source-preparing";
+  const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
+  try {
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      expect(reports()).toEqual([]);
+      return { response: 1 };
+    });
+    expect(await app.handle(request, owner)).toMatchObject({ setupIssue: "cancelled" });
+    expect(reports()).toEqual([]);
+    const other = windowOwner();
+    let status: Promise<unknown> | undefined;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      status = app.handle({ action: "editorStatus", id: request.id }, other);
+      expect(reports()).toEqual([]);
+      return { response: 0 };
+    });
+    expect(await app.handle({ ...request, requestId: "retry" }, owner)).toMatchObject({
+      workspace: expect.any(String),
+    });
+    await status;
+    expect(reports()).toEqual([[channel, "retry"]]);
+    expect(other.send).not.toHaveBeenCalledWith(channel, "retry");
+  } finally {
+    await app.dispose();
+  }
+});
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -2866,5 +3026,58 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
+  }
+});
+
+it("persists the production build pause per app and publishes a manual rebuild once while paused", async () => {
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const request = (command: string, id = "t3") =>
+    decode({ action: "productionBuild", id, command });
+  expect(() => request("typo")).toThrow();
+  await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
+  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
+    paused: false,
+    building: false,
+  });
+  const cold = createSourceLauncher(app.root);
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await cold.handle({ action: "open" }, owner);
+    await expect(desktop.onOpen.mock.calls[0]![0]()).resolves.toBe(false);
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    expect(desktop.rebuild).not.toHaveBeenCalled();
+    expect(desktop.ensureTools).not.toHaveBeenCalled();
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+    const start = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<string>();
+    desktop.rebuild.mockImplementationOnce(() => {
+      start.resolve();
+      return release.promise;
+    });
+    const first = cold.handle(request("rebuild"), owner);
+    const second = cold.handle(request("rebuild"), owner);
+    await start.promise;
+    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    expect(desktop.load).toHaveBeenCalledTimes(1);
+    desktop.current.mockResolvedValueOnce("rebuilt");
+    release.resolve("rebuilt");
+    await expect(Promise.all([first, second])).resolves.toEqual(
+      Array.from({ length: 2 }, () => ({ paused: true, building: false })),
+    );
+    expect(desktop.rebuild).toHaveBeenCalledOnce();
+    expect(desktop.load).toHaveBeenCalledTimes(2);
+    expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
+    await expect(cold.handle(request("resume"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+    await expect(app.handle(request("status"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+  } finally {
+    await cold.dispose();
   }
 });

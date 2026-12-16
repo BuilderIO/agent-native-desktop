@@ -157,7 +157,8 @@ it("offers help for a failed Get while another builds and follows Retry in the o
   expect(projected).toContain(inbox.id);
   expect(projected).toContain("Your draft changed while the mod was installing.");
   expect(projected).not.toContain(second.id);
-  expect(projected).not.toMatch(/diff --git|private|Tools/);
+  expect(projected).toContain("diff --git a/private b/private");
+  expect(projected).not.toContain("Tools");
   expect(modJobStore.resume([inbox.id])?.id).toBe(first.id);
   await expect.element(screen.getByText("Installing Inbox")).toBeVisible();
   modJobStore.observe({ busy: true, items: [{ ...inbox, installed: true }, tools] });

@@ -50,7 +50,7 @@ it("accepts only 1 to 512 visible ASCII characters without spaces for turn grant
 });
 
 it("says why a drawing batch was rejected, so the next call can differ", () => {
-  const decode = Schema.decodeUnknownSync(EditorContent);
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(EditorContent), { errors: "all" });
   const target = "12345678-abcd-4000-8012-123456789012";
   const color = "#2980b9";
   const box = { type: "rectangle", x: 40, y: 40, width: 200, height: 70, color };
@@ -68,6 +68,19 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
   // The first JSON value quoted after "for example: ".
   const example = (message: string) =>
     JSON.parse(/for example: (\[[^\]]*\]|\{[^}]*\})/.exec(message)![1]!) as object | object[];
+
+  // MCP collects every issue. A repeated layer mistake should need just one correction.
+  const bad = Array.from({ length: 61 }, () => ({ ...box, width: 0 }));
+  const issues = rejection([frame, ...bad, { ...box, type: "text", text: " " }]);
+  expect(issues.match(/Only arrows/g)).toHaveLength(1);
+  expect(issues).toContain("nonblank text");
+
+  const imageRef = "11234567-abcd-4000-8012-123456789012";
+  const photo = { ...box, imageRef };
+  expect(decode({ target, elements: [frame, photo] }).elements[1]?.imageRef).toBe(imageRef);
+  expect(rejection([photo])).toContain("imageRef");
+  expect(rejection([frame, { ...photo, type: "text", text: "Caption" }])).toContain("imageRef");
+  expect(() => decode({ target, elements: [frame, { ...photo, imageRef: "file.png" }] })).toThrow();
 
   const placement = { anchor: "arrow", side: "below" };
   expect(decode({ target, elements: [box], placement }).placement).toEqual(placement);

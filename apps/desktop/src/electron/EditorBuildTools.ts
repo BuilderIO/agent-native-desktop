@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
@@ -677,13 +678,26 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "pnpm");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatiblePnpm(await probeExec(file, ["--version"]))) return file;
+        if (
+          compatiblePnpm(
+            await probeExec(file, ["--version"], { ...env, COREPACK_ENABLE_NETWORK: "0" }),
+          )
+        )
+          return file;
       } catch {
         continue;
       }
     }
     return undefined;
   }
+
+  // PostHog uses the same verified Mac tool archives as T3. Keep the editor's
+  // local discovery (including nvm) and let pnpm honor the checkout's packageManager pin.
+  const posthogTools = createT3BuildTools(root, env, (name) => {
+    if (name === "git") return findGit();
+    if (name === "node") return findNode(26);
+    return findPnpm();
+  });
 
   async function findNpmNode(minMinor: number) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
@@ -873,19 +887,11 @@ export function createEditorBuildTools(
     }
 
     if (spec.kind === "pnpm-esbuild") {
-      const [git, node, pnpm] = await Promise.all([
-        findGit(),
-        findNode(spec.nodeMajor),
-        findPnpm(),
-      ]);
-      const missing = [!git && "Git", !node && `Node.js ${spec.nodeMajor}`, !pnpm && "pnpm"].filter(
-        Boolean,
-      );
-      if (missing.length) {
-        throw new Error(
-          `Install ${missing.join(", ")} to build ${spec.name} on this device. Agent Native does not download these tools for ${spec.name} yet.`,
-        );
-      }
+      await posthogTools.ensure(checkout, ({ tools, downloadBytes }) => {
+        if (tools.length && !canAutoInstall())
+          throw new Error(`Automatic setup for ${spec.name} is unavailable on this platform.`);
+        return confirm({ appId: spec.id, appName: spec.name, tools, downloadBytes, checkout });
+      });
       return;
     }
 
@@ -1053,9 +1059,12 @@ export function createEditorBuildTools(
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, pnpm] = await Promise.all([findNode(spec.nodeMajor), findPnpm()]);
+      const [node, pnpm] = await Promise.all([
+        posthogTools.find("node"),
+        posthogTools.find("pnpm"),
+      ]);
       if (!node || !pnpm) {
-        throw new Error(`Install Node.js ${spec.nodeMajor} and pnpm to build ${spec.name}.`);
+        throw new Error(`Retry setup to finish preparing ${spec.name}.`);
       }
       return {
         program: program === "pnpm" ? pnpm : node,

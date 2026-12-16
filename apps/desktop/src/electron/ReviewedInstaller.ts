@@ -148,6 +148,8 @@ export function createReviewedInstaller(driver: {
         delete row.setupGB;
       }
     } catch (error) {
+      // @effect-diagnostics-next-line globalConsole:off - the raw install error must reach the main-process log.
+      if (!signal.aborted) console.error(`[reviewed-installer] ${operation} failed`, error);
       for (const id of batch.ids) {
         // A card cancelled or asked again while this batch unwinds now belongs to the newer request.
         const phase = tasks.get(id)?.phase;
