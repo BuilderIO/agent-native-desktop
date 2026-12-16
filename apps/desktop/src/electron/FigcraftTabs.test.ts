@@ -227,3 +227,93 @@ it("only retires the app after the last file actually closes", async () => {
     message: { channel: "figcraft:tabs", closedLastDocument: true },
   });
 });
+
+function freshEditor() {
+  const events = new EventTarget();
+  const parent = {};
+  const doc = {
+    id: 1,
+    name: "Untitled",
+    dirty: false,
+    path: null,
+    kind: "design",
+    textEdit: null,
+    currentPage: 1,
+    pages: [{ id: 1, name: "Page 1", type: "PAGE" }],
+    history: { undo: [] as string[], redo: 0 },
+    selection: [],
+    images: 0,
+    variables: 0,
+    styles: [],
+  };
+  const ui = {
+    home: false,
+    presenting: false,
+    viewOnly: null,
+    presentTabs: [],
+    pendingOpens: 0,
+    tabs: [{ live: null }],
+    comments: { draft: null, editing: null },
+  };
+  const tabs = [{ id: 1, name: "Untitled", active: true, dirty: false }];
+  const api = {
+    request: vi.fn(async () => doc),
+    execute: vi.fn(async () => tabs),
+    uiInspect: vi.fn(async () => ui),
+  };
+  const script = figcraftTabsScript(url, pin, origin)!;
+  NodeVM.runInNewContext(script.slice("<script>".length, -"</script>".length), {
+    window: Object.assign(events, { parent, figcraft: api }),
+    document: { getElementById: () => null },
+    IntersectionObserver: class {
+      observe() {}
+    },
+    MutationObserver: class {
+      observe() {}
+    },
+  });
+  function probe(action = "probe-stock") {
+    return new Promise<boolean>((resolve) => {
+      const event = Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "figcraft:tabs", action },
+        ports: [{ postMessage: resolve, close: vi.fn() }],
+      });
+      events.dispatchEvent(event);
+    });
+  }
+  return { doc, tabs, api, ui, probe, events };
+}
+
+it("only acknowledges the untouched first document and the requested toolbar", async () => {
+  const { tabs, ui, probe, api } = freshEditor();
+  expect(await probe()).toBe(true);
+  expect(await probe("probe-classic")).toBe(false);
+  Object.assign(ui, { classicTools: { on: true } });
+  expect(await probe("probe-classic")).toBe(true);
+  expect(await probe()).toBe(false);
+  tabs.push({ id: 2, active: false, name: "Second", dirty: false });
+  expect(await probe("probe-classic")).toBe(false);
+  expect(api.execute.mock.calls.every(([cmd]: unknown[]) => cmd === "doc.list")).toBe(true);
+});
+
+it("keeps a saved edit with Undo, and an empty page with Redo, in its original guest", async () => {
+  const { doc, probe } = freshEditor();
+  doc.history.undo.push("Rectangle");
+  expect(await probe()).toBe(false);
+  doc.history.undo.length = 0;
+  doc.history.redo = 1;
+  expect(await probe()).toBe(false);
+});
+
+it.each(["copy", "paste", "keydown", "pointerdown", "agentNative.download"])(
+  "remembers %s even if inspection still looks untouched",
+  async (type) => {
+    const { events, probe } = freshEditor();
+    const pending = probe();
+    events.dispatchEvent(new Event(type));
+    expect(await pending).toBe(false);
+    expect(await probe()).toBe(false);
+  },
+);

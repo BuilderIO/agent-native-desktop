@@ -11,7 +11,29 @@ type Figcraft = {
     command: "file.new" | "file.duplicate" | "file.close" | "doc.switch",
     params: { index?: number; name?: string },
   ): Promise<unknown>;
+  request(
+    method: "document.inspect",
+    params: object,
+  ): Promise<{
+    id: number;
+    name: string;
+    dirty: boolean;
+    path: unknown;
+    kind: string;
+    currentPage: number;
+    pages: { id: number; name: string; type: string; children?: unknown[]; childCount?: number }[];
+    selection: unknown[];
+    textEdit: unknown;
+    history: { undo: unknown[]; redo: number };
+    styles: unknown[];
+    images: number;
+    variables: number;
+  }>;
   uiInspect(): Promise<{
+    classicTools?: { on: boolean };
+    pendingOpens: number;
+    tabs: { live: unknown }[];
+    comments: { draft: unknown; editing: unknown };
     home: boolean;
     presenting: boolean;
     viewOnly: unknown;
@@ -28,6 +50,80 @@ function installTabs(origin: string) {
   let pending = Promise.resolve();
   let timer: number | undefined;
   let last = "";
+
+  // Native files don't contain the undo stack or the internal clipboard.
+  // Once this guest has been used, even Save or Undo cannot make it fresh.
+  let touched = false;
+  for (const type of [
+    "pointerdown",
+    "keydown",
+    "beforeinput",
+    "compositionstart",
+    "cut",
+    "copy",
+    "paste",
+    "drop",
+    "wheel",
+    "change",
+    "agentNative.download",
+  ])
+    window.addEventListener(
+      type,
+      () => {
+        touched = true;
+      },
+      true,
+    );
+
+  async function fresh(classic: boolean) {
+    const api = (window as Window & { figcraft?: Figcraft }).figcraft;
+    if (!api || touched || document.getElementById("figcraft_stopped")) return false;
+    const [tabs, ui, doc] = await Promise.all([
+      api.execute("doc.list", {}),
+      api.uiInspect(),
+      api.request("document.inspect", { depth: 1 }),
+    ]);
+    const [tab] = tabs;
+    const [page] = doc.pages;
+    return (
+      !touched &&
+      !document.getElementById("figcraft_stopped") &&
+      (classic ? ui.classicTools?.on === true : ui.classicTools === undefined) &&
+      ui.home === false &&
+      ui.presenting === false &&
+      !ui.viewOnly &&
+      !ui.presentTabs.length &&
+      ui.pendingOpens === 0 &&
+      ui.tabs.length === 1 &&
+      ui.tabs[0]?.live === null &&
+      ui.comments.draft === null &&
+      ui.comments.editing === null &&
+      tabs.length === 1 &&
+      tab?.id === 1 &&
+      tab.active &&
+      tab.dirty === false &&
+      doc.id === tab.id &&
+      tab.name === "Untitled" &&
+      doc.name === tab.name &&
+      doc.dirty === false &&
+      doc.textEdit === null &&
+      doc.path === null &&
+      doc.kind === "design" &&
+      doc.history.undo.length === 0 &&
+      doc.history.redo === 0 &&
+      doc.selection.length === 0 &&
+      doc.images === 0 &&
+      doc.styles.length === 0 &&
+      doc.variables === 0 &&
+      doc.pages.length === 1 &&
+      page?.id === 1 &&
+      doc.currentPage === 1 &&
+      page.type === "PAGE" &&
+      page.name === "Page 1" &&
+      !page.children?.length &&
+      !page.childCount
+    );
+  }
 
   function publish(documents: Omit<DocumentTab, "index">[] | null, declined = false) {
     if (!enabled) return;
@@ -111,6 +207,29 @@ function installTabs(origin: string) {
     )
       return;
     const { action, id } = event.data;
+    if (action === "probe-stock" || action === "probe-classic") {
+      const reply = event.ports[0];
+      if (!reply) return;
+      const check = () => {
+        void fresh(action === "probe-classic")
+          .catch(() => false)
+          .then((ok) => {
+            reply.postMessage(ok, []);
+            reply.close();
+          });
+      };
+      const loading = document.getElementById("figcraft_loading");
+      if (!loading) check();
+      else {
+        const observer = new MutationObserver(() => {
+          if (loading.isConnected && !document.getElementById("figcraft_stopped")) return;
+          observer.disconnect();
+          check();
+        });
+        observer.observe(document.body, { childList: true });
+      }
+      return;
+    }
     if (action === "off" || action === "sync") {
       enabled = action === "sync";
       last = "";
@@ -121,6 +240,7 @@ function installTabs(origin: string) {
         ((action === "switch" || action === "duplicate" || action === "close") &&
           Number.isSafeInteger(id)))
     ) {
+      touched = true;
       enqueue(action, id);
     }
   });
