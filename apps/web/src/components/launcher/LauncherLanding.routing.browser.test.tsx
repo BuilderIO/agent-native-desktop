@@ -148,12 +148,12 @@ async function renderLauncher() {
     else await vi.waitFor(() => expect(router.state.status).toBe("idle"));
     return ThreadId.make(router.state.location.pathname.split("/").at(-1)!);
   }
-  async function openMailThreeTimes() {
+  async function openMailThreeTimes(existing?: ThreadId) {
+    const before = created().length;
     for (let i = 0; i < 3; i++) {
       await openFromHome("Mail", false);
-      const mail = created().filter((command) => command.title === "Mail");
-      expect(mail).toHaveLength(1);
-      const id = mail[0]!.threadId;
+      expect(created()).toHaveLength(existing ? before : 1);
+      const id = existing ?? created()[0]!.threadId;
       expectThread(id);
       await vi.waitFor(() => {
         const rows = Array.from(app.container.querySelectorAll("[data-thread-item]")).filter(
@@ -253,25 +253,29 @@ async function renderLauncher() {
   };
 }
 
-it("reuses one Mail Recent on three opens before typing and again with independent drafts", async () => {
+it("creates only one Mail Recent on three opens before typing", async () => {
+  await using launcher = await renderLauncher();
+  await launcher.openMailThreeTimes();
+  expect(launcher.created()).toMatchObject([{ title: "Mail" }]);
+  launcher.expectNoSends();
+});
+
+it("reuses Mail on three opens after restoring independent Mail and Calendar drafts", async () => {
   await using launcher = await renderLauncher();
   const { created, draft, editor, showChat, openMailThreeTimes, openFromHome, typePrompt } =
     launcher;
-  // Repeated launches before anyone has typed must share a single Recent.
-  await openMailThreeTimes();
-  const mail = created()[0]!.threadId;
-  await showChat();
+  const mail = await openFromHome("Mail");
   await typePrompt(mail, "teal");
-
-  await openFromHome("Calendar");
-  const calendar = created()[1]!.threadId;
+  const calendar = await openFromHome("Calendar");
+  expect(calendar).not.toBe(mail);
   await typePrompt(calendar, "blue");
+  const beforeRestore = created();
   await launcher.restoreDrafts();
-  await openMailThreeTimes();
+  await openMailThreeTimes(mail);
   await showChat();
   await expect.element(editor).toHaveTextContent("teal");
   expect([draft(mail), draft(calendar)]).toEqual(["teal", "blue"]);
-  expect(created()).toHaveLength(2);
+  expect(created()).toEqual(beforeRestore);
   launcher.expectNoSends();
 });
 
