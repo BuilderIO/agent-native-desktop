@@ -799,6 +799,12 @@ function withInstall(id: string, version: string, checkedAt: number) {
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
 
+// The pinned web download runs in the shell process and reports nothing of its own.
+function downloading<T>(id: string, work: Promise<T>) {
+  setGetStage(id, "downloading");
+  return work;
+}
+
 function rememberInstall(app: ArtcraftApp, result: Edition) {
   patch({ library: withInstall(app.id, result.version, result.checkedAt), busy: null });
 }
@@ -1102,9 +1108,9 @@ export async function acquire(
                 checkedAt: Date.now(),
               }
             : app.web && runtime
-              ? await runtime.ensure(
+              ? await downloading(
                   app.id,
-                  action === "check" ? "now" : (old?.schedule ?? "weekly"),
+                  runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
                 )
               : managedSourceEdition?.editionUrl
                 ? {

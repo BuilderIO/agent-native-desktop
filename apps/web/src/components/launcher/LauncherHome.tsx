@@ -1111,13 +1111,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={
                 busyTile
                   ? "sr-only"
-                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center rounded-full border bg-popover p-2.5 shadow-lg/5"
+                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center gap-2.5 rounded-full border bg-popover py-2.5 pr-4 pl-2.5 text-sm shadow-lg/5"
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}
-              <span className="sr-only">
-                <GetProgressText app={busy} name={preparing?.name ?? busy} timer={false} />
-              </span>
+              <GetProgressText app={busy} name={preparing?.name ?? busy} timer={!busyTile} />
             </div>
           ) : null}
           {detail && "appId" in detail ? (

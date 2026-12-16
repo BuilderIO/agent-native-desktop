@@ -738,9 +738,17 @@ export function createSourceLauncher(
     if (!shellWindow || shellWindow.isDestroyed()) return;
     shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
   }
+  // A Get reports to the window that asked for it, whether or not that window ever turned on
+  // the T3 shortcut, so a first Get from a fresh session still shows its stages.
+  const requesters = new Map<string, Electron.WebContents>();
   function reportGetStage(app: string, stage: GetStage | null, startedAt: number) {
-    if (!shellWindow || shellWindow.isDestroyed()) return;
-    shellWindow.send(LAUNCHER_GET_STAGE_CHANNEL, { app, stage, startedAt });
+    const target = requesters.get(app) ?? shellWindow;
+    if (!target || target.isDestroyed()) return;
+    try {
+      target.send(LAUNCHER_GET_STAGE_CHANNEL, { app, stage, startedAt });
+    } catch {
+      // The window can close between the check and the send. The Get itself carries on.
+    }
   }
   let updating = false;
   let updateError: string | undefined;
@@ -1220,6 +1228,7 @@ export function createSourceLauncher(
     }
   }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    if (owner && !owner.isDestroyed()) requesters.set(request.id ?? "t3", owner);
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
     if (request.action === "open" && (request.background || request.requestId !== undefined)) {
       const { id, requestId } = request;

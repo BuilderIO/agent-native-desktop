@@ -65,7 +65,7 @@ it("retries the same editor after a failed first download without installing ext
     );
     const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
     await get.click();
-    await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    await expect.element(screen.getByText("Downloading FigCraft…")).toBeVisible();
     await expect.element(get).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("progressbar", { name: /Preparing.*FigCraft/ }).first())
@@ -77,7 +77,7 @@ it("retries the same editor after a failed first download without installing ext
     const list = screen.getByRole("main").element();
     list.scrollTop = list.scrollHeight;
     expect(list.scrollTop).toBeGreaterThan(200);
-    const progress = screen.getByText("Preparing FigCraft…").element().getBoundingClientRect();
+    const progress = screen.getByText("Downloading FigCraft…").element().getBoundingClientRect();
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
     await expect.element(screen.getByText("Editor download interrupted")).toBeVisible();
