@@ -65,6 +65,7 @@ export function ModCard(props: ModCardProps) {
   });
   const { name, summary, children, error, onDetail, promoId } = props;
   const images = promoId ? modImages(promoId) : [];
+  const pitch = promoId ? modSummary(promoId, resolve) : undefined;
   const icon = promoId ? (
     <ModArtwork id={promoId} small={!detail && !props.detailOnly} />
   ) : (
@@ -150,12 +151,18 @@ export function ModCard(props: ModCardProps) {
           {action}
         </div>
         {message}
-        <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
-        {images.length > 0 ? (
-          <ScreenshotGallery name={props.screenshotName ?? name} images={images} modId={promoId} />
-        ) : (
-          props.fallbackGallery
+        {images.length > 0 && (
+          <ScreenshotGallery
+            name={props.screenshotName ?? name}
+            images={images}
+            modId={promoId}
+            heading={pitch}
+          />
         )}
+        {(!images.length || summary !== pitch) && (
+          <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
+        )}
+        {!images.length && props.fallbackGallery}
         {children}
       </article>
     );
@@ -181,7 +188,7 @@ export function ModCard(props: ModCardProps) {
               <span className={styles.coverName}>{name}</span>
             </button>
             <span data-mod-summary="" className={styles.coverPitch}>
-              {modSummary(promoId, resolve) || summary}
+              {pitch || summary}
             </span>
             <div className={styles.modActions}>{action}</div>
             <StoreScreenshot src={images[0]} modId={promoId} alt="" />
