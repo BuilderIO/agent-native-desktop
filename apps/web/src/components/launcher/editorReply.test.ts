@@ -77,6 +77,18 @@ it("requires successful completion of the exact addressed run for an unphased an
   ).toBeNull();
 });
 
+it("still delivers an unphased answer followed by a sign-in notice in the same run", () => {
+  const notice = row({ type: "system_notice", message: "posthog tools need a sign-in" });
+  expect(
+    editorAnswer([request, plain, notice, row({ type: "checkpoint" })], ref, "delivery", [run]),
+  ).toBe("Violet");
+  expect(
+    editorAnswer([request, plain, row({ type: "command_execution" }), notice], ref, "delivery", [
+      run,
+    ]),
+  ).toBeNull();
+});
+
 it("never falls back to commentary, tool progress, nested or unfinished messages", () => {
   for (const item of [
     { phase: "commentary" },
