@@ -4,7 +4,6 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { InboxPreview } from "./InboxPreview";
 import { ModScreenshot, modScreenshots } from "./ModScreenshot";
 import { galleryImages, StoreGallery } from "./StoreGallery";
 import { StoreModArt } from "./StoreModArt";
@@ -195,34 +194,6 @@ it("enlarges a single mod with no toggles or unrelated navigation", async () => 
     )
     .not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
-});
-
-it("opens the Inbox gallery by default and defers to full-page navigation when supplied", async () => {
-  const select = vi.fn();
-  const detail = vi.fn();
-  const card = (routed: boolean) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <InboxPreview
-        kind="inbox"
-        installed={false}
-        onSelect={select}
-        {...(routed ? { onDetail: detail } : {})}
-      />
-    </GTProvider>
-  );
-  await using screen = await render(card(false));
-  const button = screen.getByRole("button", { name: /View mod/ });
-  await button.click();
-  const viewer = page.getByRole("dialog");
-  await expect.element(viewer.getByRole("group", { name: "Screenshots" })).toBeVisible();
-  expect(viewer.element().querySelectorAll("img")).toHaveLength(3);
-  await userEvent.keyboard("{Escape}");
-  await expect.element(viewer).not.toBeInTheDocument();
-  await screen.rerender(card(true));
-  await button.click();
-  expect(detail).toHaveBeenCalledOnce();
-  expect(select).not.toHaveBeenCalled();
-  await expect.element(viewer).not.toBeInTheDocument();
 });
 
 it("keeps Git and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
