@@ -80,6 +80,7 @@
     "lucide-react": "^0.564.0",
     "pdfjs-dist": "6.4.299",
     "pele": "catalog:",
+    "posthog-js": "1.464.0",
     "property-information": "^7.2.0",
     "react": "catalog:",
     "react-dom": "catalog:",

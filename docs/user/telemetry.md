@@ -14,6 +14,13 @@ When a T3 Connect account or a device is linked to the install, an `install.owne
 also carries a one-way hash of that account or device id, which lets the same account or device be
 matched across installs. Provider (OpenAI or Claude) account ids are never sent.
 
+When PostHog is configured, the desktop app also records anonymous session replays of how the app
+is used (layout, clicks and scrolling). Everything on screen is masked before it leaves your
+machine: all text, every input value, and any image, video, canvas, frame or web view are replaced
+by placeholders, so prompts, responses, code, file names and paths are never recorded. Console
+output and network requests are not recorded. Replays carry the same random install id as usage
+events and stop within a minute of turning product usage data off.
+
 To opt out, set any of `T3CODE_TELEMETRY_ENABLED=false`, `AGENT_NATIVE_TELEMETRY=0` (or `false`),
 or `DO_NOT_TRACK=1` in the environment before starting the app or server. For testing, point
 events elsewhere with `AGENT_NATIVE_ANALYTICS_ENDPOINT` and `AGENT_NATIVE_ANALYTICS_PUBLIC_KEY`.
