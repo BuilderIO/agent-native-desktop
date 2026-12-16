@@ -331,6 +331,88 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
   expect(await relaunched.activeDist("figcraft")).toBeUndefined();
 });
 
+async function keptEditionOnOldNativePatch(root: string) {
+  const harness = await createTestHarness(root);
+  let builds = 0;
+  let failBuilds = false;
+  const build: typeof harness.buildCommand = async (input) => {
+    builds++;
+    if (failBuilds) throw new Error("build failed");
+    await harness.buildCommand(input);
+  };
+  const store = NodePath.join(root, "store");
+  const mgr = harness.makeManager(build, store);
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+    `pub const TITLE: &str = "Mine";\n`,
+  );
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  expect(await mgr.nativeBaseChanged("figcraft")).toBe(false);
+  // The next Desktop release ships a changed native patch for the same FigCraft version.
+  const nativePatch = NodePath.join(root, "patches/001-native.patch");
+  const text = await NodeFSP.readFile(nativePatch, "utf8");
+  await NodeFSP.writeFile(nativePatch, text.replace("Edit copy in PhotoCraft", "Edit copy v2"));
+  const shown = async (manager = mgr) => {
+    const active = await manager.activeDist("figcraft");
+    return {
+      dir: active!.dir,
+      js: await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8"),
+      title: await NodeFSP.readFile(
+        NodePath.join(NodePath.dirname(active!.dir), "changes.patch"),
+        "utf8",
+      ),
+    };
+  };
+  return {
+    relaunch: () => harness.makeManager(build, store),
+    builds: () => builds,
+    failBuilds: () => {
+      failBuilds = true;
+    },
+    shown,
+    state: () => NodeFSP.readFile(NodePath.join(store, "figcraft/editions.json"), "utf8"),
+  };
+}
+
+it("rebuilds a kept edition made on an older native patch and keeps the user's edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const upgraded = kept.relaunch();
+  expect(await upgraded.nativeBaseChanged("figcraft")).toBe(true);
+  expect((await upgraded.status("figcraft")).updatePending).toBe(true);
+  expect((await kept.shown(upgraded)).js).not.toContain("Edit copy v2");
+
+  await upgraded.upgrade("figcraft", true);
+  const refreshed = await kept.shown(upgraded);
+  expect(refreshed.js).toContain("Edit copy v2");
+  expect(refreshed.title).toContain(`+pub const TITLE: &str = "Mine";`);
+  expect((await upgraded.status("figcraft")).updatePending).toBeUndefined();
+
+  // Later launches find the edition current and build nothing.
+  const built = kept.builds();
+  const later = kept.relaunch();
+  expect(await later.nativeBaseChanged("figcraft")).toBe(false);
+  await later.upgrade("figcraft", true);
+  expect(kept.builds()).toBe(built);
+  expect((await kept.shown(later)).js).toContain("Edit copy v2");
+});
+
+it("keeps the last good edition serving when the native patch refresh fails", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const upgraded = kept.relaunch();
+  const before = { shown: await kept.shown(upgraded), state: await kept.state() };
+  kept.failBuilds();
+  await expect(upgraded.upgrade("figcraft", true)).rejects.toThrow("build failed");
+  expect(await kept.shown(upgraded)).toEqual(before.shown);
+  expect(await kept.state()).toBe(before.state);
+  // Mods still offers the update, and the next launch tries again.
+  expect(await upgraded.nativeBaseChanged("figcraft")).toBe(true);
+});
+
 it("compares the original with the kept version across two edits and a restart without rebuilding", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);
