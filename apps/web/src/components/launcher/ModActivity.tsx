@@ -8,7 +8,9 @@ import { threadSelection } from "~/launcherThreadTabs";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { subscribeToT3Update } from "./sourceClient";
-import { activeEditor } from "./library";
+import { activeEditor, useLibrary } from "./library";
+import { useLocalModRefresh } from "./localModRefresh";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { currentModAppChat, openModChat } from "./modAppChat";
 import { jobSummary, modJobStore, useModJobForThread, useModJobs, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
@@ -139,6 +141,35 @@ export function ModActivity() {
   );
 }
 
+// A successful Get saves the edition. The open editor can still be using the previous one.
+function CompletedGet({ job, summary }: { job: ModJob; summary: string }) {
+  const gt = useGT();
+  const { tabs } = useLibrary();
+  const refreshing = useLocalModRefresh();
+  const pending = job.items.find((item) =>
+    tabs.some(
+      (tab) =>
+        (tab.app.id === item.appId || (item.appId === "photocraft" && tab.photo)) &&
+        tab.pendingMods?.has(item.id),
+    ),
+  );
+  if (!pending) return <span>{summary}</span>;
+  if (refreshing?.has(pending.id))
+    return (
+      <span>
+        {gt("Refreshing…")} {pending.name}
+      </span>
+    );
+  return (
+    <>
+      <span>
+        {gt("Saved")} · {pending.name}
+      </span>
+      <ModReopenNotice appId={pending.appId} />
+    </>
+  );
+}
+
 export function ModChatStatus({
   environmentId,
   threadId,
@@ -179,7 +210,11 @@ export function ModChatStatus({
       role="status"
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-sm"
     >
-      <span>{jobSummary(job, messages)}</span>
+      {job.status === "succeeded" && job.kind === "install" ? (
+        <CompletedGet job={job} summary={jobSummary(job, messages)} />
+      ) : (
+        <span>{jobSummary(job, messages)}</span>
+      )}
       {job.status === "failed" && !job.asked && !draft && (
         <Button size="sm" variant="outline" disabled={sending} onClick={() => void ask()}>
           {gt("Ask agent for help")}

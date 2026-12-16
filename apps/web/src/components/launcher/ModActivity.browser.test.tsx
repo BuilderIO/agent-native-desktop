@@ -10,7 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { createMemoryStorage } from "~/lib/storage";
-import { render, stubGlobal } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 import { modJobGateway } from "./modJobGateway";
 
 const { navigate, createThread, sendTurn, toast, closeToast } = vi.hoisted(() => ({
@@ -32,7 +32,16 @@ vi.mock("../ui/toast", async (original) => ({
   ...(await original<typeof import("../ui/toast")>()),
   toastManager: { add: toast, close: closeToast },
 }));
-vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread, sendTurn } }));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread, sendTurn },
+  resumeModJobs: vi.fn(),
+}));
+const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  source,
+}));
 
 it("opens a completed job after the first silent attempt had no model", async () => {
   createThread.mockClear();
@@ -285,3 +294,93 @@ it("dismisses only the retried job’s failure, even when it fails again during 
   modJobStore.observe({ busy: false, items: [{ ...first, phase: "installed", installed: true }] });
   expect(toast).toHaveBeenCalledTimes(3);
 });
+
+it.each(["pending", "immediate"])(
+  "shows %s PhotoCraft activation in the chat that requested Get",
+  async (activation) => {
+    vi.clearAllMocks();
+    using _storage = stubGlobal("localStorage", createMemoryStorage());
+    const { editorSourceById } = await import("@agent-native/shell/editorSources");
+    const { ModChatStatus } = await import("./ModActivity");
+    const { EditorModStore } = await import("./EditorModStore");
+    const { acquire, closeEditor, editors, noteModChanges, setTabEdition } =
+      await import("./library");
+    const app = editors.find((entry) => entry.id === "photocraft")!;
+    const id = app.id + ":" + editorSourceById(app.id)!.reviewedPatchSha256;
+    const ref = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("photo-" + activation),
+    };
+    const key = scopedThreadKey(ref);
+    const finish = Promise.withResolvers<void>();
+    let installed = false;
+    source.mockImplementation(async ({ action }) => {
+      if (action === "reviewedInstall") {
+        await finish.promise;
+        installed = true;
+      }
+      const item = {
+        id,
+        appId: app.id,
+        name: "History wipe",
+        installed,
+        phase: installed ? "installed" : "idle",
+      };
+      return { reviewedStatus: { items: [item], busy: false, canRetry: false } };
+    });
+    await acquire({ ...app, url: "about:blank" }, "open");
+    threadSelection.current = key;
+    showThreadTab(key, "editor:photocraft", false);
+    const activate = () => setTabEdition(app.id, "about:blank");
+    if (activation === "immediate") window.addEventListener("launcher-mods-changed", activate);
+    try {
+      const view = (store: boolean) => (
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="relative h-screen w-96 bg-background text-foreground">
+            {store && <EditorModStore tab={{ app, version: "1", url: "about:blank" }} />}
+            <ModChatStatus {...ref} />
+          </div>
+        </GTProvider>
+      );
+      await using screen = await render(view(true));
+      await screen.getByRole("button", { name: "Get History wipe" }).click();
+      await expect.element(screen.getByText("Installing History wipe")).toBeVisible();
+      await screen.rerender(view(false));
+      finish.resolve();
+      const result = activation === "pending" ? "Saved · History wipe" : "Installed History wipe";
+      await expect.element(screen.getByText(result, { exact: true })).toBeVisible();
+      expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual(
+        [[{ action: "reviewedInstall", ids: [id] }]],
+      );
+      await page.screenshot({ path: "test-results/photo-get-" + activation + ".png" });
+      if (activation === "pending") {
+        expect(screen.container.textContent).toContain(
+          "Save your work, then close and reopen PhotoCraft",
+        );
+        expect(screen.container.textContent).not.toContain("Installed");
+        const { trackLocalModRefresh } = await import("./localModRefresh");
+        const done = await act(() => trackLocalModRefresh(new Set([id]), true));
+        try {
+          await expect.element(screen.getByText("Refreshing… History wipe")).toBeVisible();
+          expect(screen.container.textContent).not.toContain("reopen");
+        } finally {
+          await act(done);
+        }
+        await expect.element(screen.getByText(result, { exact: true })).toBeVisible();
+        await act(activate);
+      }
+      await act(() => noteModChanges([{ appId: app.id, id: "photocraft:other" }]));
+      await expect.element(screen.getByText("Installed History wipe")).toBeVisible();
+      expect(screen.container.textContent).not.toContain("reopen");
+      expect(sendTurn).not.toHaveBeenCalled();
+      expect(createThread).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("launcher-mods-changed", activate);
+      finish.resolve();
+      closeEditor(app.id);
+      threadSelection.current = null;
+      useLauncherThreads.setState(new Map(), true);
+      source.mockReset();
+    }
+  },
+);
