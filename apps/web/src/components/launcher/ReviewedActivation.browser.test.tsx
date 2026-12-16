@@ -139,3 +139,17 @@ it("reopens an app with unsaved mod changes from the notice", async () => {
   expect(host.close).toHaveBeenCalledWith("excalidraw");
   expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
 });
+
+it("reloads PostHog once on its saved build after an automatic save", async () => {
+  const reload = vi.fn();
+  const pending = new Set(["posthog:buttons"]);
+  host.busy = true;
+  const posthog = () => <ReviewedActivation appId="posthog" pending={pending} onReload={reload} />;
+  await using screen = await render(posthog());
+  expect(reload).not.toHaveBeenCalled();
+  host.busy = false;
+  await screen.rerender(posthog());
+  await screen.rerender(posthog());
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(host.source).not.toHaveBeenCalledWith({ action: "reopenT3" });
+});
