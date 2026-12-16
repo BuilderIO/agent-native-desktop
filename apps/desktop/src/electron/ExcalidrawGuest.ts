@@ -89,6 +89,7 @@ function installDrawing(origin: string, url: string) {
     type Position = { x: number; y: number };
     type Shortcut = { keyTest?: (event: KeyboardEvent, ...args: unknown[]) => boolean };
     type Editor = {
+      onChangeEmitter?: { once?(callback: () => void): void };
       actionManager?: { actions?: Record<string, Shortcut> };
       setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
@@ -136,6 +137,9 @@ function installDrawing(origin: string, url: string) {
       announced = true;
       window.parent.postMessage({ channel: "excalidraw:preview-ready" }, origin);
     };
+    // The last scene update precedes the React commit that clears isLoading.
+    // A staged frame gets no user input to trigger another readiness check.
+    if (editor.state?.isLoading) editor.onChangeEmitter?.once?.(() => previewReady());
     // Compare in the guest so no drawing data leaves this origin. The pinned
     // editor debounces its saves and clears the last point of linear elements.
     // Check and reload in one turn, never from an earlier snapshot in the shell.
