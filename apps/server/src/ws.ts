@@ -2794,6 +2794,8 @@ export const layerWsRpc = (
               ...input.properties,
             })
             .pipe(Effect.map((recorded) => ({ recorded }))),
+        [WS_METHODS.telemetryGetRecordingConfig]: () =>
+          analytics.recordingConfig.pipe(Effect.map((recording) => ({ recording }))),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(

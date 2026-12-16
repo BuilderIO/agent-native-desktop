@@ -238,6 +238,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
           }),
     flush: Effect.void,
     recordOwners: () => Effect.void,
+    recordingConfig: Effect.succeed(null),
   });
   const auth = yield* makeCodexChatGptAuth({
     instanceId,

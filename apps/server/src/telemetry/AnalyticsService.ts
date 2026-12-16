@@ -1,7 +1,7 @@
 // Usage events go to Builder's first-party Agent-Native Analytics and, when configured,
 // Builder's production PostHog and Amplitude projects. Never sends to upstream T3.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { ClientOs } from "@t3tools/contracts";
+import type { ClientOs, TelemetryRecordingConfig } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -175,6 +175,12 @@ export class AnalyticsService extends Context.Service<
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
+
+    /**
+     * What the renderer needs for PostHog session recording, or null while telemetry is off
+     * (same opt-outs as `record`) or no PostHog key is configured.
+     */
+    readonly recordingConfig: Effect.Effect<TelemetryRecordingConfig | null>;
 
     /**
      * Records `install.owner_observed` for each owner of this install that the
@@ -673,7 +679,12 @@ export const make = Effect.gen(function* () {
     flush.pipe(Effect.timeout(SHUTDOWN_FLUSH_TIMEOUT), Effect.ignore),
   );
 
-  return AnalyticsService.of({ record, flush, recordOwners });
+  const recordingConfig: AnalyticsService["Service"]["recordingConfig"] = Effect.gen(function* () {
+    if (posthogApiKey === undefined || !distinctId || !(yield* telemetryEnabled)) return null;
+    return { apiKey: posthogApiKey, host: posthogHost, distinctId };
+  });
+
+  return AnalyticsService.of({ record, flush, recordOwners, recordingConfig });
 });
 
 export const layer = Layer.effect(AnalyticsService, make);

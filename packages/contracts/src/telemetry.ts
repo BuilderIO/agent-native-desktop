@@ -74,3 +74,20 @@ export const TelemetryTrackResult = Schema.Struct({
   recorded: Schema.Boolean,
 });
 export type TelemetryTrackResult = typeof TelemetryTrackResult.Type;
+
+/**
+ * What the renderer needs to record sessions: the PostHog project key and ingest host, and the
+ * install's `distinct_id`. `null` while telemetry is off or no PostHog key is configured, so the
+ * server's opt-out and key stay the only source of truth.
+ */
+export const TelemetryRecordingConfig = Schema.Struct({
+  apiKey: TrimmedNonEmptyString,
+  host: TrimmedNonEmptyString,
+  distinctId: TrimmedNonEmptyString,
+});
+export type TelemetryRecordingConfig = typeof TelemetryRecordingConfig.Type;
+
+export const TelemetryRecordingConfigResult = Schema.Struct({
+  recording: Schema.NullOr(TelemetryRecordingConfig),
+});
+export type TelemetryRecordingConfigResult = typeof TelemetryRecordingConfigResult.Type;
