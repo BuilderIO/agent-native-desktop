@@ -1,6 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { MailspringDetailMods, MailspringSurface } from "./MailspringSurface";
 
@@ -53,7 +54,7 @@ it("shows the verified build, launches with the mod and turns local agents on on
   confirm.mockResolvedValueOnce(true);
   const agents = screen.getByRole("button", { name: "Get Local agents" });
   await agents.click();
-  await expect.element(screen.getByRole("button", { name: "Remove Local agents" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Manage Local agents" })).toBeVisible();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
 
   await screen.getByRole("button", { name: "Open Mailspring" }).click();
@@ -111,9 +112,10 @@ it("says Connected while agents can reach the open Mailspring and lets the user 
     </GTProvider>,
   );
   await expect.element(screen.getByText(/^Connected\./)).toBeVisible();
-  const agents = screen.getByRole("button", { name: "Remove Local agents" });
+  const agents = screen.getByRole("button", { name: "Manage Local agents" });
   await expect.element(agents).toBeEnabled();
   await agents.click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: false });
   await expect.element(screen.getByText(/^Connected\./)).not.toBeInTheDocument();
 });
@@ -133,7 +135,7 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
   );
   await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: "Remove Keyboard palette" }))
+    .element(screen.getByRole("button", { name: "Manage Keyboard palette" }))
     .toBeEnabled();
   await screen.getByRole("button", { name: "Keyboard palette", exact: true }).click();
   await expect
@@ -153,9 +155,10 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
 
   confirm.mockResolvedValueOnce(true);
   await screen.getByRole("button", { name: "Get Local agents" }).click();
-  await expect.element(screen.getByRole("button", { name: "Remove Local agents" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Manage Local agents" })).toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
-  await screen.getByRole("button", { name: "Remove Local agents" }).click();
+  await screen.getByRole("button", { name: "Manage Local agents" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeEnabled();
   expect(confirm).toHaveBeenCalledTimes(2);
 });

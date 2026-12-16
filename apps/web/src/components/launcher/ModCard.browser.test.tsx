@@ -50,7 +50,8 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   expect(ring.query()).toBeNull();
   await button("Get Compact rows").click();
   await screen.rerender(view(false, true));
-  await button("Remove Compact rows").click();
+  await button("Manage Compact rows").click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   expect(get).toHaveBeenCalledTimes(2);
   expect(remove).toHaveBeenCalledTimes(1);
 });
