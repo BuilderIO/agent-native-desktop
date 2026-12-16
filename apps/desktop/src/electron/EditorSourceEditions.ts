@@ -2784,6 +2784,17 @@ export function createEditorSourceEditions(
       }
     }
 
+    // A Desktop release can change the bundled native patch while the editor keeps its
+    // version, so the package update never runs. The kept edition then misses guest fixes.
+    async function nativeBaseChanged() {
+      const state = await read();
+      if (!state?.saved || state.preview || state.pendingTree) return false;
+      if (state.active.revision !== spec.revision || state.skipAutomatic === spec.revision)
+        return false;
+      const base = await loadBasePatches(spec, basePatchesDir(id)).catch(() => undefined);
+      return !!base && state.active.basePatchDigest !== base.digest;
+    }
+
     function checkoutVersion(ref: Checkout): string | undefined {
       return ref.version ?? (ref.revision === spec.revision ? spec.version : undefined);
     }
@@ -3194,6 +3205,7 @@ export function createEditorSourceEditions(
       saveCheckpoint,
       restoreCheckpoint,
       upgrade,
+      nativeBaseChanged,
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
@@ -3274,6 +3286,7 @@ export function createEditorSourceEditions(
     restoreCheckpoint: (id: string, checkpointId: string) =>
       serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
     inspectPackageStatus: (
       id: string,
       context: { readonly version: string; readonly previousVersion?: string },
