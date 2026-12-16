@@ -24,6 +24,7 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: false,
   hasT3Shortcut: false,
+  supportsProductionBuild: () => false,
   subscribeToT3Window: vi.fn(),
   hasSource: false,
   source: vi.fn(),

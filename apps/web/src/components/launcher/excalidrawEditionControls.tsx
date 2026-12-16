@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { CopyIcon, EllipsisIcon, GlobeIcon, HardDriveIcon } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -40,7 +40,9 @@ function subscribe(listener: () => void) {
 
 export function ExcalidrawEditionMenu({
   history = null,
+  children,
 }: {
+  readonly children?: ReactNode;
   readonly history?: HistorySlot | null;
 }) {
   const gt = useGT();
@@ -49,7 +51,7 @@ export function ExcalidrawEditionMenu({
     () => controls,
     () => null,
   );
-  if (!current && !history) return null;
+  if (!current && !history && !children) return null;
   const label = gt("Drawing options");
   return (
     <Menu>
@@ -101,9 +103,15 @@ export function ExcalidrawEditionMenu({
             )}
           </>
         )}
-        {history && (
+        {children && (
           <>
             {current && <MenuSeparator />}
+            {children}
+          </>
+        )}
+        {history && (
+          <>
+            {(current || children) && <MenuSeparator />}
             {history.item}
           </>
         )}

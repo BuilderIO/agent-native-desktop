@@ -15052,5 +15052,17 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "cbd6431ca8cbf6c8": "重新构建完成",
+  "bcd7ff7f1c08c608": "已暂停自动重新构建",
+  "d8200e34a20f267d": "已恢复自动重新构建",
+  "acb4f4a6565b33d9": "无法重新构建。请完成设置并保存更改，然后重试。",
+  "d66e9c602b3492da": "无法更改自动重新构建设置",
+  "4ca06e0f5eabb8a6": "构建选项不可用",
+  "cc575ddb2fae9ad7": "正在重新构建…",
+  "5911fa500387a704": "重新构建",
+  "a506292d0e56138c": "恢复自动重新构建",
+  "fbf55d90c516feb5": "暂停自动重新构建",
+  "3f2168b3d5839b88": "Mac 应用将在空闲时更新",
+  "a10149752299dca1": "打开 Mac 应用"
 }
