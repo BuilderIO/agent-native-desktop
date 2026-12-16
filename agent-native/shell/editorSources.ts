@@ -206,6 +206,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.18.1",
     revision: "a2ec2889babf7d2295469c6d90ebe77fae57df84",
     reviewedPatchSha256: "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
+    additionalReviewedPatches: [
+      {
+        name: "Fixed Dark Mode",
+        description:
+          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+        sha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+      },
+    ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
     yarnVersion: "1.22.22",

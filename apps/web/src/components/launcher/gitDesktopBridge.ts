@@ -564,7 +564,7 @@ export function useGitDesktopBridge(
     () => readRecipients(),
   );
   const delivery = useSyncExternalStore(subscribeGitDeliveries, latestGitDelivery);
-  const active = Boolean(status?.running && status.bridge);
+  const active = Boolean(status?.running);
   const handleStatus = useEffectEvent(onStatus);
   const selection = status?.bridge?.selection ?? null;
   const lastChip = useRef("");

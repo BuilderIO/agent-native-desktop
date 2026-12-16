@@ -146,3 +146,5 @@ export function useSourceChat(sourceMod = false) {
     return opened;
   };
 }
+
+export { usePreparedSourceChat } from "./usePreparedSourceChat";

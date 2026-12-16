@@ -21,7 +21,8 @@ import {
   useLibrary,
 } from "./library";
 import { Switch } from "../ui/switch";
-import { ModIcon, ModListing } from "./ModListing";
+import { ModCard } from "./ModCard";
+import { ModIcon } from "./ModListing";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { ModArt } from "./StoreArt";
 
@@ -183,7 +184,11 @@ export function EditorModStore(props: Props) {
         )}
       </header>
       <div className="px-4 not-empty:pt-3">
-        <ModReopenNotice appId={app.id} reopenRequired={t3?.reopenRequired} />
+        <ModReopenNotice
+          appId={app.id}
+          items={reviewed.items}
+          reopenRequired={t3?.reopenRequired}
+        />
       </div>
       {available && reviewed.error && !custom && (
         <div
@@ -240,13 +245,13 @@ export function EditorModStore(props: Props) {
             <h3 className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</h3>
             <div className="divide-y divide-border/65">
               {options.map((mod) => (
-                <ModListing
+                <ModCard
                   key={mod.id}
                   name={mod.name}
                   summary={mod.summary}
                   icon={<ModIcon id={mod.id} />}
                   action={action(mod)}
-                  onSelect={() => select(mod.id)}
+                  onDetail={() => select(mod.id)}
                 />
               ))}
             </div>

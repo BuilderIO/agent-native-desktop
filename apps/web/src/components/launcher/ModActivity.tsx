@@ -2,41 +2,67 @@ import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { revealPlainChat } from "~/lib/revealChatPane";
+import { threadSelection } from "~/launcherThreadTabs";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { subscribeToT3Update } from "./sourceClient";
-import { activeEditor, setAppPaneHidden } from "./library";
+import { activeEditor } from "./library";
+import { currentModAppChat, openModChat } from "./modAppChat";
 import { jobSummary, modJobStore, useModJobForThread, useModJobs, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
 import { modJobGateway } from "./modJobGateway";
 
 export function beginReplay() {
   const job = modJobStore.beginT3Update();
-  void attachModJobChat(modJobStore, job.id, modJobGateway);
+  const current = currentModAppChat("t3");
+  if (current && !job.thread) {
+    modJobStore.patch(job.id, (value) => ({ ...value, thread: current.ref, chat: "ready" }));
+  } else {
+    void attachModJobChat(modJobStore, job.id, modJobGateway);
+  }
+}
+
+// Toast and activity can race one another while the local workspace is starting.
+let openRequest = 0;
+function beginOpenRequest() {
+  const id = ++openRequest;
+  return () => id === openRequest;
 }
 
 function useOpenJob() {
   const router = useRouter();
   const gt = useGT();
-  return useStableCallback(async (job: ModJob) => {
+  return useStableCallback(async function open(job: ModJob) {
+    const stillCurrent = beginOpenRequest();
+    const owner = threadSelection.current;
+    const editor = activeEditor();
+    const location = router.state.location;
     const thread = await attachModJobChat(modJobStore, job.id, modJobGateway, "user");
+    if (
+      !stillCurrent() ||
+      owner !== threadSelection.current ||
+      editor !== activeEditor() ||
+      location !== router.state.location
+    )
+      return;
     if (!thread) {
+      if (!modJobStore.get(job.id)) {
+        toastManager.add({ type: "error", title: gt("This update is no longer listed.") });
+        return;
+      }
       toastManager.add({
         type: "error",
-        title: gt("Chat unavailable. Check your agent connection."),
+        title: gt("Couldn’t open this chat."),
+        actionProps: { children: gt("Retry"), onClick: () => void open(job) },
       });
       return;
     }
-    if (activeEditor()) setAppPaneHidden(true);
-    revealPlainChat();
-    await router.navigate({
-      to: "/$environmentId/$threadId",
-      params: {
-        environmentId: thread.environmentId as EnvironmentId,
-        threadId: thread.threadId as ThreadId,
-      },
+    modJobStore.select(job.id);
+    await openModChat(router, {
+      environmentId: thread.environmentId as EnvironmentId,
+      threadId: thread.threadId as ThreadId,
     });
   });
 }
@@ -107,6 +133,15 @@ export function ModChatStatus({
   threadId: string;
 }) {
   const job = useModJobForThread(environmentId, threadId);
+  // Ask sends a server turn directly. An unsent app draft belongs to the normal composer.
+  const draft = useComposerDraftStore((store) => {
+    if (!job) return false;
+    const session = store.getDraftSessionByRef({
+      environmentId: environmentId as EnvironmentId,
+      threadId: threadId as ThreadId,
+    });
+    return !!session && !session.promotedTo;
+  });
   const gt = useGT();
   const messages = useMessages();
   const [sending, setSending] = useState(false);
@@ -131,7 +166,7 @@ export function ModChatStatus({
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-sm"
     >
       <span>{jobSummary(job, messages)}</span>
-      {job.status === "failed" && !job.asked && (
+      {job.status === "failed" && !job.asked && !draft && (
         <Button size="sm" variant="outline" disabled={sending} onClick={() => void ask()}>
           {gt("Ask agent for help")}
         </Button>

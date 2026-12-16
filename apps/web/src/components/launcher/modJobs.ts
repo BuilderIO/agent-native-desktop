@@ -26,6 +26,7 @@ export type ModJobItem = {
   appId: string;
   name: string;
   phase: ModJobPhase;
+  savedForReopen?: boolean;
   failure?: ModJobFailureKind | undefined;
 };
 export type ModJobThread = { environmentId: string; threadId: string };
@@ -50,6 +51,7 @@ export type InstallerItem = {
   appId: string;
   name: string;
   installed: boolean;
+  reopenRequired?: boolean;
   phase: "idle" | ModJobPhase;
   error?: string;
 };
@@ -130,6 +132,8 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
   const items = job.items.map((item): ModJobItem => {
     const live = status.items.find((candidate) => candidate.id === item.id);
     if (!live) return item;
+    if (live.installed && live.reopenRequired && live.phase === "installed")
+      return { ...item, phase: "installed", savedForReopen: true };
     if (live.phase === "failed") {
       return { ...item, phase: "failed", failure: classifyFailure(live.error) };
     }
@@ -168,6 +172,8 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   }
   const update = job.kind === "update";
   if (job.status === "succeeded") {
+    if (job.items.some((item) => item.savedForReopen))
+      return resolve(msg("Saved version")) + " · " + names;
     return update
       ? resolve(msg("Updated {names}", { names }))
       : resolve(msg("Installed {names}", { names }));
@@ -247,6 +253,7 @@ export function createModJobStore(
 ) {
   const listeners = new Set<() => void>();
   let jobs: readonly ModJob[] = [];
+  let selectedId: string | undefined;
   try {
     const raw = storage?.getItem(STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
@@ -271,6 +278,16 @@ export function createModJobStore(
   };
   return {
     list: () => jobs,
+    // Multiple queued operations can share an app chat. Show the one the user opened.
+    select(id: string) {
+      selectedId = id;
+      for (const listener of listeners) listener();
+    },
+    forThread(environmentId: string, threadId: string) {
+      const matches = (job: ModJob) =>
+        job.thread?.environmentId === environmentId && job.thread.threadId === threadId;
+      return jobs.find((job) => job.id === selectedId && matches(job)) ?? jobs.find(matches);
+    },
     get: (id: string) => jobs.find((job) => job.id === id),
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -350,11 +367,7 @@ export function useModJobs(): readonly ModJob[] {
 
 export function useModJobForThread(environmentId: string, threadId: string) {
   return useSyncExternalStore(modJobStore.subscribe, () =>
-    modJobStore
-      .list()
-      .find(
-        (job) => job.thread?.environmentId === environmentId && job.thread.threadId === threadId,
-      ),
+    modJobStore.forThread(environmentId, threadId),
   );
 }
 

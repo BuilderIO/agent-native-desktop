@@ -171,6 +171,47 @@ it("reclaims only interrupted staging directories whose owner has exited before 
   expect((await NodeFSP.readdir(base)).sort()).toEqual(keep.sort());
 });
 
+it("cancels a background T3 Get during transfer, then verifies and reuses the retry without launching", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.32");
+  const host = createT3Host(test.root, spec);
+  const runtime = NodePath.join(test.root, "runtime");
+  const old = NodePath.join(runtime, "older");
+  await NodeFSP.mkdir(old, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(old, "client"), "kept");
+  const controller = new AbortController();
+  const pulling = Promise.withResolvers<void>();
+  const publish = vi.fn();
+  test.download.mockResolvedValueOnce(
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new Uint8Array(tarball.subarray(0, 64)));
+        },
+        pull() {
+          pulling.resolve();
+        },
+      }),
+    ),
+  );
+  const job = host.install(controller.signal, publish);
+  await pulling.promise;
+  controller.abort();
+  await expect(job).rejects.toThrow();
+  expect(test.download.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  expect(publish).not.toHaveBeenCalled();
+  expect(await NodeFSP.readdir(runtime)).toEqual(["older"]);
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  const retry = new AbortController();
+  expect(await host.install(retry.signal, publish)).toBe(spec.version);
+  expect(await host.install(retry.signal, publish)).toBe(spec.version);
+  expect(test.download).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(host.activeVersion()).toBeUndefined();
+  expect(await NodeFSP.readFile(NodePath.join(old, "client"), "utf8")).toBe("kept");
+  expect((await NodeFSP.readdir(runtime)).sort()).toEqual([spec.version, "older"]);
+});
+
 it("aborts installation and all queued opens on stop, then allows a fresh open", async () => {
   await using test = await fixture();
   const started = Promise.withResolvers<void>();
@@ -491,7 +532,13 @@ it("recovers an idle detached guest in one open and protects active and foreign 
   try {
     download.mockResolvedValueOnce(new Response(new Uint8Array(locked.tarball)));
     await host.open();
+    expect(host.workActive()).toBe(true); // Cannot yet verify the guest is idle.
     using db = await guestDatabase(root);
+    expect(host.workActive()).toBe(false);
+    db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('running')");
+    expect(host.workActive()).toBe(true);
+    db.exec("DELETE FROM orchestration_v2_projection_runs");
+    expect(host.workActive()).toBe(false);
     const neighbor = createT3Host(root, locked.spec, []);
     try {
       await expect(neighbor.open(undefined, { retryStartup: true })).rejects.toMatchObject({

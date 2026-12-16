@@ -12,6 +12,12 @@ on:
       - .github/scripts/*team-dmg*
   workflow_dispatch:
     inputs:
+      synced_main_sha:
+        description: "Main commit merged by the team sync"
+        type: string
+      synced_team_sha:
+        description: "Team merge commit returned by the sync"
+        type: string
       background_proof:
         description: "Build the notarized Agent-Native Proof app (com.agentnative.nativeproof) instead of the team app"
         type: boolean
@@ -20,24 +26,14 @@ on:
     branches:
       - team-dmg
 
-# Merges land faster than one notarized build takes, so a queued run per merge piles
-# up behind a stale tip and the queue then cancels itself out of order (2026-11-04:
-# six queued, all "failures" were cancellations). Keep one run per ref.
-#
-# Deliberately NOT cancel-in-progress: measured on 2026-11-04, a merge every few
-# minutes cancelled every running build, so from 14:16Z to 08:40Z no build finished
-# and team-latest stopped advancing. Instead, a build that has a runner drops the
-# QUEUED runs for older heads (see the first step), so the tip's own build is next in
-# line instead of behind a queue that grows faster than it drains, and no build that
-# is already running is ever thrown away.
-concurrency:
-  group: desktop-team-dmg-${{ github.ref }}
-
+# Coalesce pending work per editor and architecture without cancelling running builds.
+# A slow Intel build must not hold up this or the next Apple silicon release.
 permissions:
   contents: read
 
 jobs:
   editors:
+    concurrency: desktop-editor-${{ github.ref }}-${{ matrix.app }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -69,46 +65,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  prune:
-    if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      # Runs before the build so the queue is shortest when it matters. Only QUEUED
-      # runs are dropped, and never the branch tip, so this frees the line for the
-      # tip's own build without wasting a build that already has a runner.
-      - name: Drop queued builds for older heads
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$REF_NAME" --jq .commit.sha)
-          queued=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-team-dmg.yml/runs?status=queued&per_page=50" \
-            --jq ".workflow_runs[] | select(.head_branch == \"$REF_NAME\") | select(.head_sha != \"$tip\") | .id")
-          for id in $queued; do
-            echo "dropping queued run $id (head is not the tip)"
-            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
-          done
-
-  dmg:
+  arm64:
+    name: dmg (arm64)
     needs: editors
-    outputs:
-      arm64_ready: ${{ steps.ready.outputs.arm64_ready }}
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: ${{ fromJSON(inputs.background_proof && '["arm64"]' || '["arm64","x64"]') }}
-    # Swift, Cargo, and the speech runtime compile for the host. Never cross-package these helpers.
-    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-latest' }}
+    concurrency: desktop-arm64-${{ github.ref }}
+    permissions: &build-permissions
+      contents: read
+      pull-requests: read
+    outputs: &build-outputs
+      staged: ${{ steps.stage.outcome }}
+    runs-on: macos-latest
     timeout-minutes: 90
     env:
       APPLE_TEAM_ID: W3PMF2T3MW
-      ARCH: ${{ matrix.arch }}
-    steps:
+      ARCH: arm64
+    steps: &native-build
       - name: Require native build host
         run: |
           uname -m
@@ -132,43 +103,40 @@ jobs:
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
-      # Fixes merged to main reached no teammate while team-dmg lagged (2026-11-16: a recording
-      # fix sat on main for six hours). A team build must contain everything merged to main.
-      - name: Require every main commit in this build
+      # A cold editor build can outlast several merges. Later main commits belong to the next sync.
+      - name: Verify the synced main commit and app layer
         if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ inputs.synced_main_sha }}
+          TEAM_SHA: ${{ inputs.synced_team_sha }}
         run: |
           set -euo pipefail
-          # GitHub's compare API sometimes 500s under load; retry rather than fail the build.
-          for attempt in 1 2 3 4 5; do
-            missing=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.ahead_by') && break
-            [ "$attempt" = 5 ] && exit 1
-            sleep $((attempt * 10))
-          done
-          if [ "$missing" != "0" ]; then
-            echo "::error::main has $missing commit(s) this team build lacks. Merge origin/main into team-dmg, then push."
-            gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.commits[] | "  " + .sha[0:10] + " " + (.commit.message | split("\n")[0])'
-            exit 1
+          # Verify the source independently of caller-supplied inputs. A human merging
+          # a sync PR triggers push directly, with only the merged PR as its receipt.
+          merged_main=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq "
+            .[] | select(.merged_at and .merge_commit_sha == \"$GITHUB_SHA\" and
+              .base.ref == \"team-dmg\" and .head.ref == \"main\" and
+              .head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.sha")
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            TEAM_SHA="$GITHUB_SHA"
+            MAIN_SHA="$merged_main"
           fi
 
-      # main is the single source of truth for the app layer; team-dmg may only differ in release
-      # and build config. Fail if any app-layer path diverges from origin/main.
-      - name: Require app layer identical to main
-        if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: "0"
-        run: |
-          set -euo pipefail
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=1 origin main
+          # With depth two, the second parent proves both ancestry and the exact merged revision.
+          read -r checkout_sha first_parent second_parent extra <<< "$(git rev-list --parents -1 HEAD)"
+          if [[ "$TEAM_SHA" != "$GITHUB_SHA" || "$GITHUB_SHA" != "$checkout_sha" ||
+                -z "$first_parent" || -n "$extra" || ! "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$MAIN_SHA" != "$merged_main" || "$merged_main" != "$second_parent" ]]; then
+            echo "::error::Missing or inconsistent main to team-dmg merge provenance."
+            exit 1
+          fi
+          echo "Building team-dmg $TEAM_SHA from main $MAIN_SHA"
           app_layer_paths=(
             agent-native/shell
             apps/server/src/agentNativeApps
@@ -176,9 +144,9 @@ jobs:
             packages/contracts/src/agentNativeApps.ts
             packages/provider-core/src/server/runtimeInstructions.ts
           )
-          if ! git diff --quiet FETCH_HEAD -- "${app_layer_paths[@]}"; then
-            echo "::error::The app layer differs from main. Land app-layer changes on main and sync main into team-dmg instead of diverging on team-dmg."
-            git diff FETCH_HEAD --stat -- "${app_layer_paths[@]}"
+          if ! git diff --quiet "$MAIN_SHA" "$TEAM_SHA" -- "${app_layer_paths[@]}"; then
+            echo "::error::The app layer differs from synced main $MAIN_SHA. Land app-layer changes on main and sync main into team-dmg instead of diverging on team-dmg."
+            git diff --stat "$MAIN_SHA" "$TEAM_SHA" -- "${app_layer_paths[@]}"
             exit 1
           fi
           if grep -q "Show:navigate else /issue" apps/server/src/agentNativeApps/appGuides.ts; then
@@ -363,7 +331,7 @@ jobs:
         if: github.event_name != 'pull_request' && (inputs.background_proof || steps.signing.outputs.signed != 'true' || github.ref != 'refs/heads/team-dmg')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ${{ format('Agent-Native-Proof-{0}-{1}', matrix.arch, steps.signing.outputs.signed == 'true' && 'notarized-QA-only' || 'UNSIGNED-do-not-share') }}
+          name: ${{ format('Agent-Native-Proof-{0}-{1}', env.ARCH, steps.signing.outputs.signed == 'true' && 'notarized-QA-only' || 'UNSIGNED-do-not-share') }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 14
@@ -373,7 +341,7 @@ jobs:
         if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: verified-${{ matrix.arch }}
+          name: verified-${{ env.ARCH }}
           overwrite: true
           path: |
             release/*.zip
@@ -384,37 +352,52 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - id: ready
-        if: matrix.arch == 'arm64' && steps.stage.outcome == 'success'
-        run: echo "arm64_ready=true" >> "$GITHUB_OUTPUT"
+  intel:
+    name: dmg (x64)
+    if: ${{ !inputs.background_proof }}
+    needs: editors
+    concurrency: desktop-x64-${{ github.ref }}
+    permissions: *build-permissions
+    outputs: *build-outputs
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      APPLE_TEAM_ID: W3PMF2T3MW
+      ARCH: x64
+    steps: *native-build
 
   publish:
-    needs: dmg
-    # Intel can fail independently. Assembly always requires a verified Apple silicon app.
+    needs: arm64
     if: >-
-      !cancelled() && github.ref == 'refs/heads/team-dmg' &&
-      github.event_name != 'pull_request' && !inputs.background_proof &&
-      needs.dmg.outputs.arm64_ready == 'true'
+      github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' &&
+      !inputs.background_proof && needs.arm64.outputs.staged == 'success'
+    concurrency: desktop-team-dmg-${{ github.ref }}
+    outputs:
+      current: ${{ steps.team.outputs.current }}
+      arm_only: ${{ steps.assemble.outputs.arm_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - &release-checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
             scripts/lib
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - &verified-files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: verified-*
           path: builds
       - name: Verify and assemble this run's release
+        id: assemble
         run: |
           set -euo pipefail
           if [[ ! -d builds/verified-x64 ]]; then
-            echo "::warning::No verified Intel package. Publishing Apple silicon only."
+            echo "arm_only=true" >> "$GITHUB_OUTPUT"
           fi
           node --experimental-strip-types .github/scripts/assemble-team-dmg.mjs builds release "0.2.$GITHUB_RUN_NUMBER"
 
@@ -464,7 +447,7 @@ jobs:
         id: releases-token
         if: steps.team.outputs.current == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
-        with:
+        with: &release-token
           app-id: ${{ secrets.BUILDER_BOT_FOR_LINT_APP_ID }}
           private-key: ${{ secrets.BUILDER_BOT_FOR_LINT_PRIVATE_KEY }}
           owner: BuilderIO
@@ -514,3 +497,32 @@ jobs:
           done
           test "$(jq '.assets | length' <<<"$release")" = "${#assets[@]}"
           gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+
+  attach-intel:
+    needs: [publish, intel]
+    if: >-
+      needs.publish.outputs.current == 'true' && needs.publish.outputs.arm_only == 'true' &&
+      needs.intel.outputs.staged == 'success'
+    concurrency: desktop-team-dmg-${{ github.ref }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *release-checkout
+      - *verified-files
+      - name: Verify matching Intel and Apple silicon packages
+        run: |
+          test -d builds/verified-x64
+          node --experimental-strip-types .github/scripts/assemble-team-dmg.mjs builds release "0.2.$GITHUB_RUN_NUMBER"
+      - id: releases-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with: *release-token
+      - name: Add verified Intel files to this public version only
+        env:
+          GH_TOKEN: ${{ steps.releases-token.outputs.token }}
+        run: bash .github/scripts/attach-intel-team-dmg.sh BuilderIO/agent-native-desktop-releases "v0.2.$GITHUB_RUN_NUMBER"
+      - name: Update the team feed only while it still serves this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/attach-intel-team-dmg.sh "$GITHUB_REPOSITORY" team-latest

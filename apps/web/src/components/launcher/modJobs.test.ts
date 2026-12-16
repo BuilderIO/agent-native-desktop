@@ -41,6 +41,20 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs", () => {
+  it("records the saved version without announcing a live install for a stale guest", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const picker = item({ id: "t3:picker", name: "Browser Element Picker" });
+    const job = store.begin([picker.id], [picker])!;
+    store.observe({
+      busy: false,
+      items: [{ ...picker, installed: true, phase: "installed", reopenRequired: true }],
+    });
+    expect(jobSummary(createModJobStore(storage).get(job.id)!)).toBe(
+      "Saved version · Browser Element Picker",
+    );
+  });
+
   it("shares one job between repeats of a running request and tells updates from installs", () => {
     const store = createModJobStore(memory());
     const items = [item({ id: "mail:a" }), item({ id: "cal:b", installed: true })];
@@ -198,6 +212,23 @@ describe("mod job conversation", () => {
     expect(store.get(job.id)).toMatchObject({ chat: "ready", asked: false });
   });
 
+  it("keeps the actual adaptation chat when silent creation settles late", async () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    const api = gateway();
+    const opening = attachModJobChat(store, job.id, api);
+    const thread = { environmentId: "env", threadId: "adaptation" };
+    store.patch(job.id, (current) => ({ ...current, thread, chat: "ready", asked: true }));
+    expect(await opening).toEqual(thread);
+    expect(createModJobStore(storage).get(job.id)).toMatchObject({
+      thread,
+      chat: "ready",
+      asked: true,
+    });
+    expect(api.sendTurn).not.toHaveBeenCalled();
+  });
+
   it("does not retry a missing chat in the background or send when opening still fails", async () => {
     const store = createModJobStore(memory());
     const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
@@ -268,6 +299,9 @@ describe("mod job conversation", () => {
     const api = gateway();
     expect(() => answerModJob(store, job.id, "r1", {}, api)).toThrow();
     const resumed = createModJobStore(storage);
+    resumeModJobChats(resumed, api);
+    expect(api.createThread).not.toHaveBeenCalled();
+    resumed.observe({ busy: false, items: [item({ id: "a:1", installed: true })] });
     resumeModJobChats(resumed, api);
     await vi.waitFor(() => expect(resumed.get(job.id)?.chat).toBe("ready"));
     expect(api.createThread).toHaveBeenCalledTimes(1);

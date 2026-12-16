@@ -286,7 +286,12 @@ async function verifyInstalledRuntime(base: string, pin: T3RuntimePin, signal: A
   }
 }
 
-async function runtimeFor(root: string, spec: T3RuntimeSpec, signal: AbortSignal) {
+async function runtimeFor(
+  root: string,
+  spec: T3RuntimeSpec,
+  signal: AbortSignal,
+  beforePublish?: () => void,
+) {
   const base = NodePath.join(root, "runtime");
   const runtime = NodePath.join(base, spec.version);
   await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
@@ -339,9 +344,17 @@ async function runtimeFor(root: string, spec: T3RuntimeSpec, signal: AbortSignal
     const current = await NodeFSP.lstat(runtime);
     if (current.ino !== cached.ino || current.dev !== cached.dev)
       throw new Error("The T3 runtime changed during repair. Try again.");
-    await NodeFSP.rename(runtime, NodePath.join(scratch.path, "damaged"));
   }
-  await NodeFSP.rename(staging, runtime);
+  signal.throwIfAborted();
+  beforePublish?.();
+  const damaged = NodePath.join(scratch.path, "damaged");
+  if (cached) await NodeFSP.rename(runtime, damaged);
+  try {
+    await NodeFSP.rename(staging, runtime);
+  } catch (error) {
+    if (cached) await NodeFSP.rename(damaged, runtime);
+    throw error;
+  }
   return runtime;
 }
 
@@ -669,8 +682,18 @@ export function createT3Host(
     await pruneOldRuntimes(runtimeBase, keep);
   }
   return {
+    workActive: () => !!current?.alive() && guestWorkActive(base),
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
+    },
+    // A prerequisite Get must not start, replace or stop the user's T3 guest.
+    install(signal: AbortSignal, beforePublish: () => void) {
+      return serial(async () => {
+        signal.throwIfAborted();
+        if (current?.alive()) return current.runtimeVersion;
+        await runtimeFor(base, spec, signal, beforePublish);
+        return spec.version;
+      });
     },
     open(clientDir?: string, { deferMacAgents = false }: T3OpenOptions = {}): Promise<string> {
       const { signal } = lifetime;

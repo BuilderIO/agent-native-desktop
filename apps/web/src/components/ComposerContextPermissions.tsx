@@ -3,6 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { use } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
+import { IS_AGENT_NATIVE } from "../branding";
 import { shortcutLabelForCommand } from "../keybindings";
 import { useManagedPolicy } from "../state/managedPolicy";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -65,7 +66,7 @@ export function ComposerContextPermissions(props: {
           }
         >
           <Icon aria-hidden="true" className="size-3" />
-          <ComposerContextLabel>{label}</ComposerContextLabel>
+          {!IS_AGENT_NATIVE && <ComposerContextLabel>{label}</ComposerContextLabel>}
         </TooltipTrigger>
         <TooltipPopup>
           <T>Permissions</T>

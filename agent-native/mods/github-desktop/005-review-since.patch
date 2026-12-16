@@ -1,0 +1,13 @@
+diff --git a/app/src/lib/agent-native/bridge.ts b/app/src/lib/agent-native/bridge.ts
+index 671c047..376cb7d 100644
+--- a/app/src/lib/agent-native/bridge.ts
++++ b/app/src/lib/agent-native/bridge.ts
+@@ -91,7 +91,7 @@ export class AgentNativeBridge {
+   private readonly descriptor: string
+   private selection: IAgentSelection | null = null
+   private repo: IRepoRef | null = null
+-  public readonly reviewEnabled: boolean = false
++  public readonly reviewEnabled: boolean = true
+   private outbox: IAgentRequest[] = []
+   private roster: ReadonlyArray<IAgentRecipient> = []
+   private rosterAt = 0

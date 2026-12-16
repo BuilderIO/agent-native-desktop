@@ -1,4 +1,9 @@
 import "~/index.css";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { rememberThreadLayout } from "~/appChatStore";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -8,14 +13,23 @@ import { createMemoryStorage } from "~/lib/storage";
 import { render, stubGlobal } from "../../../test/render";
 import { modJobGateway } from "./modJobGateway";
 
-const { navigate, createThread, sendTurn } = vi.hoisted(() => ({
+const { navigate, createThread, sendTurn, toast } = vi.hoisted(() => ({
   navigate: vi.fn(),
+  toast: vi.fn(),
   createThread: vi.fn(),
   sendTurn: vi.fn(),
 }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
-  useRouter: () => ({ navigate }),
+  useRouter: () => ({ navigate, state: { location: { pathname: "/" } } }),
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
+  toastManager: { add: toast },
 }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread, sendTurn } }));
 
@@ -139,4 +153,98 @@ it("offers help for a failed Get while another builds and follows Retry in the o
   expect(sendTurn).toHaveBeenCalledOnce();
   modJobStore.observe({ busy: false, items: [{ ...tools, phase: "installed", installed: true }] });
   expect(modJobStore.get(second.id)?.status).toBe("succeeded");
+});
+
+it("opens a failure toast in the collapsed app draft and selects the right queued job", async () => {
+  vi.clearAllMocks();
+  const { ModActivity, ModNotifications, ModChatStatus } = await import("./ModActivity");
+  const { activeEditorChat, setEditor, toggleEditorChat } = await import("./library");
+  const { currentModAppChat } = await import("./modAppChat");
+  const { modJobStore } = await import("./modJobs");
+  const ref = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("app-chat") };
+  const draft = DraftId.make("unsent");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setProjectDraftThreadId(
+    { environmentId: ref.environmentId, projectId: ProjectId.make("scratch") },
+    draft,
+    { threadId: ref.threadId },
+  );
+  drafts.setPrompt(draft, "keep this prompt");
+  const key = scopedThreadKey(ref);
+  threadSelection.current = key;
+  showThreadTab(key, "editor:excalidraw", false);
+  setEditor("excalidraw", true);
+  toggleEditorChat();
+  try {
+    const current = currentModAppChat("excalidraw");
+    expect(current).toEqual({ ref, draftId: draft });
+    expect(currentModAppChat("t3")).toBeNull();
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ModNotifications />
+        <ModActivity />
+        <ModChatStatus {...ref} />
+      </GTProvider>,
+    );
+    const bind = (name: string) => {
+      const item = {
+        id: "excalidraw:" + name,
+        appId: "excalidraw",
+        name,
+        installed: false,
+        phase: "idle" as const,
+      };
+      const job = modJobStore.begin([item.id], [item])!;
+      modJobStore.patch(job.id, (j) => ({ ...j, thread: current!.ref, chat: "ready" }));
+      return item;
+    };
+    const failed = bind("Excalidraw");
+    modJobStore.observe({ busy: false, items: [{ ...failed, phase: "failed" }] });
+    const next = bind("Diagram tools");
+    expect(activeEditorChat()).toBeNull();
+    const action = toast.mock.calls.at(-1)![0].actionProps;
+    expect(action.children).toBe("Open chat");
+    action.onClick();
+    await vi.waitFor(() => expect(activeEditorChat()).toBe("excalidraw"));
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Installing Excalidraw failed. The install did not finish.");
+    expect(screen.getByRole("button", { name: "Ask agent for help" }).query()).toBeNull();
+    toggleEditorChat();
+    const row = screen.getByText("Installing Diagram tools").element().parentElement!;
+    await page.elementLocator(row).getByRole("button", { name: "Open chat" }).click();
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Installing Diagram tools");
+    expect(activeEditorChat()).toBe("excalidraw");
+    expect(drafts.getComposerDraft(draft)?.prompt).toBe("keep this prompt");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(createThread).not.toHaveBeenCalled();
+    expect(sendTurn).not.toHaveBeenCalled();
+    // A new window only knows the persisted layout. Preserve all tabs on the draft route.
+    const layout = {
+      active: "editor:excalidraw",
+      tabs: ["editor:figcraft", "editor:excalidraw"],
+      chat: false,
+    } as const;
+    rememberThreadLayout(key, layout);
+    threadSelection.current = null;
+    setEditor(null);
+    useLauncherThreads.setState(new Map(), true);
+    await page.elementLocator(row).getByRole("button", { name: "Open chat" }).click();
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/draft/$draftId",
+        params: { draftId: draft },
+      }),
+    );
+    expect(useLauncherThreads.getState().get(key)).toMatchObject({ ...layout, chat: true });
+    expect(drafts.getComposerDraft(draft)?.prompt).toBe("keep this prompt");
+    expect(createThread).not.toHaveBeenCalled();
+    expect(sendTurn).not.toHaveBeenCalled();
+    modJobStore.observe({ busy: false, items: [{ ...next, installed: true }] });
+  } finally {
+    threadSelection.current = null;
+    setEditor(null);
+    useLauncherThreads.setState(new Map(), true);
+    drafts.clearDraftThread(draft);
+  }
 });

@@ -4,14 +4,23 @@ import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
+import { SidebarProvider } from "../ui/sidebar";
+import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { closeEditor, removeEditor, t3App, useLibrary } from "./library";
+import {
+  activeEditor,
+  selectLauncherPage,
+  closeEditor,
+  removeEditor,
+  t3App,
+  useLibrary,
+} from "./library";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -100,33 +109,90 @@ function Store() {
     </GTProvider>
   );
 }
-it("imports a public URL with the selected connected agent after checking the host", async () => {
-  const start = setup();
-  await page.viewport(1120, 780);
-  await using screen = await render(<Store />);
-  try {
-    await screen.getByRole("button", { name: "Import from GitHub" }).click();
-    const url = page.getByRole("textbox", { name: "GitHub repository URL" });
-    await url.fill("https://github.com.example.org/owner/app");
-    const submit = page.getByRole("button", { name: "Import", exact: true });
-    await expect.element(submit).toBeDisabled();
-    await url.fill("https://github.com/example/studio");
-    await expect.element(submit).toBeEnabled();
-    await submit.click();
-    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" });
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          runtimeMode: "auto",
-          message: expect.objectContaining({ text: "Build the local app." }),
-        }),
-      }),
+it.each(["My Apps", "Store"])(
+  "imports from %s through the shared GitHub dialog",
+  async (destination) => {
+    const start = setup();
+    nav.mockClear();
+    await page.viewport(1120, 780);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <SidebarProvider className="h-screen">
+            <aside className="w-56 shrink-0">
+              <LauncherNavigation onNew={vi.fn()} />
+            </aside>
+            <LauncherHome entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+          </SidebarProvider>
+        </TooltipProvider>
+      </GTProvider>,
     );
-  } finally {
-    closeEditor("local:studio");
-  }
-});
+    try {
+      const sidebar = screen.getByRole("complementary");
+      const home = sidebar.getByRole("button", { name: "My Apps", exact: true });
+      const store = sidebar.getByRole("button", { name: "Store", exact: true });
+      await store.click();
+      await expect.element(store).toHaveAttribute("aria-current", "page");
+      await expect.element(home).toBeVisible();
+      const main = screen.getByRole("main");
+      const trigger = main.getByRole("button", { name: "Import", exact: true });
+      await expect.element(trigger).toHaveLength(1);
+      if (destination === "My Apps") {
+        await home.click();
+        await expect.element(home).toHaveAttribute("aria-current", "page");
+      } else {
+        await main.getByRole("tab", { name: "Apps", exact: true }).click();
+      }
+      await expect
+        .element(main.getByRole("heading", { name: destination, level: 1 }))
+        .toBeVisible();
+      await expect.element(trigger).toHaveLength(1);
+      await expect
+        .element(main.getByRole("button", { name: "Import app" }))
+        .not.toBeInTheDocument();
+      await trigger.click();
+      const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+      const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+      await url.fill("example/cancelled");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(start).not.toHaveBeenCalled();
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+      (trigger.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(url).toHaveValue("");
+      await url.fill("https://github.com.example.org/owner/app");
+      const submit = dialog.getByRole("button", { name: "Import", exact: true });
+      await expect.element(submit).toBeDisabled();
+      await url.fill("https://github.com/example/studio");
+      await expect.element(submit).toBeEnabled();
+      if (destination === "Store") await submit.click();
+      else await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() => expect(activeEditor()).toBe("local:studio"));
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
+      expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
+        [{ action: "githubImport", repo: "example/studio" }],
+      ]);
+      expect(start).toHaveBeenCalledOnce();
+      expect(start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            runtimeMode: "auto",
+            message: expect.objectContaining({ text: "Build the local app." }),
+          }),
+        }),
+      );
+      expect(nav).toHaveBeenLastCalledWith({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "local", threadId: expect.any(String) },
+      });
+    } finally {
+      closeEditor("local:studio");
+      selectLauncherPage("home");
+    }
+  },
+);
 it("retries an unavailable GitHub update after reopening the saved app", async () => {
   const start = setup();
   let available = false;
@@ -202,6 +268,44 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await submit.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
+});
+
+it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
+  const draft = {
+    modDraft: {
+      mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+      listing: {
+        title: "Focus mode",
+        summary: "Keep the current panel in view.",
+        screenshots: listing.tiles,
+        extras: { icon: "🎯" },
+      },
+    },
+    proposalDigest: "a".repeat(64),
+  };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ ...draft, receiptError: "Could not reach mod review." })
+    .mockResolvedValueOnce({ ...draft, receipt: { id: "one", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
+  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
+  // The disclosure stays readable: what is private, and what would be shared.
+  await expect
+    .element(page.getByText("Review is private. Publishing requires a public GitHub repository."))
+    .toBeVisible();
+  await page.getByText("What will be shared").click();
+  expect(document.querySelector("details[open] pre")?.textContent).toContain(
+    "+ Show selected panel",
+  );
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
 });
 
 it("requires review of the selected change and shows a blocked submission", async () => {
@@ -584,6 +688,10 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
     .mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ publicMods: [] })
+    .mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce(directory)
     .mockResolvedValue({});
   function ReviewProbe() {
     const { panel, requestedMod } = useLibrary();
@@ -601,6 +709,10 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await get.click();
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(5));
+    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
+    expect(screen.container.querySelector("output")?.textContent).toBe("");
+    await get.click();
     await vi.waitFor(() =>
       expect(screen.container.querySelector("output")?.textContent).toBe("Compact inbox"),
     );
@@ -609,6 +721,9 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
       "modDirectory",
       "modDirectory",
       "open",
+      "modDirectory",
+      "modDirectory",
+      "modDirectory",
     ]);
   } finally {
     closeEditor(t3App.id);
@@ -649,7 +764,7 @@ it("keeps the offline retry button in view when another request fails", async ()
 it("routes a known desktop repository to the supported installer instead of cloning a web approximation", async () => {
   const start = setup();
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Import from GitHub" }).click();
+  await screen.getByRole("button", { name: "Import", exact: true }).click();
   await page
     .getByRole("textbox", { name: "GitHub repository URL" })
     .fill("https://github.com/Blender/blender.git");

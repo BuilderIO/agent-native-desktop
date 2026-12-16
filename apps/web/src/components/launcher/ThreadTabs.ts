@@ -13,7 +13,12 @@ import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { restoreEditorTab, setEditor } from "./library";
 
 /** Switch visibility only. An app the user left open can still have unsaved work. */
-export function restoreThreadTab(key: string, tab: LauncherTabKey | null, chat: boolean) {
+export function restoreThreadTab(
+  key: string,
+  tab: LauncherTabKey | null,
+  chat: boolean,
+  hiddenTab?: LauncherTabKey,
+) {
   const workspace = selectedWorkspaceAppKey();
   if (tab?.startsWith("workspace:")) {
     const entry = workspaceAppEntries().find((app) => "workspace:" + shellAppKey(app) === tab);
@@ -36,5 +41,7 @@ export function restoreThreadTab(key: string, tab: LauncherTabKey | null, chat: 
   hideWorkspaceApp();
   if (tab?.startsWith("editor:")) {
     restoreEditorTab(tab.slice("editor:".length), chat);
+  } else if (hiddenTab?.startsWith("editor:")) {
+    restoreEditorTab(hiddenTab.slice("editor:".length), true, true);
   } else setEditor(null);
 }

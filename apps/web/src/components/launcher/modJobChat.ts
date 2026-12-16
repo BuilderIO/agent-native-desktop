@@ -8,7 +8,7 @@ import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./m
  * and the web app supplies the real commands (see modJobGateway.ts). None of these navigates.
  */
 export type ModJobGateway = {
-  /** Creates an empty thread: no message, no model turn. Null when no project or model is ready. */
+  /** Creates an empty thread: no message, no model turn. Null when the workspace is unavailable. */
   createThread(title: string): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(
@@ -41,12 +41,12 @@ export function attachModJobChat(
     .createThread(modJobTitle(job))
     .catch(() => null)
     .then((thread) => {
-      store.patch(jobId, (current) => ({
-        ...current,
-        chat: thread ? "ready" : "unavailable",
-        ...(thread ? { thread } : {}),
-      }));
-      return thread;
+      // Adaptation may have bound its real conversation while scratch creation was pending.
+      store.patch(jobId, (current) => {
+        if (current.thread) return current;
+        return thread ? { ...current, chat: "ready", thread } : { ...current, chat: "unavailable" };
+      });
+      return store.get(jobId)?.thread ?? null;
     })
     .finally(() => void inFlight.delete(jobId));
   inFlight.set(jobId, attach);
@@ -56,7 +56,10 @@ export function attachModJobChat(
 /** Jobs left pending by a reload get their conversation now. */
 export function resumeModJobChats(store: ModJobStore, gateway: ModJobGateway) {
   for (const job of store.list()) {
-    if (job.chat === "pending" && !job.thread) void attachModJobChat(store, job.id, gateway);
+    // A running install may still bind the app or adaptation chat that started it.
+    if (job.status !== "running" && job.chat === "pending" && !job.thread) {
+      void attachModJobChat(store, job.id, gateway);
+    }
   }
 }
 

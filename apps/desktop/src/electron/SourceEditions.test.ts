@@ -505,6 +505,72 @@ it("retries an interrupted install even when pnpm left a build shim", async () =
   expect(await reopened.diff()).toBe(draft);
 });
 
+it("offers one repair for a missing vp runtime and keeps saved work and the draft", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 vp "));
+  const { update } = await setup(root.path);
+  const pin = await update(
+    "body {}\n",
+    `#!/bin/sh
+if test -f ../../.git/failure; then
+  cat ../../.git/failure >&2
+  exit 1
+fi
+${builder}`,
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(fixture.origin, "fixture-pnpm"),
+    "#!/bin/sh\necho repair >> .git/attempts\n",
+    { mode: 0o755 },
+  );
+  const path = NodePath.join(root.path, "local");
+  const engine = createSourceEditions(path, pin);
+  await engine.ensureTools(async () => true);
+  const workspace = await engine.prepare();
+  const failure = NodePath.join(workspace, ".git/failure");
+  const attempts = NodePath.join(workspace, ".git/attempts");
+  const css = NodePath.join(workspace, "apps/web/src/index.css");
+  await NodeFSP.writeFile(css, "body { color: green; }\n");
+  await engine.preview(await engine.diff());
+  const saved = await engine.save();
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  const draft = await engine.diff();
+  const fail = async (message: string) => {
+    await NodeFSP.writeFile(failure, message);
+    await expect(engine.preview(draft)).rejects.toThrow("vp failed");
+    expect(await engine.diff()).toBe(draft);
+    expect(await engine.current()).toBe(saved);
+  };
+  await fail(
+    "Cannot find module './missing' imported from src/app.ts\n at /node_modules/vite-plus/dist/bin.js",
+  );
+  expect((await engine.status()).prepared).toBe(true);
+  const missing = "Cannot find module '/project/node_modules/vite-plus/dist/bin.js'";
+  await fail(missing);
+  const reopened = createSourceEditions(path, pin);
+  expect((await reopened.status()).prepared).toBe(false);
+  await expect(reopened.preview(draft)).rejects.toThrow("Confirm T3 setup");
+  await reopened.ensureTools(async () => true);
+  await expect(reopened.preview(draft)).rejects.toThrow("vp failed");
+  await fail(missing);
+  expect((await engine.status()).prepared).toBe(true);
+  expect(await NodeFSP.readFile(attempts, "utf8")).toBe("repair\n");
+
+  await NodeFSP.unlink(failure);
+  await engine.preview(draft);
+  await fail(
+    "Cannot find native binding\n at /node_modules/vite-plus/binding/index.cjs\n" +
+      "x".repeat(1600),
+  );
+  expect((await engine.status()).prepared).toBe(false);
+  await engine.ensureTools(async () => true);
+  await NodeFSP.unlink(failure);
+  const repaired = await engine.preview(draft);
+  expect(await NodeFSP.readFile(NodePath.join(repaired, "index.html"), "utf8")).toContain("blue");
+  expect(await NodeFSP.readFile(attempts, "utf8")).toBe("repair\nrepair\n");
+  expect(await engine.current()).toBe(saved);
+  expect(await engine.diff()).toBe(draft);
+});
+
 it("recognizes saved mods across draft drift and failed preview retries", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-saved-"));
   const { engine, cwd, pin } = await setup(root.path);
@@ -825,4 +891,122 @@ it("blocks automatic restart during a manual build but not an idle preview", asy
   expect(localModWorkActive()).toBe(false);
   await expect(engine.preview("stale")).rejects.toThrow("Review");
   expect(localModWorkActive()).toBe(false);
+});
+
+it("updates just the reviewed version, preserves the last build on failure and supports Undo after restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 update "));
+  const { engine, cwd, css, pin } = await setup(root.path);
+  const old = { id: "t3:old", name: "Sidebar", patch: addition() };
+  const replacement = { id: "t3:new", patch: addition().replace("First", "Second") };
+  const sibling = addition("apps/web/src/Inbox.ts");
+  const signal = new AbortController().signal;
+  const change = { operation: "update" as const, patches: [{ ...old, replacement }], signal };
+  await engine.apply(old.patch);
+  await engine.apply(sibling);
+  await NodeFSP.writeFile(css, "body { color: coral; }\n");
+  await engine.preview(await engine.diff());
+  const kept = await engine.save();
+  await NodeFSP.appendFile(css, "/* unfinished */\n");
+  const draft = await engine.diff();
+  await expect(engine.applyReviewed(change)).rejects.toThrow("draft");
+  expect(await engine.diff()).toBe(draft);
+  await engine.discard(draft);
+
+  fixture.beforeBuild.mockRejectedValueOnce(new Error("offline build failed"));
+  await expect(engine.applyReviewed(change)).rejects.toThrow("offline build failed");
+  expect(await engine.current()).toBe(kept);
+  expect(await engine.diff()).toBe("");
+  const versions = [old.patch, replacement.patch, sibling];
+  expect(await engine.installedPatches(versions)).toEqual([old.patch, sibling]);
+
+  await engine.applyReviewed(change);
+  const reopened = createSourceEditions(root.path, pin);
+  expect(await reopened.installedPatches(versions)).toEqual([replacement.patch, sibling]);
+  expect(await reopened.reviewedUndo()).toEqual([replacement.id]);
+  expect(await NodeFSP.readFile(css, "utf8")).toContain("coral");
+  const updated = await reopened.current();
+  expect(updated).not.toBe(kept);
+  await expect(reopened.applyReviewed(change)).rejects.toThrow("changed since");
+  expect(await reopened.current()).toBe(updated);
+  await reopened.applyReviewed({ operation: "undo", patches: [], signal });
+  expect(await reopened.current()).toBe(kept);
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
+  expect(await reopened.installedPatches(versions)).toEqual([old.patch, sibling]);
+});
+
+it("refuses an update when a newly added path already contains saved user work", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 overlap "));
+  const { engine, cwd } = await setup(root.path);
+  const local = "apps/web/src/Local.ts";
+  const old = { id: "t3:old", name: "Sidebar", patch: addition() };
+  await engine.apply(old.patch);
+  const path = NodePath.join(cwd, local);
+  await NodeFSP.writeFile(path, "export const user = true;\n");
+  await engine.preview(await engine.diff());
+  const kept = await engine.save();
+  const deletion = { id: "t3:other", patch: addition("apps/web/src/Other.ts") };
+  await expect(
+    engine.applyReviewed({
+      operation: "update",
+      patches: [{ ...old, replacement: deletion }],
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("would delete a file");
+  const replacement = { id: "t3:new", patch: old.patch + addition(local) };
+  await expect(
+    engine.applyReviewed({
+      operation: "update",
+      patches: [{ ...old, replacement }],
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("overlaps your saved changes");
+  expect(await engine.current()).toBe(kept);
+  expect(await engine.diff()).toBe("");
+  expect(await NodeFSP.readFile(path, "utf8")).toBe("export const user = true;\n");
+  expect(await engine.installedPatches([old.patch, replacement.patch])).toEqual([old.patch]);
+});
+
+it("automatic adaptation activates the local T3 build and removes its exact change after restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-t3-"));
+  const { engine, pin, css } = await setup(root.path);
+  const patch =
+    "diff --git a/apps/web/src/index.css b/apps/web/src/index.css\n--- a/apps/web/src/index.css\n+++ b/apps/web/src/index.css\n@@ -1 +1 @@\n-body {}\n+body { color: blue; }\n";
+  const target = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: pin,
+    name: "Colors",
+    instructions: "Change the color.",
+    patch,
+  };
+  const mods = [target];
+  const { candidate } = await engine.adapt({ action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(candidate.workspace, "apps/web/src/index.css"),
+      "body { color: green; }\n",
+    );
+    const { patch: expected } = await engine.adapt({ action: "reviewedInspect", mods, candidate });
+    const result = await engine.adapt({ action: "reviewedApply", mods, candidate, expected });
+    expect(result.applied).toBe(true);
+    const cold = createSourceEditions(root.path, pin);
+    expect(await cold.current()).toBe(result.clientDir);
+    expect(
+      await NodeFSP.readFile(NodePath.join(result.clientDir!, "index.html"), "utf8"),
+    ).toContain("green");
+    expect(await cold.installedPatches([patch])).toEqual([patch]);
+    const signal = new AbortController().signal;
+    await cold.applyReviewed({
+      operation: "remove",
+      patches: [{ id: "t3:" + sourceModKey(target), name: target.name, patch }],
+      signal,
+    });
+    expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+    await cold.applyReviewed({ operation: "undo", patches: [], signal });
+    expect(await cold.current()).toBe(result.clientDir);
+    expect(await cold.installedPatches([patch])).toEqual([patch]);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
 });

@@ -918,6 +918,45 @@ describe("Pi MCP tool schemas", () => {
 });
 
 describe("Pi tool discovery permissions", () => {
+  it("identifies a Docs read before approval and preserves the exact call and denial", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      runtimeMode: "approval-required",
+      extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+    });
+    const hook = bridge.handlers.get("tool_call") as unknown as (
+      event: { toolName: string; input: unknown },
+      ctx: { ui: { confirm: (title: string, detail: string) => Promise<boolean> } },
+    ) => Promise<{ block: boolean } | undefined>;
+    const read = { app: "content", tool: "get-content-page", arguments: { pageId: "notes" } };
+    const write = { ...read, tool: "update-content-page" };
+    const details: string[] = [];
+    const ask = (toolName: string, input: unknown, allow: boolean) =>
+      hook(
+        { toolName, input },
+        {
+          ui: {
+            confirm: async (_, detail) => {
+              details.push(detail);
+              return allow;
+            },
+          },
+        },
+      );
+    const toolName = "mcp__t3-code__agent_native_app_call";
+    assert.equal((await ask(toolName, read, false))?.block, true);
+    assert.isUndefined(await ask("mcp__t3_code__agent_native_app_call", read, true));
+    assert.isUndefined(await ask(toolName, write, true));
+    bridge.setBridgeSourcePath("/replacement.ts");
+    assert.equal((await ask(toolName, read, false))?.block, true);
+    const raw = JSON.stringify(read, null, 2);
+    assert.include(details[0]!, "Read only");
+    assert.isTrue(details[0]!.endsWith(raw));
+    assert.equal(details[1], details[0]);
+    assert.equal(details[2], JSON.stringify(write, null, 2));
+    assert.equal(details[3], raw);
+  });
+
   it.each(["approval-required", "auto-accept-edits", "auto"])(
     "allows annotated T3 reads in %s while gating mutations and replacements",
     async (runtimeMode) => {

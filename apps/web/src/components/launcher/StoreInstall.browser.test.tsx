@@ -59,8 +59,14 @@ it("retries the same editor after a failed first download without installing ext
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+    const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
+    await get.click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    await expect.element(get).toBeDisabled();
+    // A second entry point must share the pending Get, even before the first download fails.
+    await acquire(app, "get");
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(app.id, "weekly");
+    expect(activeEditor()).toBeNull();
     const list = screen.getByRole("main").element();
     list.scrollTop = list.scrollHeight;
     expect(list.scrollTop).toBeGreaterThan(200);
@@ -166,7 +172,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("features Agent Native Git third, with its own icon, original art and an accurate badge", async () => {
+it("features GitHub Desktop third, with its own icon, original art and an accurate badge", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -189,20 +195,18 @@ it("features Agent Native Git third, with its own icon, original art and an accu
     "feature-pitch-agent-native-git",
   );
   expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
-    "Ask an agent about any diff line, then review only what changed.",
+    "Review changes, switch branches and commit on your Mac.",
   );
 
   await screen
-    .getByRole("button", { name: /^Agent Native Git/ })
+    .getByRole("button", { name: /^GitHub Desktop/ })
     .first()
     .click();
-  await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Git" }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "About GitHub Desktop" })).toBeVisible();
   await expect.element(screen.getByRole("group", { name: "Screenshots" })).not.toBeInTheDocument();
   const about = screen.container.querySelector("main section")!;
   expect([...about.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
-    "Ask about any change",
+    "Ask Agent",
     "Review since last pass",
     "Built and kept on this Mac",
   ]);
@@ -529,7 +533,7 @@ const renderStore = (
     </GTProvider>,
   );
 
-it("opens the Store on Discover with its four tabs and a My Apps link", async () => {
+it("opens the Store on Discover with its four tabs and no duplicate My Apps button", async () => {
   await using screen = await renderStore("store");
   await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
   await expect.element(screen.getByText(/Listings do not imply affiliation/)).toBeVisible();
@@ -539,7 +543,9 @@ it("opens the Store on Discover with its four tabs and a My Apps link", async ()
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(screen.getByRole("button", { name: "My Apps" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "My Apps", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("sends each Discover See all link to its full list", async () => {
@@ -830,11 +836,7 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     await button("Enlarge History wipe").click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    const after = image.element().getAttribute("src")!;
-    await page.getByRole("button", { name: "Before", exact: true }).click();
-    await expect.element(image).not.toHaveAttribute("src", after);
-    await page.getByRole("button", { name: "After", exact: true }).click();
-    await expect.element(image).toHaveAttribute("src", after);
+    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
     await userEvent.keyboard("{Escape}");
     await button("Add History wipe").click();
     expect(commands).toEqual([
@@ -1014,6 +1016,8 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
       .toBeVisible();
     await expect.element(screen.getByText(/^Mods run in a local web build/)).toBeVisible();
     expect(screen.container.textContent).not.toContain("Reviewed mods");
+    await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {

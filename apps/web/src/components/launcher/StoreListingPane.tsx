@@ -1,3 +1,4 @@
+import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
@@ -25,6 +26,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const [draft, setDraft] = useState<Draft>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [linked, setLinked] = useState(false);
   const [operation, setOperation] = useState<"submit" | "withdraw">();
   const busy = !!operation;
@@ -42,6 +44,11 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         else if (digest && result.listing) setDraft({ kind: "app", app: result.listing, digest });
         else setError(gt("Ask your agent to prepare a Store listing."));
         setReceipt(result.receipt);
+        // Already submitted: offering Submit again could upload it twice.
+        if (result.receiptError) {
+          setError(result.receiptError);
+          setUnconfirmed(true);
+        }
       },
       (e) => {
         if (live) setError(e instanceof Error ? e.message : gt("Could not load the listing."));
@@ -153,16 +160,24 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
-                {(app?.tiles ?? listing?.screenshots)?.map((src, i) => (
-                  <img
-                    key={i === 0 ? "first" : "second"}
-                    src={src}
-                    alt=""
-                    className="aspect-video w-full rounded-xl border bg-muted object-contain"
-                  />
-                ))}
-              </div>
+              {listing ? (
+                <ScreenshotGallery
+                  name={listing.title}
+                  images={listing.screenshots}
+                  variant="mod"
+                />
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+                  {app?.tiles.map((src, i) => (
+                    <img
+                      key={i === 0 ? "first" : "second"}
+                      src={src}
+                      alt=""
+                      className="aspect-video w-full rounded-xl border bg-muted object-contain"
+                    />
+                  ))}
+                </div>
+              )}
             </>
           ) : !error ? (
             <p role="status">{gt("Loading listing…")}</p>
@@ -269,21 +284,23 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             {gt("Refresh")}
           </Button>
         )}
-        {draft && (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
-          <Button disabled={busy} onClick={() => void submit()}>
-            {operation === "submit"
-              ? gt("Submitting…")
-              : publishMod
-                ? gt("Publish on GitHub")
-                : createRepo
-                  ? gt("Create public GitHub repo")
-                  : checkLocal
-                    ? gt("Check review status")
-                    : workspace
-                      ? gt("Submit for review")
-                      : gt("Publish draft")}
-          </Button>
-        )}
+        {draft &&
+          !unconfirmed &&
+          (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
+            <Button disabled={busy} onClick={() => void submit()}>
+              {operation === "submit"
+                ? gt("Submitting…")
+                : publishMod
+                  ? gt("Publish on GitHub")
+                  : createRepo
+                    ? gt("Create public GitHub repo")
+                    : checkLocal
+                      ? gt("Check review status")
+                      : workspace
+                        ? gt("Submit for review")
+                        : gt("Publish draft")}
+            </Button>
+          )}
       </footer>
     </section>
   );

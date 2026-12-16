@@ -1,5 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import * as Schema from "effect/Schema";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import {
+  adaptedChange,
+  adaptationFor,
+  readAdapted,
+  writeAdapted,
+  type AdaptedMod,
+} from "./AdaptedMods.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -48,6 +56,26 @@ interface State extends ReviewedState {
   saved?: Edition | undefined;
   previous?: Edition | undefined;
   preview?: Edition | undefined;
+}
+
+class MissingVitePlusRuntime extends Schema.TaggedError<MissingVitePlusRuntime>()(
+  "MissingVitePlusRuntime",
+  { message: Schema.String },
+) {}
+const isMissingVitePlusRuntime = Schema.is(MissingVitePlusRuntime);
+
+function missingVitePlusRuntime(output: string) {
+  // Match the missing module itself. A source error can also have vp in its stack.
+  const missing = /Cannot find (?:module|package) ['"]([^'"]+)['"]/.exec(output)?.[1];
+  return (
+    (missing !== undefined &&
+      (/\/node_modules\/vite-plus\/(?:dist|binding)\//.test(missing) ||
+        /(?:^|\/node_modules\/)@voidzero-dev\/vite-plus-darwin-(?:arm64|x64)(?:\/|$)/.test(
+          missing,
+        ))) ||
+    (output.includes("Cannot find native binding") &&
+      output.includes("/node_modules/vite-plus/binding/"))
+  );
 }
 
 async function exists(path: string) {
@@ -175,7 +203,13 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
               error.code === "ENOENT"
                 ? "Open the editor again to repair the T3 build tools."
                 : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
-            reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
+            const failure = `${NodePath.basename(program)} failed. ${message}`;
+            // Classify before losing the beginning of a long native loader diagnostic.
+            reject(
+              args[0] === "build" && missingVitePlusRuntime(stderr || stdout)
+                ? new MissingVitePlusRuntime({ message: failure })
+                : new Error(failure),
+            );
           } else resolve(stdout);
         },
       );
@@ -283,6 +317,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
+    const repair = NodePath.join(workspace, ".git", "launcher-vp-repair");
     // pnpm's executable shim can survive deletion of the package it launches.
     async function buildReady() {
       const shim = await exists(vp);
@@ -470,7 +505,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest?: string) {
+    async function build(before: string, latest?: string, mods: readonly AdaptedMod[] = []) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -480,16 +515,24 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       };
       try {
         await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
         if (before !== (await snapshot()))
           throw new Error("The draft changed during the build. Preview it again.");
         await NodeFSP.writeFile(changes(candidate), text, { flag: "wx" });
         if (latest) await NodeFSP.writeFile(delta(candidate), latest, { flag: "wx" });
+        await writeAdapted(stage, mods);
         candidate.digest = await fingerprint(stage);
         return candidate;
       } catch (error) {
         await NodeFSP.rm(stage, { recursive: true, force: true });
+        // Offer the normal consented setup once, even across restarts. A persistent
+        // loader failure must not send each retry back through dependency install.
+        if (isMissingVitePlusRuntime(error) && !(await exists(repair))) {
+          await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
+          await NodeFSP.writeFile(repair, revision, { flag: "wx" });
+        }
         throw error;
       }
     }
@@ -539,7 +582,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
 
   async function prepare() {
     await initialize();
-    const state = await read();
+    let state = await read();
     let active = checkout(state.active);
     if (!setupAllowed && !(await active.prepared()))
       throw new Error("Confirm T3 setup before preparing the editor.");
@@ -559,6 +602,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
     }
     await active.install();
+    // Takes a half-installed mod back out before the workspace is edited again.
+    state = await recover(state).catch(() => state);
+    if (!state.preview && !state.pendingTree)
+      await history.settle(() => active.assertClean(state.saved)).catch(() => undefined);
     await refresh(active.workspace);
     return active.workspace;
   }
@@ -619,9 +666,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (before === after) throw new Error("The patch makes no changes.");
     // Calculate the exact change from the immutable trees before another editor can write.
     const expected = await active.patch(before, after);
-    await active.replace(before, after, state);
+    await history.staging(() => active.replace(before, after, state));
     await publish(state, { ...state, preview: undefined });
-    await history.stage().catch(() => undefined);
     return expected;
   }
   async function preview(reviewedPatch?: string, applyWorkspace?: string) {
@@ -729,11 +775,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   async function installedPatches(patches: readonly string[]): Promise<string[]> {
     const verified = await verifiedSaved(true).catch(() => undefined);
     if (!verified) return [];
+    const adapted = await readAdapted(dir(verified.saved));
     const installed: string[] = [];
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
       try {
-        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], text);
+        const id = "t3:" + NodeCrypto.hash("sha256", pin + text);
+        const actual = adapted.find((mod) => mod.id === id)?.patch ?? text;
+        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], actual);
         installed.push(text);
       } catch {
         // A catalog patch need not be present in this edition.
@@ -808,35 +857,56 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const queued = serial(fn);
     return (...args: A) => withLocalModWork(() => queued(...args));
   }
+  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
+    const state = await read();
+    if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
+      throw new Error("The reviewed patch or T3 version changed.");
+    const repo = checkout(state.active);
+    await verify(state.saved);
+    const stored = await readAdapted(state.saved && dir(state.saved));
+    const resolved = adaptedChange(stored, change, addition);
+    await commitReviewed<Edition, State>(state, repo, resolved.change, {
+      verify,
+      publish,
+      build: (tree, delta) => repo.build(tree, delta, resolved.mods),
+      retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
+    });
+    const installed = (await read()).saved;
+    if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+      await remember(installed, state.active.revision, "reviewed");
+      await refresh(repo.workspace);
+    }
+    return installed && dist(installed);
+  }
   return {
-    adapt: mutation(async (request: AdaptationRequest) => {
+    adapt: mutation(async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
       const repo = checkout(state.active);
       const original = await repo.assertClean(state.saved);
-      const result = await adaptSource(state, repo, state.active.revision, original, request);
-      if (result.staged) await history.stage().catch(() => undefined);
-      return result;
+      const marked: typeof repo = {
+        ...repo,
+        replace: (...args) => history.staging(() => repo.replace(...args)),
+      };
+      const result = await adaptSource(state, marked, state.active.revision, original, request);
+      if (request.action !== "reviewedApply") return result;
+      const target = request.mods[0];
+      if (!result.patch || !target || target.app !== "t3" || target.base !== pin)
+        throw new Error("This adaptation no longer matches T3.");
+      const addition = await adaptationFor(target, result.patch, repo, original, original);
+      const clientDir = await applyReviewed(
+        {
+          operation: "install",
+          patches: [{ id: addition.id, name: target.name, patch: target.patch }],
+          signal: new AbortController().signal,
+        },
+        addition,
+      );
+      return { applied: true, clientDir };
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: mutation(async (change: ReviewedChange) => {
-      const state = await read();
-      if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
-        throw new Error("The reviewed patch or T3 version changed.");
-      const repo = checkout(state.active);
-      await commitReviewed<Edition, State>(state, repo, change, {
-        verify,
-        publish,
-        build: repo.build,
-        retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
-      });
-      const installed = (await read()).saved;
-      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
-        await remember(installed, state.active.revision, "reviewed");
-        await refresh(repo.workspace);
-      }
-    }),
+    applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();

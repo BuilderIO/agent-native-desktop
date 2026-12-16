@@ -9,7 +9,9 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { Globe2, MessagesSquare, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { threadAppKeyForRoute } from "~/appChatStore";
+import { hideThreadTabs } from "~/launcherThreadTabs";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { hasSource } from "./sourceClient";
@@ -36,6 +38,8 @@ import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
 type App = ArtcraftApp | ShellAppEntry;
 
+const AppPaneMods = lazy(async () => ({ default: (await import("./AppPaneMods")).AppPaneMods }));
+
 const INITIAL_COUNT = 8;
 const FIRST_APPS = ["clips", "design", "mail", "calendar"];
 const tile =
@@ -51,7 +55,7 @@ const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
 const keyOf = (app: App) => ("appId" in app ? app.profileId : app.id);
 const nameOf = (app: App) => ("appId" in app ? app.displayName : app.name);
 
-/** What the "+" tab shows in the right pane: the person's apps, then the tools that need no app. */
+/** What the "+" tab shows in the right pane: apps, mods for the adjacent tab, then standalone tools. */
 export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void }) {
   const gt = useGT();
   const router = useRouter();
@@ -136,6 +140,8 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
 
   function openSideTool(tool: SideToolId) {
     // The thread's own right panel takes the tool, so the chat leaves the app pane first.
+    const owner = thread && threadAppKeyForRoute(thread);
+    if (owner) hideThreadTabs(owner);
     hideWorkspaceApp();
     if (activeEditor()) setAppPaneHidden(true);
     setPickerOpen(false);
@@ -157,7 +163,13 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       data-testid="app-pane-picker"
       className="flex h-full min-h-0 w-full min-w-0 flex-col items-center overflow-y-auto bg-background px-4 py-10 scrollbar-gutter-both"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A mod detail sheet is portaled outside the picker and owns its own Escape.
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
@@ -217,6 +229,9 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
             ) : null}
           </div>
         ) : null}
+        <Suspense fallback={null}>
+          <AppPaneMods />
+        </Suspense>
         {sideTools.length > 0 ? (
           <ul
             role="list"

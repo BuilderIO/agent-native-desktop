@@ -611,6 +611,72 @@ const withTwoSyntheticWorkspaces = <A, E>(
     });
   }).pipe(Effect.provide(harness), Effect.scoped);
 
+it.live("binds a workspace read to one approval across reopen and identical reapproval", () =>
+  withTwoSyntheticWorkspaces(({ apps, alpha, alphaKey, betaKey, tool, setCatalog }) =>
+    Effect.gen(function* () {
+      const entry = apps.find(alphaKey)!;
+      const sibling = apps.find(betaKey)!;
+      // The fixture starts with unversioned records. Only a new approval can bind a read.
+      expect(yield* apps.isConnected(entry)).toBe(true);
+      expect(yield* apps.currentConnectionRevision(entry)).toEqual(Option.none());
+      const approve = (app: string) => {
+        secrets.delete(secretName(app));
+        return tool("agent_native_app_tools", { app });
+      };
+      yield* approve(alphaKey);
+      yield* approve(betaKey);
+      const first = Option.getOrThrow(yield* apps.currentConnectionRevision(entry));
+      const other = Option.getOrThrow(yield* apps.currentConnectionRevision(sibling));
+      const unexpected = () => Effect.die("unexpected read");
+      expect(yield* apps.withCurrentConnection(sibling, first, unexpected)).toEqual(Option.none());
+
+      const caller = {
+        environmentId: scope.environmentId,
+        requestNamespace: scope.requestNamespace,
+        threadId: scope.thread?.threadId,
+        providerInstanceId: scope.thread?.providerInstanceId,
+      } satisfies AgentNativeApps.AppActionCaller;
+      yield* Effect.gen(function* () {
+        const reopened = yield* AgentNativeApps.AgentNativeApps;
+        const current = reopened.find(alphaKey)!;
+        expect(yield* reopened.currentConnectionRevision(current)).toEqual(Option.some(first));
+        const result = yield* reopened.withCurrentConnection(current, first, (connection) =>
+          reopened
+            .describe(current, connection)
+            .pipe(
+              Effect.flatMap(() =>
+                reopened.call(current, connection, alpha.toolName(), {}, caller),
+              ),
+            ),
+        );
+        expect(Option.getOrThrow(result).structured).toMatchObject({
+          scope: "alpha-notes",
+          epoch: 1,
+        });
+      }).pipe(Effect.provide(Layer.fresh(harness)));
+
+      // Reapprove the very same identity and endpoint while an earlier read is in progress.
+      const reply = Promise.withResolvers<void>();
+      alpha.callGate = reply.promise;
+      const pending = yield* Effect.forkChild(
+        apps.withCurrentConnection(entry, first, (connection) =>
+          apps.call(entry, connection, alpha.toolName(), {}, caller),
+        ),
+      );
+      yield* Effect.promise(() => alpha.until(() => alpha.calls === 2));
+      yield* approve(alphaKey);
+      reply.resolve();
+      expect(yield* Fiber.join(pending)).toEqual(Option.none());
+      const next = Option.getOrThrow(yield* apps.currentConnectionRevision(entry));
+      expect(next.revision).not.toBe(first.revision);
+      expect(yield* apps.withCurrentConnection(entry, first, unexpected)).toEqual(Option.none());
+      yield* setCatalog({ alphaAccount: null });
+      expect(yield* apps.withCurrentConnection(entry, next, unexpected)).toEqual(Option.none());
+      expect(yield* apps.currentConnectionRevision(sibling)).toEqual(Option.some(other));
+    }),
+  ),
+);
+
 it.live(
   "routes two synthetic workspaces with a same-named app without ambiguity or cross-talk",
   () =>

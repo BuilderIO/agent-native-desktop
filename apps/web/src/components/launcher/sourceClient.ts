@@ -114,15 +114,20 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type Request = {
+  /** A prerequisite Get stages the runtime without opening an app. */
+  background?: boolean;
+  requestId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
+    | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
     | "reviewedStage"
     | "reviewedDiscard"
     | "reviewedList"
     | "reviewedInstall"
+    | "reviewedUpdate"
     | "reviewedRemove"
     | "reviewedUndo"
     | "reviewedCancel"
@@ -185,6 +190,7 @@ type Request = {
     | "upgrade"
     | "create"
     | "open"
+    | "reopenT3"
     | "close"
     | "prepare"
     | "status"
@@ -334,11 +340,14 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
+  /** A submitted draft whose review status could not be read. */
+  receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
   github?: {
@@ -380,6 +389,8 @@ type Reply = Partial<SourceStatus> & {
   draftDigest?: string;
   styleDraft?: boolean;
   enabled?: boolean;
+  reopened?: boolean;
+  reopenBlocked?: boolean;
   needsReview?: boolean;
   patch?: string;
   matchesMod?: boolean;

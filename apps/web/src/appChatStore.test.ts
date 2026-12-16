@@ -20,6 +20,8 @@ import {
   messageAppFromTurn,
   openAppWithChat,
   readThreadApp,
+  readThreadLayout,
+  rememberThreadLayout,
   readThreadLastShownApp,
   rememberThreadApp,
   rememberAppChatForRoute,
@@ -254,4 +256,29 @@ it("can reopen a remembered app thread without a project but cannot start one", 
   rememberAppChatForRoute(appKey, { kind: "server", threadRef });
   await reopenAppChat(input);
   expect(navigate).toHaveBeenCalledWith({ to: "/$environmentId/$threadId", params: threadRef });
+});
+
+it("keeps independent layouts for the same thread id on different environments without saving document ids", () => {
+  rememberThreadLayout("local:shared", {
+    tabs: ["editor:photo-copy-456", "editor:photocraft", "workspace:calendar"],
+    active: "editor:photo-copy-456",
+    chat: false,
+  });
+  rememberThreadLayout("remote:shared", {
+    tabs: ["workspace:calendar"],
+    active: null,
+    hiddenTab: "workspace:calendar",
+    chat: true,
+  });
+  expect(readThreadLayout("local:shared")).toEqual({
+    tabs: ["editor:photocraft", "workspace:calendar"],
+    active: "editor:photocraft",
+    chat: false,
+  });
+  expect(readThreadLayout("remote:shared")).toEqual({
+    tabs: ["workspace:calendar"],
+    active: null,
+    hiddenTab: "workspace:calendar",
+    chat: true,
+  });
 });

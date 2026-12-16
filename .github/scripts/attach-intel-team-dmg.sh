@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Only extend the release built by this run. Never move a tag, promote a release,
+# overwrite an installer or point an updater at unverified assets.
+set -euo pipefail
+repo=$1
+tag=$2
+version="0.2.$GITHUB_RUN_NUMBER"
+[[ "$tag" == "v$version" || "$tag" == team-latest ]]
+api="repos/$repo/releases"
+release=$(gh api "$api/tags/$tag")
+asset() {
+  jq -er --arg name "$1" '.assets[] | select(.name == $name and .state == "uploaded")' <<<"$release"
+}
+matches() {
+  local file=$1 digest
+  digest=$(shasum -a 256 "$file" | awk '{print "sha256:" $1}')
+  asset "${file##*/}" | jq -e --arg digest "$digest" '.digest == $digest' >/dev/null
+}
+if [[ "$tag" == team-latest ]] && ! matches release/Agent-Native-arm64.dmg; then
+  echo "The team download has moved on. Leaving it unchanged."
+  exit 0
+fi
+for file in release/*-arm64.*; do
+  matches "$file"
+done
+for file in release/*-x64.*; do
+  if asset "${file##*/}" >/dev/null; then
+    if matches "$file"; then continue; fi
+    # Only the private moving alias can still refer to the previous Intel build.
+    [[ "$tag" == team-latest && "$file" == release/Agent-Native-x64.dmg ]]
+    gh release upload "$tag" "$file" --repo "$repo" --clobber
+  else
+    gh release upload "$tag" "$file" --repo "$repo"
+  fi
+done
+release=$(gh api "$api/tags/$tag")
+for file in release/*-x64.*; do
+  matches "$file"
+done
+if matches release/latest-mac.yml; then exit 0; fi
+
+# Stage and verify the new manifest before changing the public name. Keep the
+# previous asset available for rollback if the second rename fails.
+old=$(asset latest-mac.yml | jq -er .id)
+next="pending-mac-$GITHUB_RUN_ID.yml"
+cp release/latest-mac.yml "$next"
+gh release upload "$tag" "$next" --repo "$repo" --clobber
+release=$(gh api "$api/tags/$tag")
+matches "$next"
+new=$(asset "$next" | jq -er .id)
+rename_asset() {
+  gh api --silent -X PATCH "$api/assets/$1" -f name="$2"
+}
+rename_asset "$old" "previous-mac-$GITHUB_RUN_ID.yml"
+if ! rename_asset "$new" latest-mac.yml; then
+  rename_asset "$old" latest-mac.yml
+  exit 1
+fi
+gh api --silent -X DELETE "$api/assets/$old"

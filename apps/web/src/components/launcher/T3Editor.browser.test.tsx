@@ -128,6 +128,7 @@ function edition() {
     savedPatch: "",
     afterApply: applied,
     reopenRequired: false,
+    reopenBlocked: false,
     location: "",
     item: { ...starter, name: "Imported mod" },
     nextPage: false,
@@ -137,6 +138,10 @@ function edition() {
     if (state.setupIssue && (action === "prepare" || action === "apply" || action === "preview"))
       return { setupIssue: state.setupIssue };
     switch (action) {
+      case "reopenT3":
+        if (state.reopenBlocked) return { reopenBlocked: true };
+        state.reopenRequired = false;
+        return { reopened: true };
       case "prepare":
         state.prepared = true;
         return { workspace: "/managed/app" };
@@ -242,7 +247,7 @@ it("browses without preparing source and only builds on explicit confirmation", 
   await button("Compact rows").click();
   // This fixture has the starter's name but a different patch.
   await expect
-    .element(screen.getByRole("img", { name: "Compact rows · After" }))
+    .element(screen.getByRole("button", { name: "Enlarge Compact rows" }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByText("View code")).toBeVisible();
   expect(screen.container.querySelector("details")?.open).toBe(false);
@@ -617,14 +622,42 @@ it("shows a saved mod and a stale guest notice if the install won the race with 
     state.savedPatch = applied;
     state.reopenRequired = true;
     await button("Build preview").click();
-    await expect.element(screen.getByText("Installed")).toBeVisible();
-    await expect
-      .element(screen.getByText(/Save your work, then close and reopen T3/))
-      .toBeVisible();
+    await expect.element(screen.getByText("Saved version")).toBeVisible();
+    await expect.element(screen.getByText("Changes saved. Reopen T3 to apply them.")).toBeVisible();
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
     expect(state.patch).toBe("");
     expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
     expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
+  } finally {
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});
+
+it("keeps the saved change visible until T3 confirms reopening", async () => {
+  const state = edition();
+  state.reopenRequired = true;
+  state.savedPatch = applied;
+  state.reopenBlocked = true;
+  await openEditorMods(t3App);
+  try {
+    await using screen = await render(<Surface />);
+    const reopen = button("Reopen");
+    await reopen.click();
+    await expect
+      .element(screen.getByText("Finish active work in T3 before reopening."))
+      .toBeVisible();
+    state.reopenBlocked = false;
+    state.fail = "reopenT3";
+    await reopen.click();
+    await expect
+      .element(screen.getByText("Could not reopen this app. Try again from My Apps."))
+      .toBeVisible();
+    state.fail = "";
+    await reopen.click();
+    await expect.element(reopen).not.toBeInTheDocument();
+    expect(state.savedPatch).toBe(applied);
+    expect(state.reopenRequired).toBe(false);
   } finally {
     closeEditor(t3App.id);
     await removeEditor(t3App);
@@ -736,7 +769,7 @@ it("shows pending Store changes in the open guest drawer without closing the gue
   await openEditorMods(t3App);
   try {
     await using screen = await render(<Surface />);
-    const notice = screen.getByText(/Save your work, then close and reopen T3/);
+    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
     await expect.element(notice).not.toBeInTheDocument();
     const inbox = { appId: t3App.id, id: "t3:inbox" };
     const sidebar = { appId: t3App.id, id: "t3:sidebar" };
@@ -765,7 +798,7 @@ it.each(["rollback", "upgrade"] as const)(
     try {
       await using screen = await render(<Surface />);
       await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
-      const notice = screen.getByText(/Save your work, then close and reopen T3/);
+      const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
       await expect.element(notice).toBeVisible();
       await button("Custom mods").click();
       const change = button(action === "rollback" ? "Roll back" : "Update with mods");
@@ -782,3 +815,27 @@ it.each(["rollback", "upgrade"] as const)(
     }
   },
 );
+
+it("requests the exact Store digest when building a publicly selected T3 mod", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  const reviewedDigest = "d".repeat(64);
+  selectSourceMod(starter, reviewedDigest);
+  await using screen = await render(<Surface />);
+  await expect.element(screen.getByRole("heading", { name: starter.name })).toBeVisible();
+  state.fail = "apply";
+  await button("Build preview").click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(state.patch).toBe("");
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
+  await expect.element(button("Keep")).not.toBeInTheDocument();
+  state.fail = "";
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  expect(mocks.call.mock.calls.filter(([request]) => request.action === "apply")).toEqual([
+    [{ action: "apply", reviewedDigest }],
+    [{ action: "apply", reviewedDigest }],
+  ]);
+  expect(state.patch).toBe(applied);
+  expect(state.savedPatch).toBe("");
+});

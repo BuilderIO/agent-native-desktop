@@ -91,9 +91,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("Blender opens separately. Check the Mods tab for add-on availability.");
       case "git":
-        return gt(
-          "Opens in its own window. No GitHub account needed. Diffs go to your agent; nothing is posted to GitHub.",
-        );
+        return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
         return gt(
           "AppFlowy is built on this Mac, then opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",

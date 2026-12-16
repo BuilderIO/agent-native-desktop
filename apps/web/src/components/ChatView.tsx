@@ -173,9 +173,11 @@ import { SidebarBrand } from "./launcher/SidebarBrand";
 import { sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
   LauncherSideChatContext,
+  setExploringWithoutAI,
   useLauncherChatStyle,
   useLauncherPreview,
 } from "../lib/appLauncher";
+import { resolvePreferredModelSelectionForPlan } from "../onboarding/simpleOnboarding.logic";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -264,6 +266,7 @@ import {
   type SideChatParentPanel,
 } from "~/lib/sideChatPane";
 import {
+  isProviderInstancePickerReady,
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
   resolveProjectDefaultProviderModelSelection,
@@ -1527,11 +1530,32 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
-  const providerInstanceEntries = providerInstanceEntriesFor(
+  const launcherPreview = useLauncherPreview();
+  // Opening an app creates an empty thread with a placeholder model even on a Mac without AI.
+  const initialAppChat =
+    launcherPreview &&
+    !embedded &&
+    (launcherChat || workspaceCompact || !!activeThread?.originApp) &&
+    environmentId === primaryEnvironment?.environmentId &&
+    !threadHasStarted(activeThread) &&
+    !composerModelSelectionExplicit &&
+    multipleModelSelections === null;
+  const allProviderEntries = providerInstanceEntriesFor(
     providerStatuses,
     settings,
     activeProject?.id ?? null,
   );
+  const providerInstanceEntries = initialAppChat
+    ? allProviderEntries.filter(
+        (entry) =>
+          entry.installed &&
+          entry.snapshot.auth.status !== "unauthenticated" &&
+          isProviderInstancePickerReady(entry),
+      )
+    : allProviderEntries;
+  const composerProviders = initialAppChat
+    ? providerInstanceEntries.map((entry) => entry.snapshot)
+    : providerStatuses;
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
   const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
@@ -1549,7 +1573,6 @@ export default function ChatView(props: ChatViewProps) {
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const stylePreference = useLauncherChatStyle();
-  const launcherPreview = useLauncherPreview();
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -3288,6 +3311,8 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const [connectingThread, setConnectingThread] = useState<string | null>(null);
+  const connectInApp = useStableCallback(() => setConnectingThread(routeThreadKey));
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -4340,7 +4365,7 @@ export default function ChatView(props: ChatViewProps) {
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
-                                providerStatuses={providerStatuses as ServerProvider[]}
+                                providerStatuses={composerProviders as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
                                 activeProjectDefaultModelSelection={
                                   activeProjectDefaultModelSelection
@@ -4399,7 +4424,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
-                                onConnectAi={connectAiStable}
+                                onConnectAi={initialAppChat ? connectInApp : connectAiStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
                                 focusComposer={focusComposerStable}
@@ -4727,6 +4752,24 @@ export default function ChatView(props: ChatViewProps) {
         onConfirm={onConfirmRevertStable}
       />
       {embedded ? null : <LinkPullRequestDialogHost />}
+      {connectingThread === routeThreadKey && initialAppChat && (
+        <Suspense fallback={null}>
+          <WelcomeDialog
+            environmentId={environmentId}
+            onConnect={(plan) => {
+              setConnectingThread(null);
+              if (!plan || currentRouteThreadKeyRef.current !== routeThreadKey) return;
+              setExploringWithoutAI(false);
+              const selection = resolvePreferredModelSelectionForPlan(
+                plan,
+                providerStatuses,
+                settings.providerInstances,
+              );
+              if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
+            }}
+          />
+        </Suspense>
+      )}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost threadKey={routeThreadKey} />
     </div>
@@ -4755,6 +4798,9 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
 }
 
 const StorePreview = lazy(() => import("./launcher/StorePreview"));
+const WelcomeDialog = lazy(async () => ({
+  default: (await import("./settings/WelcomeSettingsDialog")).WelcomeSettingsDialog,
+}));
 const SourceTurnStatus = lazy(async () => ({
   default: (await import("./launcher/SourceTurnStatus")).SourceTurnStatus,
 }));
