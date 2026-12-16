@@ -239,7 +239,7 @@ let quitting = false;
 let window;
 
 function openWindow() {
-  window = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 640,
@@ -251,13 +251,24 @@ function openWindow() {
     backgroundColor: "#0b0b0f",
     webPreferences: { preload: path.join(__dirname, "guest.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
   });
-  const contents = window.webContents;
+  window = win;
+  const contents = win.webContents;
+  const syncFullscreen = (fullscreen) => {
+    if (win.isDestroyed() || contents.isDestroyed()) return;
+    void contents
+      .executeJavaScript(
+        fullscreen
+          ? 'document.documentElement.setAttribute("data-window-fullscreen", "")'
+          : 'document.documentElement.removeAttribute("data-window-fullscreen")',
+      )
+      .catch(() => {});
+  };
   // Use the pinned client's existing titlebar geometry without adding a desktop bridge.
   contents.on("dom-ready", () => {
     void contents.insertCSS([
       // Open Mac app can select a previously saved web edition with text labels.
       '[data-composer-shortcut="composer.mode"] [data-composer-control-label], [data-composer-context-control]:has(> :is(.lucide-lock, .lucide-pen-line, .lucide-shield-check, .lucide-shield-off)) [data-composer-label] { display: none; }',
-      '[data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
+      'html:not([data-window-fullscreen]) [data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
       '[data-workspace-area="home"]::before { content: ""; flex: none; height: var(--workspace-topbar-height); -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] { -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] > * { -webkit-app-region: initial; }',
@@ -266,7 +277,10 @@ function openWindow() {
       'main header[data-chat-header]::before { content: ""; position: absolute; inset: 0 calc(var(--workspace-controls-right) + 8rem) 0 0; pointer-events: none; -webkit-app-region: drag; }',
       '[data-sidebar-control], [data-sidebar-control] *, header :is(button, input, a, [role="button"]), [data-slot="sidebar-inner"] :is(button, input, a, [role="button"]) { -webkit-app-region: no-drag; }',
     ].join("\n"));
+    syncFullscreen(win.isFullScreen());
   });
+  win.on("enter-full-screen", () => syncFullscreen(true));
+  win.on("leave-full-screen", () => syncFullscreen(false));
   contents.setWindowOpenHandler(({ url }) => {
     const external = safeExternal(url);
     if (external) void shell.openExternal(external).catch(() => {});
@@ -279,11 +293,11 @@ function openWindow() {
     if (external) void shell.openExternal(external).catch(() => {});
   });
   (${configureGuestWrites.toString()})(contents, "http://" + host + ":" + server.port, true);
-  window.once("ready-to-show", () => window.show());
-  window.on("closed", () => {
-    window = undefined;
+  win.once("ready-to-show", () => win.show());
+  win.on("closed", () => {
+    if (window === win) window = undefined;
   });
-  return window;
+  return win;
 }
 
 async function pair(contents, url) {
