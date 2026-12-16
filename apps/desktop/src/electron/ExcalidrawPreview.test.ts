@@ -11,13 +11,15 @@ function drawing(url: string) {
   const parent = { postMessage: vi.fn() };
   const frame = Object.assign(new EventTarget(), { parent });
   const root = { querySelector: () => ({}) };
-  const elements: Array<{ id: string; fileId?: string }> = [];
+  const elements: Array<{ id: string; fileId?: string; type?: string; text?: string }> = [];
+  const reload = vi.fn();
+  const storage = new Map<string, string>();
   const insert = vi.fn((options: { elements: typeof elements }) =>
     elements.push(...options.elements),
   );
   const editor = {
     excalidrawContainerRef: { current: root },
-    state: { isLoading: false },
+    state: { isLoading: false, isResizing: false },
     scene: { getNonDeletedElements: () => elements },
     files: { used: { id: "used" }, other: { id: "other" } },
     addElementsFromPasteOrLibrary: insert,
@@ -25,7 +27,8 @@ function drawing(url: string) {
   Object.assign(root, { __reactFiber$test: { return: { stateNode: editor } } });
   NodeVM.runInNewContext(excalidrawGuestScript(shell, url)!, {
     window: frame,
-    location: { href: url },
+    location: { href: url, reload },
+    localStorage: { getItem: (key: string) => storage.get(key) ?? null },
     document: { querySelector: (selector: string) => (selector === ".excalidraw" ? root : null) },
     crypto,
     IntersectionObserver: class {
@@ -47,16 +50,25 @@ function drawing(url: string) {
     );
     return port.postMessage.mock.calls[0]?.[0];
   }
-  function probe(origin = shell) {
+  function probe(origin = shell, channel = "excalidraw:preview-probe") {
     frame.dispatchEvent(
       Object.assign(new Event("message"), {
         source: parent,
         origin,
-        data: { channel: "excalidraw:preview-probe" },
+        data: { channel },
       }),
     );
   }
-  return { elements, request, insert, state: editor.state, probe, announced: parent.postMessage };
+  return {
+    elements,
+    request,
+    insert,
+    state: editor.state,
+    probe,
+    reload,
+    storage,
+    announced: parent.postMessage,
+  };
 }
 
 it("answers a late readiness probe only for a ready board and its own shell", () => {
@@ -113,4 +125,35 @@ it("allows only a shell-initiated website to local copy with referenced files", 
   expect(local.request("read")).toBe(false);
   expect(local.request("insert", "malformed")).toBe(false);
   expect(local.elements).toEqual([]);
+});
+
+it("reloads only a fully saved local drawing after a request from its own shell", () => {
+  const channel = "excalidraw:reload-saved";
+  const hosted = drawing(website);
+  hosted.probe(shell, channel);
+  expect(hosted.reload).not.toHaveBeenCalled();
+  const local = drawing(preview);
+  const code = { id: "code", text: "first" };
+  local.elements.push(code);
+  local.storage.set("excalidraw", JSON.stringify(local.elements));
+  local.probe("https://other.invalid", channel);
+  code.text = "    edited during Get";
+  local.probe(shell, channel);
+  const line = { id: "connector", type: "arrow" };
+  local.elements.push(line);
+  local.storage.set("excalidraw", JSON.stringify([code, { ...line, lastCommittedPoint: null }]));
+  local.state.isResizing = true;
+  local.probe(shell, channel);
+  local.state.isResizing = false;
+  local.elements.push({ id: "upload", fileId: "pending" });
+  local.storage.set(
+    "excalidraw",
+    JSON.stringify([code, { ...line, lastCommittedPoint: null }, local.elements[2]]),
+  );
+  local.probe(shell, channel);
+  expect(local.reload).not.toHaveBeenCalled();
+  local.elements.pop();
+  local.storage.set("excalidraw", JSON.stringify([code, { ...line, lastCommittedPoint: null }]));
+  local.probe(shell, channel);
+  expect(local.reload).toHaveBeenCalledOnce();
 });

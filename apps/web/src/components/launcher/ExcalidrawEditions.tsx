@@ -7,7 +7,7 @@ import { toastManager } from "../ui/toast";
 import { source } from "./sourceClient";
 import { setTabEdition } from "./library";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
-import { copyWebsiteDrawing, drawingIsEmpty } from "./drawingPreview";
+import { copyWebsiteDrawing, drawingIsEmpty, reloadSavedDrawing } from "./drawingPreview";
 import { EditorFrame } from "./FigcraftTabs";
 
 const websiteUrl = "https://excalidraw.com/";
@@ -49,24 +49,39 @@ export function ExcalidrawEditions({
     ),
   );
 
+  const refreshLocal = visible && !onWebsite && !copying;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the edition actually committed by the host after the queue drains.
   useEffect(() => {
-    if (!pending?.size || busy || hasLocal) return;
-    let current = true;
+    if (!pending?.size || busy || (hasLocal && !refreshLocal)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     void source({ action: "editorStatus", id: "excalidraw" })
       .then((reply) => {
         const expected = window.location.protocol + "//excalidraw.artcraft.invalid/";
         const version = reply.activeVersion ?? reply.version;
-        if (current && reply.editionUrl === expected && version && !reply.previewing)
+        if (
+          signal.aborted ||
+          hasPendingGets("excalidraw") ||
+          reply.editionUrl !== expected ||
+          !version ||
+          reply.previewing
+        )
+          return;
+        if (!hasLocal) {
           stage({ pending, url: expected, version });
+          return;
+        }
+        const frame = local.current?.querySelector("iframe");
+        if (!frame || url !== expected || !reply.saved || reply.preview || reply.building) return;
+        reloadSavedDrawing(frame, signal, () => {
+          if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version);
+        });
       })
       .catch(() => {
         /* keep the original and the reopen action */
       });
-    return () => {
-      current = false;
-    };
-  }, [busy, pending, hasLocal]);
+    return () => controller.abort();
+  }, [busy, pending, hasLocal, refreshLocal, url]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- readiness comes from the mounted editor, not the iframe load event.
   useEffect(() => {

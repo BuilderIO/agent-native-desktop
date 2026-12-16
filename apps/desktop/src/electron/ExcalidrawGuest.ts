@@ -30,6 +30,8 @@ function installDrawing(origin: string, url: string) {
     endBinding?: { elementId: string } | null;
     points?: readonly (readonly [number, number])[];
     fileId?: string | null;
+    type?: string;
+    status?: string;
     customData?: { drawingBatch?: string } | undefined;
   };
   let batchTag: string | undefined;
@@ -93,6 +95,13 @@ function installDrawing(origin: string, url: string) {
       files?: Record<string, unknown>;
       state: {
         isLoading?: boolean;
+        newElement?: unknown;
+        multiElement?: unknown;
+        editingTextElement?: unknown;
+        editingLinearElement?: unknown;
+        selectedElementsAreBeingDragged?: boolean;
+        isResizing?: boolean;
+        isRotating?: boolean;
         zoom: { value: number };
         scrollX: number;
         scrollY: number;
@@ -127,6 +136,49 @@ function installDrawing(origin: string, url: string) {
       announced = true;
       window.parent.postMessage({ channel: "excalidraw:preview-ready" }, origin);
     };
+    // Compare in the guest so no drawing data leaves this origin. The pinned
+    // editor debounces its saves and clears the last point of linear elements.
+    // Check and reload in one turn, never from an earlier snapshot in the shell.
+    if (url !== "https://excalidraw.com/") {
+      window.addEventListener("message", (event) => {
+        if (
+          event.source !== window.parent ||
+          event.origin !== origin ||
+          event.data?.channel !== "excalidraw:reload-saved" ||
+          !available() ||
+          board() !== root
+        )
+          return;
+        const state = editor.state;
+        if (
+          state.isLoading ||
+          state.newElement ||
+          state.multiElement ||
+          state.editingTextElement ||
+          state.editingLinearElement ||
+          state.selectedElementsAreBeingDragged ||
+          state.isResizing ||
+          state.isRotating ||
+          document.querySelector(
+            ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
+          )
+        )
+          return;
+        try {
+          const elements = editor.scene.getNonDeletedElements();
+          if (elements.some((item) => item.fileId && item.status !== "saved")) return;
+          const persisted = localStorage.getItem("excalidraw") ?? "[]";
+          const live = elements.map((item) =>
+            item.type === "arrow" || item.type === "line"
+              ? { ...item, lastCommittedPoint: null }
+              : item,
+          );
+          if (JSON.stringify(live) === persisted) location.reload();
+        } catch {
+          // Storage or the scene may be unavailable. Keep the live editor.
+        }
+      });
+    }
     // A file picker can finish after the last trusted input, in the same frame.
     // Both editions replace the scene array on load, even for files with identical IDs.
     if (typeof editor.scene?.getNonDeletedElements === "function") {
