@@ -290,11 +290,13 @@ export function GitHubImport({
   disabled,
   app,
   catalog,
+  label,
 }: {
   app?: CommunityListing | undefined;
   showInstaller?: ShowInstaller;
   disabled?: boolean;
   catalog?: CatalogRepo;
+  label?: string;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -307,7 +309,7 @@ export function GitHubImport({
       ) : (
         <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
           <IconBrandGithubFilled aria-hidden="true" />
-          {gt("Import")}
+          {label ?? gt("Import")}
         </Button>
       )}
       {open && (
@@ -329,10 +331,12 @@ export function CommunityApps({
   query,
   sort,
   empty,
+  actions,
 }: {
   query: string;
   sort: "stars" | "name";
   empty?: ReactNode;
+  actions?: ReactNode;
 }) {
   const gt = useGT();
   const { data, failure } = useStoreDirectory("communityList");
@@ -348,9 +352,12 @@ export function CommunityApps({
         (!apps ? (
           <CommunitySkeleton />
         ) : !rows?.length ? (
-          <p className="text-sm text-muted-foreground">
-            {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
+            </p>
+            {actions}
+          </div>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (

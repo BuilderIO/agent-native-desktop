@@ -855,6 +855,14 @@ export const make = Effect.gen(function* () {
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);
       if (isRegisteredAppSession(contents.session)) {
+        // A guest's drag rectangles are applied to the host window in guest coordinates, so one
+        // from an embedded app lands over the host sidebar and swallows its clicks. The host
+        // header owns window dragging; guests never get to.
+        contents.on("dom-ready", () => {
+          void contents.insertCSS(
+            "*, *::before, *::after { -webkit-app-region: initial !important; }",
+          );
+        });
         contents.on("will-navigate", (event, url) => {
           ElectronShell.handleAgentShareNavigation(
             url,

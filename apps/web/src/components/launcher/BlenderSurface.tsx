@@ -6,7 +6,6 @@ import {
   MessageSquareIcon,
   RefreshCwIcon,
   SendIcon,
-  ShieldCheckIcon,
   SunIcon,
   Undo2Icon,
 } from "lucide-react";
@@ -98,11 +97,6 @@ function BlenderCards({
           requiresApp: !state.installed ? "Blender" : undefined,
           get: () => set(true),
           remove: () => set(false),
-          detail: state.verified ? (
-            <p className="text-sm text-muted-foreground">
-              {gt("Verified · {version}", { version: state.version ?? "5.3.1" })}
-            </p>
-          ) : null,
         },
       ]
     : [];
@@ -269,22 +263,11 @@ export function BlenderSurface({ visible = true }: { readonly visible?: boolean 
       <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">
-                <T>Blender</T>
-              </h1>
-              {state?.verified ? (
-                <Badge variant="outline">
-                  <ShieldCheckIcon className="size-3" />
-                  {gt("Official {version} · Verified", { version: state.version ?? "5.3.1" })}
-                </Badge>
-              ) : null}
-            </div>
+            <h1 className="text-xl font-semibold tracking-tight">
+              <T>Blender</T>
+            </h1>
             <p className="text-sm text-muted-foreground">
-              <T>
-                Native macOS desktop app. Installs official verified Blender and launches cleanly
-                without modifying your scenes.
-              </T>
+              <T>3D modeling and animation on this Mac.</T>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -317,13 +300,7 @@ export function BlenderSurface({ visible = true }: { readonly visible?: boolean 
                 disabled={!!busy}
                 onClick={() =>
                   void run("launch", async () => {
-                    const next = await blenderLaunch(modAvailable ? state.modEnabled : undefined);
-                    setState(next);
-                    setNotice(
-                      modAvailable && next.modEnabled
-                        ? gt("Launched official Blender with Agent Native bridge.")
-                        : gt("Launched official Blender without add-on scripts."),
-                    );
+                    setState(await blenderLaunch(modAvailable ? state.modEnabled : undefined));
                   })
                 }
               >
@@ -352,66 +329,71 @@ export function BlenderSurface({ visible = true }: { readonly visible?: boolean 
         ) : null}
 
         <div className="space-y-4">
-          <BlenderCards state={state} setState={setState} busy={!!busy} />
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <BoxIcon className="size-4 text-muted-foreground" />
-              <span className="font-medium">
-                {selection ? (
-                  `${selection.kind === "object" ? gt("Object") : gt("Scene")}: ${selection.title}`
-                ) : (
-                  <T>Bridge idle</T>
-                )}
-              </span>
-              {liveBridge ? (
-                <label className="ml-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <Switch
-                    size="sm"
-                    aria-label={gt("Share selection with chat")}
-                    checked={shareSelection}
-                    onCheckedChange={setShareSelection}
-                  />
-                  <T>Share selection with chat</T>
-                </label>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {liveBridge ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!busy}
-                    onClick={() =>
-                      void run("apply", async () => {
-                        await blenderAction("apply_studio_showcase");
-                        setState(await blenderStatus());
-                        setNotice(gt("Applied non-destructive studio staging."));
-                      })
-                    }
-                  >
-                    <SunIcon className="size-3.5" />
-                    <T>Studio</T>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!busy}
-                    onClick={() =>
-                      void run("revert", async () => {
-                        await blenderAction("revert_changes");
-                        setState(await blenderStatus());
-                        setNotice(gt("Reverted Blender studio changes."));
-                      })
-                    }
-                  >
-                    <Undo2Icon className="size-3.5" />
-                    <T>Revert</T>
-                  </Button>
-                </>
-              ) : null}
-            </div>
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold">
+              <T>Mods</T>
+            </h2>
+            <BlenderCards state={state} setState={setState} busy={!!busy} />
           </section>
+          {liveBridge ? (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <BoxIcon className="size-4 text-muted-foreground" />
+                {selection ? (
+                  <span className="font-medium">
+                    {`${selection.kind === "object" ? gt("Object") : gt("Scene")}: ${selection.title}`}
+                  </span>
+                ) : null}
+                {liveBridge ? (
+                  <label className="ml-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                    <Switch
+                      size="sm"
+                      aria-label={gt("Share selection with chat")}
+                      checked={shareSelection}
+                      onCheckedChange={setShareSelection}
+                    />
+                    <T>Share selection with chat</T>
+                  </label>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {liveBridge ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run("apply", async () => {
+                          await blenderAction("apply_studio_showcase");
+                          setState(await blenderStatus());
+                          setNotice(gt("Applied non-destructive studio staging."));
+                        })
+                      }
+                    >
+                      <SunIcon className="size-3.5" />
+                      <T>Studio</T>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run("revert", async () => {
+                          await blenderAction("revert_changes");
+                          setState(await blenderStatus());
+                          setNotice(gt("Reverted Blender studio changes."));
+                        })
+                      }
+                    >
+                      <Undo2Icon className="size-3.5" />
+                      <T>Revert</T>
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
 
           {liveBridge ? (
             <section className="space-y-4 rounded-xl border p-4">
