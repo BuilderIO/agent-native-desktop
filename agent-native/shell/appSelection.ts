@@ -42,6 +42,9 @@ export function readAppSelection(value: unknown): AppSelection | null {
 const contexts = new Map<string, { documentId: string | null; item: SelectedItem | null }>();
 const highlights = new Map<string, SelectedItem>();
 const suspendedHighlights = new Map<string, SelectedItem>();
+// A composer remounts on a Recent switch. Keep its dismissal only for the lifetime of
+// this selection, so clearing and reselecting even the same text creates a fresh attachment.
+const dismissed = new WeakMap<SelectedItem, Set<string>>();
 const listeners = new Set<() => void>();
 export function subscribeAppSelection(listener: () => void) {
   listeners.add(listener);
@@ -49,8 +52,16 @@ export function subscribeAppSelection(listener: () => void) {
     listeners.delete(listener);
   };
 }
-export function currentAppSelection(key: string) {
-  return highlights.get(key) ?? contexts.get(key)?.item ?? null;
+export function currentAppSelection(key: string, scope?: string) {
+  const item = highlights.get(key) ?? contexts.get(key)?.item ?? null;
+  return item && scope !== undefined && dismissed.get(item)?.has(scope) ? null : item;
+}
+
+export function dismissAppSelection(item: SelectedItem, scope: string) {
+  const scopes = dismissed.get(item) ?? new Set<string>();
+  scopes.add(scope);
+  dismissed.set(item, scopes);
+  for (const listener of listeners) listener();
 }
 
 // A text range temporarily takes precedence over an app's selected object. Repeated pane

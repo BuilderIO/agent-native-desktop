@@ -10,7 +10,7 @@ export function bindSelectedItem(scope: string, item: SelectedItem) {
 }
 export function selectedItemForSend(scope: string) {
   const item = mounted.get(scope);
-  return item && currentAppSelection(item.key) === item ? item : null;
+  return item && currentAppSelection(item.key, scope) === item ? item : null;
 }
 
 export function hasSelectionChip(item: SelectedItem) {
