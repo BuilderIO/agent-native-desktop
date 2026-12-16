@@ -51,9 +51,19 @@ const SIGN_IN_REDIRECT =
   'if(location.pathname!=="/login"){var n=location.pathname+location.search+location.hash;' +
   'location.replace("/login"+(n==="/"?"":"?next="+encodeURIComponent(n)))}';
 
+// A signed-in page tells the launcher which page it shows, so a rebuilt edition reopens the same
+// dashboard instead of the home page. Only the embedding launcher hears it.
+const ROUTE_REPORT =
+  "(function(){var o=location.ancestorOrigins&&location.ancestorOrigins[0],p=window.parent;" +
+  'if(!o||!p||p===window)return;var s=function(){p.postMessage({channel:"artcraft:route",' +
+  "route:location.pathname+location.search+location.hash},o)};" +
+  '["pushState","replaceState"].forEach(function(k){var f=history[k];' +
+  "history[k]=function(){var r=f.apply(this,arguments);s();return r}});" +
+  'window.addEventListener("popstate",s);window.addEventListener("hashchange",s);s()})();';
+
 // The only thing the page learns about its session is which region is signed in.
 export function posthogConfigScript(signedIn: "us" | "eu" | null): string {
-  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ signedIn })};${signedIn ? "" : SIGN_IN_REDIRECT}`;
+  return `window.JS_URL="";window.AGENT_NATIVE_POSTHOG=${JSON.stringify({ signedIn })};${signedIn ? ROUTE_REPORT : SIGN_IN_REDIRECT}`;
 }
 
 // The shape a self-hosted instance reports when it is ready. Cloud features come from the region.

@@ -334,9 +334,16 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
 });
 
 it("opens the app sharing waitlist from My Apps", async () => {
-  using _fixture = setup();
+  using fixture = setup();
+  fixture.state.saved = 1;
   await using screen = await renderLauncher();
-  await screen.getByRole("button", { name: "Share", exact: true }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Share", exact: true }))
+    .not.toBeInTheDocument();
+  await screen
+    .getByRole("button", { name: "Reading list", exact: true })
+    .click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Share..." }).click();
   const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();

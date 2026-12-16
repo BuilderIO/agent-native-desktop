@@ -1223,6 +1223,25 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
   }
 });
 
+it("shares an app from its My Apps right-click menu instead of a header button", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    await expect
+      .element(screen.getByRole("button", { name: "Share", exact: true }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Share..." }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
+      .toBeVisible();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
 it("opens the app menu with a right click and closes the running editor on uninstall", async () => {
   const app = await installFigCraft(true);
   try {

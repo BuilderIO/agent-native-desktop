@@ -35,9 +35,14 @@ function updatePendingSignup(email: string, offline: boolean) {
 export function SharingWaitlist({
   kind,
   signedInEmail,
+  open,
+  onOpenChange,
 }: {
   kind: "mod" | "app";
   signedInEmail: string;
+  // Controlled mode opens from a menu item and renders no trigger button.
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const waitlistRequest = useRef<AbortController | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the pending signup if the account changes or the Store closes.
@@ -48,8 +53,10 @@ export function SharingWaitlist({
   >("idle");
   return (
     <Dialog
-      onOpenChange={(open) => {
-        if (open) {
+      {...(open !== undefined && { open })}
+      onOpenChange={(next) => {
+        onOpenChange?.(next);
+        if (next) {
           setWaitlistEmail(signedInEmail);
           setWaitlistState("idle");
         } else {
@@ -57,10 +64,12 @@ export function SharingWaitlist({
         }
       }}
     >
-      <DialogTrigger render={<Button variant="outline" />}>
-        <Share2Icon />
-        {kind === "app" ? <T>Share</T> : <T>Share your mod</T>}
-      </DialogTrigger>
+      {open === undefined ? (
+        <DialogTrigger render={<Button variant="outline" />}>
+          <Share2Icon />
+          {kind === "app" ? <T>Share</T> : <T>Share your mod</T>}
+        </DialogTrigger>
+      ) : null}
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>

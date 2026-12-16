@@ -29,8 +29,8 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
-import { visibleChatEditor, visibleSourceWorkspace } from "../launcher/library";
-import { latestSourceDigest, preparedSourceCheckout } from "../launcher/sourceTurn";
+import { visibleChatEditor, visibleSourceWorkspace, waitForModLoaded } from "../launcher/library";
+import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -136,17 +136,33 @@ export function WorkspaceAppAutomation({
               response = await readSharedGit(input.conversationId);
             } else if (input.operation === "applySource") {
               // Builds the visible side chat's checkout (its mod workspace, or the checkout this
-              // chat's first turn prepared) only when the turn started clean; earlier unsaved
-              // edits fall back to Review.
+              // chat's first turn prepared) only when this chat's latest turn started clean;
+              // earlier unsaved edits fall back to Review. A build another turn already started
+              // saved nothing for this turn, so it reports no changes of its own.
               const id = visibleThread ? visibleChatEditor() : null;
               const workspace =
                 id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              const turn =
+                id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
+              const built =
+                id && workspace && turn?.digest === ""
+                  ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
+                  : null;
               response =
                 !id || !workspace
                   ? { applied: false, reason: "failed" }
-                  : latestSourceDigest(id, workspace) === ""
-                    ? await buildSourceEdits(id, workspace)
-                    : { applied: false, reason: "changed" };
+                  : !built
+                    ? { applied: false, reason: "changed" }
+                    : built.applied
+                      ? built.owner === turn?.messageId
+                        ? {
+                            applied: true,
+                            // Saved is not loaded: report whether the open app reloaded the new
+                            // build, so the agent checks the screen before claiming success.
+                            loaded: await waitForModLoaded(built.changeId, 15_000),
+                          }
+                        : { applied: false, reason: "clean" }
+                      : built;
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
