@@ -3,7 +3,7 @@ import { type ReleaseChannel, releaseResourceAttributes } from "@t3tools/shared/
 import * as RelayTracing from "@t3tools/shared/relayTracing";
 
 import { hasTracingPublicConfig, resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { diagnosticsSendingEnabled } from "./diagnosticsSetting";
+import { connectionTracesEnabled } from "./diagnosticsSetting";
 
 export interface TracingConfig {
   readonly tracesUrl: string;
@@ -23,9 +23,9 @@ const RELEASE_CHANNEL_BY_VARIANT: Readonly<Record<string, ReleaseChannel | undef
   production: "stable",
 };
 
-export function resolveTracingConfig(): TracingConfig | null {
-  const config = resolveCloudPublicConfig();
-  if (!hasTracingPublicConfig(config)) {
+export function resolveTracingConfig(config = resolveCloudPublicConfig()): TracingConfig | null {
+  // Builds without a relay kept diagnostics off before the switches were split.
+  if (!config.relay.url || !hasTracingPublicConfig(config)) {
     return null;
   }
   const { tracesUrl, tracesDataset, tracesToken } = config.observability;
@@ -47,7 +47,7 @@ export function layerFromConfig(config: TracingConfig | null, resource: TracingR
       client: `mobile-${resource.appVariant}`,
       attributes: channel && releaseResourceAttributes(channel),
     },
-    { isEnabled: diagnosticsSendingEnabled },
+    { isEnabled: connectionTracesEnabled },
   );
 }
 
