@@ -184,6 +184,9 @@ export function T3Editor({
     return () => {
       window.removeEventListener("launcher-mods-changed", changed);
       request.current++;
+      // T3 can activate a saved build while the drawer isn't listening. Live tab
+      // changes still prompt immediately while we fetch the next host status.
+      setStatus((prev) => (prev.reopenRequired ? { ...prev, reopenRequired: false } : prev));
     };
   }, [visible, drawer, refresh]);
   async function run(label: string, work: () => Promise<void>, failure?: string) {
