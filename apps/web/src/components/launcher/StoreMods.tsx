@@ -128,8 +128,7 @@ export function featuredT3Mods(
 ) {
   return ordered
     .filter(({ kind, mod }) => {
-      if ((!guestCrops.has(kind) && kind !== "agent-inbox") || installed.includes(mod.patch))
-        return false;
+      if (!guestCrops.has(kind) || installed.includes(mod.patch)) return false;
       const id = reviewedT3Id(mod);
       const item = items.find((row) => row.id === id);
       return (
@@ -180,7 +179,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
       <ModCollection>
         <fieldset
           disabled={!!reviewed.error && !reviewed.items.some(isPending)}
-          className="grid min-w-0 gap-x-9 gap-y-3 @2xl:grid-cols-2 disabled:opacity-60"
+          className="grid min-w-0 gap-4 @3xl:grid-cols-2 disabled:opacity-60"
         >
           {picks.map(({ mod, kind }) => (
             <div key={mod.name + mod.patch} className="@container">
@@ -270,6 +269,7 @@ function SourceList({
     name: string;
     summary: string;
     item: ReviewedMod | undefined;
+    fallbackId?: string;
   }>((app) => {
     if (app.id === t3App.id) return [];
     if (active !== "all" && active !== app.id) return [];
@@ -285,7 +285,15 @@ function SourceList({
     const name = m(idea.name);
     const summary = m(idea.patchSummary);
     if (![app.name, name, summary].join(" ").toLowerCase().includes(query)) return [];
-    return [{ app, name, summary: summary ?? "", item: undefined }];
+    return [
+      {
+        app,
+        name,
+        summary: summary ?? "",
+        item: undefined,
+        fallbackId: "capture" in idea ? idea.capture : app.id,
+      },
+    ];
   });
   const noMatches = !!query && !results.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
@@ -388,7 +396,7 @@ function SourceList({
     return (
       <>
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {items.map(({ app, name, summary, item }) => {
+          {items.map(({ app, name, summary, item, fallbackId }) => {
             const listing = item && sidebarListing(item);
             return (
               <fieldset
@@ -398,7 +406,8 @@ function SourceList({
               >
                 <ModCard
                   name={name}
-                  promoId={active === "all" ? undefined : listing?.promoId}
+                  promoId={listing?.promoId ?? fallbackId}
+                  compact={active === "all"}
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
                   }
@@ -406,7 +415,6 @@ function SourceList({
                     app: app.name,
                     tagline: listing?.summary || summary,
                   })}
-                  icon={<AppTile app={app} />}
                   action={
                     item ? (
                       <ReviewedAction item={item} controller={reviewed} />
@@ -658,7 +666,8 @@ export function BuiltInMods({
           return (
             <ModCard
               key={mod.id}
-              promoId={active === "all" ? undefined : mod.id}
+              promoId={mod.id}
+              compact={active === "all"}
               fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
               name={name}
               summary={
@@ -666,10 +675,9 @@ export function BuiltInMods({
                   ? m(mod.tagline)
                   : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
               }
-              icon={appIcon(mod.appCatalogId, "size-11 shrink-0 rounded-xl shadow-xs")}
               action={<WorkspaceModAction mod={mod} mods={mods} />}
             >
-              <ModInformation mod={mod} showGallery={false} />
+              <ModInformation mod={mod} />
               {status !== "available" && (
                 <Button
                   variant="outline"

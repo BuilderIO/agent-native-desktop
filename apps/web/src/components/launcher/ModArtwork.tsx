@@ -56,6 +56,8 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["opencode", "opencode-review"],
+  ["posthog", "posthog-dense"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["blender:agent-native-studio", "blender-comments"],
@@ -66,7 +68,7 @@ const nativeKeys = new Map([
 function keyFor(id: string) {
   const native = nativeKeys.get(id);
   if (native) return native;
-  if (summaries.has(id)) return id;
+  if (summaries.has(id) || Object.hasOwn(artwork, "./mod-promo/" + id + ".svg")) return id;
   const [app, tool, extra] = id.split(":");
   if (!app || extra !== undefined) return undefined;
   if (tool === "agent-mentions" && (app === "figcraft" || app === "photocraft")) return tool;
@@ -115,21 +117,20 @@ export function modImages(id: string): readonly string[] {
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
-  return [
-    ...indices.map((index) => frames?.[index]),
-    artwork[base + "-1.webp"],
-    artwork[base + "-2.webp"],
-  ].filter((src): src is string => !!src);
+  const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
+  if (key === "excalidraw-dark") shots.reverse();
+  return [...indices.map((index) => frames?.[index]), ...shots].filter(
+    (src): src is string => !!src,
+  );
 }
 
-export function modPromo(id: string) {
-  const key = keyFor(id);
-  return key
-    ? (artwork["./mod-promo/" + key.replace(":", "-") + "-promo.svg"] ?? modImages(id)[0])
-    : undefined;
-}
-
-export function ModArtwork({ id }: { readonly id: string }) {
+export function ModArtwork({
+  id,
+  small = false,
+}: {
+  readonly id: string;
+  readonly small?: boolean;
+}) {
   const key = keyFor(id);
   const icon = key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
   return (
@@ -137,7 +138,7 @@ export function ModArtwork({ id }: { readonly id: string }) {
       alt=""
       width={64}
       height={64}
-      className="size-16 shrink-0 rounded-2xl"
+      className={small ? "size-11 shrink-0 rounded-xl" : "size-16 shrink-0 rounded-2xl"}
       src={icon || custom}
     />
   );

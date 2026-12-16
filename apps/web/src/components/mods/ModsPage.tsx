@@ -14,6 +14,8 @@ import { hasSource } from "../launcher/sourceClient";
 import { useReviewedMods } from "../launcher/useReviewedMods";
 import { descriptionFor } from "../launcher/storeDescriptions";
 import { StoreModArt } from "../launcher/StoreModArt";
+import { ModArtwork } from "../launcher/ModArtwork";
+import { sidebarListing } from "../launcher/SidebarModCard";
 import { ModCard } from "../launcher/ModCard";
 import {
   MOD_COMPATIBILITY,
@@ -326,6 +328,7 @@ export function ModsStore({
               {localRows.map((item, index) => (
                 <li key={item.id} className="space-y-2 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-3">
+                    <ModArtwork id={sidebarListing(item).promoId} small />
                     <div className="min-w-40 flex-1">
                       <p className="text-sm font-medium">{item.name}</p>
                       <p className="text-xs text-muted-foreground">{apps.get(item.appId)}</p>
@@ -355,7 +358,9 @@ export function ModsStore({
                     <ModCard
                       name={m(mod.title)}
                       summary={m(mod.appName)}
-                      icon={null}
+                      promoId={mod.id}
+                      compact
+                      fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
                       action={
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant="outline">
@@ -428,19 +433,12 @@ export function useModUninstall(change: (id: string, status: Status) => void) {
   };
 }
 
-export function ModInformation({
-  mod,
-  showGallery = true,
-}: {
-  mod: StarterModOption;
-  showGallery?: boolean;
-}) {
+export function ModInformation({ mod }: { mod: StarterModOption }) {
   const m = useMessages();
   return (
     <div className="space-y-5">
       {" "}
       <p className="text-xs text-muted-foreground">{MOD_PUBLISHER}</p>
-      {showGallery && <StoreModArt modId={mod.id} name={m(mod.title)} detail />}
       <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
       <StoreHighlights id={mod.id} />
       <section className="space-y-1">

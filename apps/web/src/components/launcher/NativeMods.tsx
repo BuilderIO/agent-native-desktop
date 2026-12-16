@@ -29,6 +29,7 @@ export interface NativeMod {
   readonly id: string;
   readonly name: string;
   readonly summary: string;
+  readonly screenshotName?: string;
   /** What the mod is already doing right now, from the app's own status. */
   readonly installed: boolean;
   readonly status?: string | undefined;
@@ -153,6 +154,7 @@ export function NativeMods({
           const common = {
             name: mod.name,
             summary: mod.summary,
+            screenshotName: mod.screenshotName,
             feedback: status && (
               <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
                 {status}

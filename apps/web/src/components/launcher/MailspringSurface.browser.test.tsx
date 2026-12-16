@@ -136,7 +136,14 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
     .element(screen.getByRole("button", { name: "Remove Keyboard palette" }))
     .toBeEnabled();
   await screen.getByRole("button", { name: "Keyboard palette", exact: true }).click();
-  await expect.element(screen.getByRole("img", { name: /keyboard palette/ })).toBeVisible();
+  await expect
+    .element(
+      screen.getByRole("img", {
+        name: "Mailspring's keyboard palette listing mail commands",
+        exact: true,
+      }),
+    )
+    .toBeVisible();
   await screen.getByRole("button", { name: "Back to mods" }).click();
 
   confirm.mockResolvedValueOnce(false);

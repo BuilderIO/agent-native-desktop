@@ -1,3 +1,4 @@
+import styles from "./launcher-art.module.css";
 import { StoreHighlights } from "./StoreHighlights";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
@@ -49,12 +50,12 @@ export function ScreenshotGallery({
   name,
   images,
   variant = "mod",
-  previews,
+  modId,
 }: {
   readonly name: string;
   readonly images: readonly string[];
   readonly variant?: "app" | "mod";
-  readonly previews?: readonly string[];
+  readonly modId?: string | undefined;
 }) {
   const gt = useGT();
   const [index, setIndex] = useState(0);
@@ -110,10 +111,7 @@ export function ScreenshotGallery({
               render={
                 <button
                   type="button"
-                  className={cn(
-                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start items-center justify-center overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:mx-auto only:w-full",
-                    !mod && "@2xl:w-[46%]",
-                  )}
+                  className="group relative w-[92%] max-w-[min(76vh,42rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:w-full @2xl:w-[46%]"
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -132,15 +130,7 @@ export function ScreenshotGallery({
                 }
               }}
             >
-              <img
-                src={previews?.[i] ?? src}
-                alt={label(i)}
-                className={
-                  mod
-                    ? "max-h-[48vh] w-auto min-w-0 max-w-full rounded-xl border object-contain"
-                    : "aspect-[16/10] max-h-[48vh] w-full rounded-xl border object-cover object-top"
-                }
-              />
+              <StoreScreenshot src={src} modId={modId} index={i} alt={label(i)} gallery />
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />
               </span>
@@ -162,5 +152,139 @@ export function ScreenshotGallery({
         </DialogPopup>
       </Dialog>
     </div>
+  );
+}
+
+// Zoom about a point in the original window. The dialog always opens the untouched capture.
+type Focus = readonly [zoom: number, x: number, y: number];
+const focus = new Map<string, readonly Focus[]>([
+  [
+    "browser-element-picker",
+    [
+      [2.7, 98, 47],
+      [2.5, 35, 50],
+    ],
+  ],
+  [
+    "figcraft-classic",
+    [
+      [1.4, 35, 0],
+      [1.7, 40, 0],
+    ],
+  ],
+  ["photocraft-history", [[1.55, 36, 27]]],
+  [
+    "excalidraw-code",
+    [
+      [1.8, 50, 47],
+      [1.8, 50, 47],
+    ],
+  ],
+  [
+    "excalidraw-dark",
+    [
+      [1.12, 50, 38],
+      [1.12, 50, 38],
+    ],
+  ],
+  ["photocraft-comments", [[1.8, 33, 42]]],
+  ["figcraft-comments", [[2.4, 66, 53]]],
+  ["figcraft:agent-mentions", [[2, 60, 49]]],
+  ["photocraft:agent-mentions", [[1.35, 40, 38]]],
+  ["squoosh-batch", [[1.35, 15, 0]]],
+  ["hyperframes-narration", [[2, 100, 19]]],
+  ["pdfcraft-ocr", [[1.95, 100, 0]]],
+  ["super-productivity-focus3", [[1.32, 65, 5]]],
+  ["super-productivity-alltasks", [[1.38, 66, 0]]],
+  ["super-productivity-freshstart", [[1.34, 65, 12]]],
+  ["mail-priority-inbox", [[1.85, 0, 0]]],
+  ["mail-split-pane", [[1.5, 0, 0]]],
+  ["mail-compose-dock", [[1.65, 60, 100]]],
+  [
+    "mail-unanswered-questions",
+    [
+      [1.85, 54, 96],
+      [1.6, 55, 89],
+    ],
+  ],
+  [
+    "calendar-conflict-preview",
+    [
+      [1.6, 100, 40],
+      [1.9, 100, 38],
+    ],
+  ],
+  ["content-promise-checklist", [[1.6, 50, 15]]],
+  [
+    "merge-review-draft-tray",
+    [
+      [1.8, 100, 0],
+      [1, 50, 16],
+    ],
+  ],
+  [
+    "opencode-review",
+    [
+      [1, 100, 0],
+      [1.35, 100, 0],
+    ],
+  ],
+  [
+    "blender:agent-native-studio",
+    [
+      [1.9, 78, 10],
+      [1.9, 78, 10],
+    ],
+  ],
+  [
+    "figcraft:alignment-grid",
+    [
+      [1.5, 15, 45],
+      [1.6, 26, 35],
+    ],
+  ],
+  ["mailspring:keyboard-palette", [[2, 50, 50]]],
+  ["figcraft:original-tabs", [[2, 0, 0]]],
+  [
+    "inbox",
+    [
+      [2.4, 50, 50],
+      [2.8, 0, 0],
+    ],
+  ],
+  ["sidebar", [[3, 0, 0]]],
+  ["rows", [[2.8, 0, 5]]],
+]);
+
+export function StoreScreenshot({
+  src,
+  modId,
+  index = 0,
+  alt,
+  gallery = false,
+}: {
+  src: string;
+  modId?: string | undefined;
+  index?: number;
+  alt: string;
+  gallery?: boolean;
+}) {
+  const [zoom, x, y] = focus.get(modId ?? "")?.[index] ?? [1, 50, 0];
+  const point = x + "% " + y + "%";
+  return (
+    <span className={gallery ? styles.galleryFrame : styles.featureFrame} data-mod={modId}>
+      <span className={styles.capture}>
+        <img
+          src={src}
+          alt={alt}
+          className={cn("size-full", modId ? "object-cover" : "object-contain")}
+          style={{
+            objectPosition: point,
+            transformOrigin: point,
+            transform: "scale(" + zoom + ")",
+          }}
+        />
+      </span>
+    </span>
   );
 }

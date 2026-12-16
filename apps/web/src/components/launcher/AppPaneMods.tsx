@@ -91,7 +91,7 @@ function WorkspaceMods({ app, catalogId }: { app: ShellAppEntry; catalogId: stri
               action={<WorkspaceModAction mod={mod} mods={mods} />}
               fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
             >
-              <ModInformation mod={mod} showGallery={false} />
+              <ModInformation mod={mod} />
             </ModCard>
           ),
         };
