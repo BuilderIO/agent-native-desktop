@@ -272,6 +272,11 @@
   gap: 6px;
   max-width: 100%;
 }
+/* Store Get uses foreground for the pill and background for its label. */
+.modActions [data-store-action="get"] {
+  --contrast-foreground: var(--secondary);
+  --background: var(--contrast-secondary-foreground);
+}
 .featureFrame {
   position: absolute;
   top: 50%;
