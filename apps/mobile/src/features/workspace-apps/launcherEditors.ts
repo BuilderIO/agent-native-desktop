@@ -139,6 +139,15 @@ const desktopTools = [
     source: "https://github.com/anomalyco/opencode",
   },
   {
+    id: "memos",
+    name: "Memos",
+    category: "Productivity",
+    get summary() {
+      return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+    },
+    source: "https://github.com/usememos/memos",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",

@@ -13,6 +13,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
+import { createLocalWebApps } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -359,6 +360,9 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "localWebMods",
+    "localWebSetMod",
+    "localWebRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -427,6 +431,7 @@ export const sourceRequest = Schema.Struct({
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
@@ -643,6 +648,7 @@ export function createSourceLauncher(
     onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
+  const localWeb = createLocalWebApps((id) => NodePath.join(root, id));
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -652,6 +658,7 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -665,6 +672,7 @@ export function createSourceLauncher(
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
     ["plannotator", installPlannotatorRuntime],
+    ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
@@ -1281,6 +1289,7 @@ export function createSourceLauncher(
       case "status":
       case "bounds":
       case "catalog":
+      case "localWebMods":
       case "sourceDraft":
       case "editorStatus":
       case "styleStatus":
@@ -1322,6 +1331,7 @@ export function createSourceLauncher(
       reviewedUrl,
       frequency,
       id,
+      modId,
       version: release,
       workspace: expectedWorkspace,
       enabled,
@@ -1561,6 +1571,8 @@ export function createSourceLauncher(
           "rollback",
           "studioRemove",
           "opencodeRemove",
+          "localWebSetMod",
+          "localWebRemove",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -2132,6 +2144,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+      return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();

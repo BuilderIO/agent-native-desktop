@@ -11,6 +11,10 @@
       "types": "./src/appActionApproval.ts",
       "import": "./src/appActionApproval.ts"
     },
+    "./localWebApps": {
+      "types": "./src/localWebApps.ts",
+      "import": "./src/localWebApps.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"

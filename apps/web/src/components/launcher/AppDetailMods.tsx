@@ -11,6 +11,8 @@ import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
+import { LocalWebDetailMods } from "./LocalWebMods";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
@@ -222,6 +224,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
+  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;

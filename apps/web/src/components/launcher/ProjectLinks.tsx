@@ -56,6 +56,7 @@ const websites = new Map([
   ["excalidraw", "https://excalidraw.com/"],
   ["hyperframes", "https://hyperframes.studio/"],
   ["opencode", "https://opencode.ai/"],
+  ["memos", "https://usememos.com/"],
   ["orca", "https://orca.dev/"],
   ["blender", "https://www.blender.org/"],
   ["appflowy", "https://appflowy.com/"],

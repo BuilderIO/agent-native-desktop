@@ -406,13 +406,15 @@ function Detail({
             ? gt("Remove Plannotator? Your local plan will be kept.")
             : app.id === "opencode"
               ? gt("Remove OpenCode? Your sessions and provider keys stay in this app's folder.")
-              : app.id === "appflowy"
-                ? gt(
-                    "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
-                  )
-                : hosted
-                  ? gt("Remove {name} from My Apps?", { name: app.name })
-                  : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+              : app.id === "memos"
+                ? gt("Remove Memos? Your notes stay in this app's folder on this Mac.")
+                : app.id === "appflowy"
+                  ? gt(
+                      "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
+                    )
+                  : hosted
+                    ? gt("Remove {name} from My Apps?", { name: app.name })
+                    : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
