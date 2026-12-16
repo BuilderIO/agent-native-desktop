@@ -483,7 +483,7 @@ export const EditorContent = Schema.Struct({
   elements: Schema.Array(CanvasElement)
     .check(
       Schema.isMinLength(1),
-      Schema.isMaxLength(64),
+      Schema.isMaxLength(192),
       Schema.makeFilter((items) => {
         // Name the way out: models repeat a rejected batch when the message does not.
         if (
@@ -492,7 +492,13 @@ export const EditorContent = Schema.Struct({
         )
           return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
         let frame: typeof CanvasElement.Type | undefined;
+        let groupSize = 0;
         for (const item of items) {
+          groupSize = item.type === "frame" ? 1 : groupSize + 1;
+          if (groupSize > 64)
+            return frame
+              ? "Use at most 63 layers per FigCraft frame."
+              : "Use at most 64 objects for a drawing without frames.";
           if (
             item.imageRef !== undefined &&
             (!frame || (item.type !== "rectangle" && item.type !== "ellipse"))
