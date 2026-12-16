@@ -1,8 +1,9 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { StoreModArt } from "./StoreModArt";
 import { T3ModCard, T3ModComparison } from "./T3ModCard";
 
 it("lets the drawer compare the same threads with the keyboard and shows both at wider widths", async () => {
@@ -99,3 +100,43 @@ it.each([
     expect(select).toHaveBeenCalledTimes(2);
   },
 );
+
+it("shows the picked button and composer reference together, then enlarges the matching step", async () => {
+  const name = "Browser Element Picker";
+  const preview = (width: number) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ width }}>
+        <StoreModArt modId="browser-element-picker" name={name} detail />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(preview(298));
+  const trigger = screen.getByRole("button", { name: "Enlarge Browser Element Picker" });
+  await expect.element(trigger).toBeVisible();
+  const browser = trigger.getByRole("img", { name: "Before" });
+  const composer = trigger.getByRole("img", { name: "After" });
+  await expect.element(browser).toBeVisible();
+  await expect.element(composer).toBeVisible();
+  expect(browser.element().clientWidth).toBeGreaterThan(260);
+  expect(composer.element().getBoundingClientRect().top).toBeGreaterThan(
+    browser.element().getBoundingClientRect().bottom,
+  );
+  expect(trigger.element().scrollWidth).toBeLessThanOrEqual(298);
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Composer")).toBeVisible();
+  const full = dialog.getByRole("img", { name });
+  const after = full.element().getAttribute("src");
+  await dialog.getByRole("button", { name: "Before" }).click();
+  await expect.element(dialog.getByText("Browser", { exact: true })).toBeVisible();
+  expect(full.element().getAttribute("src")).not.toBe(after);
+  await dialog.getByRole("button", { name: "After" }).click();
+  await expect.element(dialog.getByText("Composer")).toBeVisible();
+  expect(full.element().getAttribute("src")).toBe(after);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await screen.rerender(preview(720));
+  expect(composer.element().getBoundingClientRect().left).toBeGreaterThan(
+    browser.element().getBoundingClientRect().right,
+  );
+});

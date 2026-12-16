@@ -3,6 +3,7 @@ import { Button } from "../ui/button";
 import { useGT } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { PickerComparison, PickerStep } from "./PickerComparison";
 import { galleryImages } from "./StoreGallery";
 import { cn } from "~/lib/utils";
 
@@ -10,7 +11,6 @@ import { cn } from "~/lib/utils";
 // are in capture pixels so a narrower card never clips the control it explains.
 const captures = {
   "simple-sidebar": [1024, 768, "0 96 256 266", "from-sky-100 to-indigo-400"],
-  "browser-element-picker": [1360, 840, "292 354 492 172", "from-emerald-100 to-teal-400"],
   inbox: [2920, 1708, "948 535 1024 638", "from-amber-100 to-orange-400"],
   sidebar: [2920, 1708, "0 92 512 320", "from-violet-100 to-indigo-400"],
   "figcraft-comments": [2920, 1800, "1320 702 816 442", "from-indigo-200 to-violet-400"],
@@ -25,9 +25,17 @@ const captures = {
   "super-productivity-alltasks": [2880, 1800, "820 120 1740 850", "from-indigo-100 to-violet-400"],
   "super-productivity-freshstart": [2880, 1800, "760 275 1860 865", "from-amber-100 to-orange-400"],
 } as const;
-export type ModCapture = keyof typeof captures;
+export type ModCapture = keyof typeof captures | "browser-element-picker";
 
 export function ModCover({ id, compact = false }: { id: ModCapture; compact?: boolean }) {
+  if (id === "browser-element-picker") {
+    return (
+      <span className="relative block rounded-xl bg-linear-to-br from-muted via-accent/50 to-muted p-3 text-foreground group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring">
+        <PickerComparison />
+        {!compact && <Maximize2Icon className="absolute end-3 top-3 size-3.5" />}
+      </span>
+    );
+  }
   const [width, height, viewBox, tint] = captures[id];
   const src = captureFrames(id).src;
   if (!src) return null;
@@ -107,10 +115,18 @@ export function ModScreenshot({ id, name }: { id: ModCapture; name: string }) {
               </div>
             )}
           </div>
+          {id === "browser-element-picker" && (
+            <div className="mx-auto w-full max-w-md">
+              <PickerStep before={showBefore} />
+            </div>
+          )}
           <img
             src={showBefore && before ? before : src}
             alt={name}
-            className="mx-auto max-h-[78vh] max-w-[88vw] rounded-md object-contain"
+            className={cn(
+              "mx-auto max-w-[88vw] rounded-md object-contain",
+              id === "browser-element-picker" ? "max-h-[50vh]" : "max-h-[78vh]",
+            )}
           />
         </div>
       </DialogPopup>

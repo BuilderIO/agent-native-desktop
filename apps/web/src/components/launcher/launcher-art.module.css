@@ -194,7 +194,7 @@
   display: grid;
   gap: 12px;
 }
-.guestScreen svg {
+.guestScreen > svg {
   display: block;
   width: 100%;
   border-radius: 12px;
@@ -212,12 +212,18 @@
     padding-top: 8px;
   }
 }
-.guestFeature[data-mod="browser-element-picker"],
-.modShot[data-mod="browser-element-picker"] {
+.guestFeature[data-mod="browser-element-picker"] {
+  min-height: 252px;
   background:
     radial-gradient(ellipse at 5% 10%, #e2fff4, transparent 70%),
     linear-gradient(120deg, #8fe5cc, #43b9bf);
   color: #063842;
+}
+@container (width >= 520px) {
+  .guestFeature[data-mod="browser-element-picker"] .guestScreen {
+    top: 50%;
+    transform: translateY(-50%);
+  }
 }
 .guestFeature[data-mod="simple-sidebar"],
 .modShot[data-mod="simple-sidebar"] {
