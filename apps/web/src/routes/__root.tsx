@@ -74,6 +74,7 @@ import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -204,7 +205,23 @@ function RootRouteBranch() {
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
+    // Session recording is desktop only; the server decides whether it may run.
+    const stopSessionRecordingSync = isElectron
+      ? startSessionRecordingSync({
+          getEnvironmentId: readPrimaryEnvironmentId,
+          fetchConfig: async (environmentId) => {
+            const result = await runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.getRecordingConfig,
+              { environmentId, input: {} },
+              { reportFailure: false },
+            );
+            return result._tag === "Success" ? result.value.recording : null;
+          },
+        })
+      : undefined;
     return () => {
+      stopSessionRecordingSync?.();
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };

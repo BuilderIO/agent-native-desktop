@@ -260,6 +260,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.attachmentsDelete]: "workspace",
   [WS_METHODS.providerUploadFeedback]: "provider",
   [WS_METHODS.telemetryTrack]: "server",
+  [WS_METHODS.telemetryGetRecordingConfig]: "server",
   [WS_METHODS.mcpAppsCallTool]: "provider",
   [WS_METHODS.mcpAppsToolInfo]: "provider",
   [WS_METHODS.mcpAppsUpdateModelContext]: "provider",

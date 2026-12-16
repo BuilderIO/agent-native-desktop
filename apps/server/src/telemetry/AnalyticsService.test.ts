@@ -187,6 +187,37 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  it.effect(
+    "hands the renderer a recording config only while telemetry and a PostHog key are on",
+    () =>
+      Effect.gen(function* () {
+        const client = HttpClient.make((request) => respondWithStatus(204)(request));
+        const configWith = (env: Readonly<Record<string, unknown>>) =>
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            return yield* analytics.recordingConfig;
+          }).pipe(
+            Effect.provide(
+              analyticsLayerWith(client, undefined, { ...configuredTelemetryEnv, ...env }),
+            ),
+          );
+        const keyed = {
+          AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+          AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test/",
+        };
+
+        const on = yield* configWith(keyed);
+        assert.equal(on?.apiKey, "phc_test_key_value");
+        assert.equal(on?.host, "https://posthog.example.test");
+        assert.isString(on?.distinctId);
+
+        assert.isNull(yield* configWith({}));
+        assert.isNull(yield* configWith({ ...keyed, T3CODE_TELEMETRY_ENABLED: "false" }));
+        assert.isNull(yield* configWith({ ...keyed, AGENT_NATIVE_TELEMETRY: "0" }));
+        assert.isNull(yield* configWith({ ...keyed, DO_NOT_TRACK: "1" }));
+      }),
+  );
+
   it.effect("client owner reports cannot use up the server's owner cap", () =>
     Effect.gen(function* () {
       const batches = yield* sendFor(
