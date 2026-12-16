@@ -2425,7 +2425,7 @@ function deferPaint(guest: Element): (painted: boolean) => void {
         ? new Promise<boolean>((resolve) => {
             resolvePaint = resolve;
           })
-        : Promise.resolve(true),
+        : Promise.resolve(!code.includes("beforeunload")),
   });
   return (painted) => resolvePaint(painted);
 }
