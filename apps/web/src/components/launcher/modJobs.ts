@@ -287,7 +287,19 @@ export function createModJobStore(
     forThread(environmentId: string, threadId: string) {
       const matches = (job: ModJob) =>
         job.thread?.environmentId === environmentId && job.thread.threadId === threadId;
-      return jobs.find((job) => job.id === selectedId && matches(job)) ?? jobs.find(matches);
+      // Newest first is useful for history, but the oldest waiting install
+      // starts first. Prefer an actual build over its queued siblings.
+      const running = (job: ModJob) => matches(job) && job.status === "running";
+      return (
+        jobs.find((job) => job.id === selectedId && matches(job)) ??
+        jobs.findLast(
+          (job) =>
+            running(job) &&
+            job.items.some((row) => row.phase === "preparing" || row.phase === "building"),
+        ) ??
+        jobs.findLast(running) ??
+        jobs.find(matches)
+      );
     },
     get: (id: string) => jobs.find((job) => job.id === id),
     subscribe(listener: () => void) {
@@ -306,10 +318,11 @@ export function createModJobStore(
       return job;
     },
     /** Retry only the selected items and keep the original job and chat. */
-    resume(ids: readonly string[]): ModJob | undefined {
+    resume(ids: readonly string[], jobId?: string): ModJob | undefined {
       const retryable = (item: ModJobItem) => item.phase === "failed" || item.phase === "cancelled";
       const previous = jobs.find(
         (job) =>
+          (!jobId || job.id === jobId) &&
           job.kind !== "t3-update" &&
           (ids.length
             ? ids.every((id) => job.items.some((item) => item.id === id && retryable(item)))

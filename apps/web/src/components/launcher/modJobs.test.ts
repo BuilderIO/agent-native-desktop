@@ -56,6 +56,27 @@ describe("mod jobs", () => {
     );
   });
 
+  it("shows the active install before queued siblings unless the user chose a job", () => {
+    const store = createModJobStore(memory());
+    const thread = { environmentId: "local", threadId: "app" };
+    const rows = ["t3:sidebar", "t3:inbox", "t3:picker"].map((id) => item({ id }));
+    const jobs = rows.map((row) => {
+      const job = store.begin([row.id], rows)!;
+      store.patch(job.id, (current) => ({ ...current, thread }));
+      return job.id;
+    });
+    const current = () => store.forThread("local", "app")?.id;
+    expect(current()).toBe(jobs[0]);
+    store.observe({ busy: true, items: [{ ...rows[0]!, phase: "building" }] });
+    expect(current()).toBe(jobs[0]);
+    store.observe({ busy: true, items: [{ ...rows[0]!, phase: "installed", installed: true }] });
+    expect(current()).toBe(jobs[1]);
+    store.observe({ busy: true, items: [{ ...rows[2]!, phase: "preparing" }] });
+    expect(current()).toBe(jobs[2]);
+    store.select(jobs[0]!);
+    expect(current()).toBe(jobs[0]);
+  });
+
   it("shares one job between repeats of a running request", () => {
     const store = createModJobStore(memory());
     const items = [item({ id: "mail:a" }), item({ id: "cal:b", installed: true })];

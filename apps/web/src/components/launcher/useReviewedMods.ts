@@ -159,7 +159,11 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
   }
 }
 
-async function request(action: Command, ids: readonly string[] = [], queuedJobId?: string) {
+async function request(
+  action: Command,
+  ids: readonly string[] = [],
+  queuedJob?: { id: string; retry: boolean },
+) {
   if (!hasSource) return;
   if (
     (action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate") &&
@@ -174,16 +178,17 @@ async function request(action: Command, ids: readonly string[] = [], queuedJobId
   if (action === "reviewedList" && !state.items.length && !state.loading)
     update({ ...state, loading: true });
   // Keep the original job and chat even if the catalog changed while Get was queued.
-  const job = queuedJobId
-    ? modJobStore.get(queuedJobId)
+  const job = queuedJob
+    ? modJobStore.get(queuedJob.id)
     : action === "reviewedRetry" &&
         !previousItems.some((item) => item.operation === "update" && ids.includes(item.id))
       ? modJobStore.resume(ids)
       : undefined;
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
-    if (action === "reviewedRetry") trackedFinishedJobs.delete(job.id);
-    if (!queuedJobId) void attachModJobChat(modJobStore, job.id, modJobGateway);
+    const retry = action === "reviewedRetry" || queuedJob?.retry;
+    if (retry) trackedFinishedJobs.delete(job.id);
+    if (!queuedJob) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {
         modId: item.id,
@@ -191,7 +196,7 @@ async function request(action: Command, ids: readonly string[] = [], queuedJobId
         modKind: "reviewed",
         jobKind: job.kind,
         modCount: job.items.length,
-        action: action === "reviewedRetry" ? "retry" : "install",
+        action: retry ? "retry" : "install",
       });
     }
   } else if (
@@ -325,21 +330,29 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
       ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
       : item;
   });
-  const install = async (ids: readonly string[]) => {
+  const install = async (ids: readonly string[], retry = false) => {
     await Promise.all(
-      [...new Set(ids)].map((id) => {
+      [...new Set(ids)].map(async (id) => {
         const item = items.find((row) => row.id === id);
         if (!item || item.installed || (item.disabledReason && !item.canAdapt)) return;
-        return enqueueGet({
+        let attempt: ModJob | undefined;
+        await enqueueGet({
           item,
           catalog: items,
           appId,
           router,
           host,
           latest: () => state.items.find((row) => row.id === id),
-          install: (selected, jobId) => request("reviewedInstall", [selected], jobId),
+          install: (selected, jobId) => {
+            attempt = modJobStore.get(jobId);
+            return request("reviewedInstall", [selected], { id: jobId, retry });
+          },
           refresh,
         });
+        // The queue can settle after the last host reply (including a
+        // conflict that continued in chat). Use the same once-per-attempt
+        // accounting as the host observer, only for the job we started.
+        if (attempt) trackFinishedModJobs([attempt], modJobStore.list());
       }),
     );
   };
@@ -354,6 +367,6 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
     items,
     install,
     retry: (id?: string) =>
-      id && hasGet(id) ? install([id]) : request("reviewedRetry", id ? [id] : []),
+      id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []),
   };
 }
