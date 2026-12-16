@@ -2,6 +2,7 @@ import { applyWorkspaceAppMode, selectedWorkspaceAppKey } from "@agent-native/sh
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { addAgentChatTab } from "~/chatSidebarTabs";
 import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
@@ -84,10 +85,6 @@ export async function showAppMention(
   if (readPrimaryEnvironmentId() !== ref.environmentId || selectedWorkspaceAppKey() !== appKey)
     return;
   applyWorkspaceAppMode("panel");
-  await router
-    .navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: ref.environmentId, threadId: ref.threadId },
-    })
-    .catch(() => {});
+  addAgentChatTab(ref);
+  await openModChat(router, ref).catch(() => {});
 }
