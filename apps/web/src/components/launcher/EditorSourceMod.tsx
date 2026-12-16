@@ -133,6 +133,10 @@ function SourceSession({
     (cb) => subscribeSession(appId, cb),
     () => readSession(appId),
   );
+  // A reviewed mod can replace the saved build without changing the release version.
+  // Hide cached Update controls until the active build has been checked.
+  const [checkedForUpdate, setCheckedForUpdate] = useState(false);
+  if (checkedForUpdate && (!visible || needsReopen)) setCheckedForUpdate(false);
   const [now, setNow] = useState(() => Date.now());
   const target = useSyncExternalStore(subscribeEmpty, () =>
     visible ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`) : null,
@@ -162,6 +166,7 @@ function SourceSession({
         const status = await source({ action: "editorStatus", id: appId });
         if (!active || readSession(appId) !== session) return;
         updateSession(appId, { status });
+        setCheckedForUpdate(!needsReopen);
         // A build started in another renderer has no local completion callback.
         if (status.building) timer = window.setTimeout(refresh, 2000);
       } catch {
@@ -176,7 +181,7 @@ function SourceSession({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [appId, visible, gt]);
+  }, [appId, visible, needsReopen, gt]);
 
   const isRunningBuild = Boolean(state.busy || state.status?.building);
   const startedAt = state.busyStartedAt ?? state.status?.buildStartedAt ?? null;
@@ -496,7 +501,12 @@ function SourceSession({
   const updateTarget = target.closest("aside")?.querySelector("[data-editor-update]");
   const updating = busyKind === "upgrade" || (status?.building && status.buildAction === "upgrade");
   const canUpdate =
-    status?.updatePending && !status.previewing && !status.preview && !reviewPatch && !needsReopen;
+    checkedForUpdate &&
+    status?.updatePending &&
+    !status.previewing &&
+    !status.preview &&
+    !reviewPatch &&
+    !needsReopen;
   const elapsed = startedAt !== null ? formatElapsed(startedAt, now) : "";
 
   return createPortal(
