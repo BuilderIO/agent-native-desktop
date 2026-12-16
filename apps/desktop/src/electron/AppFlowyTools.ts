@@ -62,16 +62,26 @@ export function appFlowyTools(root: string, download = downloadVerified) {
       signal,
     };
     const run = (file: string, ...args: string[]) => exec.run(file, args, options);
+    async function usable(executable: string) {
+      const file = path(executable);
+      const stat = await NodeFSP.stat(file).catch(() => null);
+      if (!stat?.isFile() || !stat.size) return false;
+      return NodeFSP.access(file, NodeFSP.constants.X_OK).then(
+        () => true,
+        () => false,
+      );
+    }
     async function ensure(name: string, executable: string, install: () => Promise<void>) {
       signal.throwIfAborted();
       const marker = path("." + name + "-ready");
       if (await NodeFSP.stat(marker).catch(() => null)) {
-        if (await NodeFSP.stat(path(executable)).catch(() => null)) return;
+        if (await usable(executable)) return;
         await NodeFSP.unlink(marker);
       }
       await install();
       signal.throwIfAborted();
-      await NodeFSP.access(path(executable), NodeFSP.constants.X_OK);
+      if (!(await usable(executable)))
+        throw new Error(`AppFlowy could not prepare ${name}. Please retry.`);
       await NodeFSP.writeFile(marker, "", { mode: 0o600 });
     }
     async function unpack(name: keyof typeof archives, executable: string) {
@@ -80,13 +90,31 @@ export function appFlowyTools(root: string, download = downloadVerified) {
         const temp = await NodeFSP.mkdtemp(path(".download-"));
         const file = NodePath.join(temp, NodePath.basename(url));
         try {
-          await download(
-            url,
-            limit,
-            hash,
-            file,
-            AbortSignal.any([signal, AbortSignal.timeout(options.timeout)]),
-          );
+          // Flutter can take many minutes on a healthy connection. Bound silence separately.
+          const idle = new AbortController();
+          // @effect-diagnostics-next-line globalTimers:off -- The Node stream refreshes one idle timer on each chunk and clears it on exit.
+          const timer = setTimeout(() => idle.abort(), 60_000);
+          try {
+            await download(
+              url,
+              limit,
+              hash,
+              file,
+              AbortSignal.any([signal, idle.signal, AbortSignal.timeout(options.timeout)]),
+              () => timer.refresh(),
+            );
+          } catch (error) {
+            signal.throwIfAborted();
+            if (idle.signal.aborted) {
+              throw new Error(
+                `AppFlowy stopped receiving ${name}. Check your connection and retry.`,
+                { cause: error },
+              );
+            }
+            throw error;
+          } finally {
+            clearTimeout(timer);
+          }
           signal.throwIfAborted();
           if (name === "rust") {
             await NodeFSP.chmod(file, 0o700);
