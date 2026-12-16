@@ -1,0 +1,104 @@
+import { useGT } from "gt-react";
+import { DownloadIcon, EllipsisIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { formatLauncherError } from "./launcherError";
+import { hasT3Shortcut, source } from "./sourceClient";
+
+type Action = "install" | "update" | "remove";
+
+/**
+ * The `...` menu beside the window layout menu: install, refresh or remove the standalone
+ * T3 (Custom) Mac app. Do not fold these into the layout menu; they are not layouts.
+ */
+export function T3MacAppMenu() {
+  const gt = useGT();
+  const [installed, setInstalled] = useState(false);
+  const [onDesktop, setOnDesktop] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!hasT3Shortcut) return null;
+
+  async function refresh(open: boolean) {
+    if (!open) return;
+    const [app, shortcut] = await Promise.all([
+      source({ action: "standaloneStatus" }).catch(() => null),
+      source({ action: "desktopShortcut" }).catch(() => null),
+    ]);
+    setInstalled(app?.enabled === true);
+    setOnDesktop(shortcut?.enabled === true);
+  }
+
+  async function run(action: Action) {
+    setBusy(true);
+    try {
+      if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
+      else await source({ action: action === "install" ? "standaloneInstall" : "standaloneOpen" });
+      if (action === "install")
+        toastManager.add({
+          type: "success",
+          title: gt("T3 (Custom) is in Applications. Sign in separately on first launch."),
+        });
+    } catch (cause) {
+      const failures = {
+        install: gt("Could not install the Mac app"),
+        update: gt("Could not update the Mac app"),
+        remove: gt("Could not remove from Desktop"),
+      };
+      const message = formatLauncherError(cause, "");
+      toastManager.add({
+        type: "error",
+        title: failures[action],
+        description: message || undefined,
+      });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Menu onOpenChange={(open) => void refresh(open)}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={gt("Mac app options")}
+                  aria-busy={busy}
+                  disabled={busy}
+                />
+              }
+            />
+          }
+        >
+          {busy ? <Spinner /> : <EllipsisIcon />}
+        </TooltipTrigger>
+        <TooltipPopup>{gt("Mac app options")}</TooltipPopup>
+      </Tooltip>
+      <MenuPopup align="end">
+        {installed ? (
+          <MenuItem onClick={() => void run("update")}>
+            <RefreshCwIcon className="text-muted-foreground" />
+            {gt("Update Mac app")}
+          </MenuItem>
+        ) : (
+          <MenuItem onClick={() => void run("install")}>
+            <DownloadIcon className="text-muted-foreground" />
+            {gt("Install as Mac app")}
+          </MenuItem>
+        )}
+        {onDesktop ? (
+          <MenuItem onClick={() => void run("remove")}>
+            <Trash2Icon className="text-muted-foreground" />
+            {gt("Remove from Desktop")}
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
