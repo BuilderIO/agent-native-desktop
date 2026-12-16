@@ -1082,7 +1082,10 @@ export async function acquire(
         : null;
     const sourceEditable = canOpenSourceEdition(app);
     if (action === "get" && app.id === posthogApp.id) {
-      const installed = await source({ action: "editorInstall", id: app.id });
+      // The build can reject with compiler output containing local paths.
+      const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
+        throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
+      });
       if (installed.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         patch({ busy: null });
@@ -1361,7 +1364,8 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || packageTab(session.tabs, app.id)) return;
+  if (session.busy) return;
+  closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
