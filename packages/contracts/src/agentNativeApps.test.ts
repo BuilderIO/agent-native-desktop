@@ -71,7 +71,13 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
 
   const framedArrow = rejection([frame, arrow]);
   expect(framedArrow).toContain("remove every frame");
-  expect(() => decode({ target, elements: example(framedArrow) })).not.toThrow();
+  const drawing = decode({ target, elements: example(framedArrow) });
+  const boxes = drawing.elements.filter((element) => element.type === "rectangle");
+  const labels = drawing.elements.filter((element) => element.type === "text");
+  expect(boxes).toHaveLength(2);
+  expect(labels).toHaveLength(2);
+  const fills = boxes.map((box) => box.color);
+  for (const label of labels) expect(fills).not.toContain(label.color);
 
   const lateFrame = rejection([box, frame]);
   expect(lateFrame).toContain("FigCraft screen");
