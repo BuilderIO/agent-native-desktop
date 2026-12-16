@@ -7,8 +7,10 @@ import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
+import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Props = {
+  turn?: SourceTurn | undefined;
   workspace: string;
   messageId: string;
   pending: boolean;
@@ -38,6 +40,7 @@ export function SourceTurnStatus(props: Props) {
   return (
     <SourceResult
       key={JSON.stringify([active, props.workspace, props.messageId])}
+      ordinaryChat={!styleWorkspace && !sourceChat}
       id={active}
       {...props}
       workspace={workspace}
@@ -45,7 +48,15 @@ export function SourceTurnStatus(props: Props) {
   );
 }
 
-function SourceResult({ id, workspace, messageId, failed, completed }: Props & { id: string }) {
+function SourceResult({
+  id,
+  workspace,
+  messageId,
+  failed,
+  completed,
+  ordinaryChat,
+  turn,
+}: Props & { id: string; ordinaryChat: boolean }) {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
@@ -57,7 +68,7 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
       (result) => {
         if (current) {
           setCheck({ digest: result.draftDigest ?? null });
-          if (result.hasProposal) {
+          if (result.hasProposal || result.proposalStamp) {
             const changed =
               baseline?.digest != null &&
               result.proposalStamp &&
@@ -80,6 +91,16 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
   const after = check?.digest;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
   const canReview = completed && !failed && before === "" && after && proposal !== "changed";
+  const edit =
+    canReview &&
+    ordinaryChat &&
+    id !== "t3" &&
+    baseline?.prepared &&
+    !baseline.stamp &&
+    !proposal &&
+    turn
+      ? requestedSourceEdit(turn, messageId)
+      : undefined;
   const Icon = after ? FileDiffIcon : InfoIcon;
   const label =
     after === undefined
@@ -106,7 +127,14 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
             {label}
           </span>
         )}
-        {canReview && after && <SourceDraftReview id={id} workspace={workspace} digest={after} />}
+        {canReview && after && (
+          <SourceDraftReview
+            id={id}
+            workspace={workspace}
+            digest={after}
+            record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
+          />
+        )}
         {proposal && (
           <Button
             size="sm"
