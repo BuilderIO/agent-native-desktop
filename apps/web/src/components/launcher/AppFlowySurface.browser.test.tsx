@@ -83,37 +83,18 @@ function surface() {
   );
 }
 
-it("walks a Mac with no tools through the prerequisites and never offers an official install or launch", async () => {
+it("keeps setup steps and the assistant toggle off the app surface", async () => {
   serve(none, fresh);
   await using screen = await surface();
-  await expect.element(screen.getByText("Install the build tools")).toBeVisible();
-  for (const name of ["Xcode", "Flutter 3.27.4", "Rust", "cargo-make", "duckscript", "CocoaPods"])
-    await expect.element(screen.getByText(name, { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(/cargo install --locked cargo-make/)).toBeVisible();
-  await expect.element(screen.getByText(/Install exactly this version/)).toBeVisible();
-
   await expect
-    .element(screen.getByRole("button", { name: /Install AppFlowy/ }))
-    .not.toBeInTheDocument();
+    .element(screen.getByRole("button", { name: "Get Ask an assistant about selected text" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Install the build tools")).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /Launch AppFlowy/ }))
+    .element(screen.getByRole("button", { name: "Set up AppFlowy" }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByText(/Verified/)).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Build AppFlowy" })).toBeDisabled();
-
-  await screen.getByRole("button", { name: "Set up AppFlowy" }).click();
-  expect(actions()).toContain("appflowySourcePrepare");
-  expect(actions()).not.toContain("appflowyInstall");
-});
-
-it("builds the pinned edition with no edits by sending an empty reviewed patch", async () => {
-  serve(none, ready);
-  await using screen = await surface();
-  await expect.element(screen.getByText("Build tools are ready")).toBeVisible();
-  await expect.element(screen.getByText("Review changes")).toBeVisible();
-  await screen.getByRole("button", { name: "Build AppFlowy" }).click();
-  expect(source).toHaveBeenCalledWith({ action: "appflowySourcePreview", reviewedPatch: "" });
-  await expect.element(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+  expect(actions()).not.toContain("open");
 });
 
 it("asks for a review before building edited source", async () => {
@@ -130,7 +111,7 @@ it("tries the new build, keeps it, then launches only that edition", async () =>
   expect(actions()).toContain("appflowyLaunchPreview");
   await screen.getByRole("button", { name: "Keep" }).click();
   expect(actions()).toContain("appflowySourceSave");
-  await expect.element(screen.getByText("Kept as your AppFlowy")).toBeVisible();
+  await expect.element(screen.getByText("Your edition")).toBeVisible();
   await screen.getByRole("button", { name: "Launch AppFlowy" }).click();
   expect(source).toHaveBeenLastCalledWith({ action: "appflowyLaunch", enabled: false });
 });
@@ -141,6 +122,7 @@ it("explains rollback without claiming the official app comes back", async () =>
     { ...ready, hasSaved: true, canRollback: true },
   );
   await using screen = await surface();
+  await screen.getByText(/Edit AppFlowy.s source/).click();
   await expect.element(screen.getByText(/nothing to launch until you build again/)).toBeVisible();
   await expect.element(screen.getByText(/does not bring back the official app/)).toBeVisible();
   await expect.element(screen.getByText(/stays installed/)).not.toBeInTheDocument();
@@ -206,25 +188,23 @@ it("gets the local AppFlowy edition first and never builds user edits", async ()
   );
   await expect.element(screen.getByText("Installs AppFlowy first")).toBeVisible();
   const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
-  await get.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Install the build tools");
-  current.sourceStatus = { ...ready, changed: true };
-  await get.click();
-  await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent("Open AppFlowy to finish setup.");
-  expect(actions()).not.toContain("appflowySourcePreview");
-  current.sourceStatus = { ...fresh, missingTools: [] };
+  source.mockResolvedValueOnce({ setupIssue: "cancelled" });
   await get.click();
   await expect.element(get).toBeEnabled();
-  expect(actions().slice(-5)).toEqual([
-    "appflowySourceStatus",
-    "appflowySourcePrepare",
-    "appflowySourcePreview",
-    "appflowySourceSave",
-    "appflowySetAssistant",
-  ]);
-  expect(source).toHaveBeenCalledWith({ action: "appflowySourcePreview", reviewedPatch: "" });
+  expect(actions()).not.toContain("appflowySetAssistant");
+  expect(rememberNativeInstall).not.toHaveBeenCalled();
+  current.appflowy = {
+    ...none,
+    source: "edition",
+    installed: true,
+    assistantAvailable: true,
+    version: "0.15.3",
+  };
+  source.mockResolvedValueOnce({ version: "0.15.3" });
+  await get.click();
+  await vi.waitFor(() => expect(actions()).toContain("appflowySetAssistant"));
+  expect(actions()).not.toContain("appflowyLaunch");
+  expect(actions()).not.toContain("appflowySourcePreview");
   expect(rememberNativeInstall).toHaveBeenCalledWith("appflowy", "0.15.3");
 });
 

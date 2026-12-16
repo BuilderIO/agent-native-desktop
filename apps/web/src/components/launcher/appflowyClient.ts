@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+import { randomUUID } from "~/lib/utils";
 import { source } from "./sourceClient";
 
 export interface AppFlowyAssistant {
@@ -40,7 +42,7 @@ export interface AppFlowyStatus {
   readonly bridge: AppFlowyBridgeContext | null;
 }
 
-export type AppFlowyTool = "xcode" | "flutter" | "rust" | "cargo-make" | "duckscript" | "cocoapods";
+type AppFlowyTool = "xcode" | "flutter" | "rust" | "cargo-make" | "duckscript" | "cocoapods";
 
 export interface AppFlowySourceStatus {
   readonly prepared: boolean;
@@ -70,6 +72,53 @@ async function status(
 }
 
 export const appflowyStatus = () => status("appflowyStatus");
+let pending: { requestId: string; result: Promise<string | null> } | undefined;
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export function useAppFlowyInstall() {
+  return useSyncExternalStore(subscribe, () => pending?.requestId);
+}
+export function cancelAppFlowyInstall(requestId: string) {
+  return source({ action: "cancelOpen", requestId });
+}
+
+export async function appflowyEditionVersion() {
+  const state = await appflowyStatus();
+  if (!state.installed || state.source !== "edition" || !state.version)
+    throw new Error("Could not build AppFlowy.");
+  return state.version;
+}
+
+// The Store and assistant mod share one acquisition. Only an explicit app open
+// launches the edition, and enabling the assistant is a separate user choice.
+export function ensureAppFlowy(signal?: AbortSignal) {
+  if (pending) return pending.result;
+  const requestId = randomUUID();
+  signal?.throwIfAborted();
+  const cancel = () => void cancelAppFlowyInstall(requestId).catch(() => undefined);
+  signal?.addEventListener("abort", cancel, { once: true });
+  const result = source({ action: "open", id: "appflowy", background: true, requestId })
+    .then(async (reply) => {
+      if (reply.setupIssue === "cancelled") return null;
+      if (reply.setupIssue || !reply.version || reply.version !== (await appflowyEditionVersion()))
+        throw new Error("Could not build AppFlowy.");
+      return reply.version;
+    })
+    .finally(() => {
+      signal?.removeEventListener("abort", cancel);
+      pending = undefined;
+      for (const listener of listeners) listener();
+    });
+  pending = { requestId, result };
+  for (const listener of listeners) listener();
+  return result;
+}
+
 export const appflowyLaunch = (assistantEnabled?: boolean) =>
   status("appflowyLaunch", assistantEnabled);
 export const appflowyLaunchPreview = () => status("appflowyLaunchPreview");
@@ -91,7 +140,6 @@ export async function appflowyAction(
 async function sourceStatus(
   action:
     | "appflowySourceStatus"
-    | "appflowySourcePrepare"
     | "appflowySourcePreview"
     | "appflowySourceSave"
     | "appflowySourceDiscard"
@@ -107,7 +155,6 @@ export const appflowySourceStatus = async () => {
   if (!next) throw new Error("Missing AppFlowy source status.");
   return next;
 };
-export const appflowySourcePrepare = () => sourceStatus("appflowySourcePrepare");
 export const appflowySourcePreview = (reviewedPatch: string) =>
   sourceStatus("appflowySourcePreview", reviewedPatch);
 export const appflowySourceSave = () => sourceStatus("appflowySourceSave");

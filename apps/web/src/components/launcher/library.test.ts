@@ -1063,3 +1063,82 @@ it("keeps a failed native install out of Recent and exposes readiness before the
     "dbeaverInstall",
   ]);
 });
+it("cancels only the AppFlowy request started for the queued mod", async () => {
+  const { saved } = setup();
+  const pending = Promise.withResolvers<{ setupIssue: string }>();
+  const source = vi.fn(({ action }: { action: string; requestId?: string }) =>
+    action === "open" ? pending.promise : Promise.resolve({}),
+  );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((item) => item.id === "appflowy")!;
+  const controller = new AbortController();
+  const acquiring = library.acquireForMod(app, controller.signal);
+  await vi.waitFor(() => expect(source).toHaveBeenCalledOnce());
+  const requestId = source.mock.calls[0]![0].requestId;
+  expect(requestId).toBeTruthy();
+  controller.abort();
+  expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId });
+  pending.resolve({ setupIssue: "cancelled" });
+  await expect(acquiring).resolves.toBe(false);
+  expect(saved().installed?.appflowy).toBeUndefined();
+});
+
+it("prepares AppFlowy for a mod without launching it or creating a Recent entry", async () => {
+  const { saved } = setup();
+  const edition = { installed: true, source: "edition", version: "0.16.1" };
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "open" ? { version: edition.version } : { appflowy: edition },
+  );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((item) => item.id === "appflowy")!;
+  await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual(["open", "appflowyStatus"]);
+  expect(saved().installed.appflowy.version).toBe(edition.version);
+  expect(saved().recent ?? []).not.toContain(app.id);
+  expect(library.activeEditor()).toBeNull();
+});
+
+it("publishes only a real AppFlowy edition, retries and opens it again after restart", async () => {
+  const { saved } = setup();
+  const edition = { installed: true, source: "edition", version: "0.16.1" };
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ setupIssue: "cancelled" })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ version: edition.version })
+    .mockResolvedValueOnce({ appflowy: { ...edition, source: "system" } })
+    .mockResolvedValueOnce({ version: edition.version })
+    .mockResolvedValueOnce({ appflowy: edition })
+    .mockRejectedValueOnce(new Error("launch failed"))
+    .mockImplementation(async ({ action }: { action: string }) =>
+      action === "open" ? { version: edition.version } : { appflowy: edition },
+    );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((item) => item.id === "appflowy")!;
+  for (let i = 0; i < 4; i++) {
+    await library.acquire(app, "get");
+    expect(saved().installed?.appflowy).toBeUndefined();
+    expect(saved().recent ?? []).not.toContain(app.id);
+    expect(library.activeEditor()).not.toBe(app.id);
+  }
+  await library.acquire(app, "get");
+  expect(saved().installed.appflowy.version).toBe(edition.version);
+  expect(saved().recent).toEqual([app.id]);
+  expect(library.activeEditor()).toBe(app.id);
+  await library.acquire(app, "open");
+  expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "appflowyLaunch" });
+  library.closeEditor(app.id);
+  expect(library.activeEditor()).not.toBe(app.id);
+  vi.resetModules();
+  const after = await import("./library");
+  await after.acquire(app, "open");
+  expect(source.mock.calls.slice(-3).map(([request]) => request.action)).toEqual([
+    "open",
+    "appflowyStatus",
+    "appflowyLaunch",
+  ]);
+  expect(saved().recent).toEqual([app.id]);
+});
