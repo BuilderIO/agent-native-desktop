@@ -8,6 +8,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { ReviewedProgress } from "./ReviewedProgress";
 import { ModAction, ModListing } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { modStatus, discoverMods } from "../mods/modState";
@@ -526,7 +527,13 @@ export function BuiltInMods({
         </p>
       ) : null}
       {mods.error &&
-      !(mods.error === "sign-in-required" && store && showSource && active === "all") ? (
+      !(
+        mods.error === "sign-in-required" &&
+        !mods.activity &&
+        store &&
+        showSource &&
+        active === "all"
+      ) ? (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -548,8 +555,30 @@ export function BuiltInMods({
       >
         {catalog.map((mod) => {
           const status = modStatus(mods.state, mod.id);
+          const name = m(mod.title);
+          const activity = mods.activity?.id === mod.id ? mods.activity : undefined;
           const action =
-            catalogId && status === "available" ? (
+            activity?.phase === "saving" ? (
+              <ReviewedProgress
+                label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
+                name={name}
+              />
+            ) : activity?.phase === "failed" && !mods.error ? (
+              <div className="flex items-center gap-2">
+                <span role="status" className="text-xs text-muted-foreground">
+                  {gt("Couldn’t save")}
+                </span>
+                <Button
+                  size="sm-pill"
+                  variant="outline"
+                  aria-label={gt("Retry {name}", { name })}
+                  disabled={disabled}
+                  onClick={() => void mods.change(mod.id, activity.status)}
+                >
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : catalogId && status === "available" ? (
               <Button
                 variant="secondary"
                 size="sm-pill"
@@ -559,13 +588,22 @@ export function BuiltInMods({
                 {gt("Preview")}
               </Button>
             ) : (
-              <ModAction
-                name={m(mod.title)}
-                pause={status !== "available"}
-                installed={status === "installed"}
-                disabled={disabled}
-                onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
-              />
+              <>
+                {activity?.phase === "done" &&
+                  activity.status === status &&
+                  status !== "available" && (
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {status === "installed" ? gt("Installed") : gt("Paused")}
+                    </span>
+                  )}
+                <ModAction
+                  name={name}
+                  pause={status !== "available"}
+                  installed={status === "installed"}
+                  disabled={disabled}
+                  onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
+                />
+              </>
             );
           if (store)
             return (

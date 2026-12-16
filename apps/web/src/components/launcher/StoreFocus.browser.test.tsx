@@ -1,13 +1,17 @@
 import "~/index.css";
-import { LABS_ORIGIN } from "@agent-native/shell";
+import { DISPATCH_STARTER_SETUP_IDS, LABS_ORIGIN } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
 import { StoreMods } from "./StoreMods";
 
-const { read, apply, onGuest } = vi.hoisted(() => ({
+const { read, apply, onGuest, persist } = vi.hoisted(() => ({
   read: vi.fn(),
+  persist: vi.fn(),
   apply: vi.fn(),
   onGuest: vi.fn(),
 }));
@@ -28,6 +32,7 @@ vi.mock("../../state/session", async (original) => ({
 vi.mock("../../state/environments", async (original) => ({
   ...(await original<typeof import("../../state/environments")>()),
   usePrimaryEnvironmentId: () => "focus-test",
+  readPrimaryEnvironmentId: () => "focus-test",
 }));
 vi.mock("../../hooks/useSettings", async (original) => ({
   ...(await original<typeof import("../../hooks/useSettings")>()),
@@ -35,10 +40,37 @@ vi.mock("../../hooks/useSettings", async (original) => ({
 }));
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
-  hasT3: false,
-  hasSource: false,
-  source: vi.fn(),
+  hasT3: true,
+  hasT3Shortcut: false,
+  subscribeToT3Window: vi.fn(),
+  hasSource: true,
+  source: vi.fn(async ({ action }) =>
+    action === "catalog"
+      ? {
+          base: "0".repeat(40),
+          mods: [{ name: "Installed T3 mod", instructions: "Example", patch: "example" }],
+          editorPatches: ["figcraft", "photocraft"],
+          installedPatches: ["example"],
+        }
+      : { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } },
+  ),
 }));
+
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => persist }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./library", async (original) => {
+  const library = await original<typeof import("./library")>();
+  return {
+    ...library,
+    useLibrary: () => {
+      const session = library.useLibrary();
+      return {
+        ...session,
+        library: { ...session.library, installed: { t3: {}, figcraft: {}, photocraft: {} } },
+      };
+    },
+  };
+});
 
 it("keeps catalog rows steady and disabled during focus checks, dropping them on sign-out", async () => {
   const ready = {
@@ -92,4 +124,103 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
   await expect.element(screen.getByRole("button", { name: "Get Priority Feed" })).toBeDisabled();
   expect(read).toHaveBeenCalledTimes(5);
   expect(apply).not.toHaveBeenCalled();
+});
+
+const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
+const listing = (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <TooltipProvider>
+      <div style={{ height: "100vh" }}>
+        <LauncherHome initialPage="mods" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </div>
+    </TooltipProvider>
+  </GTProvider>
+);
+it.each([
+  ["Focus Blocks", "calendar-focus-blocks", "click"],
+  ["Pre-Meeting Briefs", "calendar-meeting-briefs", "keyboard"],
+  ["Conflict Preview", "calendar-conflict-preview", "blocked"],
+  ["Split Reading Pane", "mail-split-pane", "interrupted"],
+  ["Focus Blocks", "calendar-focus-blocks", "return"],
+  ["Conflict Preview", "calendar-conflict-preview", "sign-out"],
+])("workspace Get for %s (%s) handles %s", async (title, id, mode) => {
+  onGuest.mockReturnValue(() => {});
+  read.mockResolvedValue(catalog);
+  apply.mockReset();
+  const held = Promise.withResolvers<unknown>();
+  apply.mockReturnValueOnce(held.promise);
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  const config = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
+  try {
+    await page.viewport(mode === "keyboard" ? 480 : 1060, 540);
+    await using screen = await render(listing);
+    const get = screen.getByRole("button", { name: "Get " + title, exact: true });
+    await expect.element(get).toBeEnabled();
+    const main = screen.getByRole("main").element();
+    const trigger = get.element() as HTMLButtonElement;
+    const row = trigger.closest("article")!;
+    trigger.scrollIntoView({ block: "center" });
+    const top = main.scrollTop;
+    expect(top).toBeGreaterThan(0);
+    if (mode === "keyboard") {
+      trigger.focus({ preventScroll: true });
+      await userEvent.keyboard("{Enter}");
+    } else await get.click();
+    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: true }]);
+    const progress = screen.getByRole("progressbar", { name: "Installing… " + title });
+    await expect.element(progress).toBeVisible();
+    expect(row.contains(progress.element())).toBe(true);
+    expect(main.scrollTop).toBe(top);
+    if (mode === "keyboard") await userEvent.keyboard("{Enter}");
+    if (mode === "return") {
+      await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+      await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+      await expect.element(progress).toBeVisible();
+    }
+    expect(apply).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      held.resolve(
+        mode === "blocked"
+          ? [{ status: "unavailable" }]
+          : mode === "sign-out"
+            ? [{ status: "sign-in-required" }]
+            : mode === "interrupted"
+              ? []
+              : [{ status: "applied", id, enabled: true }],
+      );
+    });
+    await expect.element(progress).not.toBeInTheDocument();
+    if (mode === "sign-out") {
+      await expect.element(get).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "Get Priority Feed" }))
+        .toBeDisabled();
+      expect(persist).not.toHaveBeenCalled();
+      return;
+    }
+    if (mode === "blocked" || mode === "interrupted") {
+      expect(persist).not.toHaveBeenCalled();
+      const retry = screen.getByRole("button", { name: "Retry " + title });
+      await expect.element(retry).toBeEnabled();
+      expect(main.scrollTop).toBe(top);
+      apply.mockResolvedValueOnce([{ status: "applied", id, enabled: true }]);
+      await retry.click();
+      expect(apply).toHaveBeenCalledTimes(2);
+      expect(apply).toHaveBeenLastCalledWith("focus-test", [{ id, enabled: true }]);
+    }
+    const pause = screen.getByRole("button", { name: "Pause " + title });
+    await expect.element(pause).toBeEnabled();
+    expect(persist).toHaveBeenCalledTimes(1);
+    if (mode !== "return") {
+      expect(row.contains(pause.element())).toBe(true);
+      expect(row.textContent).toContain("Installed");
+      expect(main.scrollTop).toBe(top);
+    }
+  } finally {
+    config.mockRestore();
+  }
 });

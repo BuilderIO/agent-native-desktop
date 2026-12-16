@@ -34,6 +34,7 @@ type RemoteState = {
   readonly resolved: boolean;
   readonly checking: boolean;
   readonly saving: boolean;
+  readonly activity?: (ModChange & { phase: "saving" | "failed" | "done" }) | undefined;
   readonly error?: "sign-in-required" | "unavailable" | undefined;
 };
 
@@ -42,6 +43,8 @@ const EMPTY_REMOTE_STATE: RemoteState = {
   resolved: false,
   checking: false,
   saving: false,
+  available: undefined,
+  activity: undefined,
 };
 const remoteStates = new Map<EnvironmentId, RemoteState>();
 const listeners = new Set<() => void>();
@@ -162,7 +165,11 @@ export function useStarterModInstaller({ observe = false } = {}) {
       return fail();
     const current = getRemoteState(environmentId);
     if (current.saving || current.checking) return false;
-    setRemoteState(environmentId, { saving: true });
+    const change = updates.length === 1 ? updates[0] : undefined;
+    setRemoteState(environmentId, {
+      saving: true,
+      activity: change && { ...change, phase: "saving" },
+    });
     const applyAndConfirm = async () => {
       const local = appAtomRegistry.get(primaryServerConfigAtom)?.settings;
       if (!local) return fail();
@@ -187,11 +194,14 @@ export function useStarterModInstaller({ observe = false } = {}) {
             break;
           }
         }
-        setRemoteState(environmentId, {
-          overrides: { ...(error ? {} : current.overrides), ...applied },
-          resolved: current.resolved && !error,
-          error,
-        });
+        // A failed write is not a failed catalog read. Removing the catalog here
+        // drops the clicked row and clamps the Store scroll position. A lost
+        // session must still clear account-specific state immediately.
+        if (error === "sign-in-required") {
+          setRemoteState(environmentId, { ...EMPTY_REMOTE_STATE, saving: true, error });
+        } else if (!error || Object.keys(applied).length) {
+          setRemoteState(environmentId, { overrides: { ...current.overrides, ...applied } });
+        }
       }
       if (readPrimaryEnvironmentId() !== environmentId) return fail();
       const confirmed = updates.filter(
@@ -263,9 +273,12 @@ export function useStarterModInstaller({ observe = false } = {}) {
       }
       return true;
     };
-    return applyAndConfirm()
-      .catch(() => fail())
-      .finally(() => setRemoteState(environmentId, { saving: false }));
+    const saved = await applyAndConfirm().catch(() => fail());
+    setRemoteState(environmentId, {
+      saving: false,
+      activity: change && { ...change, phase: saved ? "done" : "failed" },
+    });
+    return saved;
   }
 
   return {
@@ -274,6 +287,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
     available: remote.resolved ? remote.available : undefined,
     resolved: remote.resolved,
     saving: remote.saving,
+    activity: remote.activity,
     checking: remote.checking,
     error: remote.error,
     refresh: () => {
