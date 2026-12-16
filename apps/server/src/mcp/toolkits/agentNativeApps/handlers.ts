@@ -1,5 +1,6 @@
 import {
   type AppAcquireRequest,
+  type AppImportRequest,
   type AppAcquireResult,
   AppActionReceipt,
   EditorChartReadResult,
@@ -1078,8 +1079,8 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   };
 });
 
-const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
-  input: Omit<typeof AppAcquireRequest.Type, "operation">,
+const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
+  input: typeof AppAcquireRequest.Type | typeof AppImportRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
@@ -1088,14 +1089,14 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Getting or opening apps is unavailable in plan mode.",
+      message: "Getting, opening or importing apps is unavailable in plan mode.",
     });
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input: { ...input, operation: "acquireApp" },
+      input,
       // Installs download and build; the launcher reports its own progress.
       timeoutMs: 600000,
       updateCurrentTab: false,
@@ -1108,11 +1109,17 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   };
 });
 
+const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
+  launcherRequest({ ...input, operation: "acquireApp" });
+const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
+  launcherRequest({ ...input, operation: "importGithubApp" });
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
+  agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =

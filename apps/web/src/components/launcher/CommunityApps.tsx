@@ -64,14 +64,22 @@ type CatalogRepo = { repo: string; name: string };
 type Task =
   | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
   | { action: "communityGenerate" | "githubUpdate"; id: string };
+type ChatImportResult = { status: "opened" | "failed"; message: string };
 function AgentSetup({
   task,
   close,
   showInstaller,
+  initialUrl,
+  autoRun,
+  onSettled,
 }: {
   task: Task;
   close: () => void;
   showInstaller?: ShowInstaller | undefined;
+  /** Chat entry: prefill the repository and run once, with the same dialog, progress and error text. */
+  initialUrl?: string;
+  autoRun?: boolean;
+  onSettled?: (result: ChatImportResult) => void;
 }) {
   const gt = useGT();
   const host = useAdaptationHost(null);
@@ -80,7 +88,7 @@ function AgentSetup({
   const [account, setAccount] = useState("");
   const selected =
     options.find((o) => o.selection.instanceId === account) ?? (!account ? options[0] : undefined);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const app = task.action === "githubImport" ? task.app : undefined;
@@ -120,6 +128,11 @@ function AgentSetup({
         : catalog
           ? gt("Get {name}", { name: catalog.name })
           : gt("Import from GitHub");
+  function fail(message: string) {
+    setError(message);
+    setBusy(false);
+    onSettled?.({ status: "failed", message });
+  }
   async function run() {
     if (managed) return chooseInstaller();
     if (!selected || busy || !valid) return;
@@ -127,8 +140,7 @@ function AgentSetup({
     setError("");
     try {
       if (!isPlatform(host.platform) || !host.local.ready) {
-        setError(gt("This computer's server is not connected yet"));
-        setBusy(false);
+        fail(gt("This computer's server is not connected yet"));
         return;
       }
       const result = await source(
@@ -139,8 +151,7 @@ function AgentSetup({
       const { workspace, prompt } = result;
       const id = task.action === "githubImport" ? result.id : task.id;
       if (!workspace || !prompt || !id) {
-        setError(gt("Could not prepare the app workspace."));
-        setBusy(false);
+        fail(gt("Could not prepare the app workspace."));
         return;
       }
       const ref = await startSourceAgent(
@@ -152,15 +163,23 @@ function AgentSetup({
         title,
         () => {},
       );
+      onSettled?.({ status: "opened", message: "The import agent started." });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (task.action === "githubImport") startLocalApp(id);
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
-      setError(e instanceof Error ? e.message : gt("Could not start the agent."));
-      setBusy(false);
+      fail(e instanceof Error ? e.message : gt("Could not start the agent."));
     }
   }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chat starts the same import once when the dialog opens.
+  useEffect(() => {
+    if (!autoRun) return;
+    if (!selected)
+      onSettled?.({ status: "failed", message: gt("Connect ChatGPT or Claude to continue.") });
+    else void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <Dialog
       open
@@ -271,6 +290,30 @@ function AgentSetup({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Chat entry to Import from GitHub: the same dialog, prefilled and started once. */
+export function ChatGitHubImport({
+  repo,
+  onSettled,
+  close,
+}: {
+  repo: string;
+  onSettled: (result: ChatImportResult) => void;
+  close: () => void;
+}) {
+  return (
+    <AgentSetup
+      task={{ action: "githubImport" }}
+      initialUrl={repo}
+      autoRun
+      onSettled={onSettled}
+      close={() => {
+        onSettled({ status: "failed", message: "The import dialog was closed." });
+        close();
+      }}
+    />
   );
 }
 
