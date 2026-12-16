@@ -1,0 +1,107 @@
+import { useGT } from "gt-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+export type GetStage = "downloading" | "installing" | "building" | "opening";
+type Entry = { readonly stage: GetStage; readonly startedAt: number };
+
+// One live stage per app. The desktop pushes the first three as a cold Get moves through
+// them, and the launcher adds the last when it hands over to the app.
+let stages: ReadonlyMap<string, Entry> = new Map();
+const listeners = new Set<() => void>();
+let unsubscribe: (() => void) | undefined;
+
+// Read the desktop bridge at subscribe time, so a launcher without it simply never reports a stage.
+function subscribeToGetStage(listener: typeof setGetStage) {
+  const { launcherPackages } = globalThis as typeof globalThis & {
+    launcherPackages?: {
+      onGetStage?: (
+        listener: (
+          app: string,
+          stage: Exclude<GetStage, "opening"> | null,
+          startedAt: number,
+        ) => void,
+      ) => () => void;
+    };
+  };
+  return launcherPackages?.onGetStage?.(listener);
+}
+
+export function setGetStage(app: string, stage: GetStage | null, startedAt = Date.now()) {
+  if (stages.get(app)?.stage === stage || (!stage && !stages.has(app))) return;
+  const next = new Map(stages);
+  if (stage) next.set(app, { stage, startedAt });
+  else next.delete(app);
+  stages = next;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  if (!listeners.size) unsubscribe = subscribeToGetStage(setGetStage);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    }
+  };
+}
+
+function useGetStage(app: string) {
+  return useSyncExternalStore(subscribe, () => stages.get(app));
+}
+
+export function formatElapsed(startedAt: number, now: number) {
+  const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
+}
+
+const SHOW_ELAPSED_AFTER_MS = 10_000;
+
+function Elapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The clock is the external source this label displays.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (now - startedAt < SHOW_ELAPSED_AFTER_MS) return null;
+  return (
+    <span aria-hidden className="tabular-nums text-muted-foreground">
+      {formatElapsed(startedAt, now)}
+    </span>
+  );
+}
+
+/** The one place a Store Get says what it is doing: a stage in plain words, then the time once it runs long. */
+export function GetProgressText({
+  app,
+  name,
+  timer = true,
+}: {
+  app: string;
+  name: string;
+  timer?: boolean;
+}) {
+  const gt = useGT();
+  const entry = useGetStage(app);
+  const [mountedAt] = useState(Date.now);
+  const label =
+    entry?.stage === "downloading"
+      ? gt("Downloading {app}…", { app: name })
+      : entry?.stage === "installing"
+        ? gt("Installing dependencies for {app}…", { app: name })
+        : entry?.stage === "building"
+          ? gt("Building {app}…", { app: name })
+          : entry?.stage === "opening"
+            ? gt("Opening {app}…", { app: name })
+            : gt("Preparing {app}…", { app: name });
+  return (
+    <>
+      {label}
+      {timer && <Elapsed startedAt={entry?.startedAt ?? mountedAt} />}
+    </>
+  );
+}

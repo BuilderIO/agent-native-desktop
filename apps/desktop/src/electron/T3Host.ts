@@ -293,6 +293,7 @@ async function runtimeFor(
   spec: T3RuntimeSpec,
   signal: AbortSignal,
   beforePublish?: () => void,
+  onDownload?: (active: boolean) => void,
 ) {
   const base = NodePath.join(root, "runtime");
   const runtime = NodePath.join(base, spec.version);
@@ -307,6 +308,9 @@ async function runtimeFor(
   }
 
   signal.throwIfAborted();
+  // Only a missing or repaired runtime downloads; the stage ends with this function.
+  onDownload?.(true);
+  using _download = { [Symbol.dispose]: () => onDownload?.(false) };
   await pruneInterruptedInstalls(base);
   await using scratch = await NodeFSP.mkdtempDisposable(
     NodePath.join(base, `.install-${process.pid}-`),
@@ -671,6 +675,7 @@ export function createT3Host(
   root: string,
   spec: T3RuntimeSpec = t3Guest,
   legacyPins: readonly T3RuntimePin[] = [legacyT3RuntimePin],
+  onDownload?: (active: boolean) => void,
 ) {
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
@@ -742,7 +747,7 @@ export function createT3Host(
       return serial(async () => {
         signal.throwIfAborted();
         if (current?.alive()) return current.runtimeVersion;
-        await runtimeFor(base, spec, signal, beforePublish);
+        await runtimeFor(base, spec, signal, beforePublish, onDownload);
         return spec.version;
       });
     },
@@ -771,7 +776,7 @@ export function createT3Host(
         let runtimeVersion = spec.version;
         let usingFallback = false;
         try {
-          runtime = await runtimeFor(base, spec, signal);
+          runtime = await runtimeFor(base, spec, signal, undefined, onDownload);
         } catch (primaryError) {
           if (signal.aborted) throw primaryError;
           const fallback = await findFallbackRuntime(signal);

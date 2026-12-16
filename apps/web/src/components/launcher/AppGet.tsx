@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import { Sheet, SheetHeader, SheetTitle, SheetDescription, SheetPopup } from "../ui/sheet";
 import { ModCollection } from "./ModCard";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { GetProgressText } from "./getProgress";
 import { Spinner } from "../ui/spinner";
 import { ReviewedCard, reviewedCardsForApp } from "./AppDetailMods";
 import { AppTile } from "./StoreArt";
@@ -118,7 +119,7 @@ export function OptionalMods({
                 ) : (
                   <span className="flex items-center gap-2">
                     <Spinner size="sm" />
-                    {gt("Preparing {app}…", { app: name })}
+                    <GetProgressText app={"appId" in app ? app.appId : app.id} name={name} />
                   </span>
                 )}
               </SheetDescription>
