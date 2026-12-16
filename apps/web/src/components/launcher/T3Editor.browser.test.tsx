@@ -247,7 +247,7 @@ it("browses without preparing source and only builds on explicit confirmation", 
   await button("Compact rows").click();
   // This fixture has the starter's name but a different patch.
   await expect
-    .element(screen.getByRole("img", { name: "Compact rows · After" }))
+    .element(screen.getByRole("button", { name: "Enlarge Compact rows" }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByText("View code")).toBeVisible();
   expect(screen.container.querySelector("details")?.open).toBe(false);
