@@ -15,12 +15,13 @@ import { DiffStatLabel } from "../chat/DiffStatLabel";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { DIFF_VIEW_UNSAFE_CSS } from "../diffs/StyledDiffCodeView";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { modPatchForDisplay } from "./modPatchForDisplay";
 
 const OPEN_FILES = 3;
 
 export function ModPatchSummary({ patch }: { readonly patch: string }) {
   const gt = useGT();
-  const renderable = getRenderablePatch(patch, "mod-review");
+  const renderable = getRenderablePatch(modPatchForDisplay(patch), "mod-review");
   if (renderable?.kind !== "files") return null;
   const stat = getDiffLineStat(renderable.files);
   return (
@@ -38,7 +39,7 @@ export function ModPatchSummary({ patch }: { readonly patch: string }) {
 export function ModPatchReview({ patch }: { readonly patch: string }) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
-  const renderable = getRenderablePatch(patch, "mod-review");
+  const renderable = getRenderablePatch(modPatchForDisplay(patch), "mod-review");
   if (renderable?.kind !== "files") {
     return (
       <pre
