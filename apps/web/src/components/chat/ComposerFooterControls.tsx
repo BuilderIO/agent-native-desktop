@@ -4,6 +4,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { IS_AGENT_NATIVE } from "../../branding";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
@@ -76,12 +77,14 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             // Match the label, not full foreground: the chip's presence already marks the mode.
             {...(props.emphasized ? { className: "text-current" } : {})}
           />
-          <span
-            data-composer-control-label
-            className={accessDisplay === "icon" ? "sr-only" : undefined}
-          >
-            {runtimeModeOption.label}
-          </span>
+          {!IS_AGENT_NATIVE && (
+            <span
+              data-composer-control-label
+              className={accessDisplay === "icon" ? "sr-only" : undefined}
+            >
+              {runtimeModeOption.label}
+            </span>
+          )}
         </TooltipTrigger>
         <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>
       </Tooltip>
