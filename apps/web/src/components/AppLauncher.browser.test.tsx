@@ -212,7 +212,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
     expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
     expect(chat.element().textContent).toBe("");
-    expect(modsButton.element().textContent).toBe("Mods");
+    expect(modsButton.element().textContent).toBe("");
     await modsButton.click();
     const mods = screen.getByRole("complementary", { name: "Sketch fixture mods" });
     await expect.element(mods).toBeVisible();
@@ -248,7 +248,8 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     const original = screen.router?.state.location.href;
     await screen.getByRole("button", { name: "Mods", exact: true }).click();
     await expect.element(mods).toBeVisible();
-    await expect.element(controls).not.toBeVisible();
+    // A wide window keeps the chat open beside the drawer.
+    await expect.element(controls).toBeVisible();
     await expect.element(installedGrid).toBeVisible();
     await alignment.click();
     await removeGrid.click();
@@ -256,19 +257,21 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await back.click();
     await grid.click();
     await expect.element(installedGrid).toBeVisible();
-    await screen.getByRole("button", { name: "Chat", exact: true }).click();
+    await modsButton.click();
     await expect.element(controls).toBeVisible();
     expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
     await modsButton.click();
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "true");
-    await expect.element(chat).toHaveAttribute("aria-expanded", "false");
+    await expect.element(chat).not.toBeInTheDocument();
     await modsButton.click();
     await expect.element(mods).not.toBeInTheDocument();
-    await expect.element(controls).not.toBeVisible();
-    await expect.element(chat).toHaveAttribute("aria-expanded", "false");
+    await expect.element(controls).toBeVisible();
+    await expect.element(chat).not.toBeInTheDocument();
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
+    await act(() => toggleEditorChat());
+    await expect.element(controls).not.toBeVisible();
     await chat.click();
     await expect.element(controls).toBeVisible();
     await act(() => toggleEditorChat());
@@ -326,6 +329,58 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
   }
   await expect.element(screen.getByLabelText("Workspace draft")).toHaveValue("Unsent reply");
 });
+
+it.each([
+  { width: 1280, chatStays: true },
+  { width: 900, chatStays: false },
+])(
+  "opening Mods at $width px keeps the chat open only while the app keeps 300px",
+  async ({ width, chatStays }) => {
+    using _launcher = enableLauncher();
+    const app = {
+      id: "test-sketch",
+      name: "Sketch fixture",
+      category: "Drawing",
+      summary: "",
+      source: "",
+      url: "about:blank",
+    };
+    await page.viewport(width, 800);
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TooltipProvider>
+          <AppSidebarLayout>
+            <LauncherSurface>
+              <PaneProbe />
+              <button type="button" className="fixed top-0 right-0 z-50 h-12 w-36">
+                Thread controls
+              </button>
+            </LauncherSurface>
+          </AppSidebarLayout>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    try {
+      await act(async () => {
+        await acquire(app, "open");
+      });
+      const chat = screen.getByRole("button", { name: "Chat", exact: true });
+      await chat.click();
+      const controls = screen.getByText("Thread controls");
+      await expect.element(controls).toBeVisible();
+      const mods = screen.getByRole("button", { name: "Mods", exact: true });
+      await mods.click();
+      await expect.element(mods).toHaveAttribute("aria-expanded", "true");
+      if (chatStays) await expect.element(controls).toBeVisible();
+      else await expect.element(controls).not.toBeVisible();
+    } finally {
+      await act(async () => {
+        closeEditor(app.id);
+        await removeEditor(app);
+      });
+    }
+  },
+);
 
 it("applies a completed chat recipe only after the user chooses Apply", async () => {
   const app = {
