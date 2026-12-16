@@ -7,8 +7,8 @@ import { m, type MessageResolver } from "~/i18n/messages";
 /**
  * One job per explicit mod install batch or update. The installer lives in the desktop main
  * process and has no job id, so the web side mints one, follows the installer's status and
- * keeps this sanitized snapshot. Nothing here carries logs, source, paths or raw error text;
- * the failure kind maps to a fixed sentence.
+ * keeps this snapshot. The failure kind maps to a fixed sentence; `detail` keeps a short
+ * installer error for the agent prompt only, never the Updates list.
  */
 export type ModJobKind = "install" | "update" | "t3-update";
 export type ModJobStatus = "running" | "succeeded" | "failed" | "cancelled";
@@ -19,7 +19,13 @@ export type ModJobPhase =
   | "installed"
   | "failed"
   | "cancelled";
-export type ModJobFailureKind = "conflict" | "irreversible" | "draft-changed" | "unknown";
+export type ModJobFailureKind =
+  | "conflict"
+  | "irreversible"
+  | "draft-changed"
+  | "unsaved-edits"
+  | "edits-conflict"
+  | "unknown";
 export type ModJobChatState = "pending" | "ready" | "unavailable" | "on-demand";
 
 export type ModJobItem = {
@@ -29,6 +35,7 @@ export type ModJobItem = {
   phase: ModJobPhase;
   savedForReopen?: boolean;
   failure?: ModJobFailureKind | undefined;
+  detail?: string | undefined;
 };
 export type ModJobThread = { environmentId: string; threadId: string };
 export type ModJob = {
@@ -39,6 +46,8 @@ export type ModJob = {
   /** A later catalog confirmed this successful result is no longer current. */
   superseded?: boolean;
   failure?: ModJobFailureKind | undefined;
+  /** Short installer error for the agent prompt. */
+  detail?: string | undefined;
   /** Silent conversation for this job; created without a model turn or a route change. */
   chat: ModJobChatState;
   thread?: ModJobThread;
@@ -71,8 +80,18 @@ const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
   conflict: msg("This mod conflicts with other changes you have installed."),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
   "draft-changed": msg("Your draft changed while the mod was installing."),
+  "unsaved-edits": msg(
+    "Your unsaved changes are in the way. Save or discard them, then try again.",
+  ),
+  "edits-conflict": msg("Your unsaved changes overlap with this update, so nothing was changed."),
   unknown: msg("The install did not finish."),
 };
+
+/** One short line of the installer's error, for the agent only. */
+function errorDetail(error: string | undefined): string | undefined {
+  const text = (error ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+  return text || undefined;
+}
 
 /** Maps the installer's message to a fixed kind; the message itself is never kept. */
 export function classifyFailure(error: string | undefined): ModJobFailureKind {
@@ -84,6 +103,11 @@ export function classifyFailure(error: string | undefined): ModJobFailureKind {
     return "conflict";
   if (text.includes("cannot be safely reversed")) return "irreversible";
   if (text.includes("draft changed during installation")) return "draft-changed";
+  if (text.includes("unsaved") && text.includes("conflict with this update"))
+    return "edits-conflict";
+  if (text.includes("unsaved") && text.includes("changed during the update"))
+    return "draft-changed";
+  if (/discard or keep .* staged changes/.test(text)) return "unsaved-edits";
   return "unknown";
 }
 
@@ -142,12 +166,17 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
     if (live.installed && live.reopenRequired && live.phase === "installed")
       return { ...item, phase: "installed", savedForReopen: true };
     if (live.phase === "failed" || (live.phase === "idle" && status.interrupted?.has(item.id))) {
-      return { ...item, phase: "failed", failure: classifyFailure(live.error) };
+      return {
+        ...item,
+        phase: "failed",
+        failure: classifyFailure(live.error),
+        detail: errorDetail(live.error),
+      };
     }
     if (live.phase === "idle") {
       return live.installed ? { ...item, phase: "installed" } : item;
     }
-    return { ...item, phase: live.phase, failure: undefined };
+    return { ...item, phase: live.phase, failure: undefined, detail: undefined };
   });
   const failed = items.find((item) => item.phase === "failed");
   // Busy covers every app. Only this job's results matter. A cancelled build can
@@ -163,7 +192,14 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
         : "cancelled";
   const changed = status_ !== job.status || items.some((item, index) => item !== job.items[index]);
   return changed
-    ? { ...job, items, status: status_, failure: failed?.failure, updatedAt: now }
+    ? {
+        ...job,
+        items,
+        status: status_,
+        failure: failed?.failure,
+        detail: failed?.detail,
+        updatedAt: now,
+      }
     : job;
 }
 
@@ -207,6 +243,7 @@ export function jobPrompt(job: ModJob): string {
     job: job.id,
     status: job.status,
     summary: jobSummary(job),
+    ...(job.detail ? { error: job.detail } : {}),
     items: job.items.map(({ id, appId, phase }) => ({ id, appId, phase })),
   });
 }
@@ -248,6 +285,7 @@ function parseJob(value: unknown): ModJob | null {
     ...(job.status === "succeeded" && job.superseded === true && { superseded: true }),
     items,
     ...(job.failure ? { failure: job.failure } : {}),
+    ...(isText(job.detail) ? { detail: errorDetail(job.detail) } : {}),
     chat: thread
       ? "ready"
       : job.chat === "unavailable" || job.chat === "on-demand"

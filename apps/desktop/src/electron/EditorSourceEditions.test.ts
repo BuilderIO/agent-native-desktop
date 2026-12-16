@@ -2531,6 +2531,50 @@ it("keeps a dirty draft, index and last good build across a bundled base change"
   expect(await NodeFSP.readFile(index)).toEqual(staged);
 });
 
+it("carries tracked and untracked unsaved edits through a reviewed install on a new base", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-carry-"));
+  const { makeMgr, wsDir, change, appFile } = await excalidrawFixture(tmp.path, undefined, [
+    "export const width = 800;",
+    "export const height = 600;",
+    "export const scale = 1;",
+    "export const color = 'blue';",
+  ]);
+  const id = "excalidraw";
+  await NodeFSP.appendFile(appFile, "export const mine = 1;\n");
+  const notes = NodePath.join(wsDir, "excalidraw-app/notes.ts");
+  await NodeFSP.writeFile(notes, "export const note = 'keep me';\n");
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  await cold.applyReviewed(id, change);
+  const next = await cold.prepare(id);
+  expect(next).not.toBe(wsDir);
+  const read = (file: string) => NodeFSP.readFile(NodePath.join(next, file), "utf8");
+  expect(await read("excalidraw-app/defaults.ts")).toContain("Bundled change");
+  const app = await read("excalidraw-app/app.ts");
+  expect(app).toContain("CodeWindow");
+  expect(app).toContain("export const mine = 1;");
+  expect(await read("excalidraw-app/notes.ts")).toBe("export const note = 'keep me';\n");
+  expect((await cold.batchPatch(id))?.installed).toBe(true);
+});
+
+it("names the conflicting files and leaves the old workspace alone when unsaved edits overlap", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-clash-"));
+  const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await NodeFSP.writeFile(appFile, "export const title = 'Mine';\n");
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const cold = makeMgr();
+  const error = await cold.applyReviewed(id, change).then(
+    () => undefined,
+    (cause: unknown) => cause as Error,
+  );
+  expect(error?.message).toContain("excalidraw-app/app.ts");
+  expect(error?.message).toMatch(/unsaved/i);
+  expect(error?.message).not.toMatch(/draft|staged/i);
+  expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Mine';\n");
+  expect(await mgr1.prepare(id)).toBe(wsDir);
+});
+
 it("installs reviewed Excalidraw without publishing staged or unrelated draft files", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-draft-"));
   const { makeMgr, wsDir, change, mgr1 } = await excalidrawFixture(tmp.path);

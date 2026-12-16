@@ -197,7 +197,7 @@ export function ModChatStatus({
       await askModJobAgent(
         modJobStore,
         job.id,
-        gt("What went wrong and how can we fix it? Ask me before changing anything."),
+        gt("What went wrong and how can we fix it?"),
         modJobGateway,
       );
     } catch {
