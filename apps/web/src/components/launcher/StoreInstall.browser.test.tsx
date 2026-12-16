@@ -13,6 +13,7 @@ import {
   setAppearanceMode,
   setTheme,
 } from "~/hooks/useTheme";
+import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -833,6 +834,9 @@ it("keeps the PhotoCraft download notice below the extension sheet and its Open 
         setTheme(mode);
       });
       await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
+      const get = sheet.getByRole("button", { name: "Get History wipe" });
+      const { color, backgroundColor } = getComputedStyle(get.element());
+      expect.soft(wcagContrast(color, backgroundColor), mode).toBeGreaterThanOrEqual(4.5);
       const button = open.element();
       const rect = button.getBoundingClientRect();
       expect(
