@@ -19,7 +19,11 @@ it("only connects the stock root and this desktop's local edition", () => {
   }
 });
 
-function drawingGuest(scene?: object) {
+function drawingGuest(
+  scene?: object,
+  insert?: (input: { position: { clientX: number; clientY: number } }) => void,
+  href = url,
+) {
   const ui = { hover: false, welcome: false, blocked: false, modal: false };
   const win = new EventTarget();
   const parent = { postMessage: vi.fn() };
@@ -31,10 +35,13 @@ function drawingGuest(scene?: object) {
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
-  if (scene) {
-    const editor = { scene, excalidrawContainerRef: { current: root } };
-    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
-  }
+  const editor = {
+    scene,
+    excalidrawContainerRef: { current: root },
+    state: { scrollX: 10, scrollY: -30, offsetLeft: 4, offsetTop: 6, zoom: { value: 2 } },
+    addElementsFromPasteOrLibrary: insert,
+  };
+  if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
   const setData = vi.fn();
   const page = {
     activeElement: root,
@@ -43,9 +50,9 @@ function drawingGuest(scene?: object) {
       ui.blocked || (ui.welcome && x === 400) ? { closest: () => ui.welcome } : canvas,
     querySelector: (selector: string) => (selector === ".excalidraw" ? root : ui.modal ? {} : null),
   };
-  NodeVM.runInNewContext(excalidrawGuestScript(origin, url)!, {
+  NodeVM.runInNewContext(excalidrawGuestScript(origin, href)!, {
     window: Object.assign(win, { parent }),
-    location: { href: url },
+    location: { href },
     document: page,
     crypto,
     innerWidth: 800,
@@ -92,7 +99,7 @@ function drawingGuest(scene?: object) {
         ],
       },
     });
-  return { win, port, canvas, root, page, setData, target, send, ui };
+  return { win, port, canvas, root, page, setData, target, send, ui, editor };
 }
 
 it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
@@ -124,6 +131,80 @@ it("invalidates queued inserts when a file replaces the scene even if the origin
   send(fresh);
   expect(setData).toHaveBeenCalledOnce();
 });
+
+it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
+  "pins a unique anchor, clears blockers on the requested side and verifies the final scene on %s",
+  (href) => {
+    const arrow = {
+      id: "link",
+      type: "arrow",
+      x: 486,
+      y: 427,
+      width: 128,
+      height: 0,
+      points: [
+        [0, 0],
+        [-128, 0],
+      ],
+    };
+    const box = { id: "block", type: "rectangle", x: 380, y: 450, width: 90, height: 120 };
+    const scene = [arrow, { ...box, id: "far", y: 618 }, box];
+    const circle = { type: "ellipse", x: 350, y: 240, width: 40, height: 40, color: "#ff8800" };
+    let snap = 0;
+    const insert = vi.fn(
+      ({ position: { clientX, clientY } }: { position: { clientX: number; clientY: number } }) => {
+        scene.push({
+          ...circle,
+          id: "new",
+          x: (clientX - 4) / 2 - 10 - 20 + snap,
+          y: (clientY - 6) / 2 + 30 - 20,
+        });
+      },
+    );
+    const { port, canvas, editor, setData, target } = drawingGuest(
+      { getNonDeletedElements: () => scene },
+      insert,
+      href,
+    );
+    canvas.addEventListener("paste", (event) => {
+      event.preventDefault();
+      const batch = JSON.parse(setData.mock.calls.at(-1)![1]);
+      editor.addElementsFromPasteOrLibrary!(batch);
+    });
+    function send(side: string) {
+      port.onmessage({
+        data: {
+          id: "request",
+          type: "createContent",
+          expires: Number.MAX_SAFE_INTEGER,
+          target: target(),
+          elements: [circle],
+          placement: { anchor: "arrow", side },
+        },
+      });
+      return port.postMessage.mock.calls.findLast(([m]) => m.type === "editResult")?.[0].ok;
+    }
+    for (const [side, x, y] of [
+      ["below", 402, 770],
+      ["above", 402, 355],
+      ["left", 286, 407],
+      ["right", 518, 407],
+    ] as const) {
+      expect(send(side)).toBe(true);
+      expect(scene.pop()).toMatchObject({ x, y });
+    }
+    // Native consumption isn't success when the editor snaps off axis.
+    snap = 10;
+    expect(send("below")).toBe(false);
+    expect(scene.pop()).toMatchObject({ x: 412, y: 770 });
+    // Same array and object. No callback or trusted input rotated the token.
+    arrow.y += 10;
+    expect(send("below")).toBe(false);
+    scene.push({ ...arrow, id: "other" });
+    expect(send("below")).toBe(false);
+    expect(insert).toHaveBeenCalledTimes(5);
+  },
+);
 
 it("rejects stale and hidden boards, and only acknowledges a handled native paste", () => {
   const { win, port, canvas, root, page, setData, target, send, ui } = drawingGuest();
