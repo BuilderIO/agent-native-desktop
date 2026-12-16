@@ -3469,7 +3469,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3481,7 +3484,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -5600,13 +5606,7 @@
   "a754ab7547cdc180": "Permítelos en el ordenador donde se ejecuta Agent-Native.",
   "75b1a7d1af613c5d": "Terminar más tarde",
   "2219df5873b5581a": "Los agentes pueden ver y controlar apps en este Mac. Cada hilo pregunta antes de su primera acción, y Detener lo termina en cualquier momento.",
-  "370aa80e162adbf6": "Activo",
-  "bdebbb904634bc20": "Permitido",
-  "a1bdca16b3ebc9ad": "El agente espera tu respuesta",
-  "90b6bfce9d610cdf": "El agente está controlando tu ordenador",
-  "614e5ad58a795fb5": "Detener",
   "18645785b3088695": "No se pudo permitir el uso del ordenador",
-  "559f1249e20f600f": "No se pudo detener el uso del ordenador",
   "d46f66beab1f3429": "No se pudo enviar tu respuesta",
   "9ac8062f1e17e22b": "Could not update custom app",
   "dcf13401a3229e79": "No se pudo abrir el chat de edición",
@@ -14575,6 +14575,7 @@
   "3cc43f1dbf3f8e0c": "Cancelada",
   "ded70e75de6404ba": "Volver a la lista de ejecuciones",
   "2f4ed7dbd22be30d": "Cancelar ejecución",
+  "614e5ad58a795fb5": "Detener",
   "04b050b0329f0ac8": "tardó {duration}",
   "aff78e1774818ff4": "{duration} hasta ahora",
   "38eddd466439afc9": "Lo que tocó la ejecución",

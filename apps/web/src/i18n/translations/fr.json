@@ -3469,7 +3469,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3481,7 +3484,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -5601,13 +5607,7 @@
   "a754ab7547cdc180": "Autorisez-les sur l’ordinateur qui exécute Agent-Native.",
   "75b1a7d1af613c5d": "Terminer plus tard",
   "2219df5873b5581a": "Les agents peuvent voir et contrôler les apps sur ce Mac. Chaque fil demande avant sa première action, et Arrêter y met fin à tout moment.",
-  "370aa80e162adbf6": "Actif",
-  "bdebbb904634bc20": "Autorisé",
-  "a1bdca16b3ebc9ad": "L’agent attend votre réponse",
-  "90b6bfce9d610cdf": "L’agent contrôle votre ordinateur",
-  "614e5ad58a795fb5": "Arrêter",
   "18645785b3088695": "Impossible d’autoriser l’utilisation de l’ordinateur",
-  "559f1249e20f600f": "Impossible d’arrêter l’utilisation de l’ordinateur",
   "d46f66beab1f3429": "Impossible d’envoyer votre réponse",
   "9ac8062f1e17e22b": "Could not update custom app",
   "dcf13401a3229e79": "Impossible d'ouvrir le chat de modification",
@@ -14579,6 +14579,7 @@
   "3cc43f1dbf3f8e0c": "Annulée",
   "ded70e75de6404ba": "Retour à la liste des exécutions",
   "2f4ed7dbd22be30d": "Annuler l’exécution",
+  "614e5ad58a795fb5": "Arrêter",
   "04b050b0329f0ac8": "a duré {duration}",
   "aff78e1774818ff4": "{duration} jusqu’ici",
   "38eddd466439afc9": "Ce que l’exécution a touché",

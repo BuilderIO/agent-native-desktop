@@ -3470,7 +3470,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
+      "c": [
+        " ",
+        "auf dem Computer, der diese Seite geöffnet hat"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3482,7 +3485,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
+      "c": [
+        " ",
+        "· wer es ausführt, erhält diesen Zugriff"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -5602,13 +5608,7 @@
   "a754ab7547cdc180": "Erlaube diese auf dem Computer, auf dem Agent-Native läuft.",
   "75b1a7d1af613c5d": "Später abschließen",
   "2219df5873b5581a": "Agenten können Apps auf diesem Mac sehen und steuern. Jeder Thread fragt vor seiner ersten Aktion nach, und mit „Stoppen“ beendest du ihn jederzeit.",
-  "370aa80e162adbf6": "Aktiv",
-  "bdebbb904634bc20": "Erlaubt",
-  "a1bdca16b3ebc9ad": "Agent wartet auf deine Antwort",
-  "90b6bfce9d610cdf": "Agent steuert deinen Computer",
-  "614e5ad58a795fb5": "Stoppen",
   "18645785b3088695": "Computernutzung konnte nicht erlaubt werden",
-  "559f1249e20f600f": "Computernutzung konnte nicht gestoppt werden",
   "d46f66beab1f3429": "Deine Antwort konnte nicht gesendet werden",
   "9ac8062f1e17e22b": "Could not update custom app",
   "dcf13401a3229e79": "Der Bearbeitungs-Chat konnte nicht geöffnet werden",
@@ -14583,6 +14583,7 @@
   "3cc43f1dbf3f8e0c": "Abgebrochen",
   "ded70e75de6404ba": "Zurück zur Liste der Ausführungen",
   "2f4ed7dbd22be30d": "Ausführung abbrechen",
+  "614e5ad58a795fb5": "Stoppen",
   "04b050b0329f0ac8": "dauerte {duration}",
   "aff78e1774818ff4": "bisher {duration}",
   "38eddd466439afc9": "Was die Ausführung berührt hat",
