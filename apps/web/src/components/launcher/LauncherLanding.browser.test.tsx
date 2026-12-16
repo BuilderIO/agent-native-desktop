@@ -30,6 +30,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
+  CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -69,7 +70,7 @@ vi.mock("~/hooks/useScratchProject", () => ({
   }),
 }));
 
-it("lets me type in a new Docs chat before its guest loads and keeps the draft when hidden", async () => {
+it("keeps a new Docs draft while connecting AI, hiding chat and restoring the app", async () => {
   using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -136,12 +137,38 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
     expect(sent()).toEqual([]);
     expect(launches).toEqual([]);
-    await act(() => setFakeProviders([CODEX_PROVIDER]));
+    const missing = {
+      ...CODEX_PROVIDER,
+      installed: false,
+      status: "error",
+      auth: { status: "unknown" },
+      message: "Could not start Codex CLI.",
+    };
+    await act(() => setFakeProviders([missing]));
+    await userEvent.click(editor);
+    await userEvent.keyboard("Summarize this document");
+    const connect = page.getByRole("button", { name: "Connect AI", exact: true });
+    await expect.element(connect).toBeVisible();
+    await connect.click();
+    const setup = page.getByRole("dialog", { name: "Welcome page" });
+    await expect.element(setup).toBeVisible();
+    expect(router.state.location.pathname).toBe(path);
+    await setup.getByRole("button", { name: "Explore without AI" }).click();
+    await expect.element(editor).toHaveTextContent("Summarize this document");
+    expect(app.container.textContent).not.toContain(missing.message);
+    await connect.click();
+    await expect.element(setup).toBeVisible();
+    await act(() => setFakeProviders([missing, CLAUDE_PROVIDER]));
+    const claude = setup.getByRole("button", { name: /Claude.*Continue/ });
+    await expect.element(claude).toBeVisible();
+    await claude.click();
+    await expect.element(setup).not.toBeInTheDocument();
+    await expect.element(editor).toHaveTextContent("Summarize this document");
+    expect(router.state.location.pathname).toBe(path);
+    expect(app.container.textContent).not.toContain(missing.message);
     expect([...useLauncherThreads.getState().values()]).toMatchObject([
       { active: "workspace:" + shellAppKey(docs), chat: true },
     ]);
-    await userEvent.click(editor);
-    await userEvent.keyboard("Summarize this document");
     await act(() => {
       toggleWorkspaceAppChat();
     });
@@ -189,7 +216,14 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
     await vi.waitFor(
       () =>
         expect(sent()).toMatchObject([
-          { text: "Summarize this document", threadId: created[0]!.threadId },
+          {
+            text: "Summarize this document",
+            threadId: created[0]!.threadId,
+            modelSelection: {
+              instanceId: CLAUDE_PROVIDER.instanceId,
+              model: CLAUDE_PROVIDER.models[0]!.slug,
+            },
+          },
         ]),
       { timeout: 4000 },
     );
