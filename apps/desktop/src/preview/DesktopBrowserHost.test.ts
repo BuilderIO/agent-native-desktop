@@ -1431,6 +1431,83 @@ describe("DesktopBrowserHost", () => {
     }),
   );
 
+  it.effect.each([1, 2])(
+    "stops the shared screencast once on relay release with %i active sessions",
+    (viewers) =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        const replies = yield* watchReplies(host);
+        const raw = (message: Record<string, unknown>) =>
+          host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+
+        for (let viewer = 1; viewer <= viewers; viewer++) {
+          yield* raw({
+            id: viewer,
+            method: "Target.attachToTarget",
+            params: { targetId: "GUEST" },
+          });
+          expect(yield* Queue.take(replies)).toBe(viewer);
+          yield* raw({
+            id: viewer + 2,
+            method: "Page.startScreencast",
+            sessionId: `t3-preview-page-${viewer}`,
+          });
+          yield* settle;
+          debuggee.release();
+          expect(yield* Queue.take(replies)).toBe(viewer + 2);
+        }
+
+        yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        expect(debuggee.methods.filter((method) => method === "Page.stopScreencast")).toHaveLength(
+          1,
+        );
+      }),
+  );
+
+  it.effect.each(["relay release", "viewer detach"])(
+    "drops a queued pointer press after %s without blocking later input",
+    (disconnect) =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        host.setShown(key, true);
+        const replies = yield* watchReplies(host);
+        const raw = (message: Record<string, unknown>) =>
+          host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+        const viewer = "t3-preview-page-1";
+        const pointer = (id: number, sessionId: string, type: string) =>
+          raw({
+            id,
+            method: "Input.dispatchMouseEvent",
+            sessionId,
+            params: { id, type, x: id, y: 1 },
+          });
+
+        yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
+        expect(yield* Queue.take(replies)).toBe(1);
+        yield* pointer(2, viewer, "mouseMoved");
+        yield* pointer(3, viewer, "mousePressed");
+        yield* settle;
+        expect(debuggee.sent).toEqual([2]);
+
+        if (disconnect === "relay release") {
+          yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        } else {
+          yield* raw({ id: 4, method: "Target.detachFromTarget", params: { sessionId: viewer } });
+          expect(yield* Queue.take(replies)).toBe(4);
+        }
+        yield* pointer(5, "t3-preview-page", "mouseMoved");
+        debuggee.release();
+        yield* settle;
+        expect(debuggee.sent).toEqual([2, 5]);
+        debuggee.release();
+      }),
+  );
+
   it.effect("stops a guest's screencast once its last streaming session detaches", () =>
     Effect.gen(function* () {
       const host = yield* DesktopBrowserHost.make;
