@@ -43,6 +43,22 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 124 }), upgrade);
       assert.deepStrictEqual(yield* history, [...before, ...upgrade]);
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 124 }), []);
+      yield* sql`
+        INSERT INTO workflow_runs
+          (run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at)
+        VALUES ('prior', 'example', 1, 'stable', 'existing', 'Existing run', 'running', '2026-01-01', '2026-01-01')
+      `;
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 125 }), [
+        [125, "WorkflowRunTags"],
+      ]);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 125 }), []);
+      const runs = yield* sql<{ run_id: string; tags_json: string }>`
+        SELECT run_id, tags_json FROM workflow_runs
+      `;
+      assert.deepStrictEqual(
+        runs.map((run) => [run.run_id, run.tags_json]),
+        [["prior", "[]"]],
+      );
       const rows = yield* sql<{ email: string }>`SELECT email FROM mod_sharing_waitlist`;
       assert.deepStrictEqual(
         rows.map((row) => row.email),

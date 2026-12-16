@@ -36,7 +36,7 @@ an authenticated connection does not count as product use.
 - The sole exception is opt-in `agent.feedback`, which
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Reports without a preview carry only categories. Feedback uses a fresh event ID in place of the installation and session IDs at every destination.
+  explicitly previews and sends them. Reports without a preview carry only categories. Each destination receives each report in its own request with a fresh event ID and no installation ID, session linkage or host properties.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
   event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
