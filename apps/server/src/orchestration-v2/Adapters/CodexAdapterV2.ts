@@ -2856,12 +2856,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const failures = context.mcpStartupFailures;
             if (failures === undefined) return;
             for (const [name, failure] of failures) {
-              // Codex starts every configured server. Keep idle sign-ins and app handshakes
-              // local to this turn until it actually needs that server.
+              // Codex starts every configured server before it knows which ones the turn needs.
               if (
-                (failure.signIn ||
-                  (name.startsWith("agent-native-") &&
-                    failure.message.includes("handshaking with MCP server failed"))) &&
                 !context.calledMcpServers?.has(name) &&
                 !namesMcpServer(context.input.message.text, name)
               )
