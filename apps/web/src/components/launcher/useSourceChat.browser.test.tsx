@@ -105,7 +105,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
       <OpenSource />
     </GTProvider>,
   );
-  const open = screen.getByRole("button", { name: "Classic tools" });
+  const open = screen.getByRole("button", { name: "Classic UI" });
   const store = useComposerDraftStore.getState();
   using cleanup = new DisposableStack();
   cleanup.defer(() => setEditor(null));
@@ -137,10 +137,10 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   const first = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(first));
   expect(store.getComposerDraft(first)).toMatchObject({
-    prompt: expect.stringContaining("Classic tools"),
+    prompt: expect.stringContaining("Classic UI"),
     appViewContexts: [
       expect.objectContaining({
-        payload: { mod: true, instructions: expect.stringContaining("labeled toolbar") },
+        payload: { mod: true, instructions: expect.stringContaining("full-width top bar") },
       }),
     ],
     runtimeMode: "auto",
@@ -153,14 +153,14 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(next));
   expect(fixtures.create).toHaveBeenCalledTimes(1);
   expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
-  expect(store.getComposerDraft(next)?.prompt).not.toContain("labeled toolbar");
+  expect(store.getComposerDraft(next)?.prompt).not.toContain("full-width top bar");
   await screen.getByRole("button", { name: "Blank chat" }).click();
   await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
   const blank = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
   expect(store.getComposerDraft(blank)?.appViewContexts ?? []).toEqual([]);
-  expect(store.getComposerDraft(next)?.prompt).not.toContain("labeled toolbar");
+  expect(store.getComposerDraft(next)?.prompt).not.toContain("full-width top bar");
 });
 
 it("keeps the newest project when workspace creation finishes out of order", async () => {

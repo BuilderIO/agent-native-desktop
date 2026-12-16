@@ -2,21 +2,20 @@ import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { ModScreenshot } from "./ModScreenshot";
 
-export function useCommentPreview(photo: boolean) {
+const id = "photocraft-comments";
+
+export function useCommentPreview() {
   const gt = useGT();
-  const title = photo ? gt("Layer comments") : gt("Comment tool");
-  const id = photo ? "photocraft-comments" : "figcraft-comments";
-  const summary = photo
-    ? gt(
-        "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
-      )
-    : gt("Choose Comment in the toolbar, then click the canvas to start a thread there.");
+  const title = gt("Layer comments");
+  const summary = gt(
+    "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
+  );
   return { title, id, summary };
 }
 
-export function CommentPreview({ photo }: { photo: boolean }) {
+export function CommentPreview() {
   const gt = useGT();
-  const { title, id, summary } = useCommentPreview(photo);
+  const { title, summary } = useCommentPreview();
   return (
     <ModCard
       name={title}

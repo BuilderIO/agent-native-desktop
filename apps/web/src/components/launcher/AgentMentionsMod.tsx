@@ -6,7 +6,9 @@ import { ModCard } from "./ModCard";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
-const pin = msg("Type @ in a pinned comment and choose a local agent to reply on the canvas.");
+const pin = msg(
+  "Tag your local agents, like Claude or Codex, in a canvas comment. No need to use built-in agents.",
+);
 
 export function matchesAgentMentions(appId: string, query: string) {
   if (appId !== "figcraft" && appId !== "photocraft") return false;

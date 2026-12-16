@@ -7,7 +7,6 @@ const captures = [
   "simple-sidebar",
   "inbox",
   "sidebar",
-  "figcraft-comments",
   "photocraft-comments",
   "figcraft-classic",
   "photocraft-history",
