@@ -1,4 +1,5 @@
 import { ReviewedProgress } from "./ReviewedProgress";
+import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
@@ -61,6 +62,7 @@ export function useReviewedAction(
   controller?: ReviewedMods,
 ): ModActionState | undefined {
   const gt = useGT();
+  const refreshing = useLocalModRefresh((pending) => !!item && !!pending?.has(item.id));
   if (!item || !controller) return;
   const { id, phase } = item;
   if (item.submitting) return { label: gt("Preparing…"), pending: true };
@@ -84,6 +86,7 @@ export function useReviewedAction(
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
   if (phase === "failed" || phase === "cancelled")
     return { label: gt("Retry"), connectAI: item.connectAI, run: () => void controller.retry(id) };
+  if (item.reopenRequired && refreshing) return { label: gt("Refreshing…"), pending: true };
   if (item.reopenRequired) return { label: gt("Reopen to finish updating"), reopen: true };
   if (item.installed && item.updateAvailable)
     return { label: gt("Update"), run: () => void controller.update(id) };

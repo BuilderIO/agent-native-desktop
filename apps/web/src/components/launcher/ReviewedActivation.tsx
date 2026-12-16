@@ -1,5 +1,6 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { didReloadT3 } from "./library";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { didReloadT3, useLibrary } from "./library";
+import { trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
 
@@ -29,5 +30,19 @@ export function ReviewedActivation({
         // Leave the pending notice and manual Reopen available.
       });
   }, [appId, busy, pending]);
+  return appId === "excalidraw" ? <LocalRefresh pending={pending} busy={busy} /> : null;
+}
+
+function LocalRefresh({ pending, busy }: { pending: ReadonlySet<string>; busy: boolean }) {
+  const { tabs } = useLibrary();
+  const local = tabs.some(
+    (tab) =>
+      tab.pendingMods === pending &&
+      tab.url === window.location.protocol + "//excalidraw.artcraft.invalid/",
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish the automatic refresh to both notice and cards before the first paint.
+  useLayoutEffect(() => {
+    if (local && pending.size) return trackLocalModRefresh(pending, busy);
+  }, [local, pending, busy]);
   return null;
 }
