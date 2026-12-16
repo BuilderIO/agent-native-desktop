@@ -11,6 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore, readComposerDraftPrompt } from "~/composerDraftStore";
 import { activeEditorChat, activeCraftChat, activeSourceChat, setEditor } from "./library";
+import { preparedSourceWorkspace } from "./sourceTurn";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { usePreparedSourceChat } from "./useSourceChat";
 
@@ -59,7 +60,8 @@ function fixture(draft: boolean) {
       projectSettingsOverrides: {},
     },
   };
-  const start = vi.fn(async (_request: unknown) => ({ _tag: "Success" }));
+  type Start = ReturnType<typeof useAdaptationHost>["start"];
+  const start = vi.fn(async (_request: Parameters<Start>[0]) => ({ _tag: "Success" }));
   const currentConfig = vi.fn(() => config);
   vi.mocked(useAdaptationHost).mockReturnValue({
     localId: environmentId,
@@ -155,6 +157,28 @@ it.each([true, false])(
     expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
   },
 );
+
+it("scopes a prepared T3 feature to one message in the original Auto chat", async () => {
+  using f = fixture(false);
+  await using _screen = await render(f.element);
+  setEditor("t3", true);
+  const workspace = "/tmp/managed/t3";
+  expect(activeCraftChat()).toBeNull();
+  await f.chat.current!({ ...request, appId: "t3", title: "T3", workspace, runtimeMode: "auto" });
+  expect(f.start).toHaveBeenCalledOnce();
+  const { input } = f.start.mock.calls[0]![0];
+  expect(input).toMatchObject({ threadId: ref.threadId, modelSelection, runtimeMode: "auto" });
+  expect(input.bootstrap).toBeUndefined();
+  expect(input.message.context).toMatchObject({
+    appChat: true,
+    records: [{ payload: { appId: "t3", note: expect.stringContaining(workspace) } }],
+  });
+  expect(preparedSourceWorkspace(input.message.messageId, "t3")).toBe(workspace);
+  expect(preparedSourceWorkspace(input.message.messageId, "figcraft")).toBeNull();
+  expect(activeEditorChat()).toBe("t3");
+  expect(activeSourceChat(workspace)).toBeNull();
+  expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
+});
 
 it("refuses stale routing and changed accounts, then skips focus if the user leaves during a send", async () => {
   using f = fixture(false);
