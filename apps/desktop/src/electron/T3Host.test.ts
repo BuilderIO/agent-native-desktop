@@ -29,7 +29,7 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 async function makeRuntimeTarball(
   dir: string,
   version: string,
-  options?: { crashOnBoot?: boolean; profileLock?: boolean },
+  options?: { crashOnBoot?: boolean; profileLock?: boolean; checkHomes?: boolean },
 ): Promise<{ tarball: Buffer; spec: T3RuntimeSpec }> {
   const pkgDir = NodePath.join(dir, `t3-${version}`);
   await NodeFSP.mkdir(NodePath.join(pkgDir, "client"), { recursive: true });
@@ -53,6 +53,12 @@ async function makeRuntimeTarball(
               `printf '{"version":1,"pid":%s,"port":%s,"origin":"http://127.0.0.1:%s","ownerId":"test-%s"}' "$$" "$6" "$6" "$$" > "$T3CODE_HOME/userdata/server-runtime.json"`,
               // The detached fixture closes the parent's pipe only after taking the lock.
               'if [ "$T3_TEST_DETACHED" = 1 ]; then exec >/dev/null; fi',
+            ]
+          : []),
+        ...(options?.checkHomes
+          ? [
+              'test "$CODEX_HOME" = "$HOME/.codex" && test -d "$CODEX_HOME" || exit 70',
+              'test "$CLAUDE_CONFIG_DIR" = "$HOME/.claude" && test -d "$CLAUDE_CONFIG_DIR" || exit 71',
             ]
           : []),
         'PORT=""',
@@ -235,6 +241,65 @@ it("aborts installation and all queued opens on stop, then allows a fresh open",
   expect(test.download).toHaveBeenCalledTimes(2);
 });
 
+it.each(["profile root", "isolated launcher", "isolated proof"])(
+  "keeps provider homes inside the guest on cold open with %s",
+  async (mode) => {
+    await using test = await fixture();
+    const runtime = await makeRuntimeTarball(test.root, "0.1.16", { checkHomes: true });
+    const host = createT3Host(test.root, runtime.spec);
+    const profile = NodePath.join(test.root, "profile");
+    const file = NodePath.join(profile, "userdata", "settings.json");
+    using account = vi.spyOn(NodeOS, "userInfo").mockImplementation(() => {
+      throw new Error("Unexpected OS account lookup");
+    });
+    test.download.mockResolvedValueOnce(new Response(new Uint8Array(runtime.tarball)));
+    vi.stubEnv("AGENT_NATIVE_PROOF_MODE", "1");
+    vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", mode === "profile root" ? test.root : undefined);
+    vi.stubEnv("AGENT_NATIVE_ISOLATED", mode === "profile root" ? undefined : "1");
+    vi.stubEnv("AGENT_NATIVE_LAUNCHER", mode === "isolated launcher" ? "1" : undefined);
+    vi.stubEnv("CODEX_HOME", NodePath.join(test.root, "other"));
+    try {
+      await host.open();
+      expect(account).not.toHaveBeenCalled();
+      expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toEqual({
+        defaultRuntimeMode: "auto",
+      });
+      await host.stop();
+      const prior = JSON.stringify({
+        providerInstances: {
+          codex: { enabled: true, driver: "codex", config: { homePath: "/other/.codex" } },
+        },
+      });
+      await NodeFSP.writeFile(file, prior);
+      await expect(host.open()).rejects.toThrow("provider settings");
+      expect(await NodeFSP.readFile(file, "utf8")).toBe(prior);
+      const homeOverride = JSON.stringify({
+        providerInstances: {
+          claudeAgent: { driver: "claudeAgent", environment: [{ name: "HOME", value: "/other" }] },
+        },
+      });
+      await NodeFSP.writeFile(file, homeOverride);
+      await expect(host.open()).rejects.toThrow("provider settings");
+      expect(await NodeFSP.readFile(file, "utf8")).toBe(homeOverride);
+      const disabled = JSON.stringify({
+        providerInstances: {
+          claudeAgent: {
+            driver: "claudeAgent",
+            enabled: false,
+            environment: [{ name: "HOME", value: "/other" }],
+          },
+        },
+      });
+      await NodeFSP.writeFile(file, disabled);
+      await host.open();
+      expect(await NodeFSP.readFile(file, "utf8")).toBe(disabled);
+    } finally {
+      await host.stop();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 it.each([false, true])(
   "starts embedded T3 without a prompt and respects Explore without AI (%s)",
   async (deferMacAgents) => {
@@ -252,6 +317,8 @@ it.each([false, true])(
       gid: 20,
     });
     test.download.mockResolvedValueOnce(new Response(new Uint8Array(runtime.tarball)));
+    vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+    vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", undefined);
     vi.stubEnv("AGENT_NATIVE_LAUNCHER", "1");
     try {
       await host.open(undefined, { deferMacAgents });

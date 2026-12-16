@@ -49,13 +49,15 @@ export function hasDesktopStore() {
   return typeof desktopStore()?.ensure === "function";
 }
 
-// Explore without AI skips local provider setup for a new T3 profile.
-let exploring = false;
+// The first T3 open may be several launches after onboarding.
+const exploreKey = "agent-native:explore-without-ai";
+let exploring: boolean | undefined;
 export function setExploringWithoutAI(value: boolean) {
   exploring = value;
+  writeLocalStorageValue(exploreKey, value, false, Schema.Boolean);
 }
 export function exploringWithoutAI() {
-  return exploring;
+  return exploring ?? readLocalStorageValue(exploreKey, false, Schema.Boolean);
 }
 
 export function finishStoreOnboarding() {

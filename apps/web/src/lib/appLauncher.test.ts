@@ -36,6 +36,22 @@ describe("launcher chat appearance", () => {
   });
 });
 
+it("remembers Explore without AI until a provider is connected, including after a restart", async () => {
+  const storage = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  };
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("window", { localStorage, dispatchEvent: vi.fn() });
+  expect((await import("./appLauncher")).exploringWithoutAI()).toBe(false);
+  for (const choice of [true, false]) {
+    (await import("./appLauncher")).setExploringWithoutAI(choice);
+    vi.resetModules();
+    expect((await import("./appLauncher")).exploringWithoutAI()).toBe(choice);
+  }
+});
+
 describe("launcher startup", () => {
   const home = { pathname: "/", search: {} };
 
