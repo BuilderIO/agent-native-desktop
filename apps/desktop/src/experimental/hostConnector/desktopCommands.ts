@@ -108,7 +108,9 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
         editor && source?.editorEdition
           ? await source.editorEdition(appId, version ?? "")
           : undefined;
-      const editionId = active?.id ?? "stock";
+      const servedId = active?.id ?? "stock";
+      // Bundled editor-defaults still represent stock to MCP clients, matching readEditorEdition.
+      const editionId = active?.id === "default" ? "stock" : servedId;
       const verified =
         !editor ||
         (!!source?.editorEdition &&
@@ -117,6 +119,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
             ? edition.editionId === editionId
             : edition?.kind === "stock" && (!active || active.id === "default")));
       return {
+        servedId,
         appId,
         version: version ?? null,
         canRollback,
@@ -144,7 +147,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
           : {}),
       };
     }
-    const state = await inspect();
+    const { servedId, ...state } = await inspect();
     const revoked = await denied();
     if (revoked) return revoked;
     if (
@@ -179,7 +182,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
     if (command.name === "app_list_tools" || command.name === "app_call_tool") {
       const current =
         served?.theme &&
-        served.editionId === editionId &&
+        served.editionId === servedId &&
         version === release.version &&
         release.matchTheme &&
         runtime.packages.version?.(appId) === version
@@ -245,6 +248,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
         !fresh.verified ||
         fresh.version !== version ||
         fresh.editionId !== editionId ||
+        fresh.servedId !== servedId ||
         fresh.mod?.building
       )
         return stale;
@@ -269,6 +273,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
         if (
           !mounted.verified ||
           mounted.editionId !== editionId ||
+          mounted.servedId !== servedId ||
           mounted.version !== version ||
           mounted.mod?.building
         )
@@ -281,7 +286,7 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
           ...(await authority.renderer(
             {
               ...base,
-              generation: loaded?.editionId === editionId ? loaded.generation : 0,
+              generation: loaded?.editionId === servedId ? loaded.generation : 0,
               action: "open",
               checkedAt: installed.checkedAt,
             },
