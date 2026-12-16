@@ -1738,11 +1738,9 @@ export function createEditorSourceEditions(
       const text = await loadReviewedPatch(spec, basePatchesDir(id), digest);
       if (!text) return;
       const state = await read();
-      const mismatch =
-        state &&
-        (state.active.revision !== spec.revision ||
-          state.active.basePatchDigest !==
-            (await loadBasePatches(spec, basePatchesDir(id))).digest);
+      // A bundled change doesn't invalidate a reviewed patch on the same revision.
+      // Match against the saved checkout's own base. Listing mods must never build.
+      const mismatch = state && state.active.revision !== spec.revision;
       let installed = false;
       if (state?.saved && !mismatch) {
         await verify(state.saved);
@@ -1766,6 +1764,34 @@ export function createEditorSourceEditions(
             ? "Keep or discard your preview first."
             : undefined,
       };
+    }
+
+    async function commitIsolated(
+      state: State,
+      isolated: ReturnType<typeof checkout>,
+      change: ReviewedChange,
+      mods: readonly AdaptedMod[],
+    ) {
+      // Keep the transaction's intermediate journal private. Crash recovery for a normal
+      // install must never treat an identical user draft as an interrupted workspace.
+      let next = state;
+      await commitReviewed<Edition, State>(
+        state,
+        {
+          ...isolated,
+          replace: (from, to) => isolated.replace(from, to),
+        },
+        change,
+        {
+          verify,
+          publish: async (_, value) => {
+            next = value;
+          },
+          build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
+          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+        },
+      );
+      return next;
     }
 
     // A reviewed build must contain only the kept source and the selected changes. Never
@@ -1853,25 +1879,7 @@ export function createEditorSourceEditions(
       const stock = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
       await isolated.replace(stock, await isolated.savedTree(state.saved));
 
-      // Keep the transaction's intermediate journal private. Crash recovery for a normal
-      // install must never treat an identical user draft as an interrupted workspace.
-      let next = state;
-      await commitReviewed<Edition, State>(
-        state,
-        {
-          ...isolated,
-          replace: (from, to) => isolated.replace(from, to),
-        },
-        change,
-        {
-          verify,
-          publish: async (_, value) => {
-            next = value;
-          },
-          build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
-          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
-        },
-      );
+      const next = await commitIsolated(state, isolated, change, mods);
 
       try {
         const target = await repo.savedTree(next.saved);
@@ -1935,10 +1943,20 @@ export function createEditorSourceEditions(
       if (
         !state ||
         state.active.revision !== spec.revision ||
-        state.active.basePatchDigest !== (await loadBasePatches(spec, basePatchesDir(id))).digest ||
         change.patches.some((item, index) => item.patch !== trusted[index])
       )
         throw new Error("The reviewed patch or editor version changed.");
+      const base = await loadBasePatches(spec, basePatchesDir(id));
+      if (state.active.basePatchDigest !== base.digest) {
+        // Never retarget an agent's reviewed snapshot. Undo and removal belong
+        // to the saved checkout, even after the user rolls back an update.
+        if (addition || expectedOriginal || change.operation === "update")
+          throw new Error("The reviewed patch or editor version changed.");
+        if (change.operation === "install") {
+          change.signal.throwIfAborted();
+          return upgrade(true, { state, change });
+        }
+      }
       const repo = checkout(state.active);
       const untrack = trackLocalModWork(() => true);
       try {
@@ -2302,9 +2320,10 @@ export function createEditorSourceEditions(
       return status();
     }
 
-    async function upgrade(automatic = false) {
-      const existing = await read();
+    async function upgrade(automatic = false, request?: { state: State; change: ReviewedChange }) {
+      const existing = request?.state ?? (await read());
       if (!existing) return;
+      const install = request?.change;
       const old = checkout(existing.active);
       const base = await loadBasePatches(spec, basePatchesDir(id));
       const upToDate =
@@ -2315,8 +2334,10 @@ export function createEditorSourceEditions(
         (automatic && existing.skipAutomatic === spec.revision) ||
         !(await old.prepared())
       ) {
+        if (install) throw new Error("Update and replay your saved edition in Custom mods first.");
         return;
       }
+      if (existing.preview) throw new Error("Keep or discard your preview first.");
       const state = await recoverPending(existing);
       await initialize(paths.appDir);
       const expected = await old.assertClean(state.saved);
@@ -2329,9 +2350,14 @@ export function createEditorSourceEditions(
       };
       let saved: Edition | undefined;
       let stock: Edition | undefined;
+      let installed: Edition | undefined;
       const untrack = trackLocalModWork(() => true);
       try {
-        await fetchRepo(stage, spec.source, spec.revision);
+        const sameRevision = state.active.revision === spec.revision;
+        // A sparse checkout may be missing blobs. Otherwise the existing pin is
+        // already local, and replay must also work when upstream is unavailable.
+        const local = sameRevision && spec.kind !== "pnpm-esbuild";
+        await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);
         await candidate.saveBasePatchesCopy(base.patches);
@@ -2350,28 +2376,41 @@ export function createEditorSourceEditions(
         const merged = state.saved
           ? await candidate.replay(state.active, state.saved, expected)
           : undefined;
+        install?.signal.throwIfAborted();
+        const mods = sameRevision && state.saved ? await readAdapted(paths.dir(state.saved)) : [];
         if (merged) {
           if ((await candidate.snapshot()) !== merged) {
             throw new Error(`The ${spec.name} update changed during setup.`);
           }
-          saved = await trackJob("upgrade", () => candidate.build(merged));
+          saved = await trackJob("upgrade", () => candidate.build(merged, undefined, mods));
         }
-        await candidate.assertClean(saved);
-        await old.assertClean(state.saved);
-        await publish(state, {
+        const updated: State = {
           active: nextRef,
           ...(stock ? { stock } : {}),
           saved,
           previous: state.saved,
           prior: state.saved ? state.active : undefined,
-        });
+        };
+        // A Get on an older bundled base is one transaction. Keep the previous
+        // checkout live until both replay and the selected change have succeeded.
+        const next = install ? await commitIsolated(updated, candidate, install, mods) : updated;
+        if (install) installed = next.saved;
+        await candidate.assertClean(next.saved);
+        await old.assertClean(state.saved);
+        install?.signal.throwIfAborted();
+        await publish(state, next);
       } catch (error) {
+        if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
         if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
         if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
         await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
       } finally {
         untrack();
+      }
+      if (installed) {
+        await remember(installed, nextRef, "reviewed");
+        await refresh(stage);
       }
     }
 

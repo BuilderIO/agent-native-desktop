@@ -1,4 +1,4 @@
-import { labsProxyTarget } from "./localPreviewProxy.ts";
+import { isLocalPreviewAsset, labsProxyTarget } from "./localPreviewProxy.ts";
 
 export const localPreviewRunner = String.raw`
 import { createRequire } from "node:module";
@@ -9,6 +9,7 @@ const [appPath, appId] = process.argv.slice(2);
 const require = createRequire(appPath + "/package.json");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
 const labsProxyTarget = ${labsProxyTarget.toString()};
+const isLocalPreviewAsset = ${isLocalPreviewAsset.toString()};
 process.chdir(appPath);
 process.env.APP_BASE_PATH = "/" + appId;
 process.env.VITE_APP_BASE_PATH = "/" + appId;
@@ -70,12 +71,7 @@ const proxy = {
         res.end('await import("' + vite.config.base + '@id/__x00__virtual:react-router/browser-manifest"); const m=window.__reactRouterManifest; await import(m.hmr.runtime); window.__reactRouterRouteModules=Object.fromEntries(await Promise.all(Object.entries(m.routes).filter(([id]) => !window.__desktopLocalRouteIds || window.__desktopLocalRouteIds.includes(id)).map(async ([id,r])=>[id,await import(r.module)]))); await import(m.entry.module);');
         return;
       }
-      const asset = req.method === "GET" && (
-        assetPath.startsWith("/@") || assetPath.startsWith("/node_modules/") ||
-        assetPath.startsWith("/app/") || assetPath.startsWith("/shared/") ||
-        assetPath.startsWith("/packages/") || /\.(?:css|js|mjs|tsx?|jsx|svg|png|jpg|webp|woff2?)(?:\?|$)/.test(assetPath)
-      );
-      if (asset) return next();
+      if (req.method === "GET" && isLocalPreviewAsset(assetPath)) return next();
       const target = labsProxyTarget(path, appId);
       if (!target) { res.writeHead(403).end(); return; }
       const headers = { ...req.headers, host: "labs.agent-native.com", origin: "https://labs.agent-native.com", "accept-encoding": "identity" };

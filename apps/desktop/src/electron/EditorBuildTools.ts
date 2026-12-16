@@ -499,7 +499,11 @@ export function createEditorBuildTools(
     return stdout.trim();
   }
 
-  async function findGit() {
+  // A single preview can issue dozens of Git commands. Reuse only a successful
+  // local version check, never a managed tool digest or an explicit setup probe.
+  let checkedLocalGit: string | undefined;
+  async function findGit(usage: "probe" | "command" = "probe") {
+    if (usage === "probe") checkedLocalGit = undefined;
     const managed = NodePath.join(gitDir(), "git");
     if ((await exists(managed))?.isFile()) {
       try {
@@ -519,8 +523,17 @@ export function createEditorBuildTools(
           (await NodeFSP.realpath(file)) === "/usr/bin/git"
         ) {
           await execFile("/usr/bin/xcode-select", ["-p"], { timeout: 4_000, cwd: root, env });
+          // This shim can point to a different toolchain without changing on disk.
+          if (compatibleGit(await probeExec(file, ["--version"]))) return file;
+          continue;
         }
-        if (compatibleGit(await probeExec(file, ["--version"]))) return file;
+        const { dev, ino, size, mtimeNs, ctimeNs } = await NodeFSP.stat(file, { bigint: true });
+        const identity = `${file}:${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+        if (checkedLocalGit === identity) return file;
+        if (compatibleGit(await probeExec(file, ["--version"]))) {
+          checkedLocalGit = identity;
+          return file;
+        }
       } catch {
         continue;
       }
@@ -980,7 +993,7 @@ export function createEditorBuildTools(
     readonly prefixArgs?: readonly string[];
     readonly env: NodeJS.ProcessEnv;
   }> {
-    const git = await findGit();
+    const git = await findGit("command");
     if (!git) throw new Error(`Set up ${spec.name} source editing to install Git.`);
     if (program === "git") {
       return {
