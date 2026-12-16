@@ -886,13 +886,10 @@ export function resolveAdjacentThreadId<T>(input: {
     return null;
   }
 
-  if (currentThreadId === null) {
-    return direction === "previous" ? (threadIds.at(-1) ?? null) : (threadIds[0] ?? null);
-  }
-
-  const currentIndex = threadIds.indexOf(currentThreadId);
+  // A route outside the list (New Chat, Store, a hidden thread) enters it at the near end.
+  const currentIndex = currentThreadId === null ? -1 : threadIds.indexOf(currentThreadId);
   if (currentIndex === -1) {
-    return null;
+    return direction === "previous" ? (threadIds.at(-1) ?? null) : (threadIds[0] ?? null);
   }
 
   if (direction === "previous") {

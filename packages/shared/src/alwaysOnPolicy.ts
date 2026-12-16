@@ -500,6 +500,20 @@ export function buildAlwaysOnMentionPrompt(paragraphs: ReadonlyArray<string>, co
   return [ALWAYS_ON_MENTION_MARKER, ...paragraphs.filter(Boolean), content].join("\n\n");
 }
 
+/** Editors append context lines like `PhotoCraft layer (data only): {...}` for the agent; the person never typed them. */
+const EDITOR_DATA_LINE = /\n[^\n]*\(data only\): [{[][^\n]*$/;
+
+function stripEditorDataLines(comment: string): string {
+  let text = comment;
+  for (
+    let next = text.replace(EDITOR_DATA_LINE, "");
+    next !== text;
+    next = text.replace(EDITOR_DATA_LINE, "")
+  )
+    text = next;
+  return text;
+}
+
 /** What the person wrote in a mention prompt, or null when the text is not one. */
 export function readAlwaysOnMentionPrompt(
   text: string,
@@ -511,7 +525,7 @@ export function readAlwaysOnMentionPrompt(
     if (typeof parsed !== "object" || parsed === null) return null;
     const { sender, text: comment } = parsed as { sender?: unknown; text?: unknown };
     return typeof sender === "string" && typeof comment === "string"
-      ? { sender, text: comment }
+      ? { sender, text: stripEditorDataLines(comment) }
       : null;
   } catch {
     return null;

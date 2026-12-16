@@ -4,7 +4,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useAdaptationHost } from "./useAdaptationHost";
 import {
   cancelGet,
+  cancelUpdate,
   enqueueGet,
+  enqueueUpdate,
   getQueueSnapshot,
   getRow,
   hasGet,
@@ -294,12 +296,24 @@ async function request(
   }
 }
 const refresh = () => request("reviewedList");
+// The host reports busy until its current change has been committed.
+function whenIdle() {
+  return new Promise<void>((resolve) => {
+    if (!state.busy) return resolve();
+    const check = () => {
+      if (state.busy) return;
+      subscribers.delete(check);
+      resolve();
+    };
+    subscribers.add(check);
+  });
+}
 const actions = {
-  update: (id: string) => request("reviewedUpdate", [id]),
+  update: (id: string) => enqueueUpdate(id, whenIdle, () => request("reviewedUpdate", [id])),
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
   cancel: async (id?: string) => {
-    if (id && cancelGet(id)) return;
+    if (id && (cancelUpdate(id) || cancelGet(id))) return;
     await request("reviewedCancel", id ? [id] : []);
   },
 

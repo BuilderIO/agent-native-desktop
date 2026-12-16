@@ -40,7 +40,7 @@ function Listing({ app }: { app: AppListing }) {
           <div className="font-semibold wrap-anywhere">{app.name}</div>
           {app.repo && (
             <a
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline wrap-anywhere"
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground wrap-anywhere"
               href={"https://github.com/" + app.repo + "/tree/" + app.revision}
               target="_blank"
               rel="noreferrer"

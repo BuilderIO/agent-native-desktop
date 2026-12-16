@@ -16,6 +16,7 @@ export function editorFeatureTarget(id: string, prompt: string) {
 // Match the owner of a control, not another app named as an export destination.
 function namesControl(request: string, name: string) {
   const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`\\bbutton in (?:the )?${app}\\b`).test(request)) return true;
   return new RegExp(
     `\\b${app}(?:'s)? (?:labell?ed )?(?:toolbar|sidebar|(?:\\w+ )?menu)\\b|` +
       `\\b(?:toolbar(?: button)?|sidebar|menu(?: item)?) (?:in|to|for|of|at the (?:top|bottom) of) (?:the )?${app}\\b`,
@@ -44,9 +45,8 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   )
     return false;
 
-  const owners = [...editorSourceSpecs, t3App].filter((editor) =>
-    namesControl(request, editor.name),
-  );
+  const editors = [...editorSourceSpecs, t3App];
+  const owners = editors.filter((editor) => namesControl(request, editor.name));
   if (owners.some((editor) => editor.id !== id)) return false;
 
   // A labeled toolbar might be artwork. Require a named owner and a real menu control.
@@ -63,6 +63,18 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   }
 
   if (/^let (?:me|us) (?:know|see|show|explain|draw|sketch|place)\b/.test(request)) return false;
+
+  // Require the app itself as the object of "customize", not a canvas element.
+  const target = /^customize (?:the |this )?(.+?)(?: app| editor)? (?:in code\b|so \S)/.exec(
+    request,
+  )?.[1];
+  if (target) {
+    return (
+      target === "app" ||
+      target === "editor" ||
+      editors.some((editor) => editor.id === id && editor.name.toLowerCase() === target)
+    );
+  }
 
   // Requests for an ongoing capability need not name the UI used to invoke it.
   if (

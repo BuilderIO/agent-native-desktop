@@ -176,6 +176,27 @@ it("takes the launcher state only from the main preload and ignores a saved opt-
   expect(await NodeFSP.readdir(home.path)).toEqual([]);
 });
 
+it("routes cold and warm update requests only after fresh launcher approval", async () => {
+  await using home = await tempHome();
+  const update = "--launcher-update-t3";
+  const app = await installed(home.path, [update]);
+  const open = vi.fn();
+  const check = vi.fn();
+  app.listenForT3Shortcut(open, check);
+  const { owner } = mainWindow();
+  app.registerT3ShortcutWindow(owner);
+  expect(check).not.toHaveBeenCalled();
+  app.setT3ShortcutPreference(owner, true);
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(app.dispatchT3Shortcut([update])).toBe(true);
+  expect(check).toHaveBeenCalledTimes(1);
+  app.setT3ShortcutPreference(owner, true);
+  expect(check).toHaveBeenCalledTimes(2);
+  app.setT3ShortcutPreference(owner, false);
+  expect(app.dispatchT3Shortcut([update])).toBe(false);
+  expect(open).not.toHaveBeenCalled();
+});
+
 it.each(["cold", "early"] as const)(
   "requires a fresh window opt-in on %s launch, including after classic mode",
   async (entry) => {

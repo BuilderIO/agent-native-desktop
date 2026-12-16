@@ -15,11 +15,15 @@ const host = vi.hoisted(() => ({
     pendingMods: ReadonlySet<string>;
   }>,
   source: vi.fn(),
+  close: vi.fn(),
+  restore: vi.fn(),
 }));
 vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: host.tabs }),
   t3App: { id: "t3" },
   didReloadT3: vi.fn(),
+  closeEditor: host.close,
+  restoreEditorTab: host.restore,
 }));
 vi.mock("./sourceClient", () => ({ source: host.source }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
@@ -125,4 +129,13 @@ it("keeps the existing guidance for a website drawing", async () => {
   await expect.element(screen.getByText("Reopen to finish updating")).toBeVisible();
   expect(screen.container.textContent).toContain("Save your work");
   expect(screen.getByRole("progressbar").query()).toBeNull();
+});
+
+it("reopens an app with unsaved mod changes from the notice", async () => {
+  host.close.mockClear();
+  host.restore.mockClear();
+  await using screen = await render(view(new Set([id]), { drawer: true }));
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  expect(host.close).toHaveBeenCalledWith("excalidraw");
+  expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
 });

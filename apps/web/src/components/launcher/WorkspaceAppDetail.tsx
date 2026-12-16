@@ -9,6 +9,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { descriptionFor } from "./storeDescriptions";
 import { StoreGallery, galleryImages } from "./StoreGallery";
@@ -49,10 +50,18 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
   if (!hasWorkspaceMods(app)) return null;
   return (
     <Sheet>
-      <Dialog.Trigger render={<Button variant="ghost" size="sm" />}>
-        <PuzzleIcon className="size-4" />
-        {gt("Mods")}
-      </Dialog.Trigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Dialog.Trigger
+              render={<Button variant="ghost" size="icon-sm" aria-label={gt("Mods")} />}
+            />
+          }
+        >
+          <PuzzleIcon className="size-4" />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("Mods")}</TooltipPopup>
+      </Tooltip>
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{gt("{name} mods", { name: app.displayName })}</SheetTitle>

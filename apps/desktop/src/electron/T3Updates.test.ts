@@ -156,7 +156,12 @@ it("persists the replay retry before a slow build starts and clears it on succes
   await using test = await fixture();
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<boolean>();
-  test.request.mockResolvedValueOnce(Response.json([release("0.1.17")]));
+  // Hold the first metadata response so the simulated restart reads the retry
+  // marker before either launcher can write release metadata over it.
+  const metadata = Promise.withResolvers<Response>();
+  test.request
+    .mockReturnValueOnce(metadata.promise)
+    .mockResolvedValueOnce(Response.json([release("0.1.17")]));
   const opening = test.updates.onOpen(() => {
     started.resolve();
     return finish.promise;
@@ -165,6 +170,7 @@ it("persists the replay retry before a slow build starts and clears it on succes
   const retry = vi.fn();
   await test.restart().onOpen(retry);
   expect(retry).not.toHaveBeenCalled();
+  metadata.resolve(Response.json([release("0.1.17")]));
   finish.resolve(true);
   await opening;
   test.time.mockReturnValue(now + day);

@@ -16,6 +16,7 @@ import {
   hasUnseenCompletion,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
+  resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -1552,7 +1553,6 @@ describe("resolveSidebarRouteReveal", () => {
         reveal: { observedKey: "environment-test:other", pendingKey: null },
         routeKey: hiddenKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
@@ -1567,7 +1567,6 @@ describe("resolveSidebarRouteReveal", () => {
         reveal: { observedKey: hiddenKey, pendingKey: null },
         routeKey: hiddenKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
@@ -1584,27 +1583,12 @@ describe("resolveSidebarRouteReveal", () => {
         reveal,
         routeKey,
         routeKeyInPlace: false,
-        isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
         findThread,
       });
     resolve("environment-test:unlisted");
     expect(resolve(hiddenKey)).toEqual({ pendingKey: hiddenKey, widensScope: true });
-  });
-
-  it("holds a pending reveal without widening while searching", () => {
-    expect(
-      resolveSidebarRouteReveal({
-        reveal: { observedKey: hiddenKey, pendingKey: hiddenKey },
-        routeKey: hiddenKey,
-        routeKeyInPlace: false,
-        isSearching: true,
-        scopedProjectKeys,
-        delegatedUnderParent: new Set(),
-        findThread,
-      }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false });
   });
 });
 
@@ -1804,5 +1788,31 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("resolveAdjacentThreadId", () => {
+  const ids = ["pinned", "recent-1", "recent-2"];
+  const step = (currentThreadId: string | null, direction: "previous" | "next") =>
+    resolveAdjacentThreadId({ threadIds: ids, currentThreadId, direction });
+
+  it("moves through the list in order and stops at the ends", () => {
+    expect(step("pinned", "next")).toBe("recent-1");
+    expect(step("recent-1", "previous")).toBe("pinned");
+    expect(step("recent-2", "next")).toBeNull();
+    expect(step("pinned", "previous")).toBeNull();
+  });
+
+  it("enters at the near end when no listed chat is active", () => {
+    expect(step(null, "next")).toBe("pinned");
+    expect(step(null, "previous")).toBe("recent-2");
+    expect(step("not-listed", "next")).toBe("pinned");
+    expect(step("not-listed", "previous")).toBe("recent-2");
+  });
+
+  it("returns null for an empty list", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: [], currentThreadId: null, direction: "next" }),
+    ).toBeNull();
   });
 });

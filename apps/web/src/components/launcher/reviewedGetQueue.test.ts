@@ -59,6 +59,8 @@ it("runs the deterministic installer first in a connected in-app chat and only e
   };
   let status: ReviewedStatus = { busy: false, canRetry: false, items: [clean] };
   const install = vi.fn(async (id: string) => {
+    // A pure patch has no agent turn, so the card has no chat to show.
+    expect(observeGets(status).items[0]?.adaptationChat).toBeUndefined();
     status = {
       busy: false,
       canRetry: false,
@@ -101,6 +103,12 @@ it("runs the deterministic installer first in a connected in-app chat and only e
     modJobStore.observe(observeGets(status));
   });
 
+  mocks.applyReviewedGet.mockImplementationOnce(async (...args: unknown[]) => {
+    const bind = args[4] as (thread: typeof ref) => void;
+    expect(observeGets(status).items[0]?.adaptationChat).toBeUndefined();
+    bind(ref);
+    expect(observeGets(status).items[0]?.adaptationChat).toEqual(ref);
+  });
   vi.stubGlobal("window", new EventTarget());
   try {
     await enqueueGet({
@@ -220,4 +228,43 @@ it("settles an early-cancelled install as cancelled once the installer goes idle
   });
   await done;
   expect(modJobStore.get(job.id)?.status).toBe("cancelled");
+});
+
+it("runs back-to-back updates one at a time and shows the second as queued", async () => {
+  const { enqueueUpdate, getRow } = await import("./reviewedGetQueue");
+  const row = (id: string): ReviewedMod => ({
+    id,
+    appId: "t3",
+    name: id,
+    description: "",
+    installed: true,
+    canUndo: false,
+    phase: "installed",
+  });
+  let busy = false;
+  const idleWaiters: Array<() => void> = [];
+  const idle = () =>
+    busy ? new Promise<void>((resolve) => idleWaiters.push(resolve)) : Promise.resolve();
+  const order: string[] = [];
+  const run = (id: string) => async () => {
+    order.push(id);
+    busy = true;
+  };
+  const first = enqueueUpdate("t3:sidebar", idle, run("t3:sidebar"));
+  await vi.waitFor(() => expect(order).toEqual(["t3:sidebar"]));
+  // The first update is still building in the host.
+  const second = enqueueUpdate("t3:picker", idle, run("t3:picker"));
+  expect(getRow(row("t3:picker"), new Map())).toMatchObject({
+    phase: "waiting",
+    operation: "update",
+  });
+  expect(getRow(row("t3:sidebar"), new Map()).phase).toBe("installed");
+  expect(order).toEqual(["t3:sidebar"]);
+  busy = false;
+  idleWaiters.splice(0).forEach((resolve) => resolve());
+  await vi.waitFor(() => expect(order).toEqual(["t3:sidebar", "t3:picker"]));
+  expect(getRow(row("t3:picker"), new Map()).phase).toBe("installed");
+  busy = false;
+  idleWaiters.splice(0).forEach((resolve) => resolve());
+  await Promise.all([first, second]);
 });

@@ -4,9 +4,8 @@ import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
-import { NativeWindowDock } from "./NativeWindowDock";
 import { rememberNativeInstall } from "./library";
-import { useAppFlowyBridge } from "./appflowyBridge";
+import { useAppFlowyBridge, useAppFlowySelection } from "./appflowyBridge";
 import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   appflowyLaunch,
@@ -285,6 +284,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const { assistants } = useAppFlowyBridge(state, setState);
+  useAppFlowySelection(visible && Boolean(state?.running));
 
   async function refresh() {
     const [next, nextSource] = await Promise.all([
@@ -338,7 +338,6 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <NativeWindowDock processName="AppFlowy" visible={visible} />
             <Button
               size="sm"
               variant="outline"

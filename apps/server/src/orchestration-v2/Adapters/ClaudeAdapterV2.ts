@@ -200,6 +200,11 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
+import {
+  POSTHOG_MCP_SERVER,
+  isPosthogMcpServer,
+  readPosthogMcpEndpoint,
+} from "../../mcp/PosthogMcpEndpoint.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -2893,16 +2898,23 @@ export function claudeMcpQueryOverrides(input: {
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly desktopSmoke?: boolean;
+  /** Desktop's PostHog proxy, present only while the person is signed in to PostHog there. */
+  readonly posthogMcpUrl?: string;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly strictMcpConfig?: ClaudeQueryOptions["strictMcpConfig"];
 } {
   const session = input.mcpSession;
+  const posthog =
+    input.posthogMcpUrl === undefined || input.desktopSmoke
+      ? {}
+      : { [POSTHOG_MCP_SERVER]: { type: "http" as const, url: input.posthogMcpUrl } };
   if (session === undefined) {
     return {
       ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
       ...(input.desktopSmoke ? { strictMcpConfig: true, mcpServers: {} } : {}),
+      ...(Object.keys(posthog).length === 0 ? {} : { mcpServers: posthog }),
     };
   }
   const mcpAllowedTools = input.readOnlySandbox
@@ -2911,6 +2923,7 @@ export function claudeMcpQueryOverrides(input: {
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
+      ...posthog,
       "t3-code": {
         type: "http",
         url: session.endpoint,
@@ -6020,6 +6033,8 @@ export interface ClaudeAdapterV2Options {
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
+  /** Where Desktop publishes its PostHog MCP endpoint. */
+  readonly stateDir?: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly random: SecureRandom.SecureRandom["Service"];
@@ -6295,6 +6310,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
   // so losing its sign-in later is announced again.
   const announcedMcpSignIns = new Set<string>();
+  // Desktop answers PostHog's sign-in itself, so a PostHog server of the user's own is not announced.
+  let desktopPosthogMcp = false;
   const mcpSignInKey = (nativeThreadId: string, server: string) =>
     `${nativeThreadId}\u0000${server}`;
 
@@ -9283,6 +9300,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (status.status === "connected") announcedMcpSignIns.delete(key);
             // Every claude.ai connector the user never connected reports this too.
             if (status.status !== "needs-auth" || status.scope === "claudeai") continue;
+            if (desktopPosthogMcp && isPosthogMcpServer(status.name)) continue;
             if (unused(status) || announcedMcpSignIns.has(key)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
@@ -13692,8 +13710,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          const posthogMcpUrl = yield* Effect.promise(() =>
+            adapterOptions.stateDir === undefined
+              ? Promise.resolve(undefined)
+              : readPosthogMcpEndpoint(adapterOptions.stateDir),
+          );
+          desktopPosthogMcp = posthogMcpUrl !== undefined;
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            ...(posthogMcpUrl === undefined ? {} : { posthogMcpUrl }),
             desktopSmoke: desktopSmokeOverridesActive(),
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
@@ -15853,6 +15878,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       settings: { ...config, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
+      stateDir: serverConfig.stateDir,
       fileSystem,
       path,
       random,

@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import { didReloadT3, t3App, useLibrary } from "./library";
+import { closeEditor, didReloadT3, restoreEditorTab, t3App, useLibrary } from "./library";
 import { useLocalModRefresh } from "./localModRefresh";
 import { source } from "./sourceClient";
 import type { ReviewedMod } from "./useReviewedMods";
@@ -28,12 +28,25 @@ export function ModReopenNotice({
   );
   if (!stale || (refreshing && stale.pendingMods === refreshing)) return null;
   if (isT3) return <ReopenT3 />;
+  const id = stale.app.id;
   return (
-    <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
-      {gt("Save your work, then close and reopen {app} to apply mod changes.", {
-        app: stale.photo ? "PhotoCraft" : stale.app.name,
-      })}
-    </p>
+    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
+      <p role="status" className="min-w-32 flex-1">
+        {gt("Save your work, then close and reopen {app} to apply mod changes.", {
+          app: stale.photo ? "PhotoCraft" : stale.app.name,
+        })}
+      </p>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          closeEditor(id);
+          void restoreEditorTab(id, true);
+        }}
+      >
+        {gt("Reopen")}
+      </Button>
+    </div>
   );
 }
 

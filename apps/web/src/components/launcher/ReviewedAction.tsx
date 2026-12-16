@@ -137,13 +137,13 @@ function PendingAction({ action, name }: { action: ModActionState; name: string 
   const chat = action.chat;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      {chat && (
-        <InlineButton onClick={() => void openModChat(router, chat)}>
-          {gt("Open chat")}
-        </InlineButton>
-      )}
       {action.queued && action.label}
       <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
+      {chat && (
+        <InlineButton onClick={() => void openModChat(router, chat)}>
+          {gt("See progress")}
+        </InlineButton>
+      )}
     </span>
   );
 }

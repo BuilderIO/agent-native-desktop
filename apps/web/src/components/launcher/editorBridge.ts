@@ -530,6 +530,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
       inFlight.finish(data.ok === true);
     if (drawing) {
+      if (data?.type === "selection") {
+        publishAppSelection(key, id, name, data.item);
+        return;
+      }
       if (data?.type === "paste") {
         const focused = () =>
           !!bridge.canvas &&

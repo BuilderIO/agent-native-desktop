@@ -37,6 +37,9 @@ const desktop = vi.hoisted(() => ({
   dataRoot: vi.fn(() => "/fixture/app-data"),
   nativeBusy: vi.fn(() => false),
   macExists: vi.fn(async () => false),
+  macPending: vi.fn(async () => false),
+  check: vi.fn(async () => ({ available: null as string | null })),
+  updateShortcut: vi.fn<(enabled: () => boolean) => void>(),
   syncMac: vi.fn(async () => {}),
   workActive: vi.fn(() => false),
   closeForReopen: vi.fn(async () => true),
@@ -129,6 +132,7 @@ vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
 vi.mock("./T3Standalone.ts", () => ({
   buildT3Standalone: desktop.buildMac,
   isT3Standalone: desktop.macExists,
+  standaloneUpdatePending: desktop.macPending,
   hostElectronApp: () => "/Applications/Agent-Native.app",
   writeT3StandaloneConfig: desktop.syncMac,
 }));
@@ -136,7 +140,11 @@ vi.mock("./T3Shortcut.ts", () => ({
   standaloneDataRoot: desktop.dataRoot,
   standaloneAppPath: () => "/fixture/Applications/T3 (Custom).app",
   setT3ShortcutPreference: vi.fn(),
-  listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
+  listenForT3Shortcut: (
+    open: (stillEnabled: () => boolean) => void,
+    update: (enabled: () => boolean) => void,
+  ) => {
+    desktop.updateShortcut.mockImplementation(update);
     desktop.shortcut.mockImplementation(open);
     return () => desktop.shortcut.mockReset();
   },
@@ -740,12 +748,16 @@ it("restores the working version if an upgrade builds but the guest cannot load"
   await using app = await fixture();
   await app.handle({ action: "open" });
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.current.mockResolvedValueOnce("replayed");
+  desktop.current.mockResolvedValueOnce("replayed").mockResolvedValueOnce("previous");
+  desktop.macExists.mockResolvedValueOnce(true);
   desktop.load.mockRejectedValueOnce(new Error("load failed"));
   desktop.rollback.mockResolvedValueOnce("previous");
   await app.handle({ action: "upgrade" });
   expect(desktop.rollback).toHaveBeenCalledWith("replayed");
   expect(desktop.load).toHaveBeenLastCalledWith("previous");
+  expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith("/fixture/app-data", {
+    clientDir: "previous",
+  });
   expect(await app.handle({ action: "status" })).toHaveProperty("updateError", expect.any(String));
 });
 it("keeps a replayed edition and makes one attempt when the runtime download fails", async () => {
@@ -1192,6 +1204,90 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(desktop.preview).not.toHaveBeenCalled();
 });
 
+async function clickUpdate() {
+  const { BrowserWindow } = await import("electron");
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce({
+    isDestroyed: () => false,
+  } as Electron.BrowserWindow);
+  desktop.updateShortcut(() => true);
+}
+
+it("repairs a stale native edition without its sidecar and does not double-open the replacement", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "missing-config-"),
+  );
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "shortcutPreference", enabled: true }, owner);
+  desktop.macExists
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true);
+  desktop.macPending.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.current
+    .mockResolvedValueOnce("saved")
+    .mockResolvedValueOnce("saved")
+    .mockResolvedValueOnce("saved");
+  expect(await app.handle({ action: "standaloneStatus" })).toMatchObject({
+    enabled: true,
+    updatePending: true,
+  });
+  desktop.buildMac.mockResolvedValueOnce({ relaunched: true });
+  await clickUpdate();
+  await vi.waitFor(() =>
+    expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "saved" }),
+  );
+  expect(desktop.check).not.toHaveBeenCalled();
+  expect(desktop.openPath).not.toHaveBeenCalled();
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+});
+
+it("uses the approved upgrade flow from the sidebar and defers a newly active conversation", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: true })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.upgrade.mockImplementationOnce(async () => {
+    desktop.workActive.mockReturnValue(true);
+    desktop.current.mockResolvedValue("next");
+  });
+  try {
+    await clickUpdate();
+    await vi.waitFor(() => expect(desktop.syncMac).toHaveBeenCalledOnce());
+    expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(false);
+    expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+    expect(desktop.closeForReopen).not.toHaveBeenCalled();
+    desktop.workActive.mockReturnValue(false);
+    await app.handle({ action: "reopenT3" }, owner);
+    expect(desktop.load.mock.calls).toEqual([["stock"], ["next", "next"]]);
+  } finally {
+    desktop.current.mockResolvedValue(undefined);
+    desktop.workActive.mockReturnValue(false);
+  }
+});
+
+it("checks release metadata without installing an unreviewed release or opening a guest", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "shortcutPreference", enabled: true }, owner);
+  desktop.check.mockResolvedValueOnce({ available: "9.9.9" });
+  await clickUpdate();
+  await vi.waitFor(() =>
+    expect(desktop.showMessageBox).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "T3 9.9.9 has been released" }),
+    ),
+  );
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+
 it("installs the kept edition separately and never replaces a missing app on Open", async () => {
   await using app = await fixture();
   desktop.current.mockResolvedValueOnce("kept");
@@ -1379,6 +1475,9 @@ it.each([
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
   desktop.installedPatches.mockResolvedValueOnce([old.patch]);
+  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.applyReviewed.mockResolvedValueOnce("updated");
+  desktop.current.mockResolvedValueOnce("updated");
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   const result = await app.handle({ action: "reviewedList" }, owner);
@@ -1402,6 +1501,13 @@ it.each([
     ),
   );
   expect(desktop.applyReviewed).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() =>
+    expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith("/fixture/app-data", {
+      clientDir: "updated",
+    }),
+  );
+  expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+  expect(desktop.openPath).not.toHaveBeenCalled();
 });
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
@@ -2984,7 +3090,10 @@ it("retries only the latest saved native edition when standalone work finishes",
   }
 });
 
-it("activates a reviewed T3 mod after commit without a renderer event", async () => {
+it("activates reviewed T3 mods and syncs the installed app even when its sidecar is missing", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "native-get-"));
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   desktop.cached.mockResolvedValueOnce([validate(sidebar), validate(picker)]);
@@ -3002,6 +3111,8 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     expect(desktop.load.mock.calls).toEqual([["stock"], ["edition", "edition"]]);
+    expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith(data.path, { clientDir: "edition" });
+    expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
     expect(await list()).toMatchObject({ t3Current: true });
     expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
     await app.handle({ action: "reopenT3" }, owner);

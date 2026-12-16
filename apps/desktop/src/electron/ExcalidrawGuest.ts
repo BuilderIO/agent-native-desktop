@@ -13,12 +13,14 @@ function installDrawing(origin: string, url: string) {
   const available = () =>
     visible && !document.hidden && location.href === url && !!board()?.querySelector("canvas");
   let previewReady: (probe?: boolean) => void = () => {};
+  let syncSelection: (force?: boolean) => void = () => {};
   const refresh = () => {
     previewReady();
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     port?.postMessage({ type: "canvas", target });
+    syncSelection();
   };
 
   type SceneElement = {
@@ -34,6 +36,8 @@ function installDrawing(origin: string, url: string) {
     points?: readonly (readonly [number, number])[];
     fileId?: string | null;
     type?: string;
+    text?: string;
+    containerId?: string | null;
     status?: string;
     customData?: { drawingBatch?: string } | undefined;
   };
@@ -170,7 +174,7 @@ function installDrawing(origin: string, url: string) {
     type Position = { x: number; y: number };
     type Shortcut = { keyTest?: (event: KeyboardEvent, ...args: unknown[]) => boolean };
     type Editor = {
-      onChangeEmitter?: { once?(callback: () => void): void };
+      onChangeEmitter?: { once?(callback: () => void): void; on?(callback: () => void): unknown };
       actionManager?: { actions?: Record<string, Shortcut> };
       setToast?(toast: { message: string }): void;
       excalidrawContainerRef: { current: HTMLElement };
@@ -182,6 +186,7 @@ function installDrawing(origin: string, url: string) {
         editingTextElement?: unknown;
         editingLinearElement?: unknown;
         selectedElementsAreBeingDragged?: boolean;
+        selectedElementIds?: Record<string, boolean>;
         isResizing?: boolean;
         isRotating?: boolean;
         zoom: { value: number };
@@ -218,6 +223,61 @@ function installDrawing(origin: string, url: string) {
       announced = true;
       window.parent.postMessage({ channel: "excalidraw:preview-ready" }, origin);
     };
+    // Publish the selected shapes as inert metadata for the chat composer chip.
+    let lastSelection: string | undefined;
+    const clip = (value: string, max: number) => value.replace(/\s+/g, " ").trim().slice(0, max);
+    syncSelection = (force) => {
+      const state = editor.state;
+      if (
+        !port ||
+        !state ||
+        state.selectedElementsAreBeingDragged ||
+        state.isResizing ||
+        state.isRotating ||
+        state.newElement
+      )
+        return;
+      const chosen = available() ? state.selectedElementIds : undefined;
+      const all = chosen ? editor.scene.getNonDeletedElements() : [];
+      const picked = all.filter((item) => chosen?.[item.id]);
+      let item: object | null = null;
+      if (picked.length) {
+        const label = (el: SceneElement) =>
+          clip(el.text ?? all.find((other) => other.containerId === el.id)?.text ?? "", 80);
+        const left = Math.min(...picked.map((el) => Math.min(el.x, el.x + el.width)));
+        const top = Math.min(...picked.map((el) => Math.min(el.y, el.y + el.height)));
+        const right = Math.max(...picked.map((el) => Math.max(el.x, el.x + el.width)));
+        const bottom = Math.max(...picked.map((el) => Math.max(el.y, el.y + el.height)));
+        const ids = picked.map((el) => el.id).sort();
+        const first = picked[0]!;
+        const type = first.type ?? "element";
+        const names: Record<string, string> = { freedraw: "Drawing", image: "Image" };
+        const text = picked.map(label).filter(Boolean).join(" | ");
+        item = {
+          id: picked.length === 1 ? first.id : clip(picked.length + ":" + ids.join(","), 256),
+          documentId: "board",
+          kind: picked.length === 1 ? clip(type, 48) : "selection",
+          title:
+            picked.length === 1
+              ? (names[type] ?? type.charAt(0).toUpperCase() + type.slice(1)) +
+                (text ? " \u00b7 '" + clip(text, 40) + "'" : "")
+              : picked.length + " selected elements",
+          metadata: {
+            count: picked.length,
+            types: clip([...new Set(picked.map((el) => el.type ?? "element"))].join(","), 256),
+            elementIds: clip(ids.join(","), 256),
+            ...(text && { text: clip(text, 256) }),
+            bounds: [left, top, right - left, bottom - top].map(Math.round).join(","),
+          },
+        };
+      }
+      const encoded = JSON.stringify(item);
+      if (!force && encoded === lastSelection) return;
+      lastSelection = encoded;
+      port.postMessage({ type: "selection", item }, []);
+    };
+    editor.onChangeEmitter?.on?.(() => syncSelection());
+    syncSelection(true);
     // The last scene update precedes the React commit that clears isLoading.
     // A staged frame gets no user input to trigger another readiness check.
     if (editor.state?.isLoading) editor.onChangeEmitter?.once?.(() => previewReady());
@@ -711,6 +771,7 @@ function installDrawing(origin: string, url: string) {
     port?.close();
     const connection = event.ports[0];
     port = connection;
+    syncSelection(true);
     connection.onmessage = ({ data }) => {
       if (data?.type !== "createContent" || port !== connection) return;
       const result = (ok: boolean) =>

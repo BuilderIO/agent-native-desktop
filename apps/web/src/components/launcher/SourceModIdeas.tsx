@@ -143,7 +143,7 @@ const ideas = new Map(
         name: msg("Fixed Dark Mode"),
         patchSha256: sourcePackages["excalidraw-dark"].patchId,
         patchSummary: msg(
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
         ),
         icon: MoonIcon,
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,

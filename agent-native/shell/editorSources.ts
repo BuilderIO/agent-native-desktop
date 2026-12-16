@@ -210,8 +210,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     additionalReviewedPatches: [
       {
         name: "Fixed Dark Mode",
-        description:
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+        description: sourcePackages["excalidraw-dark"].manifest.description,
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
     ],

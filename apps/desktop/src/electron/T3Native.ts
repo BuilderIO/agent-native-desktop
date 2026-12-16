@@ -7,6 +7,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 
+import { standaloneUpdateScript } from "./T3SidebarUpdate.ts";
+
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
 export const nativeBuild = "2";
@@ -19,7 +21,12 @@ type Entry = { files?: Record<string, Entry>; offset?: string; size?: number; in
 // Keep upstream's desktop, preload, protocol handlers, native dependencies and server
 // together. Only a kept edition can replace the packaged client. No mutable JS is
 // loaded from the workspace at runtime.
-export async function nativeArchive(input: Buffer, root: string, clientDir?: string) {
+export async function nativeArchive(
+  input: Buffer,
+  root: string,
+  clientDir?: string,
+  launcher?: string,
+) {
   const start = 8 + input.readUInt32LE(4);
   const header: Entry = JSON.parse(input.subarray(16, 16 + input.readUInt32LE(12)).toString());
   const find = (name: string) => {
@@ -71,6 +78,11 @@ export async function nativeArchive(input: Buffer, root: string, clientDir?: str
         "process.env.T3CODE_HOME = " + JSON.stringify(NodePath.join(root, "profile")) + ";",
         'process.env.T3CODE_DISABLE_AUTO_UPDATE = "true";',
         'process.env.T3CODE_TELEMETRY_ENABLED = "0";',
+        ...(clientDir && launcher
+          ? [
+              `require("electron").app.on("browser-window-created", (_, win) => (${standaloneUpdateScript(launcher)})(win.webContents, "t3code://app"));`,
+            ]
+          : []),
         'require("electron").app.once("browser-window-created", (_, win) => {',
         '  win.webContents.once("did-finish-load", () => require("node:fs").writeFile(' +
           JSON.stringify(NodePath.join(root, "launched")) +
@@ -109,6 +121,7 @@ export async function nativeArchive(input: Buffer, root: string, clientDir?: str
 export async function stageNativeT3(options: {
   stage: string;
   root: string;
+  launcher: string;
   cache: string;
   version: string;
   clientDir?: string | undefined;
@@ -152,7 +165,12 @@ export async function stageNativeT3(options: {
   // Read with a neutral extension so Electron's fs treats the archive as a file.
   const raw = NodePath.join(stage, "source.bin");
   await NodeFSP.rename(archive, raw);
-  const result = await nativeArchive(await NodeFSP.readFile(raw), root, clientDir);
+  const result = await nativeArchive(
+    await NodeFSP.readFile(raw),
+    root,
+    clientDir,
+    options.launcher,
+  );
   const output = NodePath.join(stage, "output.bin");
   await NodeFSP.writeFile(output, result.archive);
   await NodeFSP.rename(output, archive);
@@ -166,6 +184,7 @@ export async function stageNativeT3(options: {
     CFBundleDisplayName: "T3 (Custom)",
     T3StandaloneBuild: version,
     T3NativeDesktop: nativeBuild,
+    T3SidebarUpdate: !!clientDir,
     T3Edition: clientDir ? NodePath.basename(NodePath.dirname(clientDir)) : "stock",
     ElectronAsarIntegrity: {
       "Resources/app.asar": { algorithm: "SHA256", hash: result.headerHash },

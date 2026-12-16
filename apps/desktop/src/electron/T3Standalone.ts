@@ -288,6 +288,24 @@ async function assertReplaceable(appPath: string, bundleId: string) {
   return plist as Record<string, unknown>;
 }
 
+function matchesEdition(
+  info: Record<string, unknown>,
+  client: string | undefined,
+  version: string,
+) {
+  return (
+    info["T3NativeDesktop"] === nativeBuild &&
+    info["T3StandaloneBuild"] === version &&
+    info["T3Edition"] === (client ? NodePath.basename(NodePath.dirname(client)) : "stock") &&
+    (!client || info["T3SidebarUpdate"] === true)
+  );
+}
+
+export async function standaloneUpdatePending(appPath: string, client: string | undefined) {
+  const info = await assertReplaceable(appPath, standaloneBundleId);
+  return !!info && !matchesEdition(info, client, t3Guest.version);
+}
+
 // Ask the exact running bundle to quit normally. Never address an app by name,
 // send a signal to an unverified PID, or force a vetoed shutdown.
 const quitManagedApp = `
@@ -320,12 +338,7 @@ async function quitForReplacement(
   if (processes.length === 0) return false;
   const executable = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
   const owners = processes.filter((row) => row.executable === executable);
-  if (
-    owners.length !== 1 ||
-    info.CFBundleExecutable !== "T3 (Custom)" ||
-    (info.T3NativeDesktop !== nativeBuild && info.T3StandaloneEditionSwitch !== true) ||
-    !canRelaunch?.()
-  )
+  if (owners.length !== 1 || info.CFBundleExecutable !== "T3 (Custom)" || !canRelaunch?.())
     throw new Error("Quit T3 (Custom) before updating its Mac app.");
   await execFile(
     "/usr/bin/osascript",
@@ -370,22 +383,16 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         !(await NodeFSP.lstat(client)).isDirectory())
     )
       throw new Error("Invalid saved T3 edition.");
-    const edition = client ? NodePath.basename(NodePath.dirname(client)) : "stock";
-    const info = replacing
-      ? await readPlist(NodePath.join(cfg.appPath, "Contents", "Info.plist"))
-      : {};
-    if (
-      info["T3NativeDesktop"] === nativeBuild &&
-      info["T3StandaloneBuild"] === cfg.pin.version &&
-      info["T3Edition"] === edition
-    )
+    if (replacing && matchesEdition(replacing, client, cfg.pin.version))
       return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
     const parent = NodePath.dirname(cfg.appPath);
     await NodeFSP.mkdir(parent, { recursive: true });
     const stage = await NodeFSP.mkdtemp(NodePath.join(parent, ".t3-build-"));
     let keepPrevious = false;
+    let relaunched = false;
     try {
       const bundle = await stageNativeT3({
+        launcher: cfg.electronApp,
         stage,
         root: cfg.root,
         cache: NodePath.join(cfg.root, "desktop-cache"),
@@ -417,7 +424,10 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         }
         await NodeFSP.rename(bundle, cfg.appPath);
         installed = true;
-        if (reopen) await launch();
+        if (reopen) {
+          await launch();
+          relaunched = true;
+        }
         keepPrevious = false;
       } catch (error) {
         if (installed) {
@@ -439,7 +449,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
       if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
     }
     if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
-    return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
+    return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root, relaunched };
   }
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
   const sourceContents = NodePath.join(cfg.electronApp, "Contents");
