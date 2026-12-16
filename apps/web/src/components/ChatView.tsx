@@ -2177,9 +2177,6 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const onInterruptStable = useStableCallback(onInterrupt);
-  const interruptForComputerUseStop = useStableCallback(() => {
-    if (canInterruptRunningThread) void onInterrupt();
-  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
     () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
@@ -2985,6 +2982,7 @@ export default function ChatView(props: ChatViewProps) {
     lastUserMessageText:
       serverProjection?.messages.findLast((message) => message.role === "user")?.text ?? null,
     enabled: isServerThread,
+    besideEmbeddedApp: launcherChat || (workspaceAppMode === "panel" && Boolean(workspaceApp)),
   });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
@@ -4065,7 +4063,6 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
-              onInterruptForComputerUse={interruptForComputerUseStop}
             />
             <div
               {...conversationArea}

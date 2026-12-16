@@ -47,9 +47,11 @@ function PendingDescription({
 function PendingActions({
   environmentId,
   threadId,
+  threadKey,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly threadKey: string;
 }) {
   const gt = useGT();
   const pending = useComputerUseSession(environmentId, threadId)?.pending;
@@ -58,7 +60,8 @@ function PendingActions({
   if (!pending) return null;
   const answer = async (decision: "allow" | "deny") => {
     setAnswering(true);
-    await actions.respond(threadId, pending.requestId, decision);
+    const answered = await actions.respond(threadId, pending.requestId, decision);
+    if (answered && decision === "allow") dismissComputerUseCard(threadKey);
     setAnswering(false);
   };
   return (
@@ -85,8 +88,21 @@ export function useComputerUseBanners(input: {
   readonly lastUserMessageText: string | null;
   /** False for a draft, which has no thread on the server to arm. */
   readonly enabled: boolean;
+  /**
+   * True when the chat sits beside an embedded app. The agent screenshots that pane directly, so
+   * "on my screen" there is not a request for the whole computer.
+   */
+  readonly besideEmbeddedApp?: boolean;
 }): { readonly items: ComposerBannerStackItem[]; readonly dialog: ReactNode } {
-  const { environmentId, threadId, threadKey, draftTarget, lastUserMessageText, enabled } = input;
+  const {
+    environmentId,
+    threadId,
+    threadKey,
+    draftTarget,
+    lastUserMessageText,
+    enabled,
+    besideEmbeddedApp,
+  } = input;
   const gt = useGT();
   const phase = useComputerUsePhase(environmentId, threadId);
   const pendingRequestId = useComputerUsePendingRequest(environmentId, threadId);
@@ -97,6 +113,7 @@ export function useComputerUseBanners(input: {
   const [setupOpen, setSetupOpen] = useState(false);
   const suggest =
     enabled &&
+    !besideEmbeddedApp &&
     phase === "ready" &&
     pendingRequestId === null &&
     !dismissed &&
@@ -112,7 +129,9 @@ export function useComputerUseBanners(input: {
       icon: <MonitorIcon />,
       title: <PendingTitle environmentId={environmentId} threadId={threadId} />,
       description: <PendingDescription environmentId={environmentId} threadId={threadId} />,
-      actions: <PendingActions environmentId={environmentId} threadId={threadId} />,
+      actions: (
+        <PendingActions environmentId={environmentId} threadId={threadId} threadKey={threadKey} />
+      ),
     });
   } else if (suggest) {
     const dismiss = () => dismissComputerUseCard(threadKey);
@@ -126,7 +145,14 @@ export function useComputerUseBanners(input: {
             dismissLabel: gt("Not now"),
             onDismiss: dismiss,
             actions: (
-              <Button size="xs" onClick={() => void actions.arm(threadId)}>
+              <Button
+                size="xs"
+                onClick={() =>
+                  void actions.arm(threadId).then((armed) => {
+                    if (armed) dismiss();
+                  })
+                }
+              >
                 {gt("Allow")}
               </Button>
             ),

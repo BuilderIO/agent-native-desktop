@@ -222,6 +222,9 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppStatus"
+    | "macAppInstall"
+    | "macAppRemove"
     | "standaloneStatus"
     | "standaloneInstall"
     | "standaloneOpen"
@@ -301,6 +304,7 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
+  macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
   receiptId?: string;
@@ -371,6 +375,7 @@ type Reply = Partial<SourceStatus> & {
   receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
+  macApp?: { supported: boolean; installed: boolean };
   github?: {
     repo: string;
     revision: string;
