@@ -1994,8 +1994,12 @@ export function createSourceLauncher(
       if (action === "githubStatus") return { github: await github.metadata(id) };
       if (action === "githubUpdate") return github.prepareUpdate(id);
       await apps.open(id);
-      if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      const imported = await github.metadata(id);
+      if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
       if (action === "communityStamp") {
+        // Imported builds can rewrite listing assets during ordinary edits.
+        // Keep their listing behind the explicit Publish action.
+        if (imported) return { proposalStamp: "" };
         const dir = await apps.workspace(id);
         return {
           proposalStamp: await proposalStamp(dir, [
