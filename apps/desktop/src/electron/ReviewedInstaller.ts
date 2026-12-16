@@ -24,6 +24,7 @@ type Batch = { controller: AbortController; ids: string[]; operation: Operation 
 type Action =
   | "reviewedList"
   | "reviewedInstall"
+  | "reviewedUpdate"
   | "reviewedCancel"
   | "reviewedRemove"
   | "reviewedUndo"
@@ -49,6 +50,9 @@ export function createReviewedInstaller(driver: {
       .catalog()
       .then((rows) => {
         items = rows;
+        for (const [id, task] of tasks) {
+          if (task.operation === "update" && !find(id)?.replacement) tasks.delete(id);
+        }
       })
       .finally(() => {
         refreshing = undefined;
@@ -60,10 +64,11 @@ export function createReviewedInstaller(driver: {
       reviewedStatus: {
         busy: busy(),
         canRetry: [...tasks.values()].some((t) => !pending(t)),
-        items: items.map(({ patch: _patch, ...item }) => {
+        items: items.map(({ patch: _patch, replacement, ...item }) => {
           const task = tasks.get(item.id);
           return {
             ...item,
+            ...(item.installed && replacement ? { updateAvailable: true } : {}),
             ...(task ? { operation: task.operation } : {}),
             canAdapt: !item.installed && !!(item.drift || task?.conflicts),
             phase: task?.phase ?? (item.installed ? "installed" : "idle"),
@@ -105,7 +110,7 @@ export function createReviewedInstaller(driver: {
         batch.ids.sort();
         const patches = batch.ids.map((id) => {
           tasks.set(id, { operation, phase: "building" });
-          return find(id)!;
+          return { ...find(id)! };
         });
         await driver.apply(appId, { operation, patches, signal });
       });
@@ -118,8 +123,15 @@ export function createReviewedInstaller(driver: {
         row.canUndo = operation !== "undo" && batch.ids.includes(row.id);
         // A new saved change supersedes retries for this app's previous Undo group.
         if (!row.canUndo && tasks.get(row.id)?.operation === "undo") tasks.delete(row.id);
-        if (batch.ids.includes(row.id))
-          row.installed = operation === "undo" ? !row.installed : operation === "install";
+        if (batch.ids.includes(row.id)) {
+          if (operation === "update" && row.replacement) {
+            row.id = row.replacement.id;
+            row.patch = row.replacement.patch;
+            delete row.replacement;
+          } else {
+            row.installed = operation === "undo" ? !row.installed : operation === "install";
+          }
+        }
         delete row.setupGB;
       }
     } catch (error) {
@@ -211,20 +223,27 @@ export function createReviewedInstaller(driver: {
               .filter(([id, t]) => !pending(t) && (!ids.length || ids.includes(id)))
               .map(([id]) => id)
           : [...new Set(ids)];
-    if (!selected.length || (action === "reviewedRemove" && selected.length !== 1))
+    if (
+      !selected.length ||
+      ((action === "reviewedRemove" || action === "reviewedUpdate") && selected.length !== 1)
+    )
       throw new Error("Choose an available mod.");
     const requests = selected.map((id) => {
       const row = find(id);
       const operation: Operation =
         action === "reviewedUndo"
           ? "undo"
-          : action === "reviewedRemove"
-            ? "remove"
-            : action === "reviewedRetry"
-              ? tasks.get(id)!.operation
-              : "install";
+          : action === "reviewedUpdate"
+            ? "update"
+            : action === "reviewedRemove"
+              ? "remove"
+              : action === "reviewedRetry"
+                ? tasks.get(id)!.operation
+                : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
+      if (operation === "update" && (row.appId !== "t3" || !row.installed || !row.replacement))
+        throw new Error("This update is no longer available. Refresh the catalog.");
       const activeBatch = running.get(row.appId);
       if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)
         throw new Error("Wait for this app to finish.");

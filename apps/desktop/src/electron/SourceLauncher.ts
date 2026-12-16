@@ -56,7 +56,7 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
-import { reviewedT3Mods, reviewedRevisions } from "./ReviewedT3Mods.ts";
+import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
@@ -248,6 +248,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedDiscard",
     "reviewedList",
     "reviewedInstall",
+    "reviewedUpdate",
     "reviewedRemove",
     "reviewedUndo",
     "reviewedCancel",
@@ -744,18 +745,16 @@ export function createSourceLauncher(
     }
     const mods = store.list();
     const seen = new Set(mods.map((item) => item.patch));
-    // Cached pages can contain either revision. Check both against the saved tree so
-    // an existing installation keeps its exact removal patch until the user removes it.
+    // One card per reviewed family. Keep the exact installed patch for Remove and
+    // bind Update to its digest, including when a cached page predates this app.
     const revisions = new Map<number, (typeof reviewedRevisions)[number]>();
     for (const item of reviewed) {
       if (item.base === mods[0]!.base && !seen.has(item.patch)) {
-        const revision = reviewedRevisions.find(
-          ({ current, previous }) => item.patch === current.patch || item.patch === previous.patch,
-        );
+        const revision = reviewedRevision(item.patch);
         if (revision) {
           revisions.set(mods.length, revision);
           seen.add(revision.current.patch);
-          seen.add(revision.previous.patch);
+          for (const { payload } of revision.previous) seen.add(payload.patch);
         }
         mods.push(item);
         seen.add(item.patch);
@@ -774,7 +773,10 @@ export function createSourceLauncher(
         : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
     for (const [index, { current, previous }] of revisions) {
-      mods[index] = validate(installedPatches.includes(previous.patch) ? previous : current);
+      const prior = previous.find(({ payload }) => installedPatches.includes(payload.patch));
+      mods[index] = validate(
+        installedPatches.includes(current.patch) ? current : (prior?.payload ?? current),
+      );
     }
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
@@ -796,8 +798,10 @@ export function createSourceLauncher(
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
         const installed = installedPatches.includes(mod.patch);
-        const prior = reviewedRevisions.find((entry) => entry.previousId === hash);
-        const approved = reviewedT3Mods.get(installed && prior ? prior.id : hash);
+        const revision = reviewedRevision(mod.patch);
+        const prior =
+          installed && revision?.previous.some((p) => p.id === hash) ? revision : undefined;
+        const approved = reviewedT3Mods.get(prior?.id ?? hash);
         const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
@@ -819,11 +823,15 @@ export function createSourceLauncher(
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed,
+          ...(prior &&
+          prior.current.base === base &&
+          NodeCrypto.hash("sha256", base + prior.current.patch) === prior.id
+            ? { replacement: { id: "t3:" + prior.id, patch: validate(prior.current).patch } }
+            : {}),
           canUndo:
             !!undo?.includes(id) ||
-            reviewedRevisions.some(
-              (entry) => entry.id === hash && undo?.includes("t3:" + entry.previousId),
-            ),
+            (revision?.id === hash &&
+              revision.previous.some((entry) => undo?.includes("t3:" + entry.id))),
           ...(!status.prepared ? { setupGB: 6 } : {}),
           ...(blocked ? { disabledReason: blocked } : {}),
         });
@@ -1271,6 +1279,7 @@ export function createSourceLauncher(
     if (
       action === "reviewedList" ||
       action === "reviewedInstall" ||
+      action === "reviewedUpdate" ||
       action === "reviewedRemove" ||
       action === "reviewedUndo" ||
       action === "reviewedCancel" ||
@@ -1991,11 +2000,10 @@ export function createSourceLauncher(
           if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
           // A background install can commit after the card opened. Return the
           // exact saved revision, including its removal patch, without reapplying it.
-          const revision = reviewedRevisions.find(
-            ({ current, previous }) =>
-              item.patch === current.patch || item.patch === previous.patch,
-          );
-          const versions = revision ? [revision.current, revision.previous] : [item];
+          const revision = reviewedRevision(item.patch);
+          const versions = revision
+            ? [revision.current, ...revision.previous.map(({ payload }) => payload)]
+            : [item];
           const installedPatches = await editions.installedPatches(versions.map((v) => v.patch));
           const saved = versions.find((v) => installedPatches.includes(v.patch));
           if (saved)
