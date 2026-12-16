@@ -4,7 +4,7 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { hasSource, type SourceMod } from "./sourceClient";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
-import { ReviewedGroupUndo } from "./ReviewedAction";
+import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
 import { artworkRank, currentT3Revision, reviewedT3Id } from "./T3ModCard";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
@@ -310,7 +310,8 @@ export function EditorModStore(props: Props) {
         )}
       </div>
       {browsing && !tab?.photo && (available || (hasSource && app.web) || recipes) && (
-        <div className="border-t p-3">
+        <div className="space-y-2 border-t p-3">
+          <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
           <Button className="w-full" variant="outline" onClick={() => select("tools")}>
             <PencilIcon />
             {gt("Custom mods")}

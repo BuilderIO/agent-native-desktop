@@ -20,6 +20,7 @@ import {
   ReviewedButton,
   useReviewedError,
   ReviewedGroupUndo,
+  ReviewedPreviewNotice,
   useReviewedAction,
 } from "./ReviewedAction";
 import {
@@ -78,6 +79,7 @@ function ReviewedCards({
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
       <ModReopenNotice appId={app.id} items={items} />
+      <ReviewedPreviewNotice items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span className="min-w-0 wrap-anywhere">{gt("Could not load mods.")}</span>
@@ -176,7 +178,7 @@ export function ReviewedCard({
       summary={listing.summary}
       promoId={listing.promoId}
       action={controls}
-      error={error ?? (!working && !action.adapt ? disabledReason : undefined)}
+      error={error}
     >
       <ReviewedModDetails listing={listing} />
     </ModCard>

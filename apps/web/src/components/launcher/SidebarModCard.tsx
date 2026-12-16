@@ -113,7 +113,7 @@ export function SidebarModCard({
       onDetail={onSelect}
       detailOnly={!onSelect}
       action={<InstallAction item={item} mods={mods} detail={!onSelect} />}
-      error={error ?? (!item.canAdapt && !item.submitting ? item.disabledReason : undefined)}
+      error={error}
     >
       <ReviewedModDetails listing={listing} />
     </ModCard>

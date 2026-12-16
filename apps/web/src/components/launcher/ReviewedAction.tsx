@@ -6,9 +6,29 @@ import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
+// The installer reports one app-wide preview lock on every reviewed item.
+function previewLocked(item: ReviewedMod) {
+  return item.disabledReason === "Keep or discard your preview first.";
+}
+
+export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[] }) {
+  const gt = useGT();
+  if (!items.some(previewLocked)) return null;
+  return (
+    <p role="status" className="text-xs leading-relaxed text-muted-foreground">
+      {gt("Review your unsaved changes in Custom mods.")}
+    </p>
+  );
+}
+
 export function useReviewedError(item: ReviewedMod) {
   const gt = useGT();
-  if (item.canAdapt || item.connectAI || item.submitting || item.phase !== "failed") return;
+  if (item.canAdapt || item.connectAI || item.submitting) return;
+  if (item.phase !== "failed") {
+    if (item.installed || previewLocked(item)) return;
+    if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
+    return;
+  }
   if (
     /needs adaptation to the current source|discard or keep .* staged changes/i.test(
       item.error ?? "",
@@ -170,7 +190,7 @@ export function ReviewedAction({
   const error =
     action.pending || action.adapt
       ? undefined
-      : (item.disabledReason ?? failure ?? (controller.error && gt("Could not load mods.")));
+      : (failure ?? (controller.error && gt("Could not load mods.")));
   return (
     <div
       className={`flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden ${error ? "basis-full" : "justify-end"}`}

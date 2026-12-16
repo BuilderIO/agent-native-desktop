@@ -595,16 +595,17 @@ it("keeps My Apps outside the Store tabs", async () => {
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
 });
 
-it("keeps the limits for each Store listing visible on both tabs", async () => {
-  await using screen = await renderStore("store");
-  for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
-    ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
-    ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
-    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
-    ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
-    ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
-  ] as const) {
+it.each([
+  ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
+  ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
+  ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
+  ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
+  ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
+  ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
+] as const)(
+  "keeps limits visible on both tabs for %s listing %s",
+  async (tab, name, scope, note) => {
+    await using screen = await renderStore("store");
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
     await expect.element(listing).toHaveAccessibleDescription(scope);
@@ -613,8 +614,9 @@ it("keeps the limits for each Store listing visible on both tabs", async () => {
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText(note)).toBeVisible();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
-  }
-});
+    await expect.element(listing).toBeVisible();
+  },
+);
 
 it("keeps app rows stable when the local mod section is slow to load", async () => {
   const initial = Promise.withResolvers<void>();

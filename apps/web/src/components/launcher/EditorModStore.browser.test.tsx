@@ -500,7 +500,31 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
-it("keeps a saved edition with an unsaved preview out of both update paths", async () => {
+it("shows both installed mods and one preview notice without exposing either update path", async () => {
+  const disabledReason = "Keep or discard your preview first.";
+  const spec = editorSourceById("excalidraw")!;
+  const dark = spec.additionalReviewedPatches!.find((entry) => entry.name === "Fixed Dark Mode")!;
+  const code = {
+    ...patch("excalidraw"),
+    name: spec.name,
+    description: "",
+    installed: true,
+    phase: "installed",
+    canUndo: true,
+    canAdapt: false,
+    drift: false,
+    disabledReason,
+  };
+  const items = [
+    {
+      ...code,
+      id: "excalidraw:" + dark.sha256,
+      name: dark.name,
+      description: dark.description,
+      canUndo: false,
+    },
+    code,
+  ];
   source.mockReset().mockImplementation(async ({ action }) =>
     action === "editorStatus"
       ? {
@@ -511,17 +535,37 @@ it("keeps a saved edition with an unsaved preview out of both update paths", asy
           previewing: false,
           canRollback: true,
         }
-      : { reviewedStatus: { items: [], busy: false, canRetry: false } },
+      : { reviewedStatus: { items, busy: false, canRetry: false } },
   );
   await using screen = await render(<Drawer id="excalidraw" />);
+  const notice = screen.getByText("Review your unsaved changes in Custom mods.");
+  await expect.element(notice).toHaveLength(1);
+  for (const name of ["Code window", "Fixed Dark Mode"]) {
+    const card = screen.getByRole("article", { name, exact: true });
+    await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
+  }
+  expect(screen.getByText(disabledReason).query()).toBeNull();
+  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(button("Undo")).toBeDisabled();
+  await page.screenshot({ path: "test-results/choice-preview-lock.png" });
+  await button("Code window").click();
+  await expect.element(button("Remove Code window")).toBeDisabled();
+  expect(screen.getByText(disabledReason).query()).toBeNull();
+  await button("Back to mods").click();
   await button("Custom mods").click();
+  await expect.element(button("Review changes")).toBeVisible();
   await expect.element(button("Roll back")).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Update and replay", exact: true }))
     .not.toBeInTheDocument();
   await button("Back to mods").click();
   await expect.element(button("Update Excalidraw")).not.toBeInTheDocument();
-  expect(source.mock.calls.some(([request]) => request.action === "editorUpgrade")).toBe(false);
+  await expect.element(notice).toBeVisible();
+  expect(
+    source.mock.calls
+      .map(([request]) => request.action)
+      .filter((action) => action !== "reviewedList" && action !== "editorStatus"),
+  ).toEqual([]);
 });
 
 it("shows a single Code window ring through Get, failure, retry and success", async () => {
