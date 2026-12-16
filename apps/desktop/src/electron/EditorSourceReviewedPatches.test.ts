@@ -9,9 +9,16 @@ import { editorModsName, validEditorPatch } from "./EditorSourceEditions.ts";
 const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
 
 it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
-  "$id: the shipped reviewed patch matches its pinned digest and stays inside the editable roots",
+  "$id: shipped base and reviewed patches pass validation and reviewed digests match",
   (spec) => {
-    const file = NodePath.join(mods, editorModsName(spec.id), "reviewed", `${spec.revision}.patch`);
+    const root = NodePath.join(mods, editorModsName(spec.id));
+    for (const name of NodeFS.readdirSync(root)) {
+      if (!name.endsWith(".patch")) continue;
+      const base = NodeFS.readFileSync(NodePath.join(root, name), "utf8");
+      expect(validEditorPatch(spec, base, "base"), name).toBe(true);
+    }
+
+    const file = NodePath.join(root, "reviewed", `${spec.revision}.patch`);
     const text = NodeFS.readFileSync(file, "utf8");
 
     expect(NodeCrypto.hash("sha256", text)).toBe(spec.reviewedPatchSha256);
