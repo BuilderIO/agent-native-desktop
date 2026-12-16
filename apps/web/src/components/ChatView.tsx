@@ -9,7 +9,8 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { useThreadReopenApp } from "../appChatStore";
+import { useAppLaunch, useThreadReopenApp } from "../appChatStore";
+import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -168,7 +169,7 @@ import {
 } from "react";
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
-import { setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
+import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
@@ -2426,8 +2427,18 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
-  // The first app names the empty shell. Switching tabs must not retitle the conversation.
-  const appChatName = brandedHeader ? (appTabs?.name ?? workspaceApp?.displayName) : undefined;
+  // A cold restore can select a different tab or leave the app pane closed.
+  // The original launch still owns the empty thread's provisional title.
+  const launch = useAppLaunch(activeThreadKey ?? "");
+  const launchedName =
+    launch &&
+    ("workspace" in launch
+      ? launch.workspace.displayName
+      : editors.find((editor) => editor.id === launch.editor)?.name);
+  const appChatName =
+    launchedName ??
+    resolveOriginAppLabel(workspaceAppEntryList, activeThread?.originApp)?.displayName ??
+    (brandedHeader ? (appTabs?.name ?? workspaceApp?.displayName) : undefined);
   const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
