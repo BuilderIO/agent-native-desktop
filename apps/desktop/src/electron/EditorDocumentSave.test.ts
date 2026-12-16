@@ -496,9 +496,11 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
     height: 30,
     color: "#000000",
   };
+  const layers = Array.from({ length: 63 }, () => title);
   const screens = ["Home", "Search", "Profile"].flatMap((name, i) => [
     { ...frame, name, x: i * 420 },
     { ...title, name: "Heading" },
+    ...layers.slice(1),
   ]);
   api.takeContent("true:0:1:1:1");
   send(screens);
@@ -506,6 +508,9 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
   const canvas = "false:0:1:1:1";
   api.takeContent(canvas);
   for (const invalid of [
+    [...screens, frame],
+    [frame, frame, ...layers, title],
+    [...layers, title, title],
     [{ ...frame, name: " " }],
     [{ ...frame, command: "file.new" }],
     [{ ...title, name: "Unframed" }],
