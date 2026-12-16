@@ -296,3 +296,66 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
     source.mockReset();
   }
 });
+
+it("keeps a successful OpenCode review receipt when the same conversation reopens", async () => {
+  const id = "opencode";
+  const workspace = "/managed/opencode";
+  const app = editors.find((entry) => entry.id === id)!;
+  const patch = ["web.ts", "tips.ts"]
+    .map(
+      (name) =>
+        `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-old\n+new\n`,
+    )
+    .join("");
+  const digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch))),
+  );
+  const view = (messageId: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SourceTurnStatus
+        workspace={workspace}
+        messageId={messageId}
+        pending={false}
+        settled
+        completed
+        failed={false}
+      />
+    </GTProvider>
+  );
+  let draftDigest = "";
+  source.mockReset().mockImplementation(async ({ action, reviewedPatch }) => {
+    if (action === "open") return { version: "1" };
+    if (action === "sourceDraft") return { draftDigest };
+    if (action === "editorReview") return { patch };
+    if (action === "editorApplyDraft" && reviewedPatch === patch) {
+      draftDigest = "";
+      return { applied: true };
+    }
+    return {};
+  });
+  try {
+    await acquire(app, "open");
+    setEditor(id, true);
+    await rememberSourceDraft(workspace, "tips", id);
+    draftDigest = digest;
+    await using screen = await render(view("tips"));
+    await screen.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    await screen.rerender(<></>);
+    closeEditor(id);
+    await acquire(app, "open");
+    setEditor(id, true);
+    await screen.rerender(view("tips"));
+    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No source changes found");
+    await rememberSourceDraft(workspace, "next", id);
+    await screen.rerender(view("next"));
+    await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+    expect(source.mock.calls.filter(([r]) => r.action === "editorApplyDraft")).toHaveLength(1);
+    expect(source.mock.calls.filter(([r]) => r.action === "open")).toHaveLength(2);
+  } finally {
+    closeEditor(id);
+    source.mockReset();
+  }
+});

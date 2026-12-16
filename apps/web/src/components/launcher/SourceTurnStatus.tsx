@@ -9,6 +9,10 @@ import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
+// The clean diff after Apply is expected. Tie the receipt to the original
+// baseline object, which is evicted with its message and replaced on retry.
+const applied = new WeakSet<NonNullable<ReturnType<typeof sourceBaseline>>>();
+
 type Props = {
   turn?: SourceTurn | undefined;
   workspace: string;
@@ -111,7 +115,9 @@ function SourceResult({
         : !after
           ? before
             ? gt("Earlier edits were cleared. No source changes remain.")
-            : gt("No source changes found.")
+            : completed && !failed && baseline && applied.has(baseline)
+              ? gt("Saved")
+              : gt("No source changes found.")
           : before === null
             ? gt("Source edits available for review.")
             : before === after
@@ -132,6 +138,9 @@ function SourceResult({
             id={id}
             workspace={workspace}
             digest={after}
+            onSaved={() => {
+              if (baseline) applied.add(baseline);
+            }}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
