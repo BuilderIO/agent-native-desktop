@@ -1426,7 +1426,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
   /** Skip the desktop host's approval gate for workspace app actions. */
-  workspaceAppsNoApprovals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  workspaceAppsNoApprovals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
