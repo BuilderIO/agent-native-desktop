@@ -36,10 +36,14 @@ vi.mock("./modJobGateway", () => ({
   modJobGateway: { createThread, sendTurn },
   resumeModJobs: vi.fn(),
 }));
+const confirmRollback = vi.hoisted(() => vi.fn());
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRollback }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
+  hasT3: true,
   source,
 }));
 
@@ -384,3 +388,65 @@ it.each(["pending", "immediate"])(
     }
   },
 );
+
+it("clears the live chat status after T3 rollback but keeps the successful Get in history", async () => {
+  vi.clearAllMocks();
+  using _storage = stubGlobal("localStorage", createMemoryStorage());
+  const { ModActivity, ModChatStatus } = await import("./ModActivity");
+  const { T3Editor } = await import("./T3Editor");
+  const { modJobStore } = await import("./modJobs");
+  const thread = { environmentId: "local", threadId: "rollback" };
+  const item = {
+    id: "t3:last-project",
+    name: "New Chat in Last Project",
+    appId: "t3",
+    description: "Start a new chat in the last project.",
+    phase: "idle" as const,
+    installed: false,
+  };
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({ ...j, thread, chat: "ready" }));
+  let installed = true;
+  source.mockImplementation(async ({ action }) => {
+    if (action === "rollback") installed = false;
+    if (action === "reviewedList") {
+      const row = { ...item, installed, phase: installed ? "installed" : "idle" };
+      return { reviewedStatus: { busy: false, items: [row], canRetry: false } };
+    }
+    return { saved: true, canRollback: installed, mods: [] };
+  });
+  confirmRollback.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <T3Editor visible drawer />
+        <ModChatStatus {...thread} />
+      </GTProvider>,
+    );
+    const summary = screen.getByText("Installed New Chat in Last Project");
+    await expect.element(summary).toBeVisible();
+    await screen.getByRole("button", { name: "Custom mods" }).click();
+    const rollback = screen.getByRole("button", { name: "Roll back" });
+    await rollback.click();
+    await expect.element(rollback).toBeEnabled();
+    expect(source).not.toHaveBeenCalledWith({ action: "rollback" });
+    await expect.element(summary).toBeVisible();
+    await rollback.click();
+    await expect.element(rollback).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Back to mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Get " + item.name })).toBeVisible();
+    await expect.element(summary).not.toBeInTheDocument();
+    await screen.rerender(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ModActivity />
+      </GTProvider>,
+    );
+    await expect.element(summary).toBeVisible();
+    expect(modJobStore.get(job.id)).toMatchObject({ status: "succeeded", thread });
+    expect(sendTurn).not.toHaveBeenCalled();
+    expect(createThread).not.toHaveBeenCalled();
+  } finally {
+    source.mockReset();
+    confirmRollback.mockReset();
+  }
+});
