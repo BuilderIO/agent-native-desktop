@@ -117,7 +117,10 @@ export interface EditorSourceStatus {
   readonly revision: string;
 }
 
+type VerifyAsset = (name: string, data: Uint8Array) => boolean;
+
 export interface EditorActiveDist {
+  readonly verifyAsset?: VerifyAsset;
   readonly dir: string;
   readonly id: string;
   readonly preview: boolean;
@@ -336,7 +339,7 @@ async function finishSkylineDist(distDir: string, mods: string) {
   }
 }
 
-async function fingerprint(path: string) {
+async function fingerprint(path: string, manifest?: Map<string, string>) {
   const hash = NodeCrypto.createHash("sha256");
   async function visit(dir: string) {
     const files = await NodeFSP.readdir(dir, { withFileTypes: true });
@@ -344,10 +347,10 @@ async function fingerprint(path: string) {
       const name = NodePath.join(dir, file.name);
       if (file.isDirectory()) await visit(name);
       else if (file.isFile()) {
-        hash
-          .update(NodePath.relative(path, name))
-          .update("\0")
-          .update(NodeCrypto.hash("sha256", await NodeFSP.readFile(name)));
+        const relative = NodePath.relative(path, name);
+        const digest = NodeCrypto.hash("sha256", await NodeFSP.readFile(name));
+        manifest?.set(relative, digest);
+        hash.update(relative).update("\0").update(digest);
       } else {
         throw new Error("A preview cannot contain links or special files.");
       }
@@ -489,6 +492,9 @@ export function createEditorSourceEditions(
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
+  // appManager is created per request. Share the in-flight scan and its verified file
+  // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
+  let posthogAssets: { key: string; ready: Promise<VerifyAsset> } | undefined;
   const setupAllowed = new Set<string>();
   const activeJobs = new Map<
     string,
@@ -646,8 +652,8 @@ export function createEditorSourceEditions(
         .catch(() => undefined);
     };
 
-    async function verify(edition: Edition | undefined) {
-      if (edition && (await fingerprint(paths.dir(edition))) !== edition.digest) {
+    async function verify(edition: Edition | undefined, manifest?: Map<string, string>) {
+      if (edition && (await fingerprint(paths.dir(edition), manifest)) !== edition.digest) {
         throw new Error(`The saved ${spec.name} edition has changed.`);
       }
     }
@@ -2352,6 +2358,30 @@ export function createEditorSourceEditions(
       };
     }
 
+    async function forServing(edition: Edition): Promise<Pick<EditorActiveDist, "verifyAsset">> {
+      if (id !== "posthog") {
+        await verify(edition);
+        return {};
+      }
+      const key = edition.id + ":" + edition.digest;
+      if (posthogAssets?.key !== key) {
+        const files = new Map<string, string>();
+        const ready: Promise<VerifyAsset> = verify(edition, files).then((): VerifyAsset => {
+          return (name, data) => {
+            const expected = files.get(NodePath.join("dist", name));
+            if (expected && NodeCrypto.hash("sha256", data) === expected) return true;
+            if (posthogAssets?.ready === ready) posthogAssets = undefined;
+            return false;
+          };
+        });
+        posthogAssets = { key, ready };
+        void ready.catch(() => {
+          if (posthogAssets?.ready === ready) posthogAssets = undefined;
+        });
+      }
+      return { verifyAsset: await posthogAssets.ready };
+    }
+
     async function activeDist(): Promise<EditorActiveDist | undefined> {
       const state = await read().catch(() => {
         options.onFallback?.(spec.name);
@@ -2360,12 +2390,10 @@ export function createEditorSourceEditions(
       if (!state) return undefined;
       const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
-        const ok = await verify(state.preview).then(
-          () => true,
-          () => false,
-        );
-        if (ok) {
+        const verified = await forServing(state.preview).catch(() => undefined);
+        if (verified) {
           return {
+            ...verified,
             dir: paths.dist(state.preview),
             id: state.preview.id,
             preview: true,
@@ -2385,13 +2413,11 @@ export function createEditorSourceEditions(
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
-        const ok = await verify(edition).then(
-          () => true,
-          () => false,
-        );
-        if (!ok && edition === state.saved) options.onFallback?.(spec.name);
-        if (ok) {
+        const verified = await forServing(edition).catch(() => undefined);
+        if (!verified && edition === state.saved) options.onFallback?.(spec.name);
+        if (verified) {
           return {
+            ...verified,
             dir: paths.dist(edition),
             id: edition.id,
             preview: false,

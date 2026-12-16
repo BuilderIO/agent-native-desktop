@@ -2281,6 +2281,7 @@ export function createSourceLauncher(
           return {
             dir: active.dir,
             id: active.id,
+            verifyAsset: active.verifyAsset,
             bundledFonts:
               id === "photocraft" && photoDefault
                 ? NodePath.join(photoDefault, "fonts")
