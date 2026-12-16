@@ -8,14 +8,14 @@ import type { usePreparedSourceChat } from "./useSourceChat";
 
 // T3 has its own managed checkout outside the editor source catalog.
 export function editorFeatureTarget(id: string, prompt: string) {
-  if (!isEditorFeatureRequest(prompt)) return undefined;
+  if (!isEditorFeatureRequest(id, prompt)) return undefined;
   if (id === t3App.id) return hasT3 ? t3App : undefined;
   return editorSourceById(id);
 }
 
 // Only explicit product changes leave the canvas. A feature mentioned in a
 // diagram, quotation or question is not permission to start a coding turn.
-function isEditorFeatureRequest(prompt: string) {
+function isEditorFeatureRequest(id: string, prompt: string) {
   const text = prompt
     .toLowerCase()
     .replaceAll("’", "'")
@@ -29,11 +29,23 @@ function isEditorFeatureRequest(prompt: string) {
   if (/\b(?:that|which) (?:says?|reads?|looks? like|shows? the words)\b/.test(request))
     return false;
   if (
-    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|labelled|labeled|titled)\b/.test(
+    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|titled)\b/.test(
       request,
     )
   )
     return false;
+
+  // A label usually describes canvas content. Require both the active app and
+  // an explicit menu control before treating a labeled toolbar as a feature.
+  if (/\blabell?ed\b/.test(request)) {
+    return (
+      id === "figcraft" &&
+      !/[<>`]/.test(prompt) &&
+      /^add a labell?ed toolbar (?:at the (?:top|bottom) of|to) figcraft with an? (?:[\w-]+ ){0,3}option (?:in|under) (?:the )?view menu[.!?]?$/.test(
+        request,
+      )
+    );
+  }
 
   if (/^let (?:me|us) (?:know|see|show|explain|draw|sketch|place)\b/.test(request)) return false;
 

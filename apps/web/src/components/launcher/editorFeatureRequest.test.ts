@@ -22,7 +22,13 @@ vi.mock("~/composerDraftStore", () => ({
   useComposerDraftStore: { getState: () => ({ getDraftSessionByRef: records.draft }) },
 }));
 
+const toolbarRequest =
+  "Add a labeled toolbar at the top of FigCraft with a Classic tools option in the View menu.";
+
 it.each([
+  toolbarRequest,
+  "Please add a labelled toolbar to FigCraft with an option in the View menu.",
+  "Add a button to the FigCraft toolbar to export the current frame as SVG.",
   "Please add draggable snippets to the canvas as a widget I can insert and type into",
   "Could you add a toolbar button for batch export?",
   "Make it so I can crop every image before saving",
@@ -40,7 +46,18 @@ it.each([
   expect(editorFeatureTarget("figcraft", prompt)?.id).toBe("figcraft");
 });
 
+it("does not start a FigCraft toolbar change in another editor", () => {
+  expect(editorFeatureTarget("photocraft", toolbarRequest)).toBeUndefined();
+});
+
 it.each([
+  "Add a labeled toolbar at the top of the selected FigCraft frame",
+  "Add a labelled toolbar to the FigCraft mockup with a Classic tools option in the View menu.",
+  "Add a labeled toolbar to FigCraft",
+  "Add a label to the toolbar in this frame",
+  "Add a labeled toolbar to FigCraft with a View menu option as HTML markup",
+  toolbarRequest + " `<button>Classic tools</button>`",
+  "Rename the selected Discover frame to Trail guide",
   "Draw a flowchart showing how to add a toolbar button",
   "Create a mockup of a toolbar with a new export button",
   "Add a button to this wireframe",
