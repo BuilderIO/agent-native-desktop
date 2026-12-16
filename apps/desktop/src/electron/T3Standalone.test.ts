@@ -446,3 +446,50 @@ it("routes the native Settings accelerator once inside the paired client", () =>
     'history.pushState(null, "", "/settings")',
   );
 });
+
+const load = (root: string) =>
+  NodeVM.runInNewContext(
+    t3StandaloneMain.slice(
+      t3StandaloneMain.indexOf("function listenOn("),
+      t3StandaloneMain.indexOf("function safeExternal("),
+    ) + "\nloopbackPort",
+    {
+      net: NodeNet,
+      fs: NodeFS,
+      path: NodePath,
+      host: "127.0.0.1",
+      baked: { root },
+      Number,
+      JSON,
+      Error,
+    },
+  ) as () => Promise<number>;
+
+it("standalone server reuses the same origin across relaunches", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(temp, "port-"));
+  const first = await load(root)();
+  expect(await load(root)()).toBe(first);
+});
+
+it("standalone server adopts the origin an older bundle left in userData", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(temp, "port-"));
+  const free = await load(await NodeFSP.mkdtemp(NodePath.join(temp, "port-")))();
+  await NodeFSP.mkdir(
+    NodePath.join(root, "electron/IndexedDB", `http_127.0.0.1_${free}.indexeddb.leveldb`),
+    { recursive: true },
+  );
+  expect(await load(root)()).toBe(free);
+});
+
+it("standalone server falls back to a new port when the saved one is taken", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(temp, "port-"));
+  const taken = NodeNet.createServer();
+  await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
+  const port = (taken.address() as NodeNet.AddressInfo).port;
+  await NodeFSP.writeFile(NodePath.join(root, "server-port.json"), JSON.stringify({ port }));
+  try {
+    expect(await load(root)()).not.toBe(port);
+  } finally {
+    taken.close();
+  }
+});
