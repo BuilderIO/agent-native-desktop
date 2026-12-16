@@ -30,6 +30,7 @@ export function createSidebarCollisionDetection(
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
+    recentOnly?: boolean;
   } = {},
 ): CollisionDetection {
   const validity = new Map<string, boolean>();
@@ -41,17 +42,23 @@ export function createSidebarCollisionDetection(
     const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);
-    const boundary = args.droppableContainers
-      .find((container) => container.id === sidebarMarkerId("pinned-divider"))
-      ?.node.current?.querySelector(".sidebar-drag-boundary-label")
-      ?.getBoundingClientRect();
+    const divider = sidebarMarkerId("pinned-divider");
+    // Opening the first pin moves the preview divider over Recent. Use its
+    // original list position until the drop so crossing back also works.
+    const boundary = options.recentOnly
+      ? args.droppableRects.get(divider)
+      : args.droppableContainers
+          .find((container) => container.id === divider)
+          ?.node.current?.querySelector(".sidebar-drag-boundary-label")
+          ?.getBoundingClientRect();
     if (items && boundary && source?.kind === "thread" && pointer) {
       boundarySection ??= source.section === "pinned" ? "pinned" : "active";
       // Only pointer movement changes sections; opening the destination moves rows under stationary gestures.
       const previousY = previousPointerY ?? pointer.y;
       previousPointerY = pointer.y;
       if (pointer.x >= boundary.left && pointer.x <= boundary.right) {
-        if (pointer.y < previousY && pointer.y <= boundary.bottom) boundarySection = "pinned";
+        if (options.recentOnly) boundarySection = pointer.y < boundary.top ? "pinned" : "active";
+        else if (pointer.y < previousY && pointer.y <= boundary.bottom) boundarySection = "pinned";
         else if (pointer.y > previousY && pointer.y >= boundary.top) boundarySection = "active";
         const nextHeader = (["snoozed-header", "settled-header"] as const)
           .map((marker) =>
