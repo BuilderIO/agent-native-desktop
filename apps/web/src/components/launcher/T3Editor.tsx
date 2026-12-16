@@ -1,3 +1,4 @@
+import { T3_NAME } from "./appNames";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
@@ -434,7 +435,7 @@ export function T3Editor({
                     <LauncherErrorDetails
                       summary={error}
                       detail={startFailure.summary === error ? startFailure.detail : ""}
-                      subject="T3"
+                      subject={T3_NAME}
                     />
                   </div>
                 </div>

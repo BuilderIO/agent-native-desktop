@@ -62,10 +62,6 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt(
           "GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.",
         );
-      case "workspace":
-        return gt(
-          "Options change your view and use existing workspace services. Source editing isn’t available here.",
-        );
       case "publisher":
         return gt("Opens the publisher’s site. Installation and mods aren’t available here.");
       case "source":
@@ -102,6 +98,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");
         return gt("Mods run in a local web build. Desktop-only features may be unavailable.");
+      case "workspace":
       case "plan":
         return null;
     }

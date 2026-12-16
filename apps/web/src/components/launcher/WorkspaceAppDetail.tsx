@@ -14,6 +14,7 @@ import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
+import { workspaceAppName, workspaceLine } from "./appNames";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
@@ -73,6 +74,7 @@ export function WorkspaceAppDetail({
   readonly onOpenMods: () => void;
 }) {
   const gt = useGT();
+  const name = workspaceAppName(detail);
   return (
     <div className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
@@ -84,23 +86,23 @@ export function WorkspaceAppDetail({
           <AppTile app={detail} />
         </div>
         <div className="min-w-32 flex-1">
-          <h1 className="text-2xl font-bold tracking-tight">{detail.displayName}</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
           <p className="text-sm text-muted-foreground">
-            {[category, detail.workspaceName].filter(Boolean).join(" · ")}
+            {[category, workspaceLine(detail)].filter(Boolean).join(" · ")}
           </p>
         </div>
         <Button
           variant="secondary"
           size="sm-pill"
           onClick={open}
-          aria-label={gt("Open {name}", { name: detail.displayName })}
+          aria-label={gt("Open {name}", { name })}
         >
           <T>Open</T>
         </Button>
       </div>
       <StoreCapability app={detail} />
       <AppDetailTabs
-        name={detail.displayName}
+        name={name}
         mods={
           hasWorkspaceMods(detail) ? (
             <BuiltInMods query="" onManage={onOpenMods} catalogId={detail.catalogId} />
@@ -111,7 +113,7 @@ export function WorkspaceAppDetail({
           )
         }
       >
-        {detail.catalogId ? <StoreGallery id={detail.catalogId} name={detail.displayName} /> : null}
+        {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
       </AppDetailTabs>
     </div>
