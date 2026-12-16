@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Compile a real local applet only inside a disposable account directory.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -53,43 +54,49 @@ it("generates a script that only relaunches Agent-Native with the app URL", asyn
   expect(script).toContain(`"--launcher-open-app=${url}"`);
 });
 
-it("installs, reports, refreshes and removes a standalone applet", async () => {
-  await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
-  const shortcuts = await account(home.path);
-  const target = NodePath.join(home.path, "Applications", "Mail (Agent Native).app");
+it.runIf(NodeFS.existsSync("/usr/bin/osacompile"))(
+  "installs, reports, refreshes and removes a standalone applet",
+  async () => {
+    await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
+    const shortcuts = await account(home.path);
+    const target = NodePath.join(home.path, "Applications", "Mail (Agent Native).app");
 
-  expect(await shortcuts.macAppStatus("Mail", url)).toEqual({ supported: true, installed: false });
-  expect(await shortcuts.installMacApp({ name: "Mail", url })).toEqual({
-    supported: true,
-    installed: true,
-  });
+    expect(await shortcuts.macAppStatus("Mail", url)).toEqual({
+      supported: true,
+      installed: false,
+    });
+    expect(await shortcuts.installMacApp({ name: "Mail", url })).toEqual({
+      supported: true,
+      installed: true,
+    });
 
-  const plist = NodePath.join(target, "Contents", "Info.plist");
-  const read = async (key: string) =>
-    (await execFile("/usr/bin/plutil", ["-extract", key, "raw", plist])).stdout.trim();
-  expect(await read("CFBundleName")).toBe("Mail (Agent Native)");
-  expect(await read("CFBundleDisplayName")).toBe("Mail (Agent Native)");
-  expect(await read("CFBundleIconFile")).toBe("App");
-  expect(await read("CFBundleIconName")).toBe("App");
-  await expect(
-    NodeFSP.stat(NodePath.join(target, "Contents/Resources/App.icns")),
-  ).resolves.toBeTruthy();
-  const script = (await execFile("/usr/bin/osadecompile", [target])).stdout;
-  expect(script).toContain(`--launcher-open-app=${url}`);
+    const plist = NodePath.join(target, "Contents", "Info.plist");
+    const read = async (key: string) =>
+      (await execFile("/usr/bin/plutil", ["-extract", key, "raw", plist])).stdout.trim();
+    expect(await read("CFBundleName")).toBe("Mail (Agent Native)");
+    expect(await read("CFBundleDisplayName")).toBe("Mail (Agent Native)");
+    expect(await read("CFBundleIconFile")).toBe("App");
+    expect(await read("CFBundleIconName")).toBe("App");
+    await expect(
+      NodeFSP.stat(NodePath.join(target, "Contents/Resources/App.icns")),
+    ).resolves.toBeTruthy();
+    const script = (await execFile("/usr/bin/osadecompile", [target])).stdout;
+    expect(script).toContain(`--launcher-open-app=${url}`);
 
-  expect(await shortcuts.macAppStatus("Mail", url)).toEqual({ supported: true, installed: true });
-  expect((await shortcuts.macAppStatus("Mail", "https://other.example/mail")).installed).toBe(
-    false,
-  );
+    expect(await shortcuts.macAppStatus("Mail", url)).toEqual({ supported: true, installed: true });
+    expect((await shortcuts.macAppStatus("Mail", "https://other.example/mail")).installed).toBe(
+      false,
+    );
 
-  // Installing again for the same app refreshes it instead of failing.
-  await shortcuts.installMacApp({ name: "Mail", url });
-  expect((await shortcuts.macAppStatus("Mail", url)).installed).toBe(true);
+    // Installing again for the same app refreshes it instead of failing.
+    await shortcuts.installMacApp({ name: "Mail", url });
+    expect((await shortcuts.macAppStatus("Mail", url)).installed).toBe(true);
 
-  expect(await shortcuts.removeMacApp("Mail")).toEqual({ supported: true, installed: false });
-  await expect(NodeFSP.lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
-  expect(await shortcuts.removeMacApp("Mail")).toEqual({ supported: true, installed: false });
-});
+    expect(await shortcuts.removeMacApp("Mail")).toEqual({ supported: true, installed: false });
+    await expect(NodeFSP.lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await shortcuts.removeMacApp("Mail")).toEqual({ supported: true, installed: false });
+  },
+);
 
 it("leaves a different item at the same path alone", async () => {
   await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
