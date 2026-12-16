@@ -4,7 +4,7 @@ import { isAbsolutePath } from "@t3tools/shared/path";
 import { useRouter } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
-import { rememberSourceDraft } from "./sourceTurn";
+import { rememberSourceDraft, type SourceDigest } from "./sourceTurn";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { activeEditor, setEditor, visibleChatEditor } from "./library";
@@ -17,6 +17,8 @@ type PreparedChat = SourceChatTarget & {
   title: string;
   prompt: string;
   isCurrent: () => boolean;
+  // The caller's clean read from just before sending, so a busy checkout cannot lose it.
+  baseline?: SourceDigest;
 };
 
 const starting = new Set<string>();
@@ -26,7 +28,7 @@ export function usePreparedSourceChat() {
   const host = useAdaptationHost(null);
   const router = useRouter();
   return async (request: PreparedChat) => {
-    const { appId, workspace, title, prompt, isCurrent, ref } = request;
+    const { appId, workspace, title, prompt, isCurrent, ref, baseline } = request;
     const location = router.state.location.href;
     const current = () =>
       router.state.location.href === location && activeEditor() === appId && isCurrent();
@@ -58,7 +60,7 @@ export function usePreparedSourceChat() {
     starting.add(key);
     const context = { version: 1 as const, records: [record], appChat: true };
     const messageId = newMessageId();
-    await rememberSourceDraft(workspace, messageId, appId)
+    await rememberSourceDraft(workspace, messageId, appId, baseline)
       .then(() => {
         if (!current()) throw new Error("The active chat changed.");
         return startBoundSourceTurn(

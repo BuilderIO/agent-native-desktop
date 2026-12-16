@@ -429,6 +429,10 @@ export function activeSourceChat(workspace: string) {
 export function visibleChatEditor() {
   return session.sideChat && isChatShown(session) ? session.active : null;
 }
+/** The mod workspace of the visible source side chat, if one is open. */
+export function visibleSourceWorkspace() {
+  return visibleChatEditor() && session.sourceChat ? session.styleWorkspace : null;
+}
 export function activeEditorChat() {
   return session.styleWorkspace ? null : visibleChatEditor();
 }
