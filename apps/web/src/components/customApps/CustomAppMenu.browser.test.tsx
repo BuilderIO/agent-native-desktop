@@ -47,6 +47,17 @@ const mocks = vi.hoisted(() => ({
   authChecks: 0,
 }));
 
+// No app is public until its template lands in the public repo, so the public path is tested with a
+// stand-in id list.
+vi.mock(import("@t3tools/contracts"), async (original) => {
+  const contracts = await original();
+  const publicIds = ["mail-2", "calendar-2"];
+  return {
+    ...contracts,
+    PUBLIC_CUSTOM_APP_IDS: publicIds,
+    customAppUsesLabs: (appId: string) => !publicIds.includes(appId),
+  };
+});
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -718,7 +729,6 @@ it("offers local editing for a public app while signed out, with no sign-in prom
   expect(page.getByText("Sign in to GitHub", { exact: false }).query()).toBeNull();
   expect(page.getByText("Could not verify app repository access").query()).toBeNull();
   expect(mocks.authChecks).toBe(0);
-  await page.screenshot({ path: "test-results/public-app-signed-out.png" });
 });
 
 it("keeps asking a signed-out person to sign in for a Labs-only app", async () => {

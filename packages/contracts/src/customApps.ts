@@ -7,9 +7,10 @@ export const CustomAppId = Schema.String.check(
 /**
  * Custom apps whose source lives in the public agent-native repo under `templates/<id>`. They clone,
  * preview, edit and mod with no GitHub sign-in and never touch the private Labs repo; every other
- * custom app keeps Labs as its source and needs Labs access.
+ * custom app keeps Labs as its source and needs Labs access. This is the one place an app graduates:
+ * add its id here once `templates/<id>` exists in the public repo. Empty means every app uses Labs.
  */
-export const PUBLIC_CUSTOM_APP_IDS: readonly string[] = ["mail-2", "calendar-2"];
+export const PUBLIC_CUSTOM_APP_IDS: readonly string[] = [];
 export const customAppUsesLabs = (appId: string): boolean => !PUBLIC_CUSTOM_APP_IDS.includes(appId);
 export const CustomAppModTrailer = Schema.String.check(
   Schema.isPattern(/^[a-z0-9-]+(?:\/[a-z0-9-]+)?(?:@[A-Za-z0-9._-]+)?$/),

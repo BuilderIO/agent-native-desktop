@@ -1333,6 +1333,8 @@ const make = Effect.gen(function* () {
   // keeps recipes under `mods/`; the public repo keeps them beside each app's template.
   const readMods = Effect.fn("CustomApps.readMods")(function* (source: Source, revision: string) {
     const { clone } = source;
+    // With no public apps, ls-tree would list the whole repo instead of nothing.
+    if (!source.labs && PUBLIC_CUSTOM_APP_IDS.length === 0) return [];
     const files = (yield* git(
       [
         "ls-tree",
@@ -1424,7 +1426,11 @@ const make = Effect.gen(function* () {
     const sources = appId === undefined ? [labsSource, publicSource] : [sourceOf(appId)];
     const catalogs = yield* Effect.forEach(sources, (source) =>
       Effect.gen(function* () {
-        if (!source.labs) yield* ensureClone(PUBLIC_CUSTOM_APP_IDS[0]!, "list mods");
+        if (!source.labs) {
+          const [publicAppId] = PUBLIC_CUSTOM_APP_IDS;
+          if (publicAppId === undefined) return undefined;
+          yield* ensureClone(publicAppId, "list mods");
+        }
         return yield* refreshCatalog(source);
       }).pipe(Effect.orElseSucceed((): ModsCatalog | undefined => undefined)),
     );

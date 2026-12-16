@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vitest";
 import type { CustomAppLocalPreview } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,18 @@ import * as CustomApps from "./CustomApps.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
+
+// No app is public until its template lands in the public repo, so the public path is tested with
+// a stand-in id list.
+vi.mock(import("@t3tools/contracts"), async (original) => {
+  const contracts = await original();
+  const publicIds = ["mail-2", "calendar-2"];
+  return {
+    ...contracts,
+    PUBLIC_CUSTOM_APP_IDS: publicIds,
+    customAppUsesLabs: (appId: string) => !publicIds.includes(appId),
+  };
+});
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
