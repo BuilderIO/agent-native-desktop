@@ -141,8 +141,16 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   // An open overlay defers the handoff to the next focus change, which is where it returns focus when it closes.
   let deferred = false;
   const { arm } = host;
+  // Taking focus back while a shell press is down blurs the window, and the sidebar then cancels the
+  // press and swallows its click (every row looks dead). Hold the handoff until the press is released.
+  let pressing = false;
+  let heldByPress = false;
   const hand = () => {
     cancel = null;
+    if (pressing) {
+      heldByPress = true;
+      return;
+    }
     if (doc.querySelector("[data-sidebar-resizing]")) return;
     const block = appFocusBlock(doc, { composerYields: arm.armed() });
     deferred = block === "overlay";
@@ -169,19 +177,33 @@ export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): 
   const onVisible = () => {
     if (doc.visibilityState === "visible") request();
   };
+  const onPress = () => {
+    arm.disarm();
+    pressing = true;
+  };
+  const onRelease = () => {
+    pressing = false;
+    if (!heldByPress) return;
+    heldByPress = false;
+    request();
+  };
   const stop = arm.onArm(request);
   guest.addEventListener("dom-ready", request);
   win.addEventListener("focus", request);
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("visibilitychange", onVisible);
-  doc.addEventListener("pointerdown", arm.disarm, true);
+  doc.addEventListener("pointerdown", onPress, true);
+  doc.addEventListener("pointerup", onRelease, true);
+  doc.addEventListener("pointercancel", onRelease, true);
   doc.addEventListener("keydown", arm.disarm, true);
   request();
   return () => {
     stop();
     cancel?.();
-    doc.removeEventListener("pointerdown", arm.disarm, true);
+    doc.removeEventListener("pointerdown", onPress, true);
+    doc.removeEventListener("pointerup", onRelease, true);
+    doc.removeEventListener("pointercancel", onRelease, true);
     doc.removeEventListener("keydown", arm.disarm, true);
     guest.removeEventListener("dom-ready", request);
     win.removeEventListener("focus", request);
