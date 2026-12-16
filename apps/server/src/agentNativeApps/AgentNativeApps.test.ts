@@ -517,7 +517,22 @@ describe("injected app schemas", () => {
         const apps = yield* AgentNativeApps.AgentNativeApps;
         const mail = apps.find("mail")!;
         const calendar = apps.find("calendar")!;
+        const pane = {
+          appId: mail.app,
+          url: mail.url + "/thread/previous",
+          title: "Previous thread",
+          selection: "data-mail-thread-id=previous",
+        };
+        const guard = { entry: mail, epoch: yield* apps.credentialEpoch(mail) };
+        expect(yield* apps.rememberThreadPane("thread-a", pane, 1, guard)).toMatchObject({
+          delta: pane,
+        });
         const text = yield* apps.runtimeContext("thread-a");
+        expect(text).not.toContain(pane.url);
+        expect(yield* apps.rememberThreadPane("thread-a", null, 1, guard)).toMatchObject({
+          previous: pane,
+          delta: null,
+        });
         expect(text).toContain("mail (Mail)");
         expect(
           yield* apps.runtimeContext("thread-a", "", {
