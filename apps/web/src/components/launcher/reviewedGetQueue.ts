@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { requestConnectAi } from "~/lib/connectAi";
 import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
 import { currentModAppChat, openModChat } from "./modAppChat";
 import { modJobStore } from "./modJobs";
@@ -244,6 +245,10 @@ export function enqueueGet(input: {
     signal.throwIfAborted();
     if (!agentReady) {
       entry.connectAI = true;
+      requestConnectAi({
+        context: m(msg("Connect AI to finish installing {name}"), { name: item.name }),
+        onConnected: () => void enqueueGet(input),
+      });
       throw new Error("Connect AI to continue.");
     }
     if (ref) void openModChat(router, ref).catch(() => undefined);

@@ -1,6 +1,7 @@
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
+import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { useGT } from "gt-react";
@@ -99,13 +100,19 @@ export function useReviewedAction(
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  const router = useRouter();
   if (action.pending) return <PendingAction action={action} name={item.name} />;
   if (!action.run) return <span>{action.label}</span>;
   return (
     <>
       {action.connectAI && (
-        <InlineButton onClick={() => void router.navigate({ to: "/settings/providers" })}>
+        <InlineButton
+          onClick={() =>
+            requestConnectAi({
+              context: gt("Connect AI to finish installing {name}", { name: item.name }),
+              onConnected: action.run,
+            })
+          }
+        >
           {gt("Connect AI")}
         </InlineButton>
       )}

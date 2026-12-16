@@ -1,0 +1,40 @@
+import { useGT } from "gt-react";
+import { useSyncExternalStore } from "react";
+
+import {
+  closeConnectAi,
+  completeConnectAi,
+  readConnectAi,
+  subscribeConnectAi,
+} from "../lib/connectAi";
+import { usePrimaryEnvironmentId } from "../state/environments";
+import { SimpleOnboardingPage } from "./onboarding/SimpleOnboardingPage";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+
+/** The one Connect AI surface: composer, in-app chats, and mod installs all open it. */
+export function ConnectAiDialogHost() {
+  const gt = useGT();
+  const request = useSyncExternalStore(subscribeConnectAi, readConnectAi, readConnectAi);
+  const environmentId = usePrimaryEnvironmentId();
+  return (
+    <Dialog
+      open={request !== null && environmentId !== null}
+      onOpenChange={(open) => {
+        if (!open) closeConnectAi();
+      }}
+    >
+      <DialogPopup showCloseButton aria-label={gt("Connect AI")} className="max-w-md">
+        <DialogTitle className="sr-only">{gt("Connect AI")}</DialogTitle>
+        {request && environmentId ? (
+          <SimpleOnboardingPage
+            embedded
+            environmentId={environmentId}
+            context={request.context}
+            onExit={closeConnectAi}
+            onDone={(plan) => (plan ? completeConnectAi(plan) : closeConnectAi())}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}

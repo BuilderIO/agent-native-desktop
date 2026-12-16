@@ -14,10 +14,12 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 // The route loads ChatView lazily; importing it keeps its first transform out of the timeout.
 import "~/components/ChatView";
+import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
@@ -130,6 +132,7 @@ async function openDraft(
     editor,
     launched,
     [Symbol.asyncDispose]: async () => {
+      closeConnectAi();
       await app[Symbol.asyncDispose]();
       launches[Symbol.dispose]();
       environment[Symbol.dispose]();
@@ -189,15 +192,20 @@ it("an explicit pick stays when another AI connects", async () => {
   expect(chat.launched[0]?.modelSelection).toEqual({ instanceId: "pi", model: "default" });
 });
 
-it("Connect AI keeps the unsent message and sends it once to the AI connected meanwhile", async () => {
+it("Connect AI opens the shared modal, keeps the unsent message, and sends it once to the AI connected there", async () => {
   await using chat = await openDraft("round-trip", []);
   await userEvent.click(chat.editor);
   await userEvent.keyboard("Keep me");
   await page.getByRole("button", { name: "Connect AI" }).click();
-  await vi.waitFor(() => expect(chat.router.state.location.pathname).toBe("/settings/providers"));
 
+  const dialog = page.getByRole("dialog", { name: "Connect AI" });
+  await expect.element(dialog.getByText("ChatGPT", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("Claude", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: /Builder/ })).not.toBeInTheDocument();
+  expect(chat.router.state.location.pathname).toBe("/draft/connect-ai-round-trip");
   setFakeProviders([CODEX_PROVIDER], instances);
-  chat.router.history.back();
+  await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(chat.editor).toHaveTextContent("Keep me");
   await vi.waitFor(() => expect(pickerLabel()).toBe("6.2 Sol"));
   await userEvent.click(chat.editor);
@@ -208,6 +216,22 @@ it("Connect AI keeps the unsent message and sends it once to the AI connected me
     text: "Keep me",
     modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
   });
+});
+
+it("a background action opens the same modal with its context and resumes once AI is connected", async () => {
+  await using _chat = await openDraft("background", []);
+  const resume = vi.fn();
+  requestConnectAi({ context: "Connect AI to finish installing Inbox", onConnected: resume });
+
+  const dialog = page.getByRole("dialog", { name: "Connect AI" });
+  await expect.element(dialog.getByText("Connect AI to finish installing Inbox")).toBeVisible();
+  await expect.element(dialog.getByText("ChatGPT", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("Claude", { exact: true })).toBeVisible();
+  expect(resume).not.toHaveBeenCalled();
+  setFakeProviders([CODEX_PROVIDER], instances);
+  await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(resume).toHaveBeenCalledExactlyOnceWith("chatgpt");
 });
 
 it("renders the first assistant answer exactly once after ChatGPT connects with stubbed auth", async () => {
