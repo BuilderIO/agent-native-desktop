@@ -25,13 +25,16 @@ function fixture(guest?: { storage: string; headers: Record<string, string> }) {
     stop: vi.fn(async () => exit.resolve()),
   };
   const contents = Object.assign(new NodeEvents.EventEmitter(), {
-    loadURL: vi.fn(async () => {}),
+    loadURL: vi.fn<Electron.WebContents["loadURL"]>(async () => {}),
+    getURL: () => origin + "/",
+    executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
     isDestroyed: () => false,
     close: vi.fn(),
   });
   const tab = {
     view: { webContents: contents },
     detach: vi.fn(),
+    place: vi.fn(),
     ready: ready.promise,
   };
   vi.mocked(createLocalTab)
@@ -41,12 +44,13 @@ function fixture(guest?: { storage: string; headers: Record<string, string> }) {
     send: vi.fn(),
     isDestroyed: () => false,
   }) as unknown as Electron.WebContents;
+  const start = vi.fn(async () => server);
   const app = createAppTab({
     id: "opencode",
-    start: async () => server,
+    start,
     remove: async () => {},
   });
-  return { app, owner, contents, ready };
+  return { app, owner, contents, ready, server, start, tab };
 }
 
 it("opens a guest with its storage and token, and loads it only after the session is ready", async () => {
@@ -69,4 +73,137 @@ it("opens a server without a guest as before", async () => {
   await app.open(owner);
   expect(createLocalTab).toHaveBeenCalledExactlyOnceWith(origin);
   await app.close();
+});
+
+it("retries an empty local shell once in the same session before reporting Open", async () => {
+  const { app, owner, contents, ready, server } = fixture();
+  contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce(false);
+  ready.resolve();
+  const opened = await Promise.all([app.open(owner), app.open(owner)]);
+  expect(opened).toEqual([{ version: "test" }, { version: "test" }]);
+  expect(createLocalTab).toHaveBeenCalledTimes(1);
+  expect(contents.loadURL).toHaveBeenCalledTimes(2);
+  expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
+  expect(server.stop).not.toHaveBeenCalled();
+  await app.close();
+});
+
+it("stops a persistently empty app and allows a fresh manual Retry", async () => {
+  const { app, owner, contents, ready, server, start } = fixture();
+  contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(false);
+  ready.resolve();
+  await expect(app.open(owner)).rejects.toThrow("Could not start OpenCode");
+  expect(contents.loadURL).toHaveBeenCalledTimes(2);
+  expect(server.stop).toHaveBeenCalledTimes(1);
+  const next = fixture();
+  start.mockResolvedValueOnce(next.server);
+  next.ready.resolve();
+  await expect(app.open(owner)).resolves.toEqual({ version: "test" });
+  expect(next.contents.loadURL).toHaveBeenCalledTimes(1);
+  await app.close();
+});
+
+it.each(["allowed", "denied", "revoked", "invalid", "still-empty"] as const)(
+  "allows only one host-validated recovery proposal for a persistent empty shell (%s)",
+  async (scenario) => {
+    const { app, owner, contents, ready, server } = fixture();
+    const authorized = vi.fn(() => scenario !== "denied");
+    const propose = vi.fn(async () => {
+      if (scenario === "revoked") authorized.mockReturnValue(false);
+      return scenario === "invalid" ? { url: "https://example.invalid" } : "revalidate-entry";
+    });
+    contents.executeJavaScriptInIsolatedWorld
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(scenario !== "still-empty");
+    ready.resolve();
+    const result = app.open(owner, { authorized, propose });
+    if (scenario === "allowed") {
+      await expect(result).resolves.toEqual({ version: "test" });
+      expect(server.stop).not.toHaveBeenCalled();
+      expect(contents.loadURL).toHaveBeenLastCalledWith(origin + "/", {
+        extraHeaders: "Cache-Control: no-cache\n",
+      });
+    } else {
+      await expect(result).rejects.toThrow("Could not start OpenCode");
+      expect(server.stop).toHaveBeenCalledTimes(1);
+    }
+    expect(propose).toHaveBeenCalledTimes(scenario === "denied" ? 0 : 1);
+    expect(contents.loadURL).toHaveBeenCalledTimes(
+      scenario === "allowed" || scenario === "still-empty" ? 3 : 2,
+    );
+    await app.close();
+  },
+);
+
+it("revokes a pending proposal on owner loss and ignores a late response", async () => {
+  const { app, owner, contents, ready, server } = fixture();
+  const started = Promise.withResolvers<AbortSignal>();
+  const answer = Promise.withResolvers<string>();
+  contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(false);
+  ready.resolve();
+  const opening = app.open(owner, {
+    authorized: () => true,
+    propose: (_reason, signal) => {
+      started.resolve(signal);
+      return answer.promise;
+    },
+  });
+  const signal = await started.promise;
+  owner.emit("destroyed");
+  await expect(opening).rejects.toThrow("Could not start OpenCode");
+  expect(signal.aborted).toBe(true);
+  answer.resolve("revalidate-entry");
+  await app.close();
+  expect(contents.loadURL).toHaveBeenCalledTimes(2);
+  expect(server.stop).toHaveBeenCalledTimes(1);
+});
+
+it("never retries a cancelled navigation or asks a provider to override it", async () => {
+  const { app, owner, contents, ready } = fixture();
+  contents.loadURL.mockRejectedValueOnce(
+    Object.assign(new Error("aborted"), { code: "ERR_ABORTED" }),
+  );
+  const propose = vi.fn();
+  ready.resolve();
+  await expect(app.open(owner, { authorized: () => true, propose })).rejects.toThrow(
+    "Could not start OpenCode",
+  );
+  expect(contents.loadURL).toHaveBeenCalledTimes(1);
+  expect(propose).not.toHaveBeenCalled();
+});
+
+it("retains the last tab bounds without exposing a partial document", async () => {
+  const { app, owner, contents, ready, tab } = fixture();
+  const bounds = { x: 1, y: 2, width: 400, height: 300 };
+  const checking = Promise.withResolvers<void>();
+  const mounted = Promise.withResolvers<boolean>();
+  contents.executeJavaScriptInIsolatedWorld.mockImplementationOnce(() => {
+    checking.resolve();
+    return mounted.promise;
+  });
+  ready.resolve();
+  const result = app.open(owner);
+  await checking.promise;
+  app.bounds(owner, bounds);
+  app.bounds(owner, null);
+  app.bounds(owner, { ...bounds, x: 10 });
+  expect(tab.place).not.toHaveBeenCalled();
+  mounted.resolve(true);
+  await result;
+  expect(tab.place).toHaveBeenCalledExactlyOnceWith({}, { ...bounds, x: 10 });
+  await app.close();
+});
+
+it("rejects a changed origin before inspecting or reloading its document", async () => {
+  const { app, owner, contents, ready } = fixture();
+  contents.getURL = () => "http://127.0.0.1:34568/";
+  const propose = vi.fn();
+  ready.resolve();
+  await expect(app.open(owner, { authorized: () => true, propose })).rejects.toThrow(
+    "Could not start OpenCode",
+  );
+  expect(contents.loadURL).toHaveBeenCalledTimes(1);
+  expect(contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+  expect(propose).not.toHaveBeenCalled();
 });

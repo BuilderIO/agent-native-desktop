@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import { configureGuestWrites } from "./T3GuestLinks.ts";
 import { createLocalTab, webPreferences } from "./LocalTab.ts";
 import * as Option from "effect/Option";
@@ -31,7 +32,12 @@ function createGuest(origin: string) {
   return tab;
 }
 
-async function pair(contents: Electron.WebContents, origin: string, credential: string) {
+async function pair(
+  contents: Electron.WebContents,
+  origin: string,
+  credential: string,
+  signal: AbortSignal,
+) {
   // Electron prints failed navigation URLs, including their fragments, even on a caught rejection.
   const response = await contents.session.fetch(`${origin}/api/auth/browser-session`, {
     method: "POST",
@@ -39,11 +45,10 @@ async function pair(contents: Electron.WebContents, origin: string, credential: 
     credentials: "include",
     redirect: "error",
     body: JSON.stringify({ credential }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   });
   if (!response.ok || (await response.json()).authenticated !== true)
     throw new Error("T3 pairing failed.");
-  await contents.loadURL(origin);
 }
 
 export function createT3View(appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">) {
@@ -52,6 +57,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         url: string;
         tab: ReturnType<typeof createLocalTab>;
         ready: Promise<void>;
+        opening: AbortController;
         loaded: boolean;
         theme: GuestTheme;
       }
@@ -71,7 +77,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   }
 
   function layout() {
-    if (!guest || guest.tab.view.webContents.isDestroyed()) {
+    if (!guest?.loaded || guest.tab.view.webContents.isDestroyed()) {
       preview.syncHostLayout(undefined, null);
       return;
     }
@@ -87,7 +93,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
       guestBounds.width > 0 && guestBounds.height > 0 ? guestBounds : null,
     );
     const mode = popup ? null : (embedded?.theme ?? null);
-    if (guest.loaded && guest.theme !== mode) {
+    if (guest.theme !== mode) {
       guest.tab.view.webContents.send(hostAppearance, mode);
       guest.theme = mode;
     }
@@ -96,6 +102,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
   async function closeGuest() {
     const previous = guest;
     if (!previous) return true;
+    previous.opening.abort();
     previous.tab.detach();
     const contents = previous.tab.view.webContents;
     // T3 commits its debounced composer in beforeunload. Keep its binding
@@ -113,7 +120,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
 
   return {
     closeForReopen: closeGuest,
-    async load(url: string, expectedClient?: string): Promise<void> {
+    async load(url: string, expectedClient?: string, recovery?: GuestRecovery): Promise<void> {
       if (disposed) throw new Error("T3 view is closed.");
       const origin = localAppOrigin(url);
       const parsed = URL.parse(url);
@@ -125,6 +132,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         if (guest.url === url && !guest.tab.view.webContents.isDestroyed()) return guest.ready;
         if (!(await closeGuest()) || disposed) throw new Error("Unable to close local T3.");
       }
+      const opening = new AbortController();
       const tab = createGuest(origin);
       const { view } = tab;
       preview.bind(view.webContents, origin);
@@ -135,38 +143,41 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         guest.theme = null;
         layout();
       }
-      view.webContents.on("did-finish-load", loaded);
+
       const ready = appearance
         .bind(view.webContents, origin)
         .then(async () => {
           if (guest?.tab.view !== view || view.webContents.isDestroyed()) return;
-          await pair(view.webContents, origin, credential);
+          const { signal } = opening;
+          await pair(view.webContents, origin, credential, signal);
+          let expectedEntry: string | undefined;
           if (expectedClient) {
-            // A successful navigation alone can still be the stock client.
-            // Compare Vite's content-hashed entry in the live document with
-            // the verified edition before acknowledging a mod change.
             const html = await NodeFSP.readFile(
               NodePath.join(expectedClient, "index.html"),
               "utf8",
             );
-            const entry = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/.exec(
+            expectedEntry = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/.exec(
               html,
             )?.[1];
-            const active: unknown = await view.webContents.executeJavaScript(
-              `document.querySelector('script[type="module"][src]')?.getAttribute('src')`,
-            );
-            if (!entry || active !== entry) throw new Error("Unexpected T3 client.");
+            if (!expectedEntry) throw new Error("Missing T3 client entry.");
           }
+          await loadLocalGuest(view.webContents, origin, {
+            signal,
+            requireRoot: true,
+            ...(expectedEntry && { expectedEntry }),
+            ...(recovery && { recovery }),
+          });
         })
         .catch(async () => {
-          if (guest?.tab.view === view) await closeGuest();
+          if (!opening.signal.aborted && guest?.tab.view === view) await closeGuest();
           throw new Error("Unable to open local T3.");
         });
-      guest = { url, tab, ready, loaded: false, theme: null };
+      guest = { url, tab, ready, opening, loaded: false, theme: null };
       layout();
       await ready;
       if (guest?.tab.view !== view || disposed) return;
-      if (!guest.loaded) loaded();
+      view.webContents.on("did-finish-load", loaded);
+      loaded();
       // Reload the paired session once. A broken edition must not restart in a loop.
       view.webContents.once("render-process-gone", (_event, { reason }) => {
         if (disposed || guest?.tab.view !== view || reason === "clean-exit") return;

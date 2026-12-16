@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import { LAUNCHER_TAB_STOPPED_CHANNEL } from "../ipc/channels.ts";
 import {
   createDrawDBTab,
@@ -34,6 +35,8 @@ interface TabSession {
   ready: Promise<{ version: string }>;
   tab?: ReturnType<typeof createLocalTab>;
   server?: LocalServer;
+  loaded?: boolean;
+  rect?: Electron.Rectangle | null;
   hidden?: boolean;
 }
 
@@ -59,7 +62,15 @@ export function createAppTab(app: TabApp) {
     void close();
   }
 
-  async function launch(session: TabSession) {
+  function layout(session: TabSession) {
+    const { rect, owner, tab } = session;
+    if (!tab || !session.loaded) return;
+    const window = rect && !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
+    if (window) tab.place(window, rect);
+    else tab.detach();
+  }
+
+  async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
     const server = "start" in app ? await app.start(signal) : undefined;
@@ -105,13 +116,19 @@ export function createAppTab(app: TabApp) {
     contents.once("destroyed", () => stopped());
     await tab.ready;
     signal.throwIfAborted();
-    await contents.loadURL(server?.url ?? (app.id === "drawdb" ? drawDBUrl : worldMonitorUrl));
+    if (server) {
+      await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
+    } else {
+      await contents.loadURL(app.id === "drawdb" ? drawDBUrl : worldMonitorUrl);
+    }
     signal.throwIfAborted();
+    session.loaded = true;
+    if (session.rect) layout(session);
     return { version: server?.version ?? "web" };
   }
 
   return {
-    async open(owner: Electron.WebContents) {
+    async open(owner: Electron.WebContents, recovery?: GuestRecovery) {
       if (owner.isDestroyed()) throw new Error("App window closed.");
       if (current) {
         if (current.owner !== owner) throw new Error("App is open in another window.");
@@ -120,7 +137,7 @@ export function createAppTab(app: TabApp) {
       const session: TabSession = {
         owner,
         controller: new AbortController(),
-        ready: closing.then(() => launch(session)),
+        ready: closing.then(() => launch(session, recovery)),
       };
       current = session;
       owner.once("destroyed", ownerGone);
@@ -148,9 +165,8 @@ export function createAppTab(app: TabApp) {
         if (rect) throw new Error("App is closed.");
         return;
       }
-      const window = rect && !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
-      if (window) current.tab?.place(window, rect);
-      else current.tab?.detach();
+      current.rect = rect;
+      layout(current);
     },
     capture(owner: Electron.WebContents): Electron.WebContents | undefined {
       if (!current || current.owner !== owner || current.hidden) return undefined;

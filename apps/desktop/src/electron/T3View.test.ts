@@ -11,6 +11,8 @@ const mocks = await vi.hoisted(async () => {
   const { EventEmitter } = await import("node:events");
   const report = vi.fn();
   const entry = vi.fn();
+  const navigate = vi.fn();
+  const mounted = vi.fn();
   class Window {
     static fromWebContents = () => owner;
     static popup: Window;
@@ -40,6 +42,7 @@ const mocks = await vi.hoisted(async () => {
   const owner = new Window();
   const fetch = vi.fn<typeof globalThis.fetch>();
   class View {
+    url = "";
     bounds?: Electron.Rectangle;
     setBounds(rect: Electron.Rectangle) {
       this.bounds = rect;
@@ -53,8 +56,13 @@ const mocks = await vi.hoisted(async () => {
       setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
       session: { fetch, setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn() },
       getZoomFactor: () => 1.25,
-      loadURL: vi.fn(),
-      executeJavaScript: entry,
+      loadURL: vi.fn(async (target: string) => {
+        this.url = target;
+        await navigate();
+      }),
+      getURL: () => this.url,
+      executeJavaScriptInIsolatedWorld: (_world: number, scripts: { code: string }[]) =>
+        scripts[0]?.code.includes("script[type=") ? entry() : mounted(),
       reload: vi.fn(),
       focus: vi.fn(),
       close: vi.fn((): void => {
@@ -82,7 +90,7 @@ const mocks = await vi.hoisted(async () => {
     },
     shell: { openExternal: vi.fn(async () => {}) },
   };
-  return { electron, owner, fetch, report, entry };
+  return { electron, owner, fetch, report, entry, navigate, mounted };
 });
 
 vi.mock("electron", () => mocks.electron);
@@ -98,6 +106,9 @@ const popup = () => mocks.electron.BrowserWindow.popup;
 
 function setup() {
   mocks.report.mockClear();
+  mocks.navigate.mockReset();
+  mocks.mounted.mockReset().mockResolvedValue(true);
+  mocks.entry.mockReset();
   mocks.fetch.mockReset().mockImplementation(async () => Response.json({ authenticated: true }));
   const t3 = createT3View({ bind: async () => {} });
   return { ...t3, [Symbol.dispose]: t3.dispose };
@@ -114,6 +125,7 @@ it("rejects a stale document after a successful navigation and accepts the match
   using t3 = setup();
   t3.bounds(owner, rect);
   mocks.entry
+    .mockResolvedValueOnce("/assets/index-stock.js")
     .mockResolvedValueOnce("/assets/index-stock.js")
     .mockResolvedValueOnce("/assets/index-picker.js");
   await expect(t3.load(url, root.path)).rejects.toThrow("Unable to open local T3");
@@ -285,4 +297,64 @@ it("rejects untrusted pairing targets and prevents non-web popup launches", asyn
     expect(open({ url: external } as Electron.HandlerDetails)).toEqual({ action: "deny" });
   }
   expect(vi.mocked(Electron.shell.openExternal).mock.calls).toEqual([[external], [external]]);
+});
+
+it("recovers a refused first navigation without repeating pairing or opening another guest", async () => {
+  using t3 = setup();
+  t3.bounds(owner, rect);
+  mocks.navigate.mockRejectedValueOnce(
+    Object.assign(new Error("refused"), { code: "ERR_CONNECTION_REFUSED" }),
+  );
+  await t3.load(url);
+  const [view] = mocks.owner.contentView.children;
+  expect(view?.webContents.loadURL).toHaveBeenCalledTimes(2);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.mounted).toHaveBeenCalledTimes(1);
+});
+
+it("does not acknowledge an empty T3 document and permits manual Retry after exhaustion", async () => {
+  using t3 = setup();
+  t3.bounds(owner, rect);
+  mocks.mounted.mockResolvedValue(false);
+  await expect(t3.load(url)).rejects.toThrow("Unable to open local T3");
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).toHaveBeenCalledTimes(2);
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  mocks.mounted.mockResolvedValue(true);
+  await t3.load(url);
+  expect(mocks.owner.contentView.children.size).toBe(1);
+  expect(mocks.navigate).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the paired guest hidden until the replacement document mounts", async () => {
+  using t3 = setup();
+  const checking = Promise.withResolvers<void>();
+  const mounted = Promise.withResolvers<boolean>();
+  mocks.mounted.mockImplementationOnce(() => {
+    checking.resolve();
+    return mounted.promise;
+  });
+  t3.bounds(owner, rect);
+  const opening = t3.load(url);
+  await checking.promise;
+  expect(mocks.owner.contentView.children.size).toBe(0);
+  mounted.resolve(false);
+  await opening;
+  expect(mocks.owner.contentView.children.size).toBe(1);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).toHaveBeenCalledTimes(2);
+  await t3.load(url);
+  expect(mocks.navigate).toHaveBeenCalledTimes(2);
+});
+
+it("never replays pairing on denial", async () => {
+  using t3 = setup();
+  mocks.fetch.mockResolvedValueOnce(Response.json({ authenticated: false }));
+  const propose = vi.fn();
+  await expect(t3.load(url, undefined, { authorized: () => true, propose })).rejects.toThrow(
+    "Unable to open local T3",
+  );
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(propose).not.toHaveBeenCalled();
 });
