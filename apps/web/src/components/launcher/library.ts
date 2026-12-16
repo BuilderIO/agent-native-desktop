@@ -413,6 +413,17 @@ function subscribe(fn: () => void) {
 function snapshot() {
   return session;
 }
+export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
+  let previous: boolean | undefined;
+  function update() {
+    const enabled = session.library.installed[id]?.mods.includes(mod) ?? false;
+    if (previous === enabled) return;
+    previous = enabled;
+    listener(enabled);
+  }
+  update();
+  return subscribe(update);
+}
 export function activeSourceChat(workspace: string) {
   return session.sideChat && session.sourceChat && session.styleWorkspace === workspace
     ? session.active

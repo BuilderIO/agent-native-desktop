@@ -306,7 +306,7 @@ function ChatRouteLayout() {
     primaryEnvironmentId,
     enabledStarterMods.includes(ASSISTANT_MENTIONS_MOD) &&
       !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
-    launcher && !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
+    launcher,
   );
   useGitDesktopHost();
 
