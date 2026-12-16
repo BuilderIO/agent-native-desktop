@@ -301,6 +301,33 @@ async function checkDirectory(path: string) {
   }
 }
 
+async function publicationMarker(dir: string) {
+  const stat = await NodeFSP.lstat(dir, { bigint: true });
+  if (!stat.isDirectory() || stat.ino === 0n) return undefined;
+  return NodePath.join(dir, `${NodePath.basename(dir)}.${stat.dev}.${stat.ino}.publishing`);
+}
+
+async function pruneInterruptedPublications(appDir: string) {
+  const entries = await NodeFSP.readdir(appDir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const owner = /^\.node-install-([1-9]\d{0,9})-[a-zA-Z0-9]{6}$/.exec(entry.name);
+    if (!owner) continue;
+    try {
+      process.kill(Number(owner[1]), 0);
+      continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue;
+    }
+    const dir = NodePath.join(appDir, entry.name);
+    const marker = await publicationMarker(dir).catch(() => undefined);
+    if (!marker) continue;
+    const proof = await exists(marker).catch(() => undefined);
+    if (!proof?.isFile() || proof.size !== 0) continue;
+    await NodeFSP.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 const telegramMark = "M23.775 58.77";
 const markedFiles = /\.(?:js|mjs|css|html|svg|json)$/;
 
@@ -1217,7 +1244,8 @@ export function createEditorSourceEditions(
         }
       }
 
-      async function ensureNodeDeps(before: string, stage: string) {
+      async function ensureNodeDeps(before: string) {
+        await pruneInterruptedPublications(paths.appDir);
         if (await hasNodeDeps(workspace)) return;
 
         // Yarn Classic installs every workspace, including the standalone Next.js example
@@ -1232,7 +1260,10 @@ export function createEditorSourceEditions(
         const modules = manifests.map((file) =>
           NodePath.join(NodePath.dirname(file), "node_modules"),
         );
-        await using install = await NodeFSP.mkdtempDisposable(NodePath.join(stage, "install-"));
+        await using install = await NodeFSP.mkdtempDisposable(
+          NodePath.join(paths.appDir, `.node-install-${process.pid}-`),
+        );
+        const marker = await publicationMarker(install.path);
         await indexed([
           "checkout-index",
           "--prefix=" + install.path + NodePath.sep,
@@ -1246,8 +1277,9 @@ export function createEditorSourceEditions(
             `${spec.name} build dependencies are incomplete. Retry setup to install Vite.`,
           );
         }
-        // Repair from the same filtered manifests, so an interrupted install
-        // never pulls in example apps. Keep old modules until Yarn succeeds.
+        // Yarn can outlive Desktop. Only mark this directory for crash cleanup once Yarn has exited.
+        if (marker) await NodeFSP.writeFile(marker, "", { flag: "wx" });
+
         // Publish the root integrity file last, preserving relative workspace links.
         for (const dir of modules) {
           const from = NodePath.join(install.path, dir);
@@ -1431,7 +1463,7 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            await ensureNodeDeps(before, stage);
+            await ensureNodeDeps(before);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             await run(
               spec,
