@@ -2,15 +2,6 @@ import "../../index.css";
 import { page, userEvent } from "vite-plus/test/browser";
 import { WelcomeSettingsDialog } from "../settings/WelcomeSettingsDialog";
 import { EditorFrame } from "../launcher/FigcraftTabs";
-import { DISPATCH_ENTRY } from "./OnboardingAccountStep";
-
-import {
-  coldStartUrl,
-  DESKTOP_ORIGIN_ALLOWLIST,
-  desktopWorkspaces,
-  rememberWorkspaceAppPage,
-  resolveWorkspaceApps,
-} from "@agent-native/shell";
 
 import {
   BUILDER_PROVIDER_INSTANCE_ID,
@@ -34,9 +25,6 @@ import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
   providers: () => {},
-  connectionData: null as import("@t3tools/contracts").AlwaysOnConnectionsResult | null,
-  refreshConnections: vi.fn(),
-  connectionsPending: false,
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
@@ -61,26 +49,13 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   useAtomCommand: ((command: unknown) => command) as never,
 }));
 
-vi.mock(import("../../state/entities"), async (original) => ({
-  ...(await original()),
-  useServerConfigs: (() =>
-    new Map([
-      [
-        environmentId,
-        {
-          environment: { capabilities: {} },
-        },
-      ],
-    ])) as never,
-}));
-
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
-    data: mocks.connectionData,
+    data: null,
     error: null,
-    refresh: mocks.refreshConnections,
-    isPending: mocks.connectionsPending,
+    refresh: vi.fn(),
+    isPending: false,
   })) as never,
 }));
 
@@ -120,9 +95,6 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
 }
 
 function setup() {
-  mocks.connectionData = null;
-  mocks.connectionsPending = false;
-  mocks.refreshConnections.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([codex, claude]);
@@ -224,7 +196,7 @@ it("reopens a failed ChatGPT handoff and ignores a late callback after cancellat
   const onDone = vi.fn();
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
   );
   await screen.getByRole("button", { name: /^ChatGPT Use your/ }).click();
@@ -250,7 +222,7 @@ it("keeps the ChatGPT loopback listener alive when reopening a closed sign-in ta
   using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
     </AppAtomRegistryProvider>,
   );
 
@@ -335,7 +307,7 @@ it("ignores a stale ChatGPT return after a fresh retry and keeps manual paste op
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
     </AppAtomRegistryProvider>,
   );
 
@@ -388,7 +360,7 @@ it("keeps the ChatGPT paste box open after a rejected paste, then retires the li
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={vi.fn()} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
     </AppAtomRegistryProvider>,
   );
 
@@ -451,114 +423,8 @@ it("keeps the Claude code box open after a partial code and accepts the full one
   expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
-it("keeps app readiness separate from agent setup", async () => {
-  setup();
-  const open = vi.fn();
-  using _open = stubGlobal("open", open);
-  mocks.connectionData = {
-    mail: "connected",
-    calendar: "syncing",
-    content: "unknown",
-    slack: "not_connected",
-  };
-  const onDone = vi.fn();
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  const row = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
-  await expect.element(row("Gmail").getByRole("status", { name: "Connected" })).toBeVisible();
-  await expect
-    .element(row("Google Calendar").getByRole("status", { name: "Connecting" }))
-    .toBeVisible();
-  await expect
-    .element(row("Gmail").getByText("Connected", { exact: true }))
-    .not.toBeInTheDocument();
-  await expect
-    .element(row("Google Calendar").getByText("Syncing", { exact: true }))
-    .not.toBeInTheDocument();
-  await expect.element(row("Notion").getByText("Could not check connection")).toBeVisible();
-  await row("Notion").getByRole("button", { name: "Connect" }).click();
-  expect(open).toHaveBeenCalledWith(
-    expect.stringContaining("/content-2"),
-    "_blank",
-    "noopener,noreferrer",
-  );
-  await row("Notion").getByRole("button", { name: "Retry" }).click();
-  expect(mocks.refreshConnections).toHaveBeenCalled();
-  await expect
-    .element(row("Slack").getByText("Alpha, your Slack admin may need to approve"))
-    .toBeVisible();
-  await expect.element(row("Slack").getByRole("button", { name: "Connect" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Open workspace" }))
-    .toHaveClass("border-input");
-  await expect
-    .element(screen.getByText("Connect your agent to get the morning brief"))
-    .not.toBeInTheDocument();
-
-  await screen.getByRole("button", { name: "Open workspace" }).click();
-  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
-});
-
-it("lets a user with no apps skip, and promotes the workspace action at three apps", async () => {
-  setup();
-  const disconnected = {
-    mail: "not_connected",
-    calendar: "not_connected",
-    content: "not_connected",
-    slack: "not_connected",
-  } as const;
-  mocks.connectionData = disconnected;
-  const onDone = vi.fn();
-  const renderPage = () => (
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>
-  );
-  await using screen = await render(renderPage());
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  const open = vi.fn();
-  using _open = stubGlobal("open", open);
-  for (const [name, path] of [
-    ["Gmail", "/mail-2/home?addAccounts=1"],
-    ["Google Calendar", "/calendar-2/add-calendar-account"],
-  ] as const) {
-    const row = screen.getByRole("listitem").filter({ hasText: name });
-    await row.getByRole("button", { name: "Connect" }).click();
-    expect(open).toHaveBeenLastCalledWith(
-      `https://labs.agent-native.com${path}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
-  }
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
-
-  const workspace = screen.getByRole("button", { name: "Open workspace" });
-  mocks.connectionData = { ...disconnected, mail: "syncing" };
-  await screen.rerender(renderPage());
-  await expect.element(workspace).toHaveClass("border-input");
-
-  mocks.connectionData = {
-    ...disconnected,
-    mail: "syncing",
-    calendar: "connected",
-    content: "connected",
-  };
-  await screen.rerender(renderPage());
-  await expect.element(workspace).toHaveClass("bg-primary");
-});
-
 function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
   setup();
-  mocks.connectionData = null;
   const readAgentNativeAccount = vi.fn(
     async (_env: EnvironmentId, _profile: string, _url: string) => account,
   );
@@ -581,33 +447,7 @@ function renderWithAccount(account: DesktopPreviewAccount, onDone = vi.fn()) {
   };
 }
 
-it("asks for the Agent-Native account after AI setup, and only gates the apps step", async () => {
-  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-
-  await expect.element(screen.getByRole("button", { name: /ChatGPT/ })).toBeVisible();
-  expect(readAgentNativeAccount).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await expect
-    .element(screen.getByRole("heading", { name: "Create or log in to your Agent-Native account" }))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Sign in or create account" }))
-    .toBeVisible();
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
-  await expect
-    .element(screen.getByRole("heading", { name: "Connect your apps" }))
-    .not.toBeInTheDocument();
-});
-
-it("keeps the live editor document and its unsaved canvas through Welcome, Skip, Settings and Escape", async ({
+it("keeps the live editor document and its unsaved canvas through Welcome, Explore, Settings and Escape", async ({
   onTestFinished,
 }) => {
   await page.viewport(1460, 900);
@@ -627,7 +467,7 @@ it("keeps the live editor document and its unsaved canvas through Welcome, Skip,
       expect(button.getBoundingClientRect().left * zoom).toBeGreaterThanOrEqual(89.9);
     }
   };
-  const { bridge, signOutAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
+  const { bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
   await using screen = await render(
     <AppAtomRegistryProvider>
@@ -659,17 +499,13 @@ it("keeps the live editor document and its unsaved canvas through Welcome, Skip,
   };
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Welcome page" });
-  for (const exit of ["skip", "settings", "escape"]) {
+  for (const exit of ["explore", "settings", "escape"]) {
     await click("Open");
     await expect.element(dialog).toBeVisible();
     checkDrawing();
     checkControls("Settings");
-    await click("Skip for now");
-    if (exit === "skip") {
-      await click("Sign in or create account");
-      checkControls("Cancel sign-in");
-      await click("Cancel sign-in");
-      await click("Skip for now");
+    if (exit === "explore") {
+      await click("Explore without AI");
     } else if (exit === "settings") {
       await click("Settings");
     } else {
@@ -678,267 +514,6 @@ it("keeps the live editor document and its unsaved canvas through Welcome, Skip,
     await expect.element(dialog).not.toBeInTheDocument();
     checkDrawing();
   }
-  expect(signOutAgentNativeAccount).not.toHaveBeenCalled();
-});
-
-it("opens account pickers without replacing the saved workspace view", async ({
-  onTestFinished,
-}) => {
-  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
-  const mail = entries.find((entry) => entry.appId === "mail")!;
-  const saved = coldStartUrl(mail);
-  onTestFinished(() => rememberWorkspaceAppPage(mail, saved));
-  const conversation = mail.url + "/home?thread=keep-this-thread";
-  rememberWorkspaceAppPage(mail, conversation);
-  expect(coldStartUrl(mail)).toBe(conversation);
-  const { onDone, bridge } = renderWithAccount({ status: "signed-in", email: "qa@example.com" });
-  using _bridge = bridge;
-  const open = vi.fn();
-  using _open = stubGlobal("open", open);
-  mocks.connectionData = {
-    mail: "not_connected",
-    calendar: "not_connected",
-    content: "not_connected",
-    slack: "not_connected",
-  };
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Continue" }).click();
-  for (const [name, path] of [
-    ["Gmail", "/mail-2/home?addAccounts=1"],
-    ["Google Calendar", "/calendar-2/add-calendar-account"],
-    ["Gmail", "/mail-2/home?addAccounts=1"],
-  ] as const) {
-    const row = screen.getByRole("listitem").filter({ hasText: name });
-    await row.getByRole("button", { name: "Connect" }).click();
-    expect(open).not.toHaveBeenCalled();
-    await vi.waitFor(() =>
-      expect(screen.container.querySelector("webview")?.getAttribute("src")).toBe(
-        `https://labs.agent-native.com${path}`,
-      ),
-    );
-    expect(screen.container.querySelector("webview")?.getAttribute("partition")).toBe(
-      "persist:t3code-preview-agent-native-app-test",
-    );
-    const guest = screen.container.querySelector("webview")!;
-    await act(async () => {
-      guest.dispatchEvent(
-        Object.assign(new Event("did-navigate"), { url: guest.getAttribute("src") }),
-      );
-    });
-    expect(coldStartUrl(mail)).toBe(conversation);
-    mocks.refreshConnections.mockClear();
-    await screen.getByRole("button", { name: "Back to setup" }).click();
-    expect(mocks.refreshConnections).toHaveBeenCalledOnce();
-    await expect.element(row.getByRole("button", { name: "Connect" })).toBeVisible();
-  }
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it("lets a signed-in account continue to the apps step", async () => {
-  const { onDone, bridge } = renderWithAccount({ status: "signed-in", email: "qa@example.com" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  await screen.getByRole("button", { name: "Continue" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  await screen.getByRole("button", { name: "Back" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connected" })).toBeVisible();
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it.each([
-  { base: "", status: undefined },
-  { base: "/dispatch", status: 200 },
-])("rechecks the account on $base/_agent-native/google/callback", async ({ base, status }) => {
-  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <div style={{ "--workspace-controls-left": "112px" } as React.CSSProperties}>
-        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-      </div>
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  const back = screen.getByRole("button", { name: "Cancel sign-in" });
-  await expect.element(back).toBeVisible();
-  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
-  const guest = screen.container.querySelector("webview")!;
-  expect(back.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(112);
-  expect(getComputedStyle(back.element()).getPropertyValue("-webkit-app-region")).toBe("no-drag");
-  expect(screen.container.querySelector("[data-workspace-app-header]")).toBeNull();
-  const navigate = async (url: string, httpResponseCode?: number) => {
-    await act(() => {
-      guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url, httpResponseCode }));
-    });
-  };
-  const callback = "/_agent-native/google/callback";
-  const app = new URL(readAgentNativeAccount.mock.calls[0]![2]).origin;
-  await navigate("https://example.com" + callback, 200);
-  await navigate(app + callback, 400);
-  await navigate(app + callback, 302);
-  await navigate(app + "/mail-2" + callback);
-  await navigate(app + "/dispatch");
-  expect(readAgentNativeAccount).toHaveBeenCalledTimes(1);
-  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
-  await navigate(app + base + callback + "?example=1#return", status);
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  expect(readAgentNativeAccount).toHaveBeenCalledTimes(2);
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it("keeps the sign-in form open until a return to Dispatch confirms the account", async () => {
-  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
-  const guest = screen.container.querySelector("webview")!;
-  const app = new URL(readAgentNativeAccount.mock.calls[0]![2]).origin;
-  const navigate = (path: string) =>
-    act(() => {
-      guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url: app + path }));
-    });
-  await navigate("/dispatch/apps");
-  await navigate("/dispatch/sign-in");
-  await expect.element(screen.getByRole("button", { name: "Cancel sign-in" })).toBeVisible();
-  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
-  await navigate("/dispatch/apps?from=sign-in");
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  await expect.element(screen.getByRole("heading", { name: "Connected" })).toBeVisible();
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it("retries a failed account check after Dispatch returns without repeating sign-in", async () => {
-  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
-  const guest = screen.container.querySelector("webview")!;
-  const check = Promise.withResolvers<DesktopPreviewAccount>();
-  readAgentNativeAccount.mockReturnValueOnce(check.promise);
-  await act(() => {
-    guest.dispatchEvent(
-      Object.assign(new Event("did-navigate"), { url: DISPATCH_ENTRY!.url + "/apps" }),
-    );
-  });
-  expect(screen.container.querySelector("webview")).toBe(guest);
-  await act(() => check.resolve({ status: "unavailable" }));
-  await expect.element(screen.getByRole("alert")).toBeVisible();
-  expect(screen.container.querySelector("webview")).toBeNull();
-  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "qa@example.com" });
-  await screen.getByRole("button", { name: "Retry" }).click();
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  await screen.getByRole("button", { name: "Continue" }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your apps" })).toBeVisible();
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it("switches the Desktop email only after confirmation and verified logout, preserving the last Dispatch view", async ({
-  onTestFinished,
-}) => {
-  const entry = DISPATCH_ENTRY!;
-  const saved = coldStartUrl(entry);
-  onTestFinished(() => rememberWorkspaceAppPage(entry, saved));
-  const draft = entry.url + "/chat?thread=keep-this-draft";
-  rememberWorkspaceAppPage(entry, draft);
-  const { onDone, readAgentNativeAccount, signOutAgentNativeAccount, bridge } = renderWithAccount({
-    status: "signed-in",
-    email: "qa@example.com",
-  });
-  using _bridge = bridge;
-  const onExit = vi.fn();
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} onExit={onExit} />
-    </AppAtomRegistryProvider>,
-  );
-  const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
-  await click("Skip for now");
-  await click("Use a different account");
-  await click("Cancel");
-  expect(signOutAgentNativeAccount).not.toHaveBeenCalled();
-  await expect.element(screen.getByText("Signed in as qa@example.com.")).toBeVisible();
-  await click("Use a different account");
-  await click("Sign out and continue");
-  await expect.element(screen.getByRole("alert")).toBeVisible();
-  expect(screen.container.querySelector("webview")).toBeNull();
-  expect(signOutAgentNativeAccount).toHaveBeenCalledExactlyOnceWith(
-    environmentId,
-    entry.profileId,
-    entry.url,
-  );
-  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-out" });
-  await click("Sign out and continue");
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("webview")?.getAttribute("src")).toBe(
-      "https://labs.agent-native.com/dispatch/sign-in?return=/dispatch/apps",
-    ),
-  );
-  const guest = screen.container.querySelector("webview")!;
-  readAgentNativeAccount.mockResolvedValueOnce({ status: "signed-in", email: "other@example.com" });
-  await act(() => {
-    guest.dispatchEvent(Object.assign(new Event("did-navigate"), { url: entry.url + "/apps" }));
-  });
-  await expect.element(screen.getByText("Signed in as other@example.com.")).toBeVisible();
-  expect(coldStartUrl(entry)).toBe(draft);
-  await click("Settings");
-  expect(onExit).toHaveBeenCalledOnce();
-  expect(onDone).not.toHaveBeenCalled();
-});
-
-it("ignores a slow Dispatch account check after cancelling and reopening sign-in", async () => {
-  const { onDone, readAgentNativeAccount, bridge } = renderWithAccount({ status: "signed-out" });
-  using _bridge = bridge;
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
-  );
-  await screen.getByRole("button", { name: "Skip for now" }).click();
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await vi.waitFor(() => expect(screen.container.querySelector("webview")).toBeTruthy());
-  const guest = screen.container.querySelector("webview")!;
-  const pending = Promise.withResolvers<DesktopPreviewAccount>();
-  readAgentNativeAccount.mockReturnValueOnce(pending.promise);
-  await act(() => {
-    guest.dispatchEvent(
-      Object.assign(new Event("did-navigate"), { url: DISPATCH_ENTRY!.url + "/apps" }),
-    );
-  });
-  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Sign in or create account" }))
-    .toBeVisible();
-  expect(readAgentNativeAccount).toHaveBeenCalledTimes(3);
-  await screen.getByRole("button", { name: "Sign in or create account" }).click();
-  await act(() => pending.resolve({ status: "unavailable" }));
-  await expect.element(screen.getByRole("button", { name: "Cancel sign-in" })).toBeVisible();
-  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("opens the desktop store without checking an account or requesting permissions", async () => {
@@ -947,7 +522,7 @@ it("opens the desktop store without checking an account or requesting permission
   using _bridge = bridge;
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
   );
   await expect
@@ -975,7 +550,7 @@ it("hands other harnesses to the Settings provider setup without finishing onboa
   using _bridge = bridge;
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
     { router: "/welcome" },
   );
@@ -1004,7 +579,7 @@ it("shows Continue on both connected plans and retries a failed store transition
     .mockResolvedValue(undefined);
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
   );
   const chatgpt = screen.getByRole("button", { name: /^ChatGPT Connected.*Continue/ });
@@ -1033,7 +608,7 @@ it.each([
   const onDone = vi.fn();
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
   );
   const chatgpt = screen.getByRole("button", { name: /^ChatGPT Connected.*Continue/ });
@@ -1057,7 +632,7 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(
     <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} directToStore onDone={onDone} />
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
     </AppAtomRegistryProvider>,
   );
 

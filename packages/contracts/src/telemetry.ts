@@ -38,7 +38,6 @@ export const ClientTelemetryProperties = Schema.Struct({
   stage: Schema.optionalKey(bounded(64)),
   plan: Schema.optionalKey(bounded(32)),
   alreadyConnected: Schema.optionalKey(Schema.Boolean),
-  directToStore: Schema.optionalKey(Schema.Boolean),
   exploredWithoutAi: Schema.optionalKey(Schema.Boolean),
   connectedAppsCount: Schema.optionalKey(NonNegativeNumber),
   appId: Schema.optionalKey(bounded(128)),

@@ -16,24 +16,14 @@ export function useAlwaysOnConnections(
   return useAssistantConnectionQuery(environmentId).data;
 }
 
-export function useAssistantConnectionQuery(
-  environmentId: EnvironmentId | null,
-  onboarding = false,
-) {
+function useAssistantConnectionQuery(environmentId: EnvironmentId | null) {
   const query = useEnvironmentQuery(
     environmentId === null
       ? null
-      : serverEnvironment.alwaysOnConnections({
-          environmentId,
-          input: onboarding ? { includeOnboardingApps: true } : {},
-        }),
+      : serverEnvironment.alwaysOnConnections({ environmentId, input: {} }),
   );
   const { data, refresh } = query;
-  const settled =
-    data?.mail === "connected" &&
-    data.calendar === "connected" &&
-    (!onboarding ||
-      (data.content === "connected" && data.slack === "connected" && data.github === "connected"));
+  const settled = data?.mail === "connected" && data.calendar === "connected";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls a remote app the client cannot subscribe to
   useEffect(() => {
     if (environmentId === null || settled) return;
