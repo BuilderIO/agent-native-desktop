@@ -330,9 +330,12 @@ async function swapEdition(dir: string, state: State, next: State, change: Works
       if (copy.digest !== change.restore.digest) throw new Error("Stored app files changed.");
       await checkClean(workspace);
     }
+    // Keep private working copies inside the journal. A cold open can then
+    // drop an interrupted copy without scanning any other import's staging area.
+    if (change.source) await copySource(change.source, join(stage, "source"));
     await NodeFSP.mkdir(displaced);
     await NodeFSP.writeFile(prepared, JSON.stringify(next), { flag: "wx", flush: true });
-    if (change.source) await swap("source", change.source);
+    if (change.source) await swap("source", join(stage, "source"));
     if (change.restore) {
       for (const name of ["app.json", "public"]) await swap(name, join(stage, name));
       // An agent may still have been writing during the swap.
@@ -519,17 +522,20 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       const workspace = await directory(join(dir, "workspace"));
       await NodeFSP.access(workspace, NodeFSP.constants.W_OK);
       const pendingSource = "s" + token();
-      await copySource(await originalSource(workspace), join(stage, "comparison"));
+      const journal = join(dir, "github-update");
       await NodeFSP.writeFile(
-        join(stage, "next"),
+        join(stage, "prepared"),
         JSON.stringify({ ...state, github, pendingSource }),
         {
           flag: "wx",
           flush: true,
         },
       );
-      await NodeFSP.rename(stage, join(dir, "github-update"));
+      await NodeFSP.rename(stage, journal);
       try {
+        // Only mark the journal ready after the comparison copy is complete.
+        await copySource(await originalSource(workspace), join(journal, "comparison"));
+        await NodeFSP.rename(join(journal, "prepared"), join(journal, "next"));
         await finishGithubUpdate(dir);
       } catch (error) {
         // A retry in this process must recover first, just like a cold launch.
@@ -538,13 +544,10 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       }
     }),
 
-    async copyGithubSource(id: string, destination: string) {
+    async githubSource(id: string) {
       const { dir, state } = await project(id);
       const source = state.github?.pending ? state.pendingSource : state.rollbackSource;
-      if (!source) return false;
-      // Recovery can still need the original until the edition swap commits.
-      await copySource(join(dir, source), destination);
-      return true;
+      return source && join(dir, source);
     },
 
     async draftDigest(id: string) {

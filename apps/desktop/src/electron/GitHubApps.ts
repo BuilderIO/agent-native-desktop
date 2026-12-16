@@ -469,11 +469,12 @@ export function createGitHubApps(
     revision: string,
     apply: (source: string) => Promise<void>,
   ) {
+    const original = await apps.githubSource(id);
+    if (original) return apply(original);
+    // Updates staged by older clients only retained the upstream commit.
     await withStage(async (stage) => {
       const source = join(stage, "source");
-      // Updates staged by older clients only retained the upstream commit.
-      if (!(await apps.copyGithubSource(id, source)))
-        await materialize(join(base, id, "github", "repo.git"), revision, source, stage);
+      await materialize(join(base, id, "github", "repo.git"), revision, source, stage);
       await apply(source);
     });
   }

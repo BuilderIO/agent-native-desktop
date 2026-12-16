@@ -8,11 +8,18 @@ import { exportManifest, readManifest } from "./CommunityManifest.ts";
 import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 
-const observe = vi.hoisted(() => ({ rename: vi.fn<(to: string) => Promise<void>>() }));
+const observe = vi.hoisted(() => ({
+  rename: vi.fn<(to: string) => Promise<void>>(),
+  copy: vi.fn<(to: string) => void>(),
+}));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...real,
+    async cp(from: string, to: string, options?: Parameters<typeof NodeFSP.cp>[2]) {
+      await real.cp(from, to, options);
+      observe.copy(to);
+    },
     async rename(from: string, to: string) {
       await real.rename(from, to);
       await observe.rename(to);
@@ -542,6 +549,7 @@ it.each(["Discard", "Keep then Undo"])(
     await NodeFSP.writeFile(join(source, "notes.txt"), "my notes");
 
     const second = await repo.commit({ "lib.txt": "upstream B" });
+    observe.copy.mockClear();
     await hub.prepareUpdate(id);
     await NodeFSP.writeFile(join(workspace, "source-previous/lib.txt"), "changed during review");
     await NodeFSP.writeFile(output, "draft B");
@@ -560,6 +568,13 @@ it.each(["Discard", "Keep then Undo"])(
       await kept.hub.rollback(id);
     }
 
+    // Only these per-app journals are recovered on restart. A copy in an
+    // anonymous Git staging folder would leave local edits behind on quit.
+    const dir = NodePath.dirname(workspace);
+    expect(observe.copy.mock.calls).toEqual([
+      [join(dir, "github-update", "comparison")],
+      [join(dir, "edition-change", "source")],
+    ]);
     const cold = setup(root.path);
     expect(await cold.hub.metadata(id)).toMatchObject({ revision: repo.first, update: second });
     expect(await (await cold.local.serve(new Request(saved))).text()).toBe("saved A");
