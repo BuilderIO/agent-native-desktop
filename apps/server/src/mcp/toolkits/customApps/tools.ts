@@ -73,7 +73,7 @@ export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_list_mods", {
     ...shared,
     description:
-      "List curated mod recipes from Labs main, or only those for appId. Each recipe's modMd describes the feature it adds.",
+      "List curated mod recipes from main, or only those for appId. Each recipe's modMd describes the feature it adds.",
     parameters: CustomAppModsListInput,
     success: CustomAppModsListResult,
   }).annotate(Tool.Readonly, true),
