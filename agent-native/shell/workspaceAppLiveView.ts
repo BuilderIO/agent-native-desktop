@@ -156,22 +156,24 @@ function installLivePaneBridge(
   sample();
 }
 
+type LivePaneClearReason = "attach" | "detach" | "navigate";
+
 export function attachLivePaneView(
   guest: LiveViewGuest,
   baseUrl: string,
   snapshotScreen: string,
   readSelection: string,
   receive: (view: LivePaneSnapshot) => void,
-  clear: () => void,
+  clear: (reason: LivePaneClearReason) => void,
 ) {
   const base = new URL(baseUrl);
   const mount = base.pathname.replace(/\/$/, "");
   // Reads belong to one page, even when navigating back to the very same URL.
   type Page = { token: string; reading: boolean; queued: boolean };
   let page: Page | undefined;
-  const invalidate = () => {
+  const invalidate = (reason: LivePaneClearReason) => {
     page = undefined;
-    clear();
+    clear(reason);
   };
   const current = () => {
     try {
@@ -184,8 +186,8 @@ export function attachLivePaneView(
       return undefined;
     }
   };
-  const ready = () => {
-    invalidate();
+  const ready = (reason: LivePaneClearReason) => {
+    invalidate(reason);
     if (!current()) return;
     const token = "agent-native:live-pane:" + crypto.randomUUID();
     page = { token, reading: false, queued: false };
@@ -242,28 +244,29 @@ export function attachLivePaneView(
       isMainFrame?: boolean;
       isInPlace?: boolean;
     };
-    if (isMainFrame && !isInPlace) invalidate();
+    if (isMainFrame && !isInPlace) invalidate("navigate");
   };
   const inPage = (event: Event) => {
-    if ((event as Event & { isMainFrame?: boolean }).isMainFrame !== false) ready();
+    if ((event as Event & { isMainFrame?: boolean }).isMainFrame !== false) ready("navigate");
   };
   // An aborted load may leave the old document in place without another dom-ready.
   const stopped = () => {
-    if (!page) ready();
+    if (!page) ready("navigate");
   };
+  const domReady = () => ready("navigate");
   guest.addEventListener("did-start-navigation", starting);
   guest.addEventListener("did-navigate-in-page", inPage);
   guest.addEventListener("did-stop-loading", stopped);
-  guest.addEventListener("dom-ready", ready);
+  guest.addEventListener("dom-ready", domReady);
   guest.addEventListener("console-message", message);
-  ready();
+  ready("attach");
   return () => {
     const previous = page?.token;
-    invalidate();
+    invalidate("detach");
     guest.removeEventListener("did-start-navigation", starting);
     guest.removeEventListener("did-navigate-in-page", inPage);
     guest.removeEventListener("did-stop-loading", stopped);
-    guest.removeEventListener("dom-ready", ready);
+    guest.removeEventListener("dom-ready", domReady);
     guest.removeEventListener("console-message", message);
     if (previous && current())
       void guest
