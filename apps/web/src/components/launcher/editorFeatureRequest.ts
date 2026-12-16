@@ -119,14 +119,15 @@ export async function startEditorFeature(
   current: () => boolean,
   send: ReturnType<typeof usePreparedSourceChat>,
   activeWorkspace?: string,
+  onPreparing?: () => void,
 ) {
   const id = request.appId;
   if (!current()) return "stale";
   let workspace = activeWorkspace;
   if (!workspace) {
-    const prepared = await source(
-      id === t3App.id ? { action: "prepare" } : { action: "editorPrepare", id },
-    );
+    const operation =
+      id === t3App.id ? { action: "prepare" as const } : { action: "editorPrepare" as const, id };
+    const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";
     if (prepared.setupIssue === "cancelled") return "cancelled";
     if (prepared.blocked === "identity") return "blocked";

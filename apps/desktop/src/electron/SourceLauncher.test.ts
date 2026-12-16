@@ -1871,6 +1871,51 @@ esac
   return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
 }
 
+it("reports source preparation only after approval and only to the requesting window", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-consent-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const request = { action: "editorPrepare", id: "squoosh", requestId: "cancelled" } as const;
+  const channel = "desktop:launcher-source-preparing";
+  const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
+  try {
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      expect(reports()).toEqual([]);
+      return { response: 1 };
+    });
+    expect(await app.handle(request, owner)).toMatchObject({ setupIssue: "cancelled" });
+    expect(reports()).toEqual([]);
+    const other = windowOwner();
+    let status: Promise<unknown> | undefined;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      status = app.handle({ action: "editorStatus", id: request.id }, other);
+      expect(reports()).toEqual([]);
+      return { response: 0 };
+    });
+    expect(await app.handle({ ...request, requestId: "retry" }, owner)).toMatchObject({
+      workspace: expect.any(String),
+    });
+    await status;
+    expect(reports()).toEqual([[channel, "retry"]]);
+    expect(other.send).not.toHaveBeenCalledWith(channel, "retry");
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "squoosh-public-"),

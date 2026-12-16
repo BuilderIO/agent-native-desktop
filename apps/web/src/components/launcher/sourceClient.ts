@@ -423,7 +423,7 @@ const bridge = (
     launcherPackages?: {
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
-      source?: (request: Request) => Promise<Reply>;
+      source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
       onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
@@ -442,7 +442,7 @@ export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | 
 export function subscribeToT3Window(listener: (separate: boolean) => void) {
   return bridge?.onT3WindowChange?.(listener);
 }
-export function source(request: Request) {
+export function source(request: Request, onPreparing?: () => void) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
-  return bridge.source(request);
+  return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
 }
