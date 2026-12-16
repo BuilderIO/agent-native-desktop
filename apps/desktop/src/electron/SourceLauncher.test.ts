@@ -35,7 +35,13 @@ const desktop = vi.hoisted(() => ({
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
-  install: vi.fn(async (_signal: AbortSignal, _commit: () => void) => "fixture"),
+  install: vi.fn(
+    async (
+      _signal: AbortSignal,
+      _commit: () => void,
+      _report?: (stage: import("./BackgroundGet.ts").GetStage) => void,
+    ) => "fixture",
+  ),
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
@@ -147,8 +153,32 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
 function windowOwner() {
   return Object.assign(new NodeEvents.EventEmitter(), {
     isDestroyed: () => false,
-  }) as Electron.WebContents;
+    send: vi.fn(),
+  }) as unknown as Electron.WebContents;
 }
+
+it("tells the window that asked for a Get which stage the setup is in", async () => {
+  await using app = await fixture();
+  const asker = windowOwner();
+  const bystander = windowOwner();
+  const decode = Schema.decodeSync(sourceRequest);
+  desktop.install.mockImplementationOnce(async (_signal, _beforePublish, report) => {
+    report?.("building");
+    return "1.0";
+  });
+  expect(
+    await app.handle(decode({ action: "open", background: true, requestId: "stages" }), asker),
+  ).toEqual({ version: "1.0" });
+  expect(
+    vi.mocked(asker.send).mock.calls.map(([channel, update]) => [channel, update.stage]),
+  ).toEqual([
+    ["desktop:launcher-get-stage", "downloading"],
+    ["desktop:launcher-get-stage", "building"],
+    ["desktop:launcher-get-stage", null],
+  ]);
+  expect(vi.mocked(asker.send).mock.calls[0]?.[1]).toMatchObject({ app: "t3" });
+  expect(bystander.send).not.toHaveBeenCalled();
+});
 
 it("prepares a background T3 Get without opening a guest and stops only the matching request", async () => {
   await using app = await fixture();

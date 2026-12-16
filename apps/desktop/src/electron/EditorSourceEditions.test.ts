@@ -8,6 +8,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
+import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorSourceEditions, validEditorPatch } from "./EditorSourceEditions.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
@@ -172,8 +173,13 @@ async function createTestHarness(basePath: string) {
       currentRev = rev;
       currentVersion = version;
     },
-    makeManager(customBuild = buildCommand, profile = storeRoot) {
+    makeManager(
+      customBuild = buildCommand,
+      profile = storeRoot,
+      onStage?: (app: string, stage: GetStage | null, startedAt: number) => void,
+    ) {
       return createEditorSourceEditions(profile, {
+        ...(onStage && { onStage }),
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: binDir },
@@ -234,6 +240,24 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
     ].join("\n");
     expect(validEditorPatch(spec, bad)).toBe(false);
   }
+});
+
+it("reports the first download to the Store and clears it when setup ends", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const stages = vi.fn();
+  const mgr = harness.makeManager(harness.buildCommand, undefined, stages);
+  await mgr.ensureTools("figcraft", async () => true);
+  await mgr.prepare("figcraft");
+  const reported = stages.mock.calls.map(([app, stage]) => [app, stage]);
+  expect(reported[0]).toEqual(["figcraft", "downloading"]);
+  expect(reported.at(-1)).toEqual(["figcraft", null]);
+  expect(reported.filter(([, stage]) => stage === null)).toHaveLength(1);
+  const startedAt = new Set(stages.mock.calls.map(([, , at]) => at));
+  expect(startedAt.size).toBe(1);
+  stages.mockClear();
+  await mgr.prepare("figcraft");
+  expect(stages).not.toHaveBeenCalled();
 });
 
 it("leaves a dirty draft intact and rejects changed bundled source", async () => {

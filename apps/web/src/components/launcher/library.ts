@@ -1,3 +1,4 @@
+import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
@@ -798,6 +799,12 @@ function withInstall(id: string, version: string, checkedAt: number) {
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
 
+// The pinned web download runs in the shell process and reports nothing of its own.
+function downloading<T>(id: string, work: Promise<T>) {
+  setGetStage(id, "downloading");
+  return work;
+}
+
 function rememberInstall(app: ArtcraftApp, result: Edition) {
   patch({ library: withInstall(app.id, result.version, result.checkedAt), busy: null });
 }
@@ -1101,9 +1108,9 @@ export async function acquire(
                 checkedAt: Date.now(),
               }
             : app.web && runtime
-              ? await runtime.ensure(
+              ? await downloading(
                   app.id,
-                  action === "check" ? "now" : (old?.schedule ?? "weekly"),
+                  runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
                 )
               : managedSourceEdition?.editionUrl
                 ? {
@@ -1118,6 +1125,7 @@ export async function acquire(
     readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
     if (beforeOpen && requestedFrom === selection) await beforeOpen();
     if (appFlowyVersion && !prerequisite && action !== "check" && requestedFrom === selection) {
+      setGetStage(app.id, "opening");
       const launched = await appflowyLaunch();
       if (
         !launched.installed ||
@@ -1171,6 +1179,7 @@ export async function acquire(
       retry: () => void acquire(app, action, modId, true),
     });
   } finally {
+    setGetStage(app.id, null);
     if (readiness) {
       readiness.resolve(false);
       openingForMods.delete(app.id);
