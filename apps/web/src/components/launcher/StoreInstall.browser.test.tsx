@@ -872,14 +872,15 @@ it("features real workspace previews and drills into the chosen app category", a
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
   await vi.waitFor(() =>
-    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["mail-2", "t3"]),
+    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "Mail View app" }).click();
+  expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
+  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await screen.getByRole("button", { name: "Mail Agent Native" }).click();
   await expect.element(screen.getByRole("heading", { name: "About Mail" })).toBeVisible();
   await expect.element(screen.getByText("Communication · Agent Native")).toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await screen.getByRole("button", { name: "See all Communication apps" }).click();
   await expect.element(screen.getByRole("button", { name: "Mail Agent Native" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))

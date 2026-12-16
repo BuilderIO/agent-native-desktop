@@ -881,7 +881,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? emptyDiscoverIds
       : tab === "apps"
         ? ["calendar-2", "excalidraw", "content-2", "t3"]
-        : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
+        : ["t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
   const picks = featuredIds.flatMap((id) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??

@@ -14,7 +14,7 @@ export function useStorePreview(enabled: boolean) {
   const bundledOnly = useBundledWorkspaceAppsOnly();
   const installed = Object.keys(useLibrary().library.installed).length;
   const [localApps, setLocalApps] = useState<number | null>(hasSource ? null : 0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop's local app list is external and read once per visit
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop's local app list is external and read once per visit and cleared when it ends
   useEffect(() => {
     if (!enabled || !hasSource) return;
     let live = true;
@@ -24,6 +24,8 @@ export function useStorePreview(enabled: boolean) {
     );
     return () => {
       live = false;
+      // A result belongs to its visit. The next one starts unknown, so a stale empty list never shows the Store.
+      setLocalApps(null);
     };
   }, [enabled]);
   return (
