@@ -26,6 +26,7 @@ export function ModCollection({ children }: { children: ReactNode }) {
 type ModCardProps = {
   name: string;
   summary: string;
+  screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
   promoId?: string | undefined;
@@ -151,7 +152,7 @@ export function ModCard(props: ModCardProps) {
         {message}
         <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
         {images.length > 0 ? (
-          <ScreenshotGallery name={name} images={images} modId={promoId} />
+          <ScreenshotGallery name={props.screenshotName ?? name} images={images} modId={promoId} />
         ) : (
           props.fallbackGallery
         )}
