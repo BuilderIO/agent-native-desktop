@@ -353,15 +353,11 @@ it.each([
           name: "Simple Sidebar",
           id: "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
         };
+  let updating = false;
   source.mockReset().mockImplementation(async ({ action }) => {
-    if (action === "reviewedUpdate") {
-      item.id = "t3:" + current;
-      item.updateAvailable = false;
-      item.reopenRequired = true;
-    }
-    return {
-      reviewedStatus: { items: [{ ...neighbor }, { ...item }], busy: false, canRetry: false },
-    };
+    if (action === "reviewedUpdate") updating = true;
+    const row = updating ? { ...item, phase: "building", operation: "update" } : { ...item };
+    return { reviewedStatus: { items: [{ ...neighbor }, row], busy: updating, canRetry: false } };
   });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -371,6 +367,14 @@ it.each([
   await button(name).click();
   await button("Update " + name).click();
   const card = screen.getByRole("article", { name, exact: true });
+  await expect.element(card.getByRole("progressbar", { name: "Updating… " + name })).toBeVisible();
+  updating = false;
+  item.id = "t3:" + current;
+  item.updateAvailable = false;
+  item.reopenRequired = true;
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+  });
   await expect.element(card.getByText("Reopen to finish updating")).toBeVisible();
   await expect.element(button("Back to mods")).toBeVisible();
   expect(button("Build preview").query()).toBeNull();

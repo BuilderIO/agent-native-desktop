@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { didReloadT3, t3App, useLibrary } from "./library";
+import { useLocalModRefresh } from "./localModRefresh";
 import { source } from "./sourceClient";
 import type { ReviewedMod } from "./useReviewedMods";
 
@@ -16,6 +17,7 @@ export function ModReopenNotice({
 }) {
   const gt = useGT();
   const { tabs } = useLibrary();
+  const refreshing = useLocalModRefresh();
   const isT3 = appId === t3App.id;
   const pending =
     reopenRequired || items?.some((item) => item.appId === appId && item.reopenRequired);
@@ -24,7 +26,7 @@ export function ModReopenNotice({
       (tab.app.id === appId || (appId === "photocraft" && tab.photo)) &&
       (pending || tab.pendingMods?.size),
   );
-  if (!stale) return null;
+  if (!stale || (refreshing && stale.pendingMods === refreshing)) return null;
   if (isT3) return <ReopenT3 />;
   return (
     <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
