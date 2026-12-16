@@ -48,7 +48,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
-    if (entry.catalogId === "slack-2") {
+    if (entry.catalogId === "slack-2" || entry.catalogId === "tasks-2") {
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
@@ -288,7 +288,7 @@ it("filters the Mod Store by required app and restores all features", async () =
       </TooltipProvider>
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
+  await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Review draft tray")).toBeVisible();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
@@ -301,13 +301,16 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect
     .element(page.getByRole("option", { name: "Team Chat", exact: true }))
     .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: "Tasks", exact: true }))
+    .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Mail");
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
-  await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
-  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
+  await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
 });
 
 it("finds available and installed mods in the open Mail pane without leaving the inbox", async () => {

@@ -1,6 +1,7 @@
 import "~/index.css";
 import { applyDispatchCatalog } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
@@ -127,6 +128,68 @@ it("shows with only the bundled apps, steps aside after the first install and re
   }
   await expect.element(heading).toBeVisible();
   expect(remove).toHaveBeenCalled();
+});
+
+it("forgets an empty local app list when the page steps aside, so a second visit waits for a fresh read", async () => {
+  selectLauncherPage("home");
+  const second = Promise.withResolvers<{ apps: { id: string; name: string; draft: boolean }[] }>();
+  source.mockResolvedValueOnce({ apps: [] }).mockReturnValueOnce(second.promise);
+  function Toggle() {
+    const [enabled, setEnabled] = useState(true);
+    return (
+      <>
+        <div role="textbox" contentEditable aria-label="Message" suppressContentEditableWarning>
+          draft text
+        </div>
+        <button type="button" onClick={() => setEnabled((on) => !on)}>
+          Toggle
+        </button>
+        <Gate enabled={enabled} />
+      </>
+    );
+  }
+  await using screen = await render(withProviders(<Toggle />));
+  const heading = screen.getByRole("heading", { name: "Featured apps" });
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  await expect.element(heading).toBeVisible();
+  await composer.click();
+
+  await screen.getByRole("button", { name: "Toggle" }).click();
+  await expect.element(heading).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Toggle" }).click();
+  // The held second read has not answered, and the earlier empty result must not stand in for it.
+  await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(2));
+  await expect.element(heading).not.toBeInTheDocument();
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+  second.resolve({ apps: [{ id: "mine", name: "Mine", draft: false }] });
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+  await expect.element(heading).not.toBeInTheDocument();
+  await expect.element(composer).toHaveTextContent("draft text");
+});
+
+it("shows again on a second visit once a fresh read comes back empty", async () => {
+  selectLauncherPage("home");
+  const second = Promise.withResolvers<{ apps: never[] }>();
+  source.mockResolvedValueOnce({ apps: [] }).mockReturnValueOnce(second.promise);
+  function Toggle() {
+    const [enabled, setEnabled] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setEnabled((on) => !on)}>
+          Toggle
+        </button>
+        <Gate enabled={enabled} />
+      </>
+    );
+  }
+  await using screen = await render(withProviders(<Toggle />));
+  const heading = screen.getByRole("heading", { name: "Featured apps" });
+  await expect.element(heading).toBeVisible();
+  await screen.getByRole("button", { name: "Toggle" }).click();
+  await screen.getByRole("button", { name: "Toggle" }).click();
+  await expect.element(heading).not.toBeInTheDocument();
+  second.resolve({ apps: [] });
+  await expect.element(heading).toBeVisible();
 });
 
 it("stays out of embedded and other disabled chats", async () => {
