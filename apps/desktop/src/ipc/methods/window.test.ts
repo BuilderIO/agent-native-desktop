@@ -163,11 +163,15 @@ describe("getLocalEnvironmentBootstraps", () => {
   );
 
   it.effect("withholds the primary's probed port until its first run reports ready", () => {
-    const primary = (ready: boolean, restartAttempt: number) => ({
+    const { runningDistro: _distro, ...primaryConfig } = readyWslConfig;
+    const primary = (
+      ready: boolean,
+      restartAttempt: number,
+    ): DesktopBackendManager.DesktopBackendInstance => ({
       ...defaultWslInstance,
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
       label: Effect.succeed("Local environment"),
-      currentConfig: Effect.succeedSome({ ...readyWslConfig, runningDistro: undefined }),
+      currentConfig: Effect.succeedSome(primaryConfig),
       snapshot: Effect.succeed({
         desiredRunning: true,
         ready,
@@ -177,10 +181,12 @@ describe("getLocalEnvironmentBootstraps", () => {
       }),
     });
     const urls = (instance: DesktopBackendManager.DesktopBackendInstance) =>
-      getLocalEnvironmentBootstraps.handler().pipe(
-        Effect.map((result) => result.map((entry) => entry.httpBaseUrl)),
-        Effect.provide(bootstrapsLayer([instance])),
-      );
+      Effect.gen(function* () {
+        const result = (yield* getLocalEnvironmentBootstraps.handler()) as ReadonlyArray<{
+          readonly httpBaseUrl: string | null;
+        }>;
+        return result.map((entry) => entry.httpBaseUrl);
+      }).pipe(Effect.provide(bootstrapsLayer([instance])));
     return Effect.gen(function* () {
       assert.deepEqual(yield* urls(primary(false, 0)), []);
       assert.deepEqual(yield* urls(primary(true, 0)), ["http://127.0.0.1:3774/"]);
