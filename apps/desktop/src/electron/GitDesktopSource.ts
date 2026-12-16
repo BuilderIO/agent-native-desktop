@@ -9,6 +9,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { cleanEnv, readVerifiedPatches } from "./GitDesktopApp.ts";
+import { createNativeRollback, type EditionState } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -51,16 +52,6 @@ export interface GitDesktopSourceStatus {
 
 export interface GitDesktopEdition {
   readonly appPath: string;
-}
-
-interface EditionState {
-  active: string | null;
-  previous: string | null;
-  preview: string | null;
-  /** Digest of the reviewed diff the preview was built from. */
-  previewDigest: string | null;
-  /** The commit each edition was built from; rollback returns the checkout to it. */
-  commits: Record<string, string>;
 }
 
 export interface GitDesktopSourceExec {
@@ -292,6 +283,15 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
     );
   }
 
+  const nativeRollback = createNativeRollback({
+    editionsDir,
+    product: spec.productName,
+    checkoutReady,
+    git: (args) => git(repoDir, args),
+    writeEditions,
+    dropUnusedEditions,
+  });
+
   async function status(): Promise<GitDesktopSourceStatus> {
     const prepared = await checkoutReady();
     const editions = await readEditions();
@@ -306,9 +306,7 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
       hasSaved: editions.active !== null,
       previewReady: editions.preview !== null,
       canRollback:
-        (editions.previous !== null || editions.active !== null) &&
-        !changed &&
-        editions.preview === null,
+        !changed && editions.preview === null && (await nativeRollback.targetReady(editions)),
       editableRoots: spec.editableRoots,
       mods: await mods(),
     };
@@ -500,46 +498,7 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
 
   /** Returns to the edition before the active one, or to the Store build when none is left. */
   async function rollback(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (editions.preview !== null) {
-        throw new Error("Keep or discard your preview before rolling back.");
-      }
-      const target = editions.previous;
-      const ready = await checkoutReady();
-      let commit: string | undefined;
-      if (ready) {
-        const dirty = (
-          await git(repoDir, ["status", "--porcelain", "--untracked-files=all"])
-        ).trim();
-        if (dirty) {
-          throw new Error("Discard or save your unsaved source changes before rolling back.");
-        }
-        commit = target ? editions.commits[target] : BASE_TAG;
-        if (!commit) {
-          throw new Error("The previous edition's source commit is missing.");
-        }
-        await git(repoDir, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]);
-      }
-      const next: EditionState = {
-        active: target,
-        previous: null,
-        preview: null,
-        previewDigest: null,
-        commits: editions.commits,
-      };
-      await writeEditions(next);
-      if (ready && commit) {
-        try {
-          await git(repoDir, ["reset", "-q", "--hard", commit]);
-          await git(repoDir, ["clean", "-q", "-fd"]);
-        } catch (error) {
-          await writeEditions(editions).catch(() => {});
-          throw error;
-        }
-      }
-      await dropUnusedEditions(next);
-    });
+    return serialize(async () => nativeRollback.rollback(await readEditions()));
   }
 
   async function editionAt(id: string | null): Promise<GitDesktopEdition | null> {

@@ -11,6 +11,7 @@ import {
   isEditableDBeaverPath,
   type DBeaverSourceExec,
 } from "./DBeaverSource.ts";
+import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -71,6 +72,7 @@ async function fixture(options: { withCheckout?: boolean } = {}) {
         await NodeFSP.writeFile(
           NodePath.join(app, "Contents", "MacOS", "dbeaver"),
           `build ${builds.length}`,
+          { mode: 0o755 },
         );
         return { stdout: "", stderr: "" };
       }
@@ -254,7 +256,7 @@ describe("DBeaverSource edit, rebuild, keep and roll back", () => {
     ).toBe("class Query { int a; }\n");
   });
 
-  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+  it("protects pending changes and refuses rollback until the previous edition is usable", async () => {
     const { base, repo, source } = await fixture();
     await source.preview(await editAndReview(repo, source, "class Query { int one; }\n"));
     await source.save();
@@ -278,15 +280,6 @@ describe("DBeaverSource edit, rebuild, keep and roll back", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
-    const editionsFile = NodePath.join(base, "editions.json");
-    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
-      previous: string | null;
-      commits: Record<string, string>;
-    };
-    saved.commits[saved.previous!] = "deadbeef".repeat(5);
-    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
-    await expect(source.rollback()).rejects.toThrow();
-    expect((await source.edition())!.appPath).toBe(activeBefore);
-    expect(await NodeFSP.readFile(queryPath, "utf8")).toBe("class Query { int two; }\n");
+    await checkNativeRollback(source, base, queryPath, "dbeaver");
   });
 });

@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import type { DBeaverEdition } from "./DBeaverApp.ts";
+import { createNativeRollback, type EditionState } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -82,16 +83,6 @@ export interface DBeaverSourceStatus {
   readonly previewReady: boolean;
   readonly canRollback: boolean;
   readonly editableRoots: readonly string[];
-}
-
-interface EditionState {
-  active: string | null;
-  previous: string | null;
-  preview: string | null;
-  /** Digest of the reviewed diff the preview was built from. */
-  previewDigest: string | null;
-  /** The commit each edition was built from; rollback returns the checkout to it. */
-  commits: Record<string, string>;
 }
 
 export interface DBeaverSourceExec {
@@ -340,6 +331,17 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
     return (await git(repoDir, ["diff", "--name-only", "HEAD"])).split("\n").filter(Boolean);
   }
 
+  const nativeRollback = createNativeRollback({
+    editionsDir,
+    product: "DBeaver",
+    executable: "dbeaver",
+    runtimeReady: () => isFile(NodePath.join(jdkHome, "lib", "libjli.dylib")),
+    checkoutReady,
+    git: (args) => git(repoDir, args),
+    writeEditions,
+    dropUnusedEditions,
+  });
+
   async function status(): Promise<DBeaverSourceStatus> {
     const prepared = await checkoutReady();
     const editions = await readEditions();
@@ -354,9 +356,7 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       hasSaved: editions.active !== null,
       previewReady: editions.preview !== null,
       canRollback:
-        (editions.previous !== null || editions.active !== null) &&
-        !changed &&
-        editions.preview === null,
+        !changed && editions.preview === null && (await nativeRollback.targetReady(editions)),
       editableRoots: ["plugins/"],
     };
   }
@@ -475,46 +475,7 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
 
   /** Returns to the edition before the active one, or to the stock release when none is left. */
   async function rollback(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (editions.preview !== null) {
-        throw new Error("Keep or discard your preview before rolling back.");
-      }
-      const target = editions.previous;
-      const ready = await checkoutReady();
-      let commit: string | undefined;
-      if (ready) {
-        const dirty = (
-          await git(repoDir, ["status", "--porcelain", "--untracked-files=all"])
-        ).trim();
-        if (dirty) {
-          throw new Error("Discard or save your unsaved source changes before rolling back.");
-        }
-        commit = target ? editions.commits[target] : "agent-native-base";
-        if (!commit) {
-          throw new Error("The previous edition's source commit is missing.");
-        }
-        await git(repoDir, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]);
-      }
-      const next: EditionState = {
-        active: target,
-        previous: null,
-        preview: null,
-        previewDigest: null,
-        commits: editions.commits,
-      };
-      await writeEditions(next);
-      if (ready && commit) {
-        try {
-          await git(repoDir, ["reset", "-q", "--hard", commit]);
-          await git(repoDir, ["clean", "-q", "-fd"]);
-        } catch (error) {
-          await writeEditions(editions).catch(() => {});
-          throw error;
-        }
-      }
-      await dropUnusedEditions(next);
-    });
+    return serialize(async () => nativeRollback.rollback(await readEditions()));
   }
 
   /** The kept edition, with the Java runtime it needs, for DBeaverApp to launch. */
