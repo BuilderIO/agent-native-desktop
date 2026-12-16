@@ -86,10 +86,22 @@ it.each([
     await expect.element(screen.getByText("Featured")).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: `Get ${name}` });
     await expect.element(get).toBeVisible();
+    const screenshot = screen.container.querySelector<HTMLImageElement>(
+      "[data-mod-card] img:not([width])",
+    )!;
+    await screenshot.decode();
+    expect(screenshot.naturalWidth).toBeGreaterThan(800);
+    const src = screenshot.src;
     expect(get.element().scrollWidth).toBeLessThanOrEqual(310);
     await screen.getByText(name, { exact: true }).click();
     expect(select).not.toHaveBeenCalled();
-    await expect.element(screen.getByRole("group", { name: "Screenshots" })).toBeVisible();
+    const gallery = screen.getByRole("group", { name: "Screenshots" });
+    await expect.element(gallery).toBeVisible();
+    expect(gallery.element().querySelector("img")?.src).toBe(src);
+    for (const frame of gallery.element().querySelectorAll("button")) {
+      const { width, height } = frame.getBoundingClientRect();
+      expect(width / height).toBeCloseTo(1.6, 2);
+    }
     await get.click();
     expect(select).toHaveBeenCalledOnce();
     await screen.rerender(card(true));

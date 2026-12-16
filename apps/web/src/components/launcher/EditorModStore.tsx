@@ -26,7 +26,6 @@ import { CommentPreview, useCommentPreview } from "./CommentPreview";
 import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { ModReopenNotice } from "./ModReopenNotice";
-import { ModArt } from "./StoreArt";
 
 const RecipeTools = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).RecipeTools,
@@ -292,9 +291,7 @@ export function EditorModStore(props: Props) {
             name={detail.name}
             summary={detail.summary}
             action={action(detail)}
-          >
-            {!detail.defaultOn ? <ModArt id={detail.id} /> : null}
-          </ModCard>
+          />
         </div>
       )}
       <div hidden={!custom} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">

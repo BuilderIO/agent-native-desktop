@@ -10,8 +10,6 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { ScreenshotGallery } from "./StoreGallery";
-import palette from "./gallery/mailspring-2.webp";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import {
   mailspringLaunch,
@@ -88,12 +86,6 @@ function MailspringCards({
           ),
           installed: state.modEnabled,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
-          detail: (
-            <ScreenshotGallery
-              name={gt("Mailspring's keyboard palette listing mail commands")}
-              images={[palette]}
-            />
-          ),
           get: () => run("mod", () => mailspringSetMod(true)),
           remove: () => run("mod", () => mailspringSetMod(false)),
         },

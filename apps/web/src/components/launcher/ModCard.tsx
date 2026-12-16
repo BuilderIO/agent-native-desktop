@@ -6,8 +6,9 @@ import { createPortal } from "react-dom";
 import { Button } from "../ui/button";
 import { ModAction, ModListing } from "./ModListing";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { ModArtwork, modImages, modPromo, modSummary } from "./ModArtwork";
-import { ScreenshotGallery } from "./StoreGallery";
+import { ModArtwork, modImages, modSummary } from "./ModArtwork";
+import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
+import styles from "./launcher-art.module.css";
 
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
@@ -26,6 +27,7 @@ type ModCardProps = {
   name: string;
   summary: string;
   icon?: ReactNode;
+  compact?: boolean;
   promoId?: string | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
@@ -61,7 +63,12 @@ export function ModCard(props: ModCardProps) {
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
   const { name, summary, children, error, onDetail, promoId } = props;
-  const icon = promoId ? <ModArtwork id={promoId} /> : props.icon;
+  const images = promoId ? modImages(promoId) : [];
+  const icon = promoId ? (
+    <ModArtwork id={promoId} small={!detail && !props.detailOnly} />
+  ) : (
+    props.icon
+  );
   const showDetails =
     onDetail ??
     (() => {
@@ -111,7 +118,6 @@ export function ModCard(props: ModCardProps) {
     </>
   );
   if (detail || props.detailOnly) {
-    const images = promoId && modImages(promoId);
     const body = (
       <article
         aria-label={name}
@@ -144,8 +150,8 @@ export function ModCard(props: ModCardProps) {
         </div>
         {message}
         <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
-        {images && images.length > 0 ? (
-          <ScreenshotGallery name={name} images={images} />
+        {images.length > 0 ? (
+          <ScreenshotGallery name={name} images={images} modId={promoId} />
         ) : (
           props.fallbackGallery
         )}
@@ -154,40 +160,33 @@ export function ModCard(props: ModCardProps) {
     );
     return detail && host ? createPortal(body, host) : body;
   }
-  if (promoId) {
-    const promo = modPromo(promoId);
-    const tagline = modSummary(promoId, resolve) || summary;
+  if (promoId && images[0] && !props.compact) {
     return (
-      <article aria-label={name} data-mod-card={promoId} className="@container min-w-0">
-        <div className="relative isolate overflow-hidden rounded-2xl border bg-background shadow-xs transition-shadow hover:shadow-md focus-within:border-ring">
-          {promo && <img alt="" src={promo} className="block aspect-[2.9] w-full object-cover" />}
-          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 p-3 @xs:gap-x-3 @sm:p-4">
-            <span className="flex size-12 shrink-0 items-center justify-center @sm:row-span-2 [&>*]:size-full @xs:size-14 @sm:size-16">
-              {icon}
-            </span>
+      <article
+        aria-label={name}
+        data-mod-card={promoId}
+        className="@container flex h-full min-w-0 flex-col"
+      >
+        <div className={styles.cover} data-mod={promoId}>
+          <div className={styles.modFeature}>
+            {icon}
             <button
               type="button"
               ref={restoreTrigger}
               aria-label={name}
               onClick={showDetails}
-              className="min-w-0 cursor-pointer @sm:self-end text-start outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
+              className="cursor-pointer text-start outline-none after:absolute after:inset-0 after:z-10 after:rounded-2xl focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-current"
             >
-              <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere @xs:text-base @sm:text-lg">
-                {name}
-              </span>
+              <span className={styles.coverName}>{name}</span>
             </button>
-            <div className="relative z-10 flex max-w-24 flex-wrap items-center justify-end gap-1 @sm:row-span-2 @sm:max-w-36">
-              {action}
-            </div>
-            <span
-              data-mod-summary=""
-              className="col-span-full truncate text-xs text-muted-foreground @xs:text-sm @sm:col-span-1 @sm:col-start-2 @sm:row-start-2 @sm:self-start"
-            >
-              {tagline}
+            <span data-mod-summary="" className={styles.coverPitch}>
+              {modSummary(promoId, resolve) || summary}
             </span>
-            {message && <div className="col-span-full">{message}</div>}
+            <div className={styles.modActions}>{action}</div>
+            <StoreScreenshot src={images[0]} modId={promoId} alt="" />
           </div>
         </div>
+        {message}
       </article>
     );
   }
