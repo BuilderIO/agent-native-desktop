@@ -34,28 +34,38 @@ const render_ = (page: "home" | "store") =>
     </GTProvider>,
   );
 
-it("keeps Team Chat out of every Store surface but leaves it in My Apps", async () => {
-  expect(entries.some((entry) => entry.catalogId === "slack-2")).toBe(true);
+it.each([
+  ["Team Chat", "slack-2", ["team chat", "slack"]],
+  ["Tasks", "tasks-2", ["tasks", "to-do"]],
+])("keeps %s out of every Store surface but leaves it in My Apps", async (name, id, queries) => {
+  expect(entries.some((entry) => entry.catalogId === id)).toBe(true);
+  const absent = (container: Element) =>
+    expect(container.textContent).not.toMatch(new RegExp(`(^|[^\\w])${name}([^\\w]|$)`));
 
   await using store = await render_("store");
   const mail = store.getByRole("button", { name: "Mail Agent Native", exact: true });
-  // Discover lists real workspace apps, so Mail proves the listing rendered.
-  await expect.element(store.getByRole("button", { name: /^Mail View app/ })).toBeVisible();
-  expect(store.container.textContent).not.toContain("Team Chat");
+  // Mail is a real workspace app that stays in the Store but is not a featured cover.
+  await expect.element(store.getByRole("tab", { name: "Discover" })).toBeVisible();
+  expect(store.container.textContent).not.toContain(
+    "Catch up on conversations and follow up on replies.",
+  );
+  absent(store.container);
 
   await store.getByRole("tab", { name: "Apps" }).click();
   await expect.element(mail).toBeVisible();
-  expect(store.container.textContent).not.toContain("Team Chat");
+  absent(store.container);
 
-  await store.getByRole("searchbox").fill("team chat");
-  await expect.element(store.getByText("No apps found.")).toBeVisible();
-  await store.getByRole("searchbox").fill("slack");
-  await expect.element(store.getByText("No apps found.")).toBeVisible();
+  for (const query of queries) {
+    await store.getByRole("searchbox").fill(query);
+    await expect.element(store.getByText("No apps found.")).toBeVisible();
+  }
   await store.getByRole("searchbox").fill("mail");
   await expect.element(mail).toBeVisible();
 });
 
-it("still lists Team Chat in My Apps", async () => {
+it.each(["Team Chat", "Tasks"])("still lists %s in My Apps", async (name) => {
   await using home = await render_("home");
-  await expect.element(home.getByRole("button", { name: /^Team Chat/ }).first()).toBeVisible();
+  await expect
+    .element(home.getByRole("button", { name: new RegExp(`^${name}`) }).first())
+    .toBeVisible();
 });

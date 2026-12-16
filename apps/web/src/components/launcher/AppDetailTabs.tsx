@@ -1,10 +1,9 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { PuzzleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const tabStyle =
-  "inline-flex min-h-10 items-center gap-2 rounded-lg px-5 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-background data-active:text-foreground data-active:shadow-sm";
+  "inline-flex min-h-10 items-center rounded-lg px-5 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-background data-active:text-foreground data-active:shadow-sm";
 
 export function AppDetailTabs({
   name,
@@ -27,7 +26,6 @@ export function AppDetailTabs({
           {gt("Overview")}
         </Tabs.Tab>
         <Tabs.Tab value="mods" className={tabStyle}>
-          <PuzzleIcon className="size-4" />
           {gt("Mods")}
         </Tabs.Tab>
       </Tabs.List>

@@ -30,5 +30,6 @@ it.each(["Blender", "PostHog"])("shows only Overview and Mods on %s", async (nam
   await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
   await expect.element(screen.getByRole("tab", { name: "Agents" })).not.toBeInTheDocument();
   expect(screen.container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(screen.container.querySelector('[role="tab"] svg')).toBeNull();
   expect(screen.container.textContent).not.toMatch(/ask an agent about it/);
 });
