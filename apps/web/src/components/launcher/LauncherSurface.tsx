@@ -472,6 +472,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                       key={editions[app.id] ?? 0}
                       visible={show && !listing && !pickerOpen && active === app.id}
                       editorId={app.id}
+                      pending={pendingMods}
                       photo={photo}
                       name={app.name}
                       url={url}
