@@ -56,7 +56,7 @@ import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
-import { reviewedT3Mods, reviewedRevisions } from "./ReviewedT3Mods.ts";
+import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
 import {
   createPreviewTeamService,
@@ -248,6 +248,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedDiscard",
     "reviewedList",
     "reviewedInstall",
+    "reviewedUpdate",
     "reviewedRemove",
     "reviewedUndo",
     "reviewedCancel",
@@ -310,6 +311,7 @@ export const sourceRequest = Schema.Struct({
     "upgrade",
     "create",
     "open",
+    "reopenT3",
     "close",
     "prepare",
     "status",
@@ -509,7 +511,7 @@ export function createSourceLauncher(
     t3Supported,
   );
   const gitSource = (gitEditions.source = createGitDesktopSource({
-    root: NodePath.join(gitRoot, "source"),
+    root: NodePath.join(gitRoot, "source-v2"),
     findNode: gitDesktop.findNode,
     patchesDir: gitPatchesDir,
     unavailable: gitDesktopUnavailable(t3Supported),
@@ -679,12 +681,16 @@ export function createSourceLauncher(
   let disposed = false;
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
+  // The installer describes the saved edition. Keep the open guest's original
+  // membership across successive builds so undoing a change cancels its notice.
+  let pendingClient: { clientDir: string | undefined; running: ReadonlySet<string> } | undefined;
   let loaded: { clientDir: string | undefined } | undefined;
-  let busy = false;
+  let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
     loaded = undefined;
+    pendingClient = undefined;
     const closing = view?.dispose();
     view = undefined;
     previewing = false;
@@ -706,8 +712,11 @@ export function createSourceLauncher(
     });
     if (closeRequested) return;
     try {
-      await view.load(url);
+      if (path && pendingClient?.clientDir === path) await view.load(url, path);
+      else await view.load(url);
+      if (closeRequested || disposed) return;
       loaded = { clientDir: path };
+      if (pendingClient && pendingClient.clientDir === path) pendingClient = undefined;
     } catch (error) {
       await host.stop();
       if (onClientFailure) return onClientFailure(error);
@@ -723,6 +732,7 @@ export function createSourceLauncher(
       const previous = await editions.rollback(path).catch(() => undefined);
       await refreshStandalone();
       await load(previous, { deferMacAgents: options.deferMacAgents === true });
+      if (loaded && !previous) pendingClient = { clientDir: path, running: new Set() };
       updateError = "Could not open the saved edition.";
     });
   }
@@ -744,18 +754,16 @@ export function createSourceLauncher(
     }
     const mods = store.list();
     const seen = new Set(mods.map((item) => item.patch));
-    // Cached pages can contain either revision. Check both against the saved tree so
-    // an existing installation keeps its exact removal patch until the user removes it.
+    // One card per reviewed family. Keep the exact installed patch for Remove and
+    // bind Update to its digest, including when a cached page predates this app.
     const revisions = new Map<number, (typeof reviewedRevisions)[number]>();
     for (const item of reviewed) {
       if (item.base === mods[0]!.base && !seen.has(item.patch)) {
-        const revision = reviewedRevisions.find(
-          ({ current, previous }) => item.patch === current.patch || item.patch === previous.patch,
-        );
+        const revision = reviewedRevision(item.patch);
         if (revision) {
           revisions.set(mods.length, revision);
           seen.add(revision.current.patch);
-          seen.add(revision.previous.patch);
+          for (const { payload } of revision.previous) seen.add(payload.patch);
         }
         mods.push(item);
         seen.add(item.patch);
@@ -774,7 +782,10 @@ export function createSourceLauncher(
         : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
     for (const [index, { current, previous }] of revisions) {
-      mods[index] = validate(installedPatches.includes(previous.patch) ? previous : current);
+      const prior = previous.find(({ payload }) => installedPatches.includes(payload.patch));
+      mods[index] = validate(
+        installedPatches.includes(current.patch) ? current : (prior?.payload ?? current),
+      );
     }
     const editorPatches = await editorEditions.reviewedIds();
     return { mods, installedPatches, editorPatches, base, ...team.navigation() };
@@ -796,8 +807,10 @@ export function createSourceLauncher(
       for (const mod of mods) {
         const hash = NodeCrypto.hash("sha256", base + mod.patch);
         const installed = installedPatches.includes(mod.patch);
-        const prior = reviewedRevisions.find((entry) => entry.previousId === hash);
-        const approved = reviewedT3Mods.get(installed && prior ? prior.id : hash);
+        const revision = reviewedRevision(mod.patch);
+        const prior =
+          installed && revision?.previous.some((p) => p.id === hash) ? revision : undefined;
+        const approved = reviewedT3Mods.get(prior?.id ?? hash);
         const name = stock.find((s) => s.patch === mod.patch)?.name ?? approved?.name;
         if (
           !name ||
@@ -819,11 +832,15 @@ export function createSourceLauncher(
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed,
+          ...(prior &&
+          prior.current.base === base &&
+          NodeCrypto.hash("sha256", base + prior.current.patch) === prior.id
+            ? { replacement: { id: "t3:" + prior.id, patch: validate(prior.current).patch } }
+            : {}),
           canUndo:
             !!undo?.includes(id) ||
-            reviewedRevisions.some(
-              (entry) => entry.id === hash && undo?.includes("t3:" + entry.previousId),
-            ),
+            (revision?.id === hash &&
+              revision.previous.some((entry) => undo?.includes("t3:" + entry.id))),
           ...(!status.prepared ? { setupGB: 6 } : {}),
           ...(blocked ? { disabledReason: blocked } : {}),
         });
@@ -870,7 +887,9 @@ export function createSourceLauncher(
       // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
       const localOnly = async () => !disposed && !signal.aborted;
       if (appId === "t3") {
-        if (busy || updating || previewing) throw new Error("Finish the current T3 change first.");
+        // Opening reads the published edition. A first Get may prepare the next one in parallel.
+        if ((busy && busy !== "open") || updating || previewing)
+          throw new Error("Finish the current T3 change first.");
         await editions.ensureTools(localOnly);
         signal.throwIfAborted();
         await editions.prepare();
@@ -901,7 +920,20 @@ export function createSourceLauncher(
     },
     async apply(appId, change) {
       if (appId === "t3") {
-        await editions.applyReviewed(change);
+        const clientDir = await editions.applyReviewed(change);
+        if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
+        else if (loaded || busy === "open") {
+          // Capture the pre-commit IDs only once. An update can replace one
+          // installed ID with another while both rows have installed=true.
+          const running =
+            pendingClient?.running ??
+            new Set(
+              [...(installer.activePatches("t3") ?? [])].flatMap(([patch, installed]) =>
+                installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
+              ),
+            );
+          pendingClient = { clientDir, running };
+        }
         await refreshStandalone();
         installing = undefined;
       } else await editorEditions.applyReviewed(appId, change);
@@ -1147,6 +1179,15 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    async function currentStoreMod(app: string) {
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Refresh the Mod Store.");
+      const entry = (await modReview.list()).find(
+        (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
+      );
+      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+      return entry.mod;
+    }
     if (action === "captureView") {
       if (!captureKind) {
         return {
@@ -1269,13 +1310,27 @@ export function createSourceLauncher(
     if (
       action === "reviewedList" ||
       action === "reviewedInstall" ||
+      action === "reviewedUpdate" ||
       action === "reviewedRemove" ||
       action === "reviewedUndo" ||
       action === "reviewedCancel" ||
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
-      return installer.handle(action, ids);
+      const result = await installer.handle(action, ids);
+      const running = pendingClient?.running;
+      if (!running) return result;
+      const { reviewedStatus } = result;
+      return {
+        reviewedStatus: {
+          ...reviewedStatus,
+          items: reviewedStatus.items.map((item) =>
+            item.appId === "t3" && running.has(item.id) !== item.installed
+              ? { ...item, reopenRequired: true }
+              : item,
+          ),
+        },
+      };
     }
     if (
       installer.active(id ?? "t3") &&
@@ -1536,7 +1591,11 @@ export function createSourceLauncher(
         return {
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
-          receipt: await modReview.status(proposal),
+          // The draft is local. A review status that cannot be read must not hide it.
+          ...(await modReview.status(proposal).then(
+            (receipt) => ({ receipt }),
+            (error: Error) => ({ receiptError: error.message }),
+          )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review the mod before submitting.");
@@ -1806,16 +1865,14 @@ export function createSourceLauncher(
         case "editorStageCommunity": {
           if (!owner || owner.isDestroyed() || !reviewedDigest)
             throw new Error("Refresh the Mod Store.");
-          // The digest covers the public repo, commit, listing and validated mod package.
-          const entry = (await modReview.list()).find(
-            (row) => row.mod.app === id && proposalHash(row) === reviewedDigest,
-          );
-          if (!entry || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+          // Reject stale requests before setup, then recheck the same commit and bytes after it.
+          await currentStoreMod(id);
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
-          const patch = await editorEditions.stageImported(id, entry.mod.patch, entry.mod.base);
-          return { item: entry.mod, patch };
+          const item = await currentStoreMod(id);
+          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          return { item, patch };
         }
         case "editorStageTeam": {
           const service = teamFor(teamEnv).service;
@@ -1903,7 +1960,7 @@ export function createSourceLauncher(
     }
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
-    busy = true;
+    busy = action;
     async function setup(): Promise<"cancelled" | "failed" | undefined> {
       let cancelled = false;
       try {
@@ -1952,6 +2009,49 @@ export function createSourceLauncher(
           await upgrade(false);
           break;
         }
+        case "reopenT3": {
+          if (
+            !owner ||
+            owner.isDestroyed() ||
+            (shellWindow && shellWindow !== owner) ||
+            !view ||
+            !loaded ||
+            previewing
+          )
+            throw new Error("T3 cannot reopen right now.");
+          if (installer.active("t3")) return { reopenBlocked: true };
+          const prior = loaded;
+          const clientDir = await editions.current();
+          // current() may have recovered a previous build. Never acknowledge
+          // that fallback as the requested edition or close the working tab.
+          if (
+            (await editions.status({ clientDir })).reopenRequired ||
+            closeRequested ||
+            disposed ||
+            !view ||
+            owner.isDestroyed()
+          )
+            throw new Error("The saved T3 edition is unavailable.");
+          if (prior.clientDir === clientDir) {
+            pendingClient = undefined;
+            return { reopened: true };
+          }
+          if (host.workActive()) return { reopenBlocked: true };
+          if (!(await view.closeForReopen())) return { reopened: false };
+          try {
+            await appearance.drain();
+            await load(clientDir, { deferMacAgents: true });
+          } catch (error) {
+            // Keep the saved build for retry. Restore the old guest without
+            // rolling back the user's checkout, mods or unsent composer.
+            if (!disposed && !closeRequested) await load(prior.clientDir, { deferMacAgents: true });
+            throw error;
+          }
+          if (!loaded || loaded.clientDir !== clientDir || disposed || closeRequested)
+            throw new Error("T3 was closed.");
+          pendingClient = undefined;
+          return { reopened: true };
+        }
         case "open":
           if (owner) shellWindow = owner;
           await production({
@@ -1977,7 +2077,8 @@ export function createSourceLauncher(
           };
         }
         case "apply": {
-          const item = requireMod(mod);
+          const fromStore = reviewedDigest !== undefined;
+          const item = requireMod(fromStore ? await currentStoreMod("t3") : mod);
           if (previewing || (await editions.status()).updatePending)
             throw new Error("Finish your current changes before applying another mod.");
           const ready = await prepareEditor();
@@ -1985,15 +2086,16 @@ export function createSourceLauncher(
           if (await editions.diff()) throw new Error("Save or discard your existing draft first.");
           // A background install can commit after the card opened. Return the
           // exact saved revision, including its removal patch, without reapplying it.
-          const revision = reviewedRevisions.find(
-            ({ current, previous }) =>
-              item.patch === current.patch || item.patch === previous.patch,
-          );
-          const versions = revision ? [revision.current, revision.previous] : [item];
+          const revision = reviewedRevision(item.patch);
+          const versions = revision
+            ? [revision.current, ...revision.previous.map(({ payload }) => payload)]
+            : [item];
           const installedPatches = await editions.installedPatches(versions.map((v) => v.patch));
           const saved = versions.find((v) => installedPatches.includes(v.patch));
           if (saved)
             return { item: saved.patch === item.patch ? item : validate(saved), installedPatches };
+          // Setup and installed-patch checks may outlive this public listing.
+          if (fromStore) await currentStoreMod("t3");
           installing = undefined;
           const expected = await editions.apply(item.patch, true);
           const patch = await editions.diff();
@@ -2096,7 +2198,7 @@ export function createSourceLauncher(
         pendingWindow = undefined;
         const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
-        busy = false;
+        busy = undefined;
         if (!cancelled && request?.()) {
           if (view && loaded) view.popOut();
           else if (action !== "open") openWindow(request);
@@ -2189,6 +2291,7 @@ export function createSourceLauncher(
           return {
             dir: active.dir,
             id: active.id,
+            verifyAsset: active.verifyAsset,
             bundledFonts:
               id === "photocraft" && photoDefault
                 ? NodePath.join(photoDefault, "fonts")

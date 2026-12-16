@@ -140,9 +140,9 @@ const blenderApp: ArtcraftApp = {
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
-  name: "Agent Native Git",
+  name: "GitHub Desktop",
   get summary() {
-    return m(msg("Ask an agent about any diff hunk or line, then review only what changed."));
+    return m(msg("Review changes, switch branches and commit on your Mac."));
   },
   get category() {
     return m(msg("Developer tools"));
@@ -351,6 +351,7 @@ type Session = {
   proposalMessage?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
+  requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
@@ -473,8 +474,9 @@ export function showModListing(workspace: string, messageId?: string) {
   if (activeSourceChat(workspace) && session.proposalMessage !== messageId)
     patch({ proposalMessage: messageId });
 }
-export function selectSourceMod(mod: SourceMod | null) {
-  if (session.active === t3App.id) patch({ requestedMod: mod, panel: "mods" });
+export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
+  if (session.active === t3App.id)
+    patch({ requestedMod: mod, requestedModDigest: reviewedDigest, panel: "mods" });
 }
 export function setEditor(
   id: string | null,
@@ -484,6 +486,7 @@ export function setEditor(
   patch({
     active: id,
     requestedMod: null,
+    requestedModDigest: undefined,
     sideChat,
     styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
     sourceChat: !!workspace && typeof workspace === "object",
@@ -491,13 +494,33 @@ export function setEditor(
     error: "",
   });
 }
-export function restoreEditorTab(id: string, chat: boolean) {
+
+async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
+  // Hide the previous guest before the route can associate it with this thread.
+  setEditor(null);
+  const requestedFrom = selection;
+  try {
+    const app = (await readLocalApps()).find((entry) => entry.id === id);
+    if (!app || requestedFrom !== selection) return;
+    const tab = await loadLocalTab(app);
+    if (requestedFrom !== selection) return;
+    patch({ tabs: [...session.tabs, tab] });
+    restoreEditorTab(id, chat, hidden);
+  } catch {
+    if (requestedFrom === selection)
+      patch({ error: m(msg("Could not open this app. Try again.")) });
+  }
+}
+
+export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   if (!session.tabs.some((tab) => tab.app.id === id)) {
+    if (id.startsWith("local:")) return restoreLocalTab(id, chat, hidden);
+    setEditor(null);
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
     void acquire(app, "open").then(() => {
       if (session.active === id && session.tabs.some((tab) => tab.app.id === id)) {
-        restoreEditorTab(id, chat);
+        restoreEditorTab(id, chat, hidden);
       }
     });
     return;
@@ -508,7 +531,8 @@ export function restoreEditorTab(id: string, chat: boolean) {
     return;
   }
   setEditor(id, true);
-  if (!chat) toggleEditorChat();
+  if (hidden) setAppPaneHidden(true);
+  else if (!chat) toggleEditorChat();
 }
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
@@ -550,7 +574,11 @@ export function clearError() {
 }
 export function closeEditor(id: string, error = "") {
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
-  if (id === t3App.id) void source({ action: "close" }).catch(() => {});
+  if (id === t3App.id)
+    void source({ action: "close" }).then(
+      () => window.dispatchEvent(new Event("launcher-source-updated")),
+      () => {},
+    );
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
@@ -563,6 +591,7 @@ export function startLocalApp(id: string) {
     active: app.id,
     sideChat: true,
     requestedMod: null,
+    requestedModDigest: undefined,
     panel: "chat",
     error: "",
   });
@@ -574,21 +603,27 @@ export async function localAppUrl(action: "localOpen" | "localPreview", id: stri
   return url;
 }
 
+async function loadLocalTab(app: LocalApp): Promise<Tab> {
+  const url = app.saved
+    ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
+        const { workspace } = await source({ action: "localWorkspace", id: app.localId });
+        if (!workspace) throw error;
+        return "";
+      })
+    : "";
+  return { app, url, version: "" };
+}
+
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
-  const requestedFrom = selection;
+  // A direct open supersedes a pending Recent lookup before its URL is ready.
+  const requestedFrom = ++selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
     patch({ busy: app.id, error: "" });
     try {
-      const url = app.saved
-        ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
-            const { workspace } = await source({ action: "localWorkspace", id: app.localId });
-            if (!workspace) throw error;
-            return "";
-          })
-        : "";
+      const tab = await loadLocalTab(app);
       if (requestedFrom !== selection) return patch({ busy: null });
-      patch({ busy: null, tabs: [...session.tabs, { app, url, version: "" }] });
+      patch({ busy: null, tabs: [...session.tabs, tab] });
     } catch (error) {
       trackDesktopEvent("desktop.app.open_failed", {
         appId: app.id,
@@ -702,6 +737,7 @@ function openTab(app: ArtcraftApp, result: Edition) {
     tabs: [...session.tabs, { app, url: result.url, version: result.version }],
     active: app.id,
     requestedMod: null,
+    requestedModDigest: undefined,
     panel: null,
     sideChat: false,
   });
@@ -845,6 +881,7 @@ export async function acquire(
             ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
           })
         : null;
+    if (app.id === t3App.id) window.dispatchEvent(new Event("launcher-source-updated"));
     const nativeBlender =
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
@@ -855,9 +892,7 @@ export async function acquire(
     const nativeAppFlowy =
       app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
-      app.id === mailspringApp.id
-        ? await source({ action: action === "get" ? "mailspringInstall" : "mailspringStatus" })
-        : null;
+      app.id === mailspringApp.id ? await source({ action: "mailspringStatus" }) : null;
     const nativeDBeaver =
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
@@ -954,9 +989,14 @@ export async function acquire(
       errorCategory: classifyErrorCategory(error),
     });
     if (requestedFrom !== selection) return patch({ busy: null });
+    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
       busy: null,
-      error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
+      error:
+        app.id === t3App.id &&
+        /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
+          ? m(msg("Could not download {name}"), { name: app.name })
+          : reason,
       retry: () => void acquire(app, action, modId, true),
     });
   }

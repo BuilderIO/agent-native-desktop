@@ -92,7 +92,7 @@ export function T3Editor({
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const [separate, setSeparate] = useState(false);
-  const { requestedMod: selected, sideChat } = useLibrary();
+  const { requestedMod: selected, requestedModDigest, sideChat } = useLibrary();
   const chat = useSourceChat(true);
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
@@ -353,7 +353,11 @@ export function T3Editor({
         let patch = review?.patch;
         if (mod) {
           if (!(await checkDraft())) return;
-          const applied = await source({ action: "apply", mod });
+          const applied = await source(
+            mod === selected && requestedModDigest !== undefined
+              ? { action: "apply", reviewedDigest: requestedModDigest }
+              : { action: "apply", mod },
+          );
           if (setupInterrupted(applied)) return;
           if (applied.item && applied.installedPatches?.includes(applied.item.patch)) {
             choose(applied.item);
@@ -385,6 +389,11 @@ export function T3Editor({
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
   }
+  const savedBadge = status.reopenRequired ? (
+    <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
+  ) : (
+    <InstalledMod />
+  );
   const warning = (
     <p className="text-xs leading-relaxed text-muted-foreground">
       {gt("Preview runs this code locally. Only build changes you trust.")}
@@ -483,7 +492,7 @@ export function T3Editor({
                           {gt("This mod was made for another version of T3.")}
                         </p>
                       ) : installed ? (
-                        <InstalledMod />
+                        savedBadge
                       ) : (
                         warning
                       )}
@@ -613,7 +622,7 @@ export function T3Editor({
                                   icon={<T3ModArtwork kind={kind} />}
                                   action={
                                     catalog.installedPatches?.includes(mod.patch) ? (
-                                      <InstalledMod />
+                                      savedBadge
                                     ) : (
                                       <ChevronRightIcon className="size-4 text-muted-foreground" />
                                     )

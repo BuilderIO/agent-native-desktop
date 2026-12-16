@@ -10,6 +10,8 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { Globe2, MessagesSquare, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { threadAppKeyForRoute } from "~/appChatStore";
+import { hideThreadTabs } from "~/launcherThreadTabs";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { hasSource } from "./sourceClient";
@@ -138,6 +140,8 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
 
   function openSideTool(tool: SideToolId) {
     // The thread's own right panel takes the tool, so the chat leaves the app pane first.
+    const owner = thread && threadAppKeyForRoute(thread);
+    if (owner) hideThreadTabs(owner);
     hideWorkspaceApp();
     if (activeEditor()) setAppPaneHidden(true);
     setPickerOpen(false);

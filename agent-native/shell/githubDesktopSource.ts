@@ -17,8 +17,10 @@ export interface GithubDesktopSourceSpec {
    * Reviewed patches that are never part of the Store install. They are applied to the editable
    * source only when the person turns the mod on, and shown in the reviewed diff like any edit.
    */
+  readonly agentBridge?: { readonly name: string; readonly sha256: string };
   readonly optionalPatches: readonly {
     readonly id: string;
+    readonly needsBridge?: boolean;
     readonly name: string;
     readonly title: string;
     readonly description: string;
@@ -41,14 +43,14 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
   bridgeEnv: "AGENT_NATIVE_BRIDGE_DIR",
   patches: [
     {
-      name: "001-agent-bridge.patch",
-      sha256: "a43521cb325b725cfe6fca580163e6549ad5ed5bc3d887e3a544021e2b057448",
-    },
-    {
       name: "002-rebrand-and-gates.patch",
       sha256: "fa2c1065fb2ec5c7738b53d331d3ec2d8e19f869e718fac0023b3b30be3a793f",
     },
   ],
+  agentBridge: {
+    name: "001-agent-bridge.patch",
+    sha256: "2cea848b6fe4f0e7181dd215b419e4eb2539ec7e2f58385597eefb7907111804",
+  },
   optionalPatches: [
     {
       id: "review-progress",
@@ -57,6 +59,22 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
       description:
         "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again.",
       sha256: "17f64aabc93a357e82e12262111fc06b8ed2f2f61c98fa415bcdce8e3c67cc6b",
+    },
+    {
+      id: "ask-agent",
+      name: "004-ask-agent.patch",
+      title: "Ask Agent",
+      description: "Ask a connected agent about a line or hunk in a diff.",
+      needsBridge: true,
+      sha256: "532dea0f8ff048c23fde4adf59c1e2980ddfb8adc40b6fd00b023fb0fa375d13",
+    },
+    {
+      id: "review-since",
+      name: "005-review-since.patch",
+      title: "Review since last pass",
+      description: "Send only what changed since the assistant last received a review.",
+      needsBridge: true,
+      sha256: "d6fe0a98c858443626a5313362e358f10dfd4d49ef147822953fae139c4c9a3c",
     },
   ],
   editableRoots: ["app/src/ui/", "app/styles/", "app/src/lib/review-progress/"],

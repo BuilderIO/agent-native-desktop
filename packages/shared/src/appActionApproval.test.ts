@@ -40,6 +40,104 @@ describe("app activity", () => {
   });
 });
 
+describe("Docs activity after approval", () => {
+  const describeCall = (tool: string, result: unknown, args: unknown = {}) =>
+    describeAppTool(
+      "mcp__t3-code__agent_native_app_call",
+      { app: "content", tool, arguments: args },
+      { structuredContent: result },
+      "completed",
+    );
+
+  it("distinguishes a read, a schema check and a reviewed write on the same page", () => {
+    const page = { id: "notes" };
+    const saved = { status: "ok", structured: { page } };
+    const tool = "update-content-page";
+    expect(describeCall("get-content-page", saved)?.outcome).toBe("Read only");
+    expect(
+      describeCall(tool, { status: "error", structured: { tool, inputSchema: {} } }),
+    ).toMatchObject({
+      title: "Content · Update content page",
+      outcome: "Checked requirements. No changes made.",
+    });
+    expect(describeCall(tool, { status: "needs_approval", kind: "action" })?.outcome).toBe(
+      "Waiting for the app's review",
+    );
+    expect(describeCall(tool, { status: "error" })?.outcome).toBe("App action failed");
+    expect(describeCall(tool, saved)?.title).toBe("Content · Updated content page");
+    expect(describeCall(tool, undefined)).toMatchObject({
+      title: "Content · Update content page",
+      outcome: "Change unconfirmed",
+    });
+  });
+
+  it("requires a matching page or row result without reading untrusted content", () => {
+    const page = { id: "notes" };
+    const result = { status: "ok", structured: { page } };
+    expect(describeCall("update-content-page", result, { pageId: "other" })?.outcome).toBe(
+      "Change unconfirmed",
+    );
+    expect(describeCall("create-content-page", result)?.title).toBe(
+      "Content · Created content page",
+    );
+    const row = "create-content-database-row";
+    expect(describeCall(row, result)?.outcome).toBe("Change unconfirmed");
+    expect(describeCall(row, { status: "ok", structured: { row: { id: "row" } } })?.title).toBe(
+      "Content · Created content database row",
+    );
+    expect(
+      describeCall("update-content-page", {
+        status: "ok",
+        structured: {
+          get page() {
+            throw new Error("unexpected read");
+          },
+        },
+      })?.outcome,
+    ).toBe("Change unconfirmed");
+  });
+
+  it("preserves pending, interrupted, declined, pane failure and unrelated outcomes", () => {
+    const name = "agent_native_app_call";
+    const input = { app: "content", tool: "update-content-page" };
+    expect(describeAppTool(name, input)?.outcome).toBeNull();
+    for (const [state, outcome] of [
+      ["running", "Working…"],
+      ["interrupted", "Stopped"],
+      ["declined", "Declined"],
+    ] as const) {
+      expect(describeAppTool(name, input, undefined, state)?.outcome).toBe(outcome);
+    }
+    const paneError = {
+      status: "ok",
+      structured: { page: { id: "notes" } },
+      pane: { status: "error" },
+    };
+    expect(describeCall(input.tool, paneError)?.outcome).toBe("Saved; pane unavailable");
+    expect(describeAppTool(name, { ...input, app: "other" }, undefined, "completed")?.outcome).toBe(
+      "Done",
+    );
+  });
+
+  it("does not count a conversion preview or unverified tasks as a saved edit", () => {
+    const conversion = { status: "ok", structured: { conversion: { changed: 2 } } };
+    const tool = "configure-content-database-property";
+    expect(
+      describeCall(tool, conversion, { operation: "change-type", dryRun: true })?.outcome,
+    ).toBe("Preview only. No changes made.");
+    expect(
+      describeCall(tool, conversion, { operation: "change-type", dryRun: false })?.outcome,
+    ).toBe("Done");
+    const tasks = (verified: boolean) =>
+      describeCall("append-content-checklist", {
+        status: "ok",
+        structured: { verified, appended: 2 },
+      });
+    expect(tasks(false)?.outcome).toBe("Change unconfirmed");
+    expect(tasks(true)?.outcome).toBe("Checklist saved");
+  });
+});
+
 describe("Team Chat draft approvals", () => {
   const first = { to: "Ari, Jr. in #support", text: "Ready?", answering: "Which day?" };
   const second = { to: "#ops", text: "A".repeat(230) + "\nFinal line.", answering: null };

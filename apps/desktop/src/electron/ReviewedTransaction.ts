@@ -9,8 +9,13 @@ export interface ReviewedState {
   reviewedUndo?: readonly string[] | undefined;
 }
 export interface ReviewedChange {
-  operation: "install" | "remove" | "undo";
-  patches: readonly { id: string; name: string; patch: string }[];
+  operation: "install" | "remove" | "update" | "undo";
+  patches: readonly {
+    id: string;
+    name: string;
+    patch: string;
+    replacement?: { id: string; patch: string };
+  }[];
   signal: AbortSignal;
 }
 
@@ -83,6 +88,7 @@ export async function commitReviewed<
   }
   const before = await repo.assertClean(current.saved);
   let after: string;
+  let changes = patches;
   const undo = operation === "undo";
   if (undo) {
     if (!current.reviewedUndo) throw new Error("This change can no longer be undone.");
@@ -95,20 +101,53 @@ export async function commitReviewed<
         text,
       );
     const removing = operation === "remove";
-    await repo.indexed(["read-tree", before]);
-    for (const { name, patch } of patches) {
+    if (operation === "update") {
+      const old = patches[0];
+      if (patches.length !== 1 || !old?.replacement)
+        throw new Error("This update is no longer available. Refresh the catalog.");
+      // Build the delta from the two reviewed versions on stock, never from the
+      // user's complete edition. No intermediate removal is written to disk.
+      const version = async (patch: string) => {
+        await repo.indexed(["read-tree", base]);
+        await apply(patch, false);
+        return repo.tree();
+      };
+      const from = await version(old.patch);
+      const to = await version(old.replacement.patch);
+      const patch = await repo.patch(from, to);
+      if (/^deleted file mode /m.test(patch))
+        throw new Error("This update would delete a file. Your current version was kept.");
+      changes = [{ ...old, id: old.replacement.id, patch }];
+      await repo.indexed(["read-tree", before]);
       try {
-        await apply(patch, removing);
+        await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], old.patch);
       } catch (cause) {
         throw new ReviewedConflict({
-          message: `${name} conflicts with the other changes. Review the selection and try again.`,
+          message: `${old.name} changed since this update was offered. Refresh the catalog. Your changes are intact.`,
+          cause,
+        });
+      }
+    } else {
+      await repo.indexed(["read-tree", before]);
+    }
+    for (const { name, patch, replacement } of changes) {
+      try {
+        await apply(patch, removing);
+        if (operation === "update" && replacement)
+          await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], replacement.patch);
+      } catch (cause) {
+        throw new ReviewedConflict({
+          message:
+            operation === "update"
+              ? `${name} overlaps your saved changes. Your current version was kept. Review the changes before updating.`
+              : `${name} conflicts with the other changes. Review the selection and try again.`,
           cause,
         });
       }
     }
     after = await repo.tree();
     // Reject ambiguous or order-dependent removals even if forward application succeeded.
-    for (const { patch } of [...patches].reverse()) await apply(patch, !removing);
+    for (const { patch } of [...changes].reverse()) await apply(patch, !removing);
     if ((await repo.tree()) !== before) throw new Error("These mods cannot be safely reversed.");
   }
   if (before === after) throw new Error("No source changes found.");
@@ -133,7 +172,7 @@ export async function commitReviewed<
       saved: undo ? current.previous : candidate,
       previous: undo ? undefined : current.saved,
       prior: undefined,
-      reviewedUndo: undo ? undefined : patches.map((p) => p.id),
+      reviewedUndo: undo ? undefined : changes.map((p) => p.id),
       pendingTree: undefined,
     });
   } catch (error) {

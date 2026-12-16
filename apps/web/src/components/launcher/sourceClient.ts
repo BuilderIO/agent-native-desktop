@@ -123,6 +123,7 @@ type Request = {
     | "reviewedDiscard"
     | "reviewedList"
     | "reviewedInstall"
+    | "reviewedUpdate"
     | "reviewedRemove"
     | "reviewedUndo"
     | "reviewedCancel"
@@ -185,6 +186,7 @@ type Request = {
     | "upgrade"
     | "create"
     | "open"
+    | "reopenT3"
     | "close"
     | "prepare"
     | "status"
@@ -339,6 +341,8 @@ type Reply = Partial<SourceStatus> & {
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
+  /** A submitted draft whose review status could not be read. */
+  receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
   github?: {
@@ -380,6 +384,8 @@ type Reply = Partial<SourceStatus> & {
   draftDigest?: string;
   styleDraft?: boolean;
   enabled?: boolean;
+  reopened?: boolean;
+  reopenBlocked?: boolean;
   needsReview?: boolean;
   patch?: string;
   matchesMod?: boolean;

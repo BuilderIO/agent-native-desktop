@@ -35,7 +35,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
     return registerAppCaptureTarget({
       key: "editor:agent-native-git",
       appId: "agent-native-git",
-      appName: "Agent Native Git",
+      appName: "GitHub Desktop",
       kind: "unsupported",
       token: "agent-native-git:external",
       unsupportedReason: externalCaptureReason,
@@ -49,7 +49,11 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   const [shareSelection, setShareSelection] = useState(false);
   const [findings, setFindings] = useState<readonly GitDesktopFinding[]>([]);
   const [reviewAgent, setReviewAgent] = useState("");
-  const { recipients, delivery } = useGitDesktopBridge(state, shareSelection, setState);
+  const { recipients, delivery } = useGitDesktopBridge(
+    state,
+    shareSelection && !!state?.bridge?.askEnabled,
+    setState,
+  );
   // Never pick for the person: the review goes to the chosen agent or nowhere.
   const chosenAgent = recipients.find((entry) => entry.handle === reviewAgent) ?? null;
   const bridge = state?.running ? state.bridge : null;
@@ -150,15 +154,13 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">
-                <T>Agent Native Git</T>
+                <T>GitHub Desktop</T>
               </h1>
             </div>
             <p className="text-sm text-muted-foreground">
               <T>
-                An unofficial fork of GitHub Desktop, built from pinned open source on this Mac. It
-                works with local repositories and does not sign in to GitHub; pushes use your own
-                Git credentials. Ask an agent about any hunk or line, and review only what changed
-                since its last look. Nothing is posted to GitHub.
+                This unofficial fork opens as Agent Native Git. Use your own Git credentials to push
+                and pull. GitHub sign-in is unavailable.
               </T>
             </p>
           </div>
@@ -238,10 +240,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
 
         {state?.outdated ? (
           <p role="status" className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm">
-            <T>
-              This copy was built before the question box was added. Update it to ask agents about a
-              line or hunk.
-            </T>
+            <T>Update to the current base build. You can add agent features in Mods.</T>
           </p>
         ) : null}
         {state?.outdated && state.running ? (
@@ -290,49 +289,54 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                 <span className="font-medium">
                   {bridge.repository ? bridge.repository.name : <T>No repository open</T>}
                 </span>
-                {recipients.length > 0 ? (
-                  <Select
-                    value={chosenAgent?.handle ?? ""}
-                    onValueChange={(value) => setReviewAgent(value ?? "")}
-                  >
-                    <SelectTrigger aria-label={gt("Agent for reviews")} size="sm">
-                      <SelectValue>
-                        {chosenAgent ? chosenAgent.name : <T>Choose an agent</T>}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup align="start" alignItemWithTrigger={false}>
-                      {recipients.map((entry) => (
-                        <SelectItem key={entry.handle} value={entry.handle}>
-                          {entry.name}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                ) : (
-                  <Badge variant="outline">
-                    <T>No agent connected</T>
-                  </Badge>
-                )}
+                {bridge.reviewEnabled &&
+                  (recipients.length > 0 ? (
+                    <Select
+                      value={chosenAgent?.handle ?? ""}
+                      onValueChange={(value) => setReviewAgent(value ?? "")}
+                    >
+                      <SelectTrigger aria-label={gt("Agent for reviews")} size="sm">
+                        <SelectValue>
+                          {chosenAgent ? chosenAgent.name : <T>Choose an agent</T>}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {recipients.map((entry) => (
+                          <SelectItem key={entry.handle} value={entry.handle}>
+                            {entry.name}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  ) : (
+                    <Badge variant="outline">
+                      <T>No agent connected</T>
+                    </Badge>
+                  ))}
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <Switch
+                {bridge.askEnabled && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                    <Switch
+                      size="sm"
+                      aria-label={gt("Share selection with chat")}
+                      checked={shareSelection}
+                      onCheckedChange={setShareSelection}
+                    />
+                    <T>Share selection with chat</T>
+                  </label>
+                )}
+                {bridge.reviewEnabled && (
+                  <Button
                     size="sm"
-                    aria-label={gt("Share selection with chat")}
-                    checked={shareSelection}
-                    onCheckedChange={setShareSelection}
-                  />
-                  <T>Share selection with chat</T>
-                </label>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!busy || !bridge.repository || !chosenAgent}
-                  onClick={() => void reviewSinceLastPass()}
-                >
-                  <ScanSearchIcon className="size-3.5" />
-                  {busy === "review" ? <T>Sending…</T> : <T>Review since last pass</T>}
-                </Button>
+                    variant="outline"
+                    disabled={!!busy || !bridge.repository || !chosenAgent}
+                    onClick={() => void reviewSinceLastPass()}
+                  >
+                    <ScanSearchIcon className="size-3.5" />
+                    {busy === "review" ? <T>Sending…</T> : <T>Review since last pass</T>}
+                  </Button>
+                )}
               </div>
             </section>
 
@@ -341,13 +345,15 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                 <T>Findings</T>
               </h2>
               {shownFindings.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  <T>
-                    Right-click a line number or hunk in the diff and choose Ask Agent. Type your
-                    question and pick an agent. Line findings appear here and on the diff, and stay
-                    on this computer.
-                  </T>
-                </p>
+                bridge.askEnabled ? (
+                  <p className="text-sm text-muted-foreground">
+                    <T>
+                      Right-click a line number or hunk in the diff and choose Ask Agent. Type your
+                      question and pick an agent. Line findings appear here and on the diff, and
+                      stay on this computer.
+                    </T>
+                  </p>
+                ) : null
               ) : (
                 <ul className="divide-y">
                   {shownFindings.map((finding) => (
@@ -379,7 +385,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           </div>
         ) : state?.installed ? (
           <p className="text-sm text-muted-foreground">
-            <T>Open Agent Native Git to connect it to your agents.</T>
+            <T>Add optional features in the Mods tab.</T>
           </p>
         ) : null}
       </div>

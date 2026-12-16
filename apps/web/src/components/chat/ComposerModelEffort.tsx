@@ -11,6 +11,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
+import { IS_AGENT_NATIVE } from "~/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
@@ -675,7 +676,7 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   );
 }
 
-/** Permissions change rarely, so the footer names the mode and nests the choice in a menu. */
+/** The model picker footer opens the same permissions menu as the composer chip. */
 function PermissionsMenu(props: {
   runtimeMode: RuntimeMode;
   options: ReadonlyArray<RuntimeModeOption>;
@@ -704,8 +705,12 @@ function PermissionsMenu(props: {
         }
       >
         <CurrentIcon aria-hidden="true" className="size-3.5" />
-        {current.label}
-        <ChevronUpIcon aria-hidden="true" className="size-3" />
+        {!IS_AGENT_NATIVE && (
+          <>
+            {current.label}
+            <ChevronUpIcon aria-hidden="true" className="size-3" />
+          </>
+        )}
       </MenuTrigger>
       <MenuPopup side="top" align="end" {...composerFloatingLayerProps}>
         <ComposerPermissionsSection

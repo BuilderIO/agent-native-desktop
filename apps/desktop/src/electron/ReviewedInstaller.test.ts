@@ -253,3 +253,49 @@ it("retries the original group from either cancelled card before another change"
   expect(change.operation).toBe("undo");
   expect(change.patches.map((item) => item.id)).toEqual(["t3:a", "t3:b"]);
 });
+
+it("updates only the clicked installed revision, retries the same version and rejects stale requests", async () => {
+  const replacement = { id: "t3:new", patch: "next" };
+  const old = {
+    id: "t3:old",
+    name: "Inbox",
+    appId: "t3",
+    patch: "previous",
+    description: "",
+    canUndo: false,
+    installed: true,
+    replacement,
+  };
+  let row: ReviewedItem = old;
+  const apply = vi.fn(async (_app: string, change: ReviewedChange) => {
+    expect(change.operation).toBe("update");
+    expect(change.patches).toEqual([old]);
+    row = { ...old, ...replacement, canUndo: true };
+    delete row.replacement;
+  });
+  const job = createReviewedInstaller({
+    catalog: async () => [structuredClone(row)],
+    prepare: async () => {},
+    apply,
+    freeBytes: async () => 20e9,
+  });
+  const list = async () => (await job.handle("reviewedList")).reviewedStatus.items[0]!;
+  const initial = await list();
+  expect(initial).toMatchObject({ installed: true, updateAvailable: true });
+  expect(initial).not.toHaveProperty("replacement");
+  await job.handle("reviewedInstall", [old.id]);
+  expect(apply).not.toHaveBeenCalled();
+  apply.mockRejectedValueOnce(new Error("Build failed"));
+  await job.handle("reviewedUpdate", [old.id]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(await list()).toMatchObject({ id: old.id, installed: true, phase: "failed" });
+  await job.handle("reviewedRetry", [old.id]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(await list()).toMatchObject({ id: replacement.id, installed: true, canUndo: true });
+  await expect(job.handle("reviewedUpdate", [old.id])).rejects.toThrow("Refresh");
+  await expect(job.handle("reviewedUpdate", [replacement.id])).rejects.toThrow(
+    "no longer available",
+  );
+  expect(apply).toHaveBeenCalledTimes(2);
+  job.close();
+});

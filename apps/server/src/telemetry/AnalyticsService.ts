@@ -32,6 +32,7 @@ declare const __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__: string | undefined;
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
+  readonly anonymous?: true;
   readonly event: string;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly capturedAt: string;
@@ -170,6 +171,7 @@ export class AnalyticsService extends Context.Service<
     readonly record: (
       event: string,
       properties?: Readonly<Record<string, unknown>>,
+      options?: { readonly anonymous?: boolean },
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
@@ -311,7 +313,7 @@ export const make = Effect.gen(function* () {
   ): Readonly<Record<string, unknown>> => ({
     ...event.properties,
     eventId: event.uuid,
-    ...(installId === null ? {} : { installId }),
+    ...(event.anonymous || installId === null ? {} : { installId }),
     app: APP_NAME,
     appVersion: packageJson.version,
     platform: hostPlatform,
@@ -371,8 +373,8 @@ export const make = Effect.gen(function* () {
         body: {
           publicKey,
           event: event.event,
-          anonymousId: distinctId,
-          sessionId,
+          anonymousId: event.anonymous ? event.uuid : distinctId,
+          sessionId: event.anonymous ? event.uuid : sessionId,
           timestamp: event.capturedAt,
           properties: enrichedProperties(event),
         },
@@ -390,12 +392,12 @@ export const make = Effect.gen(function* () {
         body: {
           api_key: posthogApiKey,
           event: event.event,
-          distinct_id: distinctId,
+          distinct_id: event.anonymous ? event.uuid : distinctId,
           timestamp: event.capturedAt,
           properties: {
             ...enrichedProperties(event),
             $insert_id: event.uuid,
-            $session_id: sessionId,
+            ...(event.anonymous ? {} : { $session_id: sessionId }),
             $process_person_profile: false,
           },
         },
@@ -414,29 +416,40 @@ export const make = Effect.gen(function* () {
         if (!(yield* telemetryEnabled) || !distinctId || events.length === 0) {
           return [] as ReadonlyArray<FailedSend>;
         }
-        const payload = {
-          api_key: amplitudeApiKey,
-          events: events.map((event) => {
-            const parsedTime = Date.parse(event.capturedAt);
-            return {
-              event_type: event.event,
-              device_id: distinctId,
-              user_id: distinctId,
-              insert_id: event.uuid,
-              ...(Number.isFinite(parsedTime) ? { time: parsedTime } : {}),
-              app_version: packageJson.version,
-              platform: serverOs,
-              event_properties: {
-                ...enrichedProperties(event),
-                sessionId,
-              },
-            };
-          }),
-        };
-        const result = yield* postEvent(amplitudeEndpoint, payload);
-        return Result.isFailure(result)
-          ? events.map((event) => ({ event, error: result.failure }))
-          : [];
+        const linked = events.filter((event) => !event.anonymous);
+        const batches = events.filter((event) => event.anonymous).map((event) => [event]);
+        if (linked.length > 0) batches.unshift(linked);
+        const failures = yield* Effect.forEach(
+          batches,
+          (batch) =>
+            Effect.gen(function* () {
+              const payload = {
+                api_key: amplitudeApiKey,
+                events: batch.map((event) => {
+                  const parsedTime = Date.parse(event.capturedAt);
+                  return {
+                    event_type: event.event,
+                    device_id: event.anonymous ? event.uuid : distinctId,
+                    user_id: event.anonymous ? event.uuid : distinctId,
+                    insert_id: event.uuid,
+                    ...(Number.isFinite(parsedTime) ? { time: parsedTime } : {}),
+                    app_version: packageJson.version,
+                    platform: serverOs,
+                    event_properties: {
+                      ...enrichedProperties(event),
+                      ...(event.anonymous ? {} : { sessionId }),
+                    },
+                  };
+                }),
+              };
+              const result = yield* postEvent(amplitudeEndpoint, payload);
+              return Result.isFailure(result)
+                ? batch.map((event) => ({ event, error: result.failure }))
+                : [];
+            }),
+          { concurrency: SEND_CONCURRENCY },
+        );
+        return failures.flat();
       }),
     });
   }
@@ -558,7 +571,7 @@ export const make = Effect.gen(function* () {
   ).pipe(flushLock.withPermit);
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
-    function* (event, properties) {
+    function* (event, properties, options) {
       if (!(yield* telemetryEnabled) || !distinctId) return false;
 
       // Catch Node UUID defects too; best-effort telemetry drops events without UUIDs.
@@ -568,6 +581,7 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
+        ...(options?.anonymous ? { anonymous: true as const } : {}),
         event,
         ...(properties ? { properties } : {}),
         capturedAt: DateTime.formatIso(now),
@@ -594,7 +608,7 @@ export const make = Effect.gen(function* () {
       owners,
       ({ source, ownerId }) =>
         // Account ids derived from provider logins never leave the machine.
-        source === "openai" || source === "claude"
+        source !== "connect" && source !== "device"
           ? Effect.void
           : Ref.modify(recordedOwnersRef, (recorded) => {
               const key = `${source}:${ownerId}`;

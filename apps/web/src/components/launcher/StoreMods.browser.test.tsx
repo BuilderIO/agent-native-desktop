@@ -325,7 +325,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
   try {
     await using screen = await render(view);
     const remove = screen.getByRole("button", { name: "Remove Inbox" });
-    const notice = screen.getByText(/Save your work, then close and reopen T3/);
+    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
     const finish = async () => {
       installed = operation === "undo";
       operation = undefined;

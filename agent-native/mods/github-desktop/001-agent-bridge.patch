@@ -1,9 +1,9 @@
 diff --git a/app/src/lib/agent-native/bridge.ts b/app/src/lib/agent-native/bridge.ts
 new file mode 100644
-index 0000000..ab314bf
+index 0000000..671c047
 --- /dev/null
 +++ b/app/src/lib/agent-native/bridge.ts
-@@ -0,0 +1,619 @@
+@@ -0,0 +1,626 @@
 +import * as Fs from 'fs'
 +import * as Http from 'http'
 +import * as Path from 'path'
@@ -89,12 +89,15 @@ index 0000000..ab314bf
 + * writes local review state only: nothing here talks to GitHub or any remote.
 + */
 +export class AgentNativeBridge {
++  public readonly askEnabled: boolean = false
++
 +  public readonly store: AgentNativeStore
 +  private readonly server: Http.Server
 +  private readonly token = randomBytes(32).toString('hex')
 +  private readonly descriptor: string
 +  private selection: IAgentSelection | null = null
 +  private repo: IRepoRef | null = null
++  public readonly reviewEnabled: boolean = false
 +  private outbox: IAgentRequest[] = []
 +  private roster: ReadonlyArray<IAgentRecipient> = []
 +  private rosterAt = 0
@@ -217,6 +220,9 @@ index 0000000..ab314bf
 +    question: string,
 +    handle: string
 +  ): IAgentRequest {
++    if (!this.askEnabled) {
++      throw new Error('agent-unavailable')
++    }
 +    const agent = this.agents().find(a => a.handle === handle)
 +    const text = question.trim()
 +    if (agent === undefined) {
@@ -308,7 +314,7 @@ index 0000000..ab314bf
 +  /** Captures the tree and compares it with the previous pass before queueing. */
 +  public async requestReview(repoPath?: string): Promise<IAgentRequest | null> {
 +    const repo = this.resolveRepo(repoPath)
-+    if (repo === null) {
++    if (!this.reviewEnabled || repo === null) {
 +      return null
 +    }
 +    const snapshot = await captureSnapshot(repo.path)
@@ -438,6 +444,8 @@ index 0000000..ab314bf
 +          },
 +          repository: this.repo,
 +          selection: this.selection,
++          askEnabled: this.askEnabled,
++          reviewEnabled: this.reviewEnabled,
 +          pendingRequests: this.outbox.length,
 +          agents: this.agents(),
 +          cancelled: this.cancelledIds(),
@@ -622,7 +630,6 @@ index 0000000..ab314bf
 +  bridge = next
 +  return next
 +}
-+
 diff --git a/app/src/lib/agent-native/diff-context.ts b/app/src/lib/agent-native/diff-context.ts
 new file mode 100644
 index 0000000..e24b4aa
@@ -2132,7 +2139,7 @@ index a7c8cb0..7152a89 100644
      )
    }
 diff --git a/app/src/ui/diff/side-by-side-diff.tsx b/app/src/ui/diff/side-by-side-diff.tsx
-index 71810da..63d9eef 100644
+index 71810da..e7ad85d 100644
 --- a/app/src/ui/diff/side-by-side-diff.tsx
 +++ b/app/src/ui/diff/side-by-side-diff.tsx
 @@ -72,6 +72,19 @@ import { findDOMNode } from 'react-dom'
@@ -2315,7 +2322,7 @@ index 71810da..63d9eef 100644
 +      kind === 'ask-hunk'
 +        ? describeHunk(hunks, diffLineNumber)
 +        : describeLine(hunks, diffLineNumber)
-+    if (bridge === null || context === null) {
++    if (!bridge?.askEnabled || context === null) {
 +      return []
      }
  
@@ -2592,10 +2599,10 @@ index 0000000..f2d15fe
 +}
 diff --git a/app/test/unit/agent-native/bridge-test.ts b/app/test/unit/agent-native/bridge-test.ts
 new file mode 100644
-index 0000000..b5830af
+index 0000000..af4d77d
 --- /dev/null
 +++ b/app/test/unit/agent-native/bridge-test.ts
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,196 @@
 +import { describe, it } from 'node:test'
 +import assert from 'node:assert'
 +import { mkdtemp, readFile, rm } from 'fs/promises'
@@ -2635,6 +2642,8 @@ index 0000000..b5830af
 +    appVersion: '0.0.0',
 +    upstream: { repository: 'x', revision: 'y' },
 +  })
++  // Exercise both features regardless of the mods enabled for this build.
++  Object.assign(bridge, { askEnabled: true, reviewEnabled: true })
 +  await bridge.start()
 +  t.after(async () => {
 +    bridge.stop()

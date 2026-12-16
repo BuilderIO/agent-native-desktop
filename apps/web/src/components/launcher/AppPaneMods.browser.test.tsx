@@ -32,6 +32,7 @@ vi.mock("@agent-native/shell", async (original) => ({
   useWorkspaceAppMode: () => "panel",
   useWorkspaceAppCache: () => bridge.guests.map((entry) => ({ entry, lastUsed: 1 })),
   useWorkspaceAppEntries: () => entries,
+  useInstalledWorkspaceAppEntries: () => [mail],
 }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -197,7 +198,8 @@ it("uses the last rendered tab even when Mail is active and installs only the re
 
 it("updates an open editor picker on reorder and never skips a tool to recommend an earlier app", async () => {
   bridge.selected = null;
-  bridge.guests = [browser, mail, connected];
+  // Mail is a restored background tab. It is installed but has no mounted guest.
+  bridge.guests = [browser, connected];
   setPickerOpen(false);
   order(tabKey(editor), tabKey(mail));
   await using screen = await render(<Pane />);

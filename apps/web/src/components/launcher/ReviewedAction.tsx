@@ -20,14 +20,19 @@ export function useReviewedAction(item?: ReviewedMod, controller?: ReviewedMods)
   if (!item || !controller) return;
   const { id, phase } = item;
   if (item.submitting) return { label: gt("Preparing…") };
-  if (item.canAdapt) return { label: gt("Review changes") };
-  if (phase === "failed" || phase === "cancelled")
-    return { label: gt("Retry"), run: () => void controller.retry(id) };
   if (phase === "preparing" || phase === "waiting" || phase === "building") {
+    if (item.operation === "update") return { label: gt("Updating…"), pending: true };
     if (item.operation === "remove") return { label: gt("Removing…"), pending: true };
     if (item.operation === "undo") return { label: gt("Undoing…"), pending: true };
     return { label: phase === "building" ? gt("Adding…") : gt("Preparing…"), pending: true };
   }
+  if (item.canAdapt) return { label: gt("Review changes") };
+  if (phase === "failed" || phase === "cancelled")
+    return { label: gt("Retry"), run: () => void controller.retry(id) };
+  if ("reopenRequired" in item && item.reopenRequired)
+    return { label: gt("Reopen to finish updating"), reopen: true };
+  if (item.installed && item.updateAvailable)
+    return { label: gt("Update"), run: () => void controller.update(id) };
   if (item.installed) return { label: gt("Ready") };
   return { label: gt("Add"), run: () => void controller.install([id]) };
 }

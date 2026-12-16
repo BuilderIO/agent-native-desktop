@@ -82,6 +82,7 @@ import {
   routeResultFromCall,
   routeResultFromError,
 } from "./appIntentRoute.ts";
+import * as Connection from "./connectionRevision.ts";
 import type { TurnGrant } from "./TurnGrants.ts";
 
 export interface AgentNativeAppEntry {
@@ -238,11 +239,6 @@ const CATALOG_KEY = "agent-native-desktop-catalog";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const StoredConnection = Schema.fromJsonString(
-  Schema.Struct({ mcpUrl: Schema.String, headers: Schema.Record(Schema.String, Schema.String) }),
-);
-const decodeStoredConnection = Schema.decodeUnknownOption(StoredConnection);
-const encodeStoredConnection = Schema.encodeSync(StoredConnection);
 const StoredCatalog = Schema.fromJsonString(
   Schema.Union([AppCatalogSetInput, AppCatalogSetInput.fields.apps]),
 );
@@ -294,6 +290,15 @@ export class AgentNativeApps extends Context.Service<
     readonly storedConnection: (
       entry: AgentNativeAppEntry,
     ) => Effect.Effect<Option.Option<AgentNativeAppConnection>, AgentNativeAppError>;
+    /** Server-only continuity check. A revision neither authorizes a read nor initiates sign-in. */
+    readonly currentConnectionRevision: (
+      entry: AgentNativeAppEntry,
+    ) => Effect.Effect<Option.Option<Connection.ConnectionRevision>, AgentNativeAppError>;
+    readonly withCurrentConnection: <A, E, R>(
+      entry: AgentNativeAppEntry,
+      expected: Connection.ConnectionRevision,
+      read: (connection: AgentNativeAppConnection) => Effect.Effect<A, E, R>,
+    ) => Effect.Effect<Option.Option<A>, AgentNativeAppError | E, R>;
     /** `openApproval` shows the app's approval page to the user and reports whether it could. */
     readonly connect: <E, R>(
       entry: AgentNativeAppEntry,
@@ -613,7 +618,7 @@ const make = Effect.gen(function* () {
     );
     if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     return Option.flatMap(bytes, (value) =>
-      decodeStoredConnection(decoder.decode(value)).pipe(
+      Connection.decodeStoredConnection(decoder.decode(value)).pipe(
         Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
         Option.map((connection) => {
           connectionEpochs.set(connection, epoch);
@@ -625,11 +630,24 @@ const make = Effect.gen(function* () {
   const stored = (entry: AgentNativeAppEntry) =>
     storedConnection(entry).pipe(Effect.orElseSucceed(Option.none));
 
+  // A catalog reset can involve several apps. Block every affected binding before the first
+  // asynchronous removal, including when a store mutation fails and old bytes remain readable.
+  const unavailableRevisions = new Set<string>();
+  const loadCurrent = Effect.fn("AgentNativeApps.loadCurrent")(function* (
+    entry: AgentNativeAppEntry,
+  ) {
+    if (unavailableRevisions.has(entry.app) || !entryIsCurrent(entry)) return Option.none();
+    const saved = yield* storedConnection(entry);
+    if (unavailableRevisions.has(entry.app) || !entryIsCurrent(entry)) return Option.none();
+    return saved;
+  });
+
   // An approval belongs to the account that requested it, even if the same app is reinstalled.
   const changeConnection = Effect.fn("AgentNativeApps.changeConnection")(function* (
     entry: AgentNativeAppEntry,
     connection?: AgentNativeAppConnection,
   ) {
+    unavailableRevisions.add(entry.app);
     const pendingEpoch = credentialEpoch(entry) + 1;
     credentialEpochs.set(entry.profileId, pendingEpoch);
     pending.delete(entry.app);
@@ -660,15 +678,22 @@ const make = Effect.gen(function* () {
     if (connection) {
       // Stays behind the current epoch if another change lands during the write.
       connectionEpochs.set(connection, pendingEpoch);
-      yield* store
-        .set(secretName(entry.app), encoder.encode(encodeStoredConnection(connection)))
-        .pipe(Effect.ignore);
+      const encoded = yield* Connection.encodeNewConnection(connection).pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random),
+      );
+      const persisted = yield* Effect.result(
+        store.set(secretName(entry.app), encoder.encode(encoded)),
+      );
       if (credentialEpoch(entry) !== pendingEpoch) {
         yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
         return;
       }
+      if (persisted._tag === "Success") unavailableRevisions.delete(entry.app);
     } else {
-      yield* store.remove(secretName(entry.app)).pipe(Effect.ignore);
+      const removed = yield* Effect.result(store.remove(secretName(entry.app)));
+      if (removed._tag === "Success" && credentialEpoch(entry) === pendingEpoch) {
+        unavailableRevisions.delete(entry.app);
+      }
     }
     // Advance epoch after store mutation completes so any storedConnection read that raced
     // with the write/remove above cannot tag an old secret as current.
@@ -1210,6 +1235,7 @@ const make = Effect.gen(function* () {
       for (const wsId of switchedWorkspaces) {
         addWorkspaceEntries(wsId);
       }
+      for (const app of toReset.keys()) unavailableRevisions.add(app);
       for (const entry of toReset.values()) {
         pending.delete(entry.app);
         yield* changeConnection(entry);
@@ -1292,6 +1318,16 @@ const make = Effect.gen(function* () {
       return Option.isSome(yield* stored(entry));
     }),
     storedConnection,
+    currentConnectionRevision: Effect.fn("AgentNativeApps.currentConnectionRevision")((entry) =>
+      Connection.currentConnectionRevision(entry, loadCurrent),
+    ),
+    withCurrentConnection: Effect.fn("AgentNativeApps.withCurrentConnection")(
+      <A, E, R>(
+        entry: AgentNativeAppEntry,
+        expected: Connection.ConnectionRevision,
+        read: (connection: AgentNativeAppConnection) => Effect.Effect<A, E, R>,
+      ) => Connection.withCurrentConnection(entry, expected, loadCurrent, read),
+    ),
     connect,
     describe,
     manifest,

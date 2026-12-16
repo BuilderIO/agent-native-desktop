@@ -617,6 +617,53 @@ function appToolOutcome(output: unknown, status: string | undefined): string | n
   return null;
 }
 
+// A provider can finish a Docs call without saving an edit. Only use the
+// bridge's structured result, never page content or text from the model.
+function docsActivity(tool: string, args: unknown, result: unknown, completed: boolean) {
+  const data = appToolField(result, "structured");
+  const status = appToolField(result, "status");
+  if (
+    status === "error" &&
+    appToolField(data, "tool") === tool &&
+    appToolField(data, "inputSchema") !== undefined
+  )
+    return "Checked requirements. No changes made.";
+  if (!completed) return null;
+  if (tool === "get-content-page" || tool === "view-screen") return "Read only";
+  if (
+    tool === "configure-content-database-property" &&
+    appToolField(args, "operation") === "change-type" &&
+    appToolField(args, "dryRun") === true
+  )
+    return "Preview only. No changes made.";
+  if (tool === "append-content-checklist") {
+    const appended = appToolField(data, "appended");
+    if (
+      status !== "ok" ||
+      appToolField(data, "verified") !== true ||
+      typeof appended !== "number" ||
+      !Number.isSafeInteger(appended) ||
+      appended < 1
+    )
+      return "Change unconfirmed";
+    return appToolField(appToolField(result, "pane"), "status") === "error"
+      ? null
+      : "Checklist saved";
+  }
+  if (
+    tool === "create-content-page" ||
+    tool === "update-content-page" ||
+    tool === "create-content-database-row"
+  ) {
+    const saved = appToolField(data, tool === "create-content-database-row" ? "row" : "page");
+    const id = appToolField(saved, "id");
+    const expectedId = tool === "update-content-page" ? appToolField(args, "pageId") : undefined;
+    if (status !== "ok" || !appToolText(id) || (expectedId !== undefined && expectedId !== id))
+      return "Change unconfirmed";
+  }
+  return null;
+}
+
 export function describeAppTool(
   toolName: string | null | undefined,
   input: unknown,
@@ -634,6 +681,7 @@ export function describeAppTool(
       : readableApprovalId(app).replace(/\b\w/g, (letter) => letter.toUpperCase())) ||
     "App";
   let title: string;
+  let outcome = appToolOutcome(output, status);
   if (name === "apps") title = "Listed apps";
   else if (name === "app_open") {
     const path = appToolText(appToolField(input, "path"));
@@ -656,7 +704,7 @@ export function describeAppTool(
       (status === undefined || status === "completed") &&
       resultStatus !== "needs_approval" &&
       resultStatus !== "held" &&
-      appToolOutcome(output, status) !== "App action failed";
+      outcome !== "App action failed";
     const past = completed && appToolReadVerbs.get(words[0] ?? "");
     const args = appToolField(input, "arguments");
     const headline = past
@@ -674,8 +722,17 @@ export function describeAppTool(
     const noun = words
       .filter((word) => !["manage", "create", "update", "delete", "trash"].includes(word))
       .join(" ");
+    const docsOutcome =
+      app === "content" &&
+      (status === "completed" ||
+        status === "failed" ||
+        (status === undefined && resultStatus != null))
+        ? docsActivity(tool, args, result, completed)
+        : null;
+    outcome = docsOutcome ?? outcome;
     const wrote =
       completed &&
+      docsOutcome === null &&
       (resultStatus === "ok" || (resultStatus == null && output != null && status === "completed"));
     const action =
       pastWrite && wrote
@@ -685,5 +742,5 @@ export function describeAppTool(
           : headline;
     title = `${appName} · ${action.charAt(0).toUpperCase()}${action.slice(1)}`;
   }
-  return { appName, title, outcome: appToolOutcome(output, status) };
+  return { appName, title, outcome };
 }

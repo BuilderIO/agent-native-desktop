@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+import * as Schema from "effect/Schema";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
@@ -48,6 +49,26 @@ interface State extends ReviewedState {
   saved?: Edition | undefined;
   previous?: Edition | undefined;
   preview?: Edition | undefined;
+}
+
+class MissingVitePlusRuntime extends Schema.TaggedError<MissingVitePlusRuntime>()(
+  "MissingVitePlusRuntime",
+  { message: Schema.String },
+) {}
+const isMissingVitePlusRuntime = Schema.is(MissingVitePlusRuntime);
+
+function missingVitePlusRuntime(output: string) {
+  // Match the missing module itself. A source error can also have vp in its stack.
+  const missing = /Cannot find (?:module|package) ['"]([^'"]+)['"]/.exec(output)?.[1];
+  return (
+    (missing !== undefined &&
+      (/\/node_modules\/vite-plus\/(?:dist|binding)\//.test(missing) ||
+        /(?:^|\/node_modules\/)@voidzero-dev\/vite-plus-darwin-(?:arm64|x64)(?:\/|$)/.test(
+          missing,
+        ))) ||
+    (output.includes("Cannot find native binding") &&
+      output.includes("/node_modules/vite-plus/binding/"))
+  );
 }
 
 async function exists(path: string) {
@@ -175,7 +196,13 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
               error.code === "ENOENT"
                 ? "Open the editor again to repair the T3 build tools."
                 : (stderr.trim() || stdout.trim() || error.message).slice(-1400);
-            reject(new Error(`${NodePath.basename(program)} failed. ${message}`));
+            const failure = `${NodePath.basename(program)} failed. ${message}`;
+            // Classify before losing the beginning of a long native loader diagnostic.
+            reject(
+              args[0] === "build" && missingVitePlusRuntime(stderr || stdout)
+                ? new MissingVitePlusRuntime({ message: failure })
+                : new Error(failure),
+            );
           } else resolve(stdout);
         },
       );
@@ -283,6 +310,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
+    const repair = NodePath.join(workspace, ".git", "launcher-vp-repair");
     // pnpm's executable shim can survive deletion of the package it launches.
     async function buildReady() {
       const shim = await exists(vp);
@@ -480,6 +508,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       };
       try {
         await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
         if (before !== (await snapshot()))
@@ -490,6 +519,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         return candidate;
       } catch (error) {
         await NodeFSP.rm(stage, { recursive: true, force: true });
+        // Offer the normal consented setup once, even across restarts. A persistent
+        // loader failure must not send each retry back through dependency install.
+        if (isMissingVitePlusRuntime(error) && !(await exists(repair))) {
+          await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
+          await NodeFSP.writeFile(repair, revision, { flag: "wx" });
+        }
         throw error;
       }
     }
@@ -539,7 +574,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
 
   async function prepare() {
     await initialize();
-    const state = await read();
+    let state = await read();
     let active = checkout(state.active);
     if (!setupAllowed && !(await active.prepared()))
       throw new Error("Confirm T3 setup before preparing the editor.");
@@ -559,6 +594,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
     }
     await active.install();
+    // Takes a half-installed mod back out before the workspace is edited again.
+    state = await recover(state).catch(() => state);
+    if (!state.preview && !state.pendingTree)
+      await history.settle(() => active.assertClean(state.saved)).catch(() => undefined);
     await refresh(active.workspace);
     return active.workspace;
   }
@@ -619,9 +658,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (before === after) throw new Error("The patch makes no changes.");
     // Calculate the exact change from the immutable trees before another editor can write.
     const expected = await active.patch(before, after);
-    await active.replace(before, after, state);
+    await history.staging(() => active.replace(before, after, state));
     await publish(state, { ...state, preview: undefined });
-    await history.stage().catch(() => undefined);
     return expected;
   }
   async function preview(reviewedPatch?: string, applyWorkspace?: string) {
@@ -815,9 +853,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         throw new Error("Finish the current source change first.");
       const repo = checkout(state.active);
       const original = await repo.assertClean(state.saved);
-      const result = await adaptSource(state, repo, state.active.revision, original, request);
-      if (result.staged) await history.stage().catch(() => undefined);
-      return result;
+      const marked: typeof repo = {
+        ...repo,
+        replace: (...args) => history.staging(() => repo.replace(...args)),
+      };
+      return adaptSource(state, marked, state.active.revision, original, request);
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
     applyReviewed: mutation(async (change: ReviewedChange) => {
@@ -836,6 +876,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await remember(installed, state.active.revision, "reviewed");
         await refresh(repo.workspace);
       }
+      return installed && dist(installed);
     }),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {

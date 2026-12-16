@@ -1,8 +1,14 @@
-# Agent Native Git
+# GitHub Desktop (unofficial fork)
 
-Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https://github.com/desktop/desktop) (MIT). It is not made or endorsed by GitHub, and GitHub's names and logos are not used.
+Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https://github.com/desktop/desktop) (MIT). It is not made or endorsed by GitHub, and it uses its own name and icon.
 
-## What you get
+The Store lists **GitHub Desktop** with an **Unofficial fork** badge. The installed app is named **Agent Native Git**. The base build has no agent bridge, agent menu or review progress controls. It keeps the branding and account changes described below.
+
+## Optional review mods
+
+In **Mods**, choose **Ask Agent**, **Review since last pass**, **Review progress**, or any combination. Review the source changes, build a preview and keep it to use the changes. To remove a mod, switch it off and repeat the review and build steps. Removing the last agent mod also removes the shared bridge.
+
+### Ask Agent and Review since last pass
 
 - Right-click a line number or hunk in a diff and choose **Ask Agent**. A private question box opens over the diff with the file, lines and exact revision (HEAD, branch and the file's object id, or the commit in History). Type your own question, and pick the agent from the list of connected local agents or type `@Claude` (or any listed name). Nothing is chosen for you, and if that agent is gone the question fails and says so instead of going to another one.
 - **Cancel** withdraws a question that is still on its way. A question that already reached the agent cannot be unsent, but cancelling discards its reply, so no findings are saved. If the file changed after you selected the lines, the question is refused so it is never asked about stale text.
@@ -13,11 +19,11 @@ Agent Native Git is an unofficial fork of the open source [GitHub Desktop](https
 
 ## How it is installed
 
-Setup downloads one pinned upstream revision, applies the reviewed patches in `agent-native/mods/github-desktop`, and builds the app on this Mac. It uses Node.js 22 or 24 if you have it, and otherwise downloads a checked copy of Node.js 22 (about 50 MB). It needs about 6 GB of free space and runs the project's install scripts, so it asks before starting. Agent Native does not redistribute a GitHub Desktop binary or the Git it bundles. Remove deletes the app and keeps your repositories.
+Setup downloads one pinned upstream revision, applies only the branding and account patch in `agent-native/mods/github-desktop`, and builds the app on this Mac. It uses Node.js 22 or 24 if you have it, and otherwise downloads a checked copy of Node.js 22 (about 50 MB). It needs about 6 GB of free space and runs the project's install scripts, so it asks before starting. Agent Native does not redistribute a GitHub Desktop binary or the Git it bundles. Remove deletes the app and keeps your repositories.
 
 ## Edit its source
 
-The Mods tab can set up an editable copy of the same pinned source on this Mac, with the reviewed patches already applied. Ask your assistant to change files under `app/src/ui/`, `app/styles/` or `app/src/lib/review-progress/` in that folder. Anything else, including the main process, build scripts and package files, is refused.
+The Mods tab can set up an editable copy of the same pinned source on this Mac, with only the base patch applied. Earlier preview builds used a different source folder. Their edits remain there and are not imported automatically. Ask your assistant to change files under `app/src/ui/`, `app/styles/` or `app/src/lib/review-progress/` in that folder. Anything else, including the main process, build scripts and package files, is refused.
 
 1. **Review changes** shows the exact diff. **Build preview** builds only the diff you reviewed, with the project's install scripts, and takes a few minutes the first time.
 2. **Try preview** opens the build with its own empty settings and no repositories, so it never shares data with, or hands off to, the app you use. Add a throwaway folder to try it.
@@ -34,6 +40,6 @@ The fork works with the repositories on this Mac. It has no GitHub account sign-
 ## Known gaps
 
 - Apple silicon only.
-- A build made before this question box existed is marked outdated and must be set up again.
+- Older builds need an update. Existing custom builds may need to be rebuilt to use the new switches.
 - Questions longer than the assistant route allows are shortened in the diff text only, and the prompt says so.
 - Welcome artwork and the Windows icon still show upstream imagery.

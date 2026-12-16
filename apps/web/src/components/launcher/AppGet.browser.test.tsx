@@ -47,11 +47,18 @@ function fixture() {
   const added = new Set<string>();
   const actions: string[] = [];
   let finished = false;
-  source.mockReset().mockImplementation(async ({ action, ids }) => {
+  let failed: string | undefined;
+  source.mockReset().mockImplementation(async ({ action, ids, retryStartup }) => {
     actions.push(action);
-    if (action === "open") return opening.promise;
+    if (action === "open") return retryStartup ? { version: "1" } : opening.promise;
     if (action === "reviewedInstall") added.add(ids[0]);
+    if (action === "reviewedRetry" && failed && ids[0] === failed) {
+      added.delete(failed);
+      added.add(failed);
+      failed = undefined;
+    }
     if (action.startsWith("reviewed")) {
+      const active = [...added].filter((id) => id !== failed);
       const items = suggestions.map(([digest, name]) => {
         const id = "t3:" + digest;
         const installed = finished && added.has(id);
@@ -63,16 +70,27 @@ function fixture() {
           phase: installed
             ? "installed"
             : added.has(id)
-              ? [...added][0] === id
+              ? active[0] === id
                 ? "building"
                 : "waiting"
               : "idle",
+          ...(failed === id && {
+            phase: "failed",
+            operation: "install",
+            error: "git fetch failed (503) in /fixture/private/source",
+          }),
           installed,
           canUndo: false,
           setupGB: 6,
         };
       });
-      return { reviewedStatus: { items, busy: !finished && added.size > 0, canRetry: false } };
+      return {
+        reviewedStatus: {
+          items,
+          busy: !finished && active.length > 0,
+          canRetry: !!failed,
+        },
+      };
     }
     return { apps: [] };
   });
@@ -80,6 +98,10 @@ function fixture() {
     actions,
     opening,
     added,
+    fail(id: string) {
+      failed = id;
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+    },
     finish() {
       finished = true;
       window.dispatchEvent(new Event("launcher-mods-changed"));
@@ -122,6 +144,51 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   expect(screen.getByTestId("open-tabs").element().textContent).toBe("t3");
   expect(job.actions.filter((action) => action === "open")).toHaveLength(1);
+  expect(job.actions).not.toContain("prepare");
+  expect(job.actions).not.toContain("editorPrepare");
+  await act(() => job.finish());
+});
+
+it("retries the app download after Skip without adding a mod or repeating onboarding", async () => {
+  await using job = fixture();
+  await using screen = await render(<Store />);
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
+  await action("Skip for now").click();
+  await act(() => job.opening.reject(new Error("T3 download failed (503).")));
+  await expect.element(screen.getByText("Could not download T3")).toBeVisible();
+  expect(screen.getByRole("alert").element().textContent).not.toContain("503");
+  expect(activeEditor()).toBeNull();
+  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
+  await expect.element(dialog()).not.toBeInTheDocument();
+  expect(job.actions.filter((a) => a === "open")).toHaveLength(2);
+  expect(job.added.size).toBe(0);
+});
+
+it("keeps a failed download recoverable while another Get is pending", async () => {
+  await page.viewport(405, 760);
+  await using job = fixture();
+  await using screen = await render(<Store />);
+  await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
+  await expect.element(dialog().getByText("Preparing T3…")).toBeVisible();
+  await action("Get Inbox").click();
+  const inbox = "t3:" + suggestions[2][0];
+  await act(() => job.fail(inbox));
+  await expect
+    .element(dialog().getByRole("alert"))
+    .toHaveTextContent("Check your connection and try again.");
+  expect(dialog().element().textContent).not.toMatch(/git fetch|private|downloads tools|builds T3/);
+  await action("Get Browser Element Picker").click();
+  await expect.element(dialog().getByText("Adding…")).toBeVisible();
+  await action("Retry Inbox").click();
+  expect(source).toHaveBeenCalledWith({ action: "reviewedRetry", ids: [inbox] });
+  await expect.element(dialog().getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(dialog().getByText("Queued")).toBeVisible();
+  await action("Continue").click();
+  await expect.element(dialog()).not.toBeInTheDocument();
+  job.opening.resolve({ version: "1" });
+  await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
+  expect(job.actions.filter((a) => a === "open")).toHaveLength(1);
   expect(job.actions).not.toContain("prepare");
   expect(job.actions).not.toContain("editorPrepare");
   await act(() => job.finish());
