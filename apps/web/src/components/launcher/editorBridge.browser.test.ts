@@ -652,10 +652,18 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       },
       { type: "text" as const, text: name, x: 16, y: 16, width: 200, height: 40, color: "#222222" },
     ]);
+    const circle = {
+      type: "ellipse",
+      x: 10,
+      y: 10,
+      width: 120,
+      height: 120,
+      color: "#ff8800",
+    } as const;
     const elements = [
       ...(app === "figcraft" ? frames : []),
       ...(app === "excalidraw" ? [arrow] : []),
-      { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" },
+      circle,
     ] as const;
     const apply = (token: unknown, confirm = false, thread = "thread", environment = "local") =>
       createVisibleContent(
@@ -727,6 +735,34 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(await Promise.all([apply(token, true), apply(token, true)])).toEqual([false, false]);
       expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
       expect(await apply(token)).toBe(false);
+      if (app === "excalidraw") {
+        const rectangle = { ...circle, type: "rectangle", width: 200 } as const;
+        const label = { ...circle, type: "text", text: "Start" } as const;
+        for (const [objects, summary] of [
+          [[circle], "Circle × 1"],
+          [
+            [circle, rectangle, { ...circle, x: 240 }, arrow, { ...circle, width: 90 }],
+            "Circle × 2 · Rectangle × 1 · Arrow × 1 · Ellipse × 1",
+          ],
+          [[circle, label, arrow, { ...label, text: "Finish" }], "Start · Finish"],
+        ] as const) {
+          const target = String(payload()?.createTarget);
+          const confirm = vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(false);
+          expect(
+            await createVisibleContent(
+              { operation: "createContent", target, confirm: true, elements: objects },
+              "thread",
+              "local",
+              visible,
+            ),
+          ).toBe(false);
+          expect(confirm).toHaveBeenCalledExactlyOnceWith(
+            `Add editable objects to this Excalidraw board?\n${summary}`,
+          );
+          expect(await apply(target)).toBe(false);
+          expect(sent).toEqual([]);
+        }
+      }
       const stale = payload()?.createTarget;
       vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
         port!.postMessage({ type: "canvas", target: null }, []);
