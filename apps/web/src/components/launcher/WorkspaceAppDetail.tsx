@@ -4,9 +4,11 @@ import {
   LABS_WORKSPACE_ID,
   type ShellAppEntry,
 } from "@agent-native/shell";
+import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
-import { ChevronLeftIcon } from "lucide-react";
+import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { StoreGallery, galleryImages } from "./StoreGallery";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
@@ -29,6 +31,28 @@ function hasWorkspaceMods(app: ShellAppEntry) {
     Object.values(DISPATCH_STARTER_SETUP_APPS).some((ids) => ids.some((id) => id === app.catalogId))
   );
 }
+
+export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
+  const gt = useGT();
+  if (!hasWorkspaceMods(app)) return null;
+  return (
+    <Sheet>
+      <Dialog.Trigger render={<Button variant="ghost" size="sm" />}>
+        <PuzzleIcon className="size-4" />
+        {gt("Mods")}
+      </Dialog.Trigger>
+      <SheetPopup>
+        <SheetHeader>
+          <SheetTitle>{gt("{name} mods", { name: app.displayName })}</SheetTitle>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+          <BuiltInMods query="" catalogId={app.catalogId} />
+        </div>
+      </SheetPopup>
+    </Sheet>
+  );
+}
+
 export function hasWorkspaceDetail(app: ShellAppEntry) {
   return (
     hasWorkspaceMods(app) ||

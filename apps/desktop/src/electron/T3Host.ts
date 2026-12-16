@@ -669,6 +669,7 @@ export function createT3Host(
     await pruneOldRuntimes(runtimeBase, keep);
   }
   return {
+    workActive: () => !!current?.alive() && guestWorkActive(base),
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },

@@ -22,16 +22,20 @@ type ShortcutDraft = Pick<
   "environmentId" | "threadId" | "promotedTo" | "originApp" | "createdAt"
 >;
 
-export function resolveAppShortcutThread(input: {
-  environmentId: EnvironmentId;
-  appKey: string;
-  editor?: boolean;
-  launchTab?: (key: string) => string | undefined;
-  threads: readonly ShortcutThread[];
-  drafts: Readonly<Record<string, ShortcutDraft>>;
-  launcherThreads: ReadonlyMap<string, LauncherThread>;
-  lastApp: (key: string) => string | null | undefined;
-}) {
+export function resolveAppShortcutThread(
+  input: {
+    environmentId: EnvironmentId;
+    appKey: string;
+    editor?: boolean;
+    launchTab?: (key: string) => string | undefined;
+    threads: readonly ShortcutThread[];
+    drafts: Readonly<Record<string, ShortcutDraft>>;
+    launcherThreads: ReadonlyMap<string, LauncherThread>;
+  } & (
+    | { source: "launcher" }
+    | { source: "shortcut"; lastApp: (key: string) => string | null | undefined }
+  ),
+) {
   const { environmentId, appKey, launcherThreads } = input;
   let best: { key: string; target: ThreadRouteTarget; pinned: boolean; visited: number } | null =
     null;
@@ -42,6 +46,9 @@ export function resolveAppShortcutThread(input: {
     // Only a legacy draft can identify its original editor by the first live tab.
     if (input.editor) return !original && draft && launcherThreads.get(key)?.tabs[0] === tab;
     if (originApp === appKey) return true;
+    // My Apps reopens the app’s own conversation. Only a native shortcut can
+    // follow a secondary tab or the last pane shown beside another chat.
+    if (input.source === "launcher") return false;
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
   };

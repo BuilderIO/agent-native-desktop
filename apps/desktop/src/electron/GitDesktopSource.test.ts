@@ -157,8 +157,15 @@ describe("Agent Native Git source pin", () => {
       modsDir,
       githubDesktopSource.optionalPatches.map(({ name, sha256 }) => ({ name, sha256 })),
     );
-    expect(optional.map((patch) => patch.name)).toEqual(["003-review-progress.patch"]);
-    expect(githubDesktopSource.patches.map((patch) => patch.name)).not.toContain(optional[0]!.name);
+    expect(optional.map((patch) => patch.name)).toEqual([
+      "003-review-progress.patch",
+      "004-ask-agent.patch",
+      "005-review-since.patch",
+    ]);
+    expect(githubDesktopSource.patches.map((patch) => patch.name)).toEqual([
+      "002-rebrand-and-gates.patch",
+    ]);
+    await readVerifiedPatches(modsDir, [githubDesktopSource.agentBridge!]);
     await expect(
       readVerifiedPatches(modsDir, [{ name: optional[0]!.name, sha256: "0".repeat(64) }]),
     ).rejects.toThrow(/does not match the reviewed version/);
@@ -417,3 +424,46 @@ describe("Agent Native Git source gating", () => {
     expect((await source.status()).prepared).toBe(false);
   });
 });
+
+it.each(["ask-agent", "review-since"])(
+  "shares support only while a review mod is enabled, starting with %s",
+  async (first) => {
+    const f = await fixture();
+    const second = first === "ask-agent" ? "review-since" : "ask-agent";
+    const bridge = "app/src/lib/agent-native/bridge.ts";
+    const patch = await NodeFSP.readFile(NodePath.join(modsDir, "001-agent-bridge.patch"), "utf8");
+    const support = patch.slice(0, patch.indexOf("diff --git", 10));
+    await NodeFSP.writeFile(NodePath.join(f.up.patches, "support.patch"), support);
+    const features = githubDesktopSource.optionalPatches.filter((mod) => mod.needsBridge);
+    for (const mod of features)
+      await NodeFSP.copyFile(
+        NodePath.join(modsDir, mod.name),
+        NodePath.join(f.up.patches, mod.name),
+      );
+    const source = createGitDesktopSource({
+      root: f.base,
+      findNode: async () => "/unused",
+      git: "git",
+      env: { ...process.env },
+      patchesDir: () => f.up.patches,
+      spec: {
+        ...f.up.spec,
+        agentBridge: { name: "support.patch", sha256: sha(support) },
+        optionalPatches: features,
+      },
+    });
+    await source.prepare(async () => true);
+    expect((await source.status()).mods.map((mod) => mod.applied)).toEqual([false, false]);
+    await source.setMod(first, true);
+    expect(await source.diff()).toContain(bridge);
+    await source.setMod(second, true);
+    expect((await source.status()).mods.map((mod) => mod.applied)).toEqual([true, true]);
+    await source.setMod(first, false);
+    expect((await source.status()).mods.filter((mod) => mod.applied).map((mod) => mod.id)).toEqual([
+      second,
+    ]);
+    await source.setMod(second, false);
+    expect(await source.diff()).toBe("");
+    await expect(NodeFSP.stat(NodePath.join(f.repo, bridge))).rejects.toThrow();
+  },
+);

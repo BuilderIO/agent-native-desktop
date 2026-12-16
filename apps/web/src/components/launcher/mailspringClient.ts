@@ -21,7 +21,6 @@ export interface MailspringStatus {
 
 type MailspringAction =
   | "mailspringStatus"
-  | "mailspringInstall"
   | "mailspringLaunch"
   | "mailspringSetMod"
   | "mailspringSetAgents"
@@ -35,7 +34,6 @@ async function call(action: MailspringAction, enabled?: boolean): Promise<Mailsp
 }
 
 export const mailspringStatus = () => call("mailspringStatus");
-export const mailspringInstall = () => call("mailspringInstall");
 export const mailspringLaunch = (modEnabled?: boolean) => call("mailspringLaunch", modEnabled);
 export const mailspringSetMod = (enabled: boolean) => call("mailspringSetMod", enabled);
 export const mailspringSetAgents = (enabled: boolean) => call("mailspringSetAgents", enabled);

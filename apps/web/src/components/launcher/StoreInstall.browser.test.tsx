@@ -59,8 +59,14 @@ it("retries the same editor after a failed first download without installing ext
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+    const get = screen.getByRole("button", { name: "Get FigCraft" }).first();
+    await get.click();
     await expect.element(screen.getByText("Preparing FigCraft…")).toBeVisible();
+    await expect.element(get).toBeDisabled();
+    // A second entry point must share the pending Get, even before the first download fails.
+    await acquire(app, "get");
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(app.id, "weekly");
+    expect(activeEditor()).toBeNull();
     const list = screen.getByRole("main").element();
     list.scrollTop = list.scrollHeight;
     expect(list.scrollTop).toBeGreaterThan(200);
@@ -166,7 +172,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("features Agent Native Git third, with its own icon, original art and an accurate badge", async () => {
+it("features GitHub Desktop third, with its own icon, original art and an accurate badge", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -182,22 +188,22 @@ it("features Agent Native Git third, with its own icon, original art and an accu
   expect(art.naturalWidth).toBeGreaterThan(0);
   // The illustration is not a screenshot, so the detail page must not caption it as one.
   expect(galleryImages("agent-native-git")).toBeUndefined();
-  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe("Local review");
+  expect(card.querySelector("#feature-scope-agent-native-git")?.textContent).toBe(
+    "Unofficial fork",
+  );
   expect(card.querySelector("#feature-pitch-agent-native-git")?.textContent).toBe(
-    "Ask an agent about any diff line, then review only what changed.",
+    "Review changes, switch branches and commit on your Mac.",
   );
 
   await screen
-    .getByRole("button", { name: /^Agent Native Git/ })
+    .getByRole("button", { name: /^GitHub Desktop/ })
     .first()
     .click();
-  await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Git" }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "About GitHub Desktop" })).toBeVisible();
   await expect.element(screen.getByRole("group", { name: "Screenshots" })).not.toBeInTheDocument();
   const about = screen.container.querySelector("main section")!;
   expect([...about.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
-    "Ask about any change",
+    "Ask Agent",
     "Review since last pass",
     "Built and kept on this Mac",
   ]);
@@ -245,7 +251,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
       "Reviewed mods",
       "Reviewed mods",
-      "Local review",
+      "Unofficial fork",
       "Mods in Preview",
       "Preview",
       "Mods in Preview",
@@ -994,6 +1000,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
     await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {

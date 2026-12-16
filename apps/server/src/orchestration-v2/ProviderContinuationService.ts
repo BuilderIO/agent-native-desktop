@@ -339,6 +339,8 @@ export const layer = Layer.effectDiscard(
               }
             }),
           ),
+          // Saved as a run, or given up on. A delegated retry is saved work and offers itself again.
+          Effect.ensuring(requests.settle ?? Effect.void),
           // A dispatch can wait on its parent's lock, so only its own thread's later requests queue behind it.
           (handled) => continuations.run(request.threadId, handled),
         ),

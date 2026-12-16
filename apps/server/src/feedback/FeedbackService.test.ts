@@ -285,14 +285,16 @@ const harness = Effect.gen(function* () {
             ),
         }),
         Layer.mock(Analytics.AnalyticsService)({
-          record: (event, properties) =>
-            Ref.get(telemetry).pipe(
+          record: (event, properties, options) => {
+            expect(options?.anonymous).toBe(true);
+            return Ref.get(telemetry).pipe(
               Effect.tap((on) =>
                 on
                   ? Ref.update(events, (rows) => [...rows, [event, properties] as const])
                   : Effect.void,
               ),
-            ),
+            );
+          },
         }),
         Layer.mock(Projects.ProjectService)({
           getById: () =>
@@ -460,9 +462,6 @@ it.effect("scrubs the caller's private values and sends only the event contract"
           {
             kind: "bug",
             subject: "t3 thread show",
-            expected: input.expected,
-            actual: input.actual,
-            workaround: "",
             userRequested: false,
             trace: null,
             source: "mcp",
@@ -477,9 +476,6 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         {
           kind: "bug",
           subject: "general",
-          expected: input.expected,
-          actual: input.actual,
-          workaround: "",
           userRequested: false,
           trace: null,
           source: "cli",

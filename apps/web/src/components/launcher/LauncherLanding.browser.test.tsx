@@ -146,10 +146,14 @@ it("lets me type in a new Docs chat before its guest loads and keeps the draft w
       toggleWorkspaceAppChat();
     });
     await expect.element(editor).not.toBeVisible();
-    await act(() => {
-      toggleWorkspaceAppChat();
-    });
+    const reopen = page.getByRole("button", { name: "Chat", exact: true });
+    await expect.element(reopen).toHaveAttribute("title", "Chat");
+    expect(reopen.element().textContent).toBe("");
+    await reopen.click();
     await expect.element(editor).toBeVisible();
+    expect(
+      app.container.querySelector("[data-new-chat-beside-app]")?.getAttribute("aria-label"),
+    ).toBe("New chat");
     await expect.element(editor).toHaveTextContent("Summarize this document");
     expect(router.state.location.pathname).toBe(path);
     expect(openScratchProject).toHaveBeenCalledTimes(2);

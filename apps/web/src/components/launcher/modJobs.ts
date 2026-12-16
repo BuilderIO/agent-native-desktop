@@ -26,6 +26,7 @@ export type ModJobItem = {
   appId: string;
   name: string;
   phase: ModJobPhase;
+  savedForReopen?: boolean;
   failure?: ModJobFailureKind | undefined;
 };
 export type ModJobThread = { environmentId: string; threadId: string };
@@ -50,6 +51,7 @@ export type InstallerItem = {
   appId: string;
   name: string;
   installed: boolean;
+  reopenRequired?: boolean;
   phase: "idle" | ModJobPhase;
   error?: string;
 };
@@ -130,6 +132,8 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
   const items = job.items.map((item): ModJobItem => {
     const live = status.items.find((candidate) => candidate.id === item.id);
     if (!live) return item;
+    if (live.installed && live.reopenRequired && live.phase === "installed")
+      return { ...item, phase: "installed", savedForReopen: true };
     if (live.phase === "failed") {
       return { ...item, phase: "failed", failure: classifyFailure(live.error) };
     }
@@ -168,6 +172,8 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   }
   const update = job.kind === "update";
   if (job.status === "succeeded") {
+    if (job.items.some((item) => item.savedForReopen))
+      return resolve(msg("Saved version")) + " · " + names;
     return update
       ? resolve(msg("Updated {names}", { names }))
       : resolve(msg("Installed {names}", { names }));

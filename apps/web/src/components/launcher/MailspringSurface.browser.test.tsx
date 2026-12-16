@@ -60,7 +60,7 @@ it("shows the verified build, launches with the mod and turns local agents on on
     .toBeDisabled();
 });
 
-it("offers Get when nothing is installed and never claims a verified engine", async () => {
+it("keeps a missing legacy Mailspring install read-only and refreshes without reinstalling", async () => {
   source.mockReset();
   source.mockResolvedValue({
     mailspring: { ...status, installed: false, engineVerified: false, sourcePath: null },
@@ -70,7 +70,15 @@ it("offers Get when nothing is installed and never claims a verified engine", as
       <MailspringSurface />
     </GTProvider>,
   );
-  await expect.element(screen.getByRole("button", { name: "Get Mailspring" })).toBeVisible();
+  await expect.element(screen.getByText("Not installed")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Mailspring" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  expect(source.mock.calls).toEqual([
+    [{ action: "mailspringStatus" }],
+    [{ action: "mailspringStatus" }],
+  ]);
   await expect.element(screen.getByText(/Engine verified/)).not.toBeInTheDocument();
 });
 

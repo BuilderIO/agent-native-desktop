@@ -519,6 +519,7 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
   readonly dir: string;
   readonly id: string;
   readonly bundledFonts?: string | undefined;
@@ -1087,7 +1088,9 @@ export function createLauncherPackages(
         }
         const file = target.kind === "file" ? target.name : "index.html";
         const data = await readEditionFile(edition.dir, file);
-        if (!data) return new Response(null, { status: 404 });
+        if (!data || (edition.verifyAsset && !edition.verifyAsset(file, data))) {
+          return new Response(null, { status: 404 });
+        }
         return new Response(request.method === "HEAD" ? null : data, {
           headers: {
             ...posthogHeaders,

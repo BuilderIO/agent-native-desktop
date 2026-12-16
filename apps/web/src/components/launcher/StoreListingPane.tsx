@@ -26,6 +26,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const [draft, setDraft] = useState<Draft>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [linked, setLinked] = useState(false);
   const [operation, setOperation] = useState<"submit" | "withdraw">();
   const busy = !!operation;
@@ -43,6 +44,11 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         else if (digest && result.listing) setDraft({ kind: "app", app: result.listing, digest });
         else setError(gt("Ask your agent to prepare a Store listing."));
         setReceipt(result.receipt);
+        // Already submitted: offering Submit again could upload it twice.
+        if (result.receiptError) {
+          setError(result.receiptError);
+          setUnconfirmed(true);
+        }
       },
       (e) => {
         if (live) setError(e instanceof Error ? e.message : gt("Could not load the listing."));
@@ -278,21 +284,23 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             {gt("Refresh")}
           </Button>
         )}
-        {draft && (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
-          <Button disabled={busy} onClick={() => void submit()}>
-            {operation === "submit"
-              ? gt("Submitting…")
-              : publishMod
-                ? gt("Publish on GitHub")
-                : createRepo
-                  ? gt("Create public GitHub repo")
-                  : checkLocal
-                    ? gt("Check review status")
-                    : workspace
-                      ? gt("Submit for review")
-                      : gt("Publish draft")}
-          </Button>
-        )}
+        {draft &&
+          !unconfirmed &&
+          (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
+            <Button disabled={busy} onClick={() => void submit()}>
+              {operation === "submit"
+                ? gt("Submitting…")
+                : publishMod
+                  ? gt("Publish on GitHub")
+                  : createRepo
+                    ? gt("Create public GitHub repo")
+                    : checkLocal
+                      ? gt("Check review status")
+                      : workspace
+                        ? gt("Submit for review")
+                        : gt("Publish draft")}
+            </Button>
+          )}
       </footer>
     </section>
   );

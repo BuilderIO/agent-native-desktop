@@ -19,6 +19,7 @@ import {
   useWorkspaceApp,
   useWorkspaceAppMode,
   useWorkspaceAppCache,
+  useInstalledWorkspaceAppEntries,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -49,6 +50,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import {
   closeEditor,
+  editors,
   supportsCanvasRecipes,
   canMatchTheme,
   isLocalApp,
@@ -61,6 +63,7 @@ import {
 import { hasSource } from "./sourceClient";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
+import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -70,7 +73,7 @@ import { AppTile } from "./StoreArt";
  */
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { active, tabs, library, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const router = useRouter();
   const thread = useThreadRouteTarget();
   const launcher = useLauncherPreview();
@@ -80,6 +83,7 @@ export function LauncherTabs() {
   const index = useLocation({ select: isLauncherIndex });
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();
+  const installed = useInstalledWorkspaceAppEntries();
   const appMode = useWorkspaceAppMode();
   const activeTab = !selected ? tabs.find((t) => t.app.id === active) : undefined;
   const current = activeTab?.app;
@@ -388,9 +392,18 @@ export function LauncherTabs() {
   if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
   apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
   const available = [...apps, ...tabs.map(({ app }) => app)];
+  // A restored background tab has no mounted guest until it is selected.
   const visible =
     owned && !styleWorkspace
-      ? owned.tabs.flatMap((key) => available.filter((app) => tabKey(app) === key))
+      ? owned.tabs.flatMap((key) => {
+          const app =
+            available.find((candidate) => tabKey(candidate) === key) ??
+            installed.find((candidate) => tabKey(candidate) === key) ??
+            editors.find(
+              (candidate) => tabKey(candidate) === key && library.installed[candidate.id],
+            );
+          return app ? [app] : [];
+        })
       : available.filter(
           (app) =>
             !owner || tabKey(app) === (selected ? tabKey(selected) : current && tabKey(current)),
@@ -452,6 +465,7 @@ export function LauncherTabs() {
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       {current && <AppWindowMenu appId={current.id} />}
+      {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
         <Tooltip>
           <TooltipTrigger

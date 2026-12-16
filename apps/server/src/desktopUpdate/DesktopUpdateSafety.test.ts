@@ -7,7 +7,8 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
-import { ThreadId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderThreadId, ThreadId } from "@t3tools/contracts";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -171,3 +172,40 @@ it.effect("refuses to confirm a pause once work has started outside a thread loc
     ),
   );
 });
+
+it.effect("waits for a provider follow-up until the worker has settled it", () =>
+  Effect.gen(function* () {
+    const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+    const followUps = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+    const restartsNow = Effect.gen(function* () {
+      const token = yield* safety.prepare;
+      if (token !== null) yield* safety.cancel(token);
+      return token !== null;
+    });
+    yield* followUps.offer({
+      threadId: ThreadId.make("parent"),
+      providerThreadId: ProviderThreadId.make("parent-provider-thread"),
+      driver: ProviderDriverKind.make("codex"),
+      detail: null,
+    });
+    assert.isFalse(yield* restartsNow, "queued");
+    yield* followUps.take;
+    assert.isFalse(yield* restartsNow, "taken but not yet dispatched");
+    yield* followUps.settle ?? Effect.void;
+    assert.isTrue(yield* restartsNow);
+  }).pipe(
+    Effect.provide(
+      DesktopUpdateSafety.layer.pipe(
+        Layer.provide(ThreadCommandExecutor.layer),
+        Layer.provideMerge(ProviderContinuationRequests.layer),
+        Layer.provide(AppActionApprovalState.layer),
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2, {
+            hasUpdateBlockingWork: Effect.succeed(false),
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
+);

@@ -424,7 +424,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
-  const captureWith = (env: Readonly<Record<string, unknown>>) =>
+  const captureWith = (
+    env: Readonly<Record<string, unknown>>,
+    record = Effect.gen(function* () {
+      yield* recordTwentyEvents;
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "server");
+    }),
+    statusFor: (url: string, body: string) => number = () => 204,
+  ) =>
     Effect.gen(function* () {
       const requests: Array<{
         readonly url: string;
@@ -432,18 +440,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         readonly body: string;
       }> = [];
       const client = HttpClient.make((request) => {
-        requests.push({
-          url: request.url,
-          headers: request.headers,
-          body:
-            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
-        });
-        return respondWithStatus(204)(request);
+        const body =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        requests.push({ url: request.url, headers: request.headers, body });
+        return respondWithStatus(statusFor(request.url, body))(request);
       });
       yield* Effect.gen(function* () {
-        yield* recordTwentyEvents;
+        yield* record;
         const analytics = yield* AnalyticsService.AnalyticsService;
-        yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "server");
         yield* analytics.flush;
         yield* TestClock.adjust("1 minute");
       }).pipe(Effect.provide(analyticsLayerWith(client, undefined, env)));
@@ -510,6 +514,68 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         assert.notMatch(url, /t3\.codes|posthog|axiom|amplitude/i);
       }
     }),
+  );
+
+  it.effect(
+    "keeps anonymous reports separate from linked events and each other at every sink",
+    () =>
+      Effect.gen(function* () {
+        let failedOnce = false;
+        const requests = yield* captureWith(
+          {
+            AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+            AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+            AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test/",
+            AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+            AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+          },
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("test.linked");
+            yield* analytics.record("test.first", {}, { anonymous: true });
+            yield* analytics.record("test.second", {}, { anonymous: true });
+          }),
+          (url, body) => {
+            if (!failedOnce && url.includes("amplitude.example") && body.includes("test.first")) {
+              failedOnce = true;
+              return 503;
+            }
+            return 204;
+          },
+        );
+        const linked = JSON.parse(
+          requests.find(
+            (r) => r.url.includes("analytics.example") && r.body.includes("test.linked"),
+          )!.body,
+        ) as { anonymousId: string; sessionId: string };
+        const reports = new Set<string>();
+        for (const name of ["test.first", "test.second"]) {
+          const sends = requests.filter((r) => r.body.includes(name));
+          assert.equal(sends.length, name === "test.first" ? 4 : 3);
+          assert.equal(new Set(sends.map((r) => r.url)).size, 3);
+          const first = JSON.parse(
+            sends.find((r) => r.url.includes("analytics.example"))!.body,
+          ) as { properties: { eventId: string } };
+          const id = first.properties.eventId;
+          assert.isString(id);
+          reports.add(id);
+          for (const { body } of sends) {
+            assert.include(body, id);
+            assert.notInclude(body, linked.anonymousId);
+            assert.notInclude(body, linked.sessionId);
+            assert.notInclude(body, "installId");
+            assert.notInclude(body, "test.linked");
+            assert.notInclude(body, name === "test.first" ? "test.second" : "test.first");
+          }
+        }
+        assert.equal(reports.size, 2);
+        const retries = requests.filter(
+          (r) => r.url.includes("amplitude.example") && r.body.includes("test.first"),
+        );
+        assert.equal(retries.length, 2);
+        assert.equal(retries[0]!.body, retries[1]!.body);
+        assert.equal(requests.filter((r) => r.body.includes("test.linked")).length, 3);
+      }),
   );
 
   it.effect("fans out events to PostHog and Amplitude when keys are configured", () =>

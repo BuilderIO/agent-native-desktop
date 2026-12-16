@@ -25,6 +25,7 @@ import {
   updateConnectedWorkspace,
 } from "./connectedWorkspaces";
 import { syncHostedWorkspaces } from "./workspaceConnection";
+import { getWorkspaceAccount } from "./workspaceAccount";
 import { appUrlOverrideGuardActive } from "./appUrlOverrides";
 
 const CATALOG_CACHE_KEY = "agent-native:dispatch-catalog:v1";
@@ -131,20 +132,36 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   return workspace;
 }
 
+/** Clears cached private/builder Labs catalog rows when the Labs account explicitly signs out. */
+export function clearSignedOutLabsCatalog(): void {
+  try {
+    globalThis.localStorage?.removeItem(CATALOG_CACHE_KEY);
+  } catch {
+    // Storage can be blocked; still drop session-only entries in memory.
+  }
+  applyDispatchCatalog(null);
+}
+
 /** The current Labs list in the shape the server's catalog takes. */
 export function currentCatalogRows() {
   return cacheRows(desktopWorkspaces()[0]!);
 }
 
 export function currentWorkspaceCatalogInput() {
+  const labsAccount = getWorkspaceAccount(LABS_ORIGIN);
   return {
     apps: currentCatalogRows(),
-    workspaces: getConnectedWorkspaces().map((workspace) => ({
-      origin: workspace.origin,
-      workspaceId: workspace.workspaceId,
-      displayName: workspace.displayName,
-      apps: cacheRows(workspace),
-    })),
+    ...(labsAccount === undefined ? {} : { account: labsAccount }),
+    workspaces: getConnectedWorkspaces().map((workspace) => {
+      const account = getWorkspaceAccount(workspace.origin);
+      return {
+        origin: workspace.origin,
+        workspaceId: workspace.workspaceId,
+        displayName: workspace.displayName,
+        ...(account === undefined ? {} : { account }),
+        apps: cacheRows(workspace),
+      };
+    }),
   };
 }
 

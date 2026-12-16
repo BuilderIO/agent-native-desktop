@@ -13,9 +13,10 @@ import { render } from "../../../test/render";
 import { ReviewedAction } from "./ReviewedAction";
 import { useState } from "react";
 import { useAdaptationHost } from "./useAdaptationHost";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 import { StoreMods } from "./StoreMods";
+import { modJobStore } from "./modJobs";
 
 const catalog = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source: catalog }));
@@ -38,6 +39,7 @@ function fixture(driver: string, model: string, email?: string) {
     busy: false,
     canRetry: true,
     install: vi.fn(),
+    update: vi.fn(),
     remove: vi.fn(),
     undo: vi.fn(),
     cancel: vi.fn(),
@@ -306,4 +308,54 @@ it("keeps the mod title and recovery message readable after confirming Adapt", a
     expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }
   expect(alert.element().textContent).toBe(message);
+});
+
+it("sends only the clicked installed revision to Update and retries a failed update", async () => {
+  const item: ReviewedMod = {
+    id: "t3:previous",
+    name: "Inbox",
+    appId: "t3",
+    description: "",
+    installed: true,
+    phase: "installed",
+    canUndo: false,
+    updateAvailable: true,
+  };
+  let current = item;
+  using resume = vi.spyOn(modJobStore, "resume");
+  catalog.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "reviewedUpdate")
+      current = { ...item, phase: "failed", operation: "update", error: "Build failed" };
+    if (action === "reviewedRetry") current = { ...item, id: "t3:current", updateAvailable: false };
+    return {
+      reviewedStatus: { items: [current], busy: false, canRetry: current.phase === "failed" },
+    };
+  });
+  function Card() {
+    const controller = useReviewedMods();
+    const row = controller.items.find((i) => i.name === item.name);
+    return row ? <ReviewedAction item={row} controller={controller} /> : null;
+  }
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <Card />
+    </GTProvider>,
+  );
+  const update = screen.getByRole("button", { name: "Update Inbox" });
+  await expect.element(update).toBeVisible();
+  await page.screenshot({ path: "test-results/reviewed-update.png" });
+  const commands = () =>
+    catalog.mock.calls.map(([req]) => req).filter((req) => req.action !== "reviewedList");
+  expect(commands()).toEqual([]);
+  await update.click();
+  await expect.element(screen.getByText("Build failed")).toBeVisible();
+  await page.screenshot({ path: "test-results/reviewed-update-failure.png" });
+  await screen.getByRole("button", { name: "Retry Inbox" }).click();
+  await expect.element(screen.getByText("Ready")).toBeVisible();
+  await page.screenshot({ path: "test-results/reviewed-updated.png" });
+  expect(resume).not.toHaveBeenCalled();
+  expect(commands()).toEqual([
+    { action: "reviewedUpdate", ids: [item.id] },
+    { action: "reviewedRetry", ids: [item.id] },
+  ]);
 });

@@ -12293,5 +12293,53 @@ it.effect("blocks idle updates on any live run or pending input, including archi
       });
       assert.equal(yield* store.hasUpdateBlockingWork, busy, pendingBackgroundTasks[0]?.taskId);
     }
+    // A provider's own subagent has no run or roster entry. An app-owned task counts through
+    // its child run instead, so its record alone does not.
+    for (const origin of ["provider_native", "app_owned"] as const) {
+      for (const status of [
+        "pending",
+        "running",
+        "waiting",
+        "idle",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+      ] as const) {
+        yield* store.apply({
+          id: EventId.make(`idle-update:subagent:${origin}:${status}`),
+          type: "subagent.updated",
+          threadId,
+          nodeId: NodeId.make(`idle-update:subagent:${origin}`),
+          occurredAt: now,
+          payload: {
+            id: NodeId.make(`idle-update:subagent:${origin}`),
+            threadId,
+            runId: null,
+            parentNodeId: NodeId.make("idle-update:node"),
+            origin,
+            createdBy: "agent",
+            driver,
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "Do the work",
+            title: null,
+            model: null,
+            status,
+            result: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+          },
+        });
+        assert.equal(
+          yield* store.hasUpdateBlockingWork,
+          origin === "provider_native" && ["pending", "running", "waiting"].includes(status),
+          `${origin} ${status}`,
+        );
+      }
+    }
   }).pipe(Effect.provide(layerTest)),
 );

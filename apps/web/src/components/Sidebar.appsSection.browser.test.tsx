@@ -195,7 +195,7 @@ describe("sidebar apps section", () => {
     );
     const rows = [
       { ...make("Calendar", 4), originApp: shellAppKey(entry) },
-      make("PhotoCraft", 2),
+      { ...make("PhotoCraft", 2), title: "Crop the banner" },
       make("Review changes", 3),
       make("Plan next steps", 1),
       { ...make("Clips", 5), originApp: shellAppKey(clips), pinnedAt: project.createdAt },
@@ -236,6 +236,8 @@ describe("sidebar apps section", () => {
       expect(row(title).querySelector('[aria-label="Settle thread"]')).not.toBeNull();
       expect(row(title).className).not.toMatch(/amber/);
     }
+    expect(row("PhotoCraft").textContent).toContain("Crop the banner");
+    expect(row("PhotoCraft").getAttribute("aria-label")).toContain("Crop the banner, PhotoCraft");
     expect(row("PhotoCraft").querySelector("img")?.getAttribute("src")).toBe(
       artcraftIcons.photocraft,
     );

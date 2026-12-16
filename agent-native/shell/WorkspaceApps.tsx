@@ -135,6 +135,7 @@ import {
   useWorkspaceAppUiCapability,
   workspaceAppCapabilitySettled,
 } from "./workspaceAppUiCapability";
+import { workspaceAccountReadScript } from "./workspaceAccount";
 import { syncHostedWorkspaces } from "./workspaceConnection";
 const storageKey = "agent-native.workspace-app";
 const workspaceAppCloseBlockedMessage = "The app could not be closed, so it remains open.";
@@ -1004,6 +1005,26 @@ export async function readDispatchCatalog(entry: ShellAppEntry): Promise<unknown
     workspaceCatalogReadScript(DISPATCH_CATALOG_PATH, new URL(entry.url).origin === LABS_ORIGIN),
   );
   return guestFor(entry) === guest ? catalog : null;
+}
+
+/**
+ * Reads an opaque account fingerprint (or explicit signed-out) from the signed-in pane without
+ * exposing email or cookies. Returns undefined when unreachable so offline reopen stays intact.
+ */
+export async function readWorkspaceAccount(
+  entry: ShellAppEntry,
+): Promise<string | null | undefined> {
+  const guest = guestFor(entry);
+  if (!guest?.getURL || !guest.executeJavaScript) return undefined;
+  if (new URL(guest.getURL()).origin !== new URL(entry.url).origin) return undefined;
+  const result = (await guest.executeJavaScript(workspaceAccountReadScript())) as {
+    readonly status?: unknown;
+    readonly account?: unknown;
+  } | null;
+  if (guestFor(entry) !== guest || !result || typeof result !== "object") return undefined;
+  if (result.status === "signed-out") return null;
+  if (result.status === "signed-in" && typeof result.account === "string") return result.account;
+  return undefined;
 }
 
 const DISPATCH_STARTER_SETUP_URL = `${LABS_ORIGIN}/dispatch`;

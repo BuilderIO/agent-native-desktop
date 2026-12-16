@@ -122,7 +122,7 @@ async function writeNew(path: string, mod: SourceMod) {
 export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
   const { open, save } = { ...dialogs, ...picker };
   return {
-    list: () => starters.map((mod) => ({ ...mod })),
+    list: () => [{ ...lastProject }],
     async exportFile(input: SourceMod) {
       const mod = validate(input);
       const file = await save(filename(mod));
@@ -152,185 +152,26 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
   };
 }
 
-const base = t3Guest.revision;
-const starters: SourceMod[] = [
-  {
-    version: 1,
-    app: "t3",
-    base,
-    name: "Compact rows",
-    instructions:
-      "Show each sidebar thread card on a single line with its title and time. Keep status, approvals and pins visible. Preserve folder rows and thread ordering.",
-    patch: `diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 2ed4e08..f32e58d 100644
---- a/apps/web/src/components/Sidebar.tsx
-+++ b/apps/web/src/components/Sidebar.tsx
-@@ -186,7 +186,7 @@ import {
-   resolveThreadRouteTarget,
- } from "../threadRoutes";
- import type { SidebarThreadSummary } from "../types";
--import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
-+import { SIDEBAR_ROW_ITEMS, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
- import { cn } from "~/lib/utils";
- import {
-   buildDraftActionMenuItems,
-@@ -404,6 +404,13 @@ const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
- const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
- const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
-\x20
-+const COMPACT_LAYOUT = resolveSidebarRowLayout({
-+  top: ["title", "spacer", "time"],
-+  hidden: SIDEBAR_ROW_ITEMS.map(({ id }) => id).filter(
-+    (id) => id !== "title" && id !== "spacer" && id !== "time",
-+  ),
-+});
-+
- const inboxReturns = createInboxReturnTracker();
-\x20
- type SidebarOptimisticDrop = {
-@@ -3764,7 +3771,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                               : null
-                           }
-                           activeGroup={outline?.active}
--                          layout={rowLayout}
-+                          layout={rowVariant === "card" ? COMPACT_LAYOUT : rowLayout}
-+                          compactCard={rowVariant === "card"}
-                           section={section}
-                           navigationParent={
-                             outline?.id ??
-diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 0deb918..82b4ce3 100644
---- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-+++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -689,6 +689,7 @@ type SidebarThreadRowProps = {
-   /** Outline rows: the open thread is in this group. */
-   activeGroup?: boolean | undefined;
-   layout: SidebarRowLayout;
-+  compactCard?: boolean;
-   navigationParent?: string | undefined;
-   /** Read by the list motion, which fades a row that moves into or out of Working. */
-   section?: SidebarSection | undefined;
-@@ -1753,12 +1754,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
-   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
-   // size like its contents do.
--  const cardHeight = \`\${sidebarCardHeightRem({
--    middleFolds,
--    bottomFolds,
--    titleLine,
--    reservesWrappedTitle: titleWraps && !titleGrows,
--  })}rem\`;
-+  const cardHeight = props.compactCard
-+    ? "1.75rem"
-+    : \`\${sidebarCardHeightRem({
-+        middleFolds,
-+        bottomFolds,
-+        titleLine,
-+        reservesWrappedTitle: titleWraps && !titleGrows,
-+      })}rem\`;
-   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
-\x20
-   if (variant !== "card") {
-@@ -2113,7 +2116,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-             unstyled contents would overflow a fixed height onto the next card. */}
-         <div
-           className={cn(
--            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-+            "relative z-10 px-(--sidebar-row-content-inset)",
-+            props.compactCard ? "py-1" : "py-(--sidebar-content-inset)",
-             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
-           )}
-           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
+const lastProject: SourceMod = {
+  version: 1,
+  app: "t3",
+  base: t3Guest.revision,
+  name: "New Chat in Last Project",
+  instructions:
+    "Press ⌘N to start a chat in your current or last project. If no project is available, choose one.",
+  patch: `diff --git a/apps/web/src/shortcuts/chatRouteCommands.ts b/apps/web/src/shortcuts/chatRouteCommands.ts
+--- a/apps/web/src/shortcuts/chatRouteCommands.ts
++++ b/apps/web/src/shortcuts/chatRouteCommands.ts
+@@ -152,6 +152,10 @@
+         void scratch.startScratchThread(environmentId);
+       },
+       "chat.new": (event) => {
++        if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey &&
++            (event.code === "KeyN" || event.key?.toLowerCase() === "n")) {
++          return startNewLocal(event);
++        }
+         const groups = readProjectGroups();
+         const settings = getClientSettings();
+         const scopeKeys = resolveSidebarProjectScopeKeys({
 `,
-  },
-  {
-    version: 1,
-    app: "t3",
-    base,
-    name: "Duplicate titles",
-    instructions:
-      "Add the project name beside matching thread titles from different projects when the card layout hides project names. Leave unique titles and thread data alone.",
-    patch: `diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 2ed4e08..21801e6 100644
---- a/apps/web/src/components/Sidebar.tsx
-+++ b/apps/web/src/components/Sidebar.tsx
-@@ -1400,6 +1400,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-   });
-\x20
-+  const firstProjectByTitle = new Map<string, string>();
-+  const sharedTitles = new Set<string>();
-+  for (const thread of threadByKey.values()) {
-+    const title = thread.title.trim();
-+    const project = thread.environmentId + ":" + thread.projectId;
-+    const firstProject = firstProjectByTitle.get(title);
-+    if (firstProject === undefined) firstProjectByTitle.set(title, project);
-+    else if (firstProject !== project) sharedTitles.add(title);
-+  }
-   const setThreadGroups = useSetThreadGroups();
-   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
-     useSidebarOutlines({
-@@ -3821,6 +3830,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                           projectIconFallbacks={projectIconFallbacksByKey.get(
-                             \`\${thread.environmentId}:\${thread.projectId}\`,
-                           )}
-+                          sharedTitle={sharedTitles.has(thread.title.trim())}
-                           projectDisplayName={
-                             projectDisplayNameByKey.get(
-                               \`\${thread.environmentId}:\${thread.projectId}\`,
-diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 0deb918..83ffc06 100644
---- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-+++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -719,6 +719,7 @@ type SidebarThreadRowProps = {
-   /** Projects whose icons the row tries, in order, when its own checkout has none. */
-   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
-   projectDisplayName: string | null;
-+  sharedTitle?: boolean;
-   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
-   timestampFormat: TimestampFormat;
-   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
-@@ -1642,6 +1643,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-         return (
-           <>
-             {title}
-+            {props.sharedTitle &&
-+            props.projectDisplayName &&
-+            props.layout.hidden.some((item) => item.id === "projectName") ? (
-+              <span
-+                className="max-w-[38%] shrink-0 truncate text-xs text-secondary-label"
-+                data-duplicate-project=""
-+                dir={textDirection(props.projectDisplayName)}
-+              >
-+                {props.projectDisplayName}
-+              </span>
-+            ) : null}
-             {isRegeneratingTitle ? (
-               <span role="status" className="sr-only">
-                 <T>Regenerating title</T>
-`,
-  },
-  {
-    version: 1,
-    app: "t3",
-    base,
-    name: "Stay put",
-    instructions:
-      "Keep threads in the main list while agents work or wait for approval. Leave pins, folders and status indicators alone.",
-    patch: `diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
---- a/apps/web/src/components/Sidebar.tsx
-+++ b/apps/web/src/components/Sidebar.tsx
-@@ -497,9 +497,7 @@
-     keepEmptyFolders: keepEmpty,
-   } = input;
-   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
--  // Folders already separate the work, so boring mode has no Working shelf.
--  const workingShelfEnabled =
--    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
-+  const workingShelfEnabled = false;
-   const inboxReturnsVersion = useSyncExternalStore(
-     inboxReturns.subscribe,
-     inboxReturns.getSnapshot,
-`,
-  },
-];
+};

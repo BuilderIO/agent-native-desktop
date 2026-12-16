@@ -794,15 +794,15 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
   ],
   "agent-native-git": [
     [
-      msg("Ask about any change"),
-      msg("Right-click a line number or hunk in a diff and choose Ask Agent."),
+      msg("Ask Agent"),
+      msg("Enable this mod to ask a connected agent about a diff line or hunk."),
       msg(
         "The assistant receives the repository, branch, commit, file, line range and selected diff.",
       ),
     ],
     [
       msg("Review since last pass"),
-      msg("Send only what changed since the assistant last received a review."),
+      msg("Enable this mod to review only changes since the last pass."),
       msg(
         "Findings appear as badges on the exact diff lines and stay on this computer. Nothing is posted to GitHub.",
       ),
