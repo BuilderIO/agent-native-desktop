@@ -7,7 +7,8 @@ import { vi } from "vite-plus/test";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 
-import { setDiagnosticsSending } from "./diagnosticsSetting";
+import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { setConnectionTracesEnabled } from "./diagnosticsSetting";
 import * as Tracing from "./tracing";
 
 vi.mock("expo-constants", () => ({
@@ -17,6 +18,21 @@ vi.mock("expo-constants", () => ({
     },
   },
 }));
+
+it("only configures tracing in builds with both a relay and a trace destination", () => {
+  const observability = {
+    tracesUrl: "https://api.axiom.test/v1/traces",
+    tracesDataset: "mobile-traces",
+    tracesToken: "public-ingest-token",
+  };
+  const relay = { url: "https://relay.example.test" };
+  expect(Tracing.resolveTracingConfig()).toBeNull();
+  expect(Tracing.resolveTracingConfig(resolveCloudPublicConfig({ observability }))).toBeNull();
+  expect(Tracing.resolveTracingConfig(resolveCloudPublicConfig({ relay }))).toBeNull();
+  expect(Tracing.resolveTracingConfig(resolveCloudPublicConfig({ relay, observability }))).toEqual(
+    observability,
+  );
+});
 
 const layerTracingTo = (fetchFn: typeof fetch) =>
   Tracing.layerFromConfig(
@@ -33,7 +49,7 @@ const layerTracingTo = (fetchFn: typeof fetch) =>
   ).pipe(Layer.provide(layerRemoteHttpClient(fetchFn)));
 
 it.effect.each([false, true])("gates relay sends and preserves typed failures (%s)", (enabled) => {
-  setDiagnosticsSending(enabled);
+  setConnectionTracesEnabled(enabled);
   const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
   const layerTracing = layerTracingTo(fetchFn);
   const failure = { durationNanos: 1n };

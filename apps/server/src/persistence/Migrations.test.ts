@@ -29,6 +29,37 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("upgrades the existing Agent Native schema without reusing migration IDs", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 121 });
+      yield* sql`INSERT INTO mod_sharing_waitlist VALUES ('test@example.invalid', '2026-01-01')`;
+      const before = yield* history;
+      const upgrade: Array<readonly [number, string]> = [
+        [122, "LayoutCommandApprovals"],
+        [123, "WorkflowSkippedRuns"],
+        [124, "WorkflowRunIndexes"],
+      ];
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 124 }), upgrade);
+      assert.deepStrictEqual(yield* history, [...before, ...upgrade]);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 124 }), []);
+      const rows = yield* sql<{ email: string }>`SELECT email FROM mod_sharing_waitlist`;
+      assert.deepStrictEqual(
+        rows.map((row) => row.email),
+        ["test@example.invalid"],
+      );
+      const additions = yield* sql<{ name: string }>`
+        SELECT name FROM sqlite_master
+        WHERE name IN ('layout_command_approvals', 'workflow_runs_skipped', 'workflow_runs_listed')
+        ORDER BY name
+      `;
+      assert.deepStrictEqual(
+        additions.map((row) => row.name),
+        ["layout_command_approvals", "workflow_runs_listed", "workflow_runs_skipped"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
