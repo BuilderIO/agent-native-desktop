@@ -14,7 +14,10 @@ const posthogHostHeader = "x-agent-native-posthog";
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const MAX_HOPS = 3;
 const UPSTREAM_TIMEOUT_MS = 90_000;
-const API_METHODS = new Set(["GET", "HEAD", "POST"]);
+// PostHog is a working app here: dashboards, insights and settings are created, changed and deleted.
+// What a request may change is decided by the scopes the user granted, not by this list.
+const API_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"]);
+const READ_METHODS = new Set(["GET", "HEAD"]);
 // Only what a request needs to be understood. Cookies, credentials and the page's own origin stay here.
 const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "content-type"] as const;
 const RETURNED_RESPONSE_HEADERS = [
@@ -125,7 +128,7 @@ export function createPosthogHost(
         method,
         headers: upstream,
         redirect: "manual",
-        ...(payload && method !== "GET" && method !== "HEAD" ? { body: payload } : {}),
+        ...(payload?.byteLength && !READ_METHODS.has(method) ? { body: payload } : {}),
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
       });
       if (response.status < 300 || response.status >= 400) return response;
@@ -149,11 +152,11 @@ export function createPosthogHost(
     if (!API_METHODS.has(request.method))
       return json(405, { error: "Method not allowed." }, headers);
     if (!safeApiPath(url)) return json(403, { error: "Not allowed." }, headers);
-    if (url.pathname.startsWith("/uploaded_media/") && request.method === "POST") {
+    if (url.pathname.startsWith("/uploaded_media/") && !READ_METHODS.has(request.method)) {
       return json(405, { error: "Method not allowed." }, headers);
     }
     let body: ArrayBuffer | undefined;
-    if (request.method === "POST") {
+    if (!READ_METHODS.has(request.method)) {
       body = await request.arrayBuffer();
       if (body.byteLength > MAX_BODY_BYTES)
         return json(413, { error: "Request too large." }, headers);
