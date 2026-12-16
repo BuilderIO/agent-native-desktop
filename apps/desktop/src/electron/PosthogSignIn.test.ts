@@ -44,6 +44,7 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
     apiAuthorizations: [] as (string | null)[],
     apiCookies: [] as (string | null)[],
     apiBodies: [] as string[],
+    apiMethods: [] as string[],
     apiHeaderNames: [] as string[],
     forbidden: [] as string[],
   };
@@ -155,14 +156,18 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
     const grant = bearer ? access.get(bearer) : undefined;
     if (!grant || grant.expires <= state.clock)
       return reply(401, { detail: "Invalid access token." });
-    const needs = path.startsWith("/api/users/")
-      ? "user:read"
+    // Like PostHog: a change needs the object's write scope, a read takes read or write. A query only
+    // ever needs query:read, even to cancel it.
+    const object = path.startsWith("/api/users/")
+      ? "user"
       : path.includes("/query/")
-        ? "query:read"
+        ? "query"
         : path.includes("/dashboards")
-          ? "dashboard:read"
-          : "project:read";
-    if (!grant.scope.includes(needs)) {
+          ? "dashboard"
+          : "project";
+    const changes = !["GET", "HEAD"].includes(request.method) && object !== "query";
+    const needs = `${object}:${changes ? "write" : "read"}`;
+    if (!grant.scope.includes(needs) && (changes || !grant.scope.includes(`${object}:write`))) {
       log.forbidden.push(needs);
       return reply(403, { detail: `missing ${needs}` });
     }
@@ -176,6 +181,7 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
       });
     }
     log.apiBodies.push(await request.text());
+    log.apiMethods.push(request.method);
     return reply(
       200,
       { path, results: [{ id: 1, name: "Pageviews" }] },
@@ -301,7 +307,7 @@ afterEach(() => {
 });
 
 describe("PostHog independent sign-in", () => {
-  it("registers a read-only public client, signs in by loopback PKCE and keeps tokens out of the store's plain view", async () => {
+  it("registers a read and write public client, signs in by loopback PKCE and keeps tokens out of the store's plain view", async () => {
     const us = fakeRegion(US);
     const { auth, store, opened, settle } = setup({ us });
     closers.push(() => auth.close());
@@ -318,9 +324,15 @@ describe("PostHog independent sign-in", () => {
     });
     const scopes = String(registration.scope).split(" ");
     expect(scopes).toEqual([...posthogScopes]);
-    expect(scopes.every((scope) => scope.endsWith(":read"))).toBe(true);
+    // Never read-only: adding a chart to a dashboard and switching dark mode both write.
     expect(scopes).toEqual(
-      expect.arrayContaining(["dashboard:read", "insight:read", "query:read", "user:read"]),
+      expect.arrayContaining([
+        "dashboard:write",
+        "insight:write",
+        "user:write",
+        "person:write",
+        "query:read",
+      ]),
     );
     expect(scopes).not.toContain("*");
     expect(opened[0]).toContain("code_challenge_method=S256");
@@ -629,7 +641,26 @@ describe("PostHog behind the launcher", () => {
     expect(region.log.apiCookies.at(-1)).toBeNull();
     expect((await record(await app.send("/api/environments/1/dashboards/"))).status).toBe(200);
     expect((await record(await app.send("/api/users/@me/"))).status).toBe(200);
-    // Least privilege is enforced upstream: a write scope was never granted.
+    // Every write the app makes goes through with the granted scopes: no 403 from PostHog, no 405 here.
+    for (const method of ["POST", "PATCH", "PUT", "DELETE"]) {
+      for (const path of [
+        "/api/users/@me/",
+        "/api/projects/1/dashboards/",
+        "/api/projects/1/query/abc/",
+      ]) {
+        const init = {
+          method,
+          body: JSON.stringify({ theme_mode: "dark" }),
+          headers: { "content-type": "application/json" },
+        };
+        const written = await record(await app.send(path, init));
+        expect(written.status, `${method} ${path}`).toBe(200);
+      }
+    }
+    expect(region.log.apiMethods.slice(-12)).toEqual(
+      ["POST", "PATCH", "PUT", "DELETE"].flatMap((method) => [method, method, method]),
+    );
+    expect(region.log.apiBodies.slice(-12).every((body) => body.includes("theme_mode"))).toBe(true);
     expect(region.log.forbidden).toEqual([]);
     expect(app.upstream.every((host) => host === US)).toBe(true);
 
@@ -700,7 +731,9 @@ describe("PostHog behind the launcher", () => {
     expect((await app.post("logout", undefined, {})).status).toBe(403);
     expect((await app.post("start", { region: "elsewhere" })).status).toBe(400);
     expect((await app.auth.status()).signedIn).toBe("us");
-    expect((await app.send("/api/users/@me/", { method: "DELETE" })).status).toBe(405);
+    // Methods PostHog never uses stay refused, and the media path stays read-only.
+    expect((await app.send("/api/users/@me/", { method: "OPTIONS" })).status).toBe(405);
+    expect((await app.send("/uploaded_media/a.png", { method: "DELETE" })).status).toBe(405);
 
     // A redirect off the region, or to the other region, is not followed with the token.
     for (const path of ["/api/redirect-away/", "/api/redirect-region/"]) {

@@ -14,27 +14,33 @@ const posthogRegions = {
   eu: "https://eu.posthog.com",
 } as const satisfies Record<PosthogRegion, string>;
 
-// Read-only, and never the `*` wildcard. Billing, conversations and every write scope stay out.
-// `user:read` is flagged risky upstream but `/api/users/@me/` cannot answer without it.
-// The list is what the app shell and a dashboard request. See docs/internals/posthog-sign-in.md.
+// Read and write: PostHog here is a working app, and `x:write` also allows `x:read`.
+// Never the `*` wildcard; billing and conversations stay out; `query` has no write scope upstream.
+// See docs/internals/posthog-sign-in.md.
 export const posthogScopes = [
-  "user:read",
+  "user:write",
   "organization:read",
   "project:read",
-  "dashboard:read",
-  "insight:read",
-  "insight_variable:read",
+  "dashboard:write",
+  "insight:write",
+  "insight_variable:write",
   "query:read",
-  "event_definition:read",
-  "property_definition:read",
-  "action:read",
-  "cohort:read",
-  "annotation:read",
-  "group:read",
-  "file_system:read",
-  "file_system_shortcut:read",
-  "health_issue:read",
+  "event_definition:write",
+  "property_definition:write",
+  "action:write",
+  "cohort:write",
+  "annotation:write",
+  "group:write",
+  "person:write",
+  "file_system:write",
+  "file_system_shortcut:write",
+  "health_issue:write",
 ] as const;
+
+/** PostHog treats `x:write` as also allowing `x:read`, so either grants a read. */
+function posthogGrantsRead(granted: ReadonlySet<string>, object: string): boolean {
+  return granted.has(`${object}:read`) || granted.has(`${object}:write`);
+}
 
 const posthogClientName = "Agent-Native Desktop";
 // RFC 8252 section 7.3: the server accepts any port for a registered 127.0.0.1 redirect.
@@ -492,7 +498,7 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
         );
       }
       const granted = new Set(tokens.scope.split(/\s+/));
-      if (!granted.has("dashboard:read") || !granted.has("user:read")) {
+      if (!posthogGrantsRead(granted, "dashboard") || !posthogGrantsRead(granted, "user")) {
         // Without these the dashboard cannot load. Give the grant back instead of keeping it.
         if (meta.revocation) {
           await form(meta.revocation, {
