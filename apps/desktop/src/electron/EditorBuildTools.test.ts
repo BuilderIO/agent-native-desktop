@@ -16,6 +16,33 @@ async function writeExe(dir: string, name: string, script: string) {
   await NodeFSP.writeFile(NodePath.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 }
 
+it("probes unchanged Git once across editor commands and detects replacements", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-git-"),
+  );
+  const git = NodePath.join(root.path, "git");
+  const probes = NodePath.join(root.path, "probes");
+  const tools = createEditorBuildTools(root.path, { PATH: root.path });
+  const version = (value: string) => `echo probe >> probes\necho "git version ${value}"`;
+  await writeExe(root.path, "git", version("2.45.0"));
+  expect((await tools.command(excalidraw, "git")).program).toBe(git);
+  expect((await tools.command(excalidraw, "git")).program).toBe(git);
+  expect(await NodeFSP.readFile(probes, "utf8")).toBe("probe\n");
+
+  // An explicit availability check still probes the tool, even at the same path.
+  expect(await tools.hasGit()).toBe(true);
+  expect(await NodeFSP.readFile(probes, "utf8")).toBe("probe\nprobe\n");
+
+  // Replacing a binary at the same path must invalidate the earlier result.
+  await writeExe(root.path, "replacement", version("2.37.0"));
+  await NodeFSP.rename(NodePath.join(root.path, "replacement"), git);
+  await expect(tools.command(excalidraw, "git")).rejects.toThrow("install Git");
+  await writeExe(root.path, "git", version("2.46.0"));
+  expect((await tools.command(excalidraw, "git")).program).toBe(git);
+  await NodeFSP.unlink(git);
+  await expect(tools.command(excalidraw, "git")).rejects.toThrow("install Git");
+});
+
 it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local tools", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-"),
