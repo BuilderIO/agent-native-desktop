@@ -4062,15 +4062,6 @@
     " app was closed"
   ],
   "dff97202cbdaec5b": "Show app",
-  "705cf2b2ee4e0e42": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app left its page and was stopped"
-  ],
   "796b81c4875c4feb": [
     "The ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     " server on this environment. Update the server to use it."
+  ],
+  "705cf2b2ee4e0e42": [
+    "The ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " app left its page and was stopped"
   ],
   "5ef18e4d39b398bf": [
     "Unable to load the ",
@@ -6713,7 +6713,6 @@
   "cc1e07e36df0e86d": "Installing verified DBeaver…",
   "0a184e197fecbd00": "Install DBeaver",
   "c39995385494c8fb": "Launch DBeaver",
-  "5e1701d2d5cefa60": "Share mod",
   "8198d915d6ca2e4f": "{name} mods",
   "a97f58a54e0c65e4": "Back to mods",
   "891d49136648bf5c": "Custom mods",
@@ -6730,13 +6729,8 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
-  "1a408d52453a1586": "Reading mod file…",
-  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
-  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "1e6a5eb44d7db175": "Building {name} preview…",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
-  "32651e37a14a4108": "{name} preview is ready",
-  "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
   "c546bc157bea6c29": "Could not build this preview. Ask your agent to fix any compiler errors and try again.",
   "8ab8402e3f4e1306": "Updating {name}…",
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
@@ -6764,18 +6758,17 @@
   "30dcd49967de6831": "Preview builds and runs this code locally. Only build changes you trust.",
   "114013f1f2f3b59e": "Build preview",
   "bf5602410d695db3": "Discard",
-  "e880959d9520231a": "Review changes",
   "65ca6ca43f7d2d66": "Keep",
-  "e5b6aad9736b97d6": "Make your own mod",
-  "bdab3d76db7a0179": "Import mod file",
-  "d3228297ff606248": "Edit with agent",
-  "c594aa9a65d767c2": "Roll back",
+  "9b66f2d0e8c07e31": "No custom mods yet.",
+  "02ede98c50356d0a": "Create a mod",
   "d512751f5bbb4a8b": "Discard unsaved style changes?",
   "42c50f7d86cd79f5": "Ask your agent to fix the styles or discard these changes.",
   "b0e97e652baf407a": "Custom styles",
   "8720d51442974a1b": "This app was updated. Preview your styles again before keeping them.",
   "d89a29d82f4ea2cd": "Could not apply styles. Try again.",
   "971b8841d2375008": "Could not open the style workspace.",
+  "e5b6aad9736b97d6": "Make your own mod",
+  "d3228297ff606248": "Edit with agent",
   "5d8212844f27c738": "Copy your website drawing into the empty local board? This mod can read the copy. Your website drawing stays separate.",
   "1d73b28886a58126": "The local board already has a drawing. Nothing was replaced.",
   "e89aa48f01897986": "Could not confirm the copy. Check both drawings before trying again.",
@@ -6928,10 +6921,10 @@
   "c904157ad16a709c": "Could not open the app workspace.",
   "cfae93a63222523a": "Could not build this preview. Check your changes with your agent and try again.",
   "ef40f4b33146f012": "Could not preview this app. Ask the agent to check public/index.html and try again.",
+  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "47e857a346c288e9": "Remove {name} from My Apps? Its source files will stay on this computer.",
   "8f6a5fe36b8980f3": "Discard changes and restore the saved app?",
   "0e253329ed5a6c60": "Discard this draft? Its source files will stay on this computer.",
-  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "b38da6b2296af1f3": "Could not save this version. Preview your changes again.",
   "6a27f66938ed036a": "Save or discard your changes before restoring the previous version.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7066,6 +7059,7 @@
   "86522c53dd8e09d1": "Working…",
   "91ad768bf4bccd93": "Apply",
   "66c5b50c7eeeb105": "View code",
+  "e880959d9520231a": "Review changes",
   "5c36b448d7a563ea": "Needs You",
   "1f676d506c57f61e": "Waiting tabs",
   "c42b35d6f28f280d": "Classic UI",
@@ -7097,7 +7091,6 @@
   "046b4113d46fa0b4": "See every task across Inbox, projects and backlog in one filterable master list.",
   "4fdada2f7fa0c202": "Overdue Fresh Start",
   "7a4aa2403eb90303": "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  "c80f2ee83daec8f6": "Draft with agent",
   "9b8830152f92f4f4": "Checking source changes…",
   "28802a83d682bf10": "Earlier edits were cleared. No source changes remain.",
   "2ba7a892b810a83f": "Source edits available for review.",
@@ -7768,21 +7761,11 @@
   "1642cd44339db842": "Could not load T3 mods. Refresh to try again.",
   "fbbf3e2068ff4770": "This mod was made for another version of T3.",
   "ed38c1c5b6d93e3c": "Adapt with agent",
-  "2757a250104b4b7e": "Advanced",
-  "debfcb6951632122": "Opening mod…",
-  "d266af83cdce0e1d": "Import file",
-  "eb826fa440e30d78": "Opening window…",
-  "acd78e60ed98165e": "Open in separate window",
-  "d1f24bfbd2a95788": "Creating shortcut…",
-  "734f661c01040102": "Mac app shortcut added.",
-  "27022c231ddf10c2": "Add Mac app shortcut",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -7827,6 +7810,9 @@
   "52f49309ee8fa342": "Could not deliver this question to the assistant. Please try again.",
   "46dae7e064a17ca3": "Blender",
   "fad33b2ec4ae1203": "Could not deliver this comment to the assistant. Please try again.",
+  "ca656b7ba4d81404": "Get latest version",
+  "5e0e2614707c1580": "Restore previous version",
+  "2757a250104b4b7e": "Advanced",
   "259a3947a6ac6f79": "DBeaver",
   "c260477553964179": "Circle",
   "ce36ede1322b36be": "Ellipse",
@@ -14403,10 +14389,26 @@
   "a16b48709357a5a7": "Manage usage",
   "a00e74aaa421c524": "left",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "in ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",

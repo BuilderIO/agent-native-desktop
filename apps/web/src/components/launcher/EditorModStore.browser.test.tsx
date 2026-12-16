@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2";
+import { hasAdvancedAction } from "./customModAdvanced";
 import { bytesToHex } from "@noble/hashes/utils";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
@@ -60,6 +61,8 @@ function Drawer({ id, onEditionChange = vi.fn() }: { id: string; onEditionChange
     </GTProvider>
   );
 }
+const lent = (appId: string, action: "latest" | "review" | "restore") =>
+  vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 function patch(id: string): ReviewedMod {
   return {
@@ -119,7 +122,7 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
   await expect.element(button("Get Classic UI")).toBeVisible();
   await button("Custom mods").click();
-  await expect.element(button("Review changes")).toBeVisible();
+  await lent("figcraft", "review");
   expect(
     source.mock.calls
       .map(([request]) => request.action)
@@ -523,7 +526,7 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   await expect.element(button("Undo")).toBeEnabled();
   await button("Back to mods").click();
   await button("Custom mods").click();
-  await expect.element(button("Roll back")).toBeEnabled();
+  await lent("excalidraw", "restore");
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
@@ -581,8 +584,8 @@ it("shows both installed mods and one preview notice without exposing either upd
   expect(screen.getByText(disabledReason).query()).toBeNull();
   await button("Back to mods").click();
   await button("Custom mods").click();
-  await expect.element(button("Review changes")).toBeVisible();
-  await expect.element(button("Roll back")).toBeVisible();
+  await lent("excalidraw", "review");
+  await lent("excalidraw", "restore");
   await expect
     .element(screen.getByRole("button", { name: "Update and replay", exact: true }))
     .not.toBeInTheDocument();

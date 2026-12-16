@@ -4062,15 +4062,6 @@
     " закрыто"
   ],
   "dff97202cbdaec5b": "Показать приложение",
-  "705cf2b2ee4e0e42": [
-    "Приложение ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " покинуло свою страницу и было остановлено"
-  ],
   "796b81c4875c4feb": [
     "Приложению ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     " в этом окружении. Обновите сервер, чтобы использовать его."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Приложение ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " покинуло свою страницу и было остановлено"
   ],
   "5ef18e4d39b398bf": [
     "Не удалось загрузить приложение ",
@@ -6712,7 +6712,6 @@
   "cc1e07e36df0e86d": "Installing verified DBeaver…",
   "0a184e197fecbd00": "Install DBeaver",
   "c39995385494c8fb": "Launch DBeaver",
-  "5e1701d2d5cefa60": "Поделиться модом",
   "8198d915d6ca2e4f": "Моды {name}",
   "a97f58a54e0c65e4": "Назад к модам",
   "891d49136648bf5c": "Свои моды",
@@ -6729,13 +6728,8 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
-  "1a408d52453a1586": "Reading mod file…",
-  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
-  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "1e6a5eb44d7db175": "Building {name} preview…",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
-  "32651e37a14a4108": "{name} preview is ready",
-  "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
   "c546bc157bea6c29": "Could not build this preview. Ask your agent to fix any compiler errors and try again.",
   "8ab8402e3f4e1306": "Updating {name}…",
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
@@ -6763,18 +6757,17 @@
   "30dcd49967de6831": "Для предпросмотра этот код собирается и запускается локально. Собирайте только те изменения, которым доверяете.",
   "114013f1f2f3b59e": "Собрать для предпросмотра",
   "bf5602410d695db3": "Отменить изменения",
-  "e880959d9520231a": "Проверить изменения",
   "65ca6ca43f7d2d66": "Сохранить",
-  "e5b6aad9736b97d6": "Создать свой мод",
-  "bdab3d76db7a0179": "Import mod file",
-  "d3228297ff606248": "Изменить с агентом",
-  "c594aa9a65d767c2": "Вернуть предыдущую версию",
+  "9b66f2d0e8c07e31": "No custom mods yet.",
+  "02ede98c50356d0a": "Create a mod",
   "d512751f5bbb4a8b": "Отменить несохранённые изменения стилей?",
   "42c50f7d86cd79f5": "Попросите агента исправить стили или отмените эти изменения.",
   "b0e97e652baf407a": "Свои стили",
   "8720d51442974a1b": "Приложение обновилось. Перед сохранением ещё раз проверьте стили в предпросмотре.",
   "d89a29d82f4ea2cd": "Не удалось применить стили. Попробуйте ещё раз.",
   "971b8841d2375008": "Не удалось открыть рабочую область стилей.",
+  "e5b6aad9736b97d6": "Создать свой мод",
+  "d3228297ff606248": "Изменить с агентом",
   "5d8212844f27c738": "Скопировать рисунок с сайта на пустой локальный холст? Этот мод сможет прочитать копию. Оригинал на сайте останется отдельно.",
   "1d73b28886a58126": "На локальном холсте уже есть рисунок. Ничего не заменено.",
   "e89aa48f01897986": "Не удалось подтвердить копирование. Проверьте оба рисунка перед повторной попыткой.",
@@ -6927,10 +6920,10 @@
   "c904157ad16a709c": "Не удалось открыть рабочую область приложения.",
   "cfae93a63222523a": "Не удалось собрать версию для предпросмотра. Проверьте изменения вместе с агентом и повторите попытку.",
   "ef40f4b33146f012": "Предпросмотр недоступен. Попросите агента проверить public/index.html и повторите попытку.",
+  "0e47b7825d166892": "Не удалось снова открыть приложение. Попробуйте открыть его в разделе «Мои приложения».",
   "47e857a346c288e9": "Убрать {name} из раздела «Мои приложения»? Исходные файлы останутся на этом компьютере.",
   "8f6a5fe36b8980f3": "Отменить изменения и восстановить сохранённое приложение?",
   "0e253329ed5a6c60": "Отменить черновик? Исходные файлы останутся на этом компьютере.",
-  "0e47b7825d166892": "Не удалось снова открыть приложение. Попробуйте открыть его в разделе «Мои приложения».",
   "b38da6b2296af1f3": "Не удалось сохранить эту версию. Ещё раз проверьте изменения в предпросмотре.",
   "6a27f66938ed036a": "Сохраните или отмените изменения перед восстановлением предыдущей версии.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7065,6 +7058,7 @@
   "86522c53dd8e09d1": "Выполняется…",
   "91ad768bf4bccd93": "Применить",
   "66c5b50c7eeeb105": "Показать код",
+  "e880959d9520231a": "Проверить изменения",
   "5c36b448d7a563ea": "Ждут вашего ответа",
   "1f676d506c57f61e": "Ожидающие вкладки",
   "c42b35d6f28f280d": "Classic UI",
@@ -7096,7 +7090,6 @@
   "046b4113d46fa0b4": "See every task across Inbox, projects and backlog in one filterable master list.",
   "4fdada2f7fa0c202": "Overdue Fresh Start",
   "7a4aa2403eb90303": "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  "c80f2ee83daec8f6": "Подготовить запрос агенту",
   "9b8830152f92f4f4": "Checking source changes…",
   "28802a83d682bf10": "Earlier edits were cleared. No source changes remain.",
   "2ba7a892b810a83f": "Source edits available for review.",
@@ -7767,21 +7760,11 @@
   "1642cd44339db842": "Не удалось загрузить моды для T3. Обновите список.",
   "fbbf3e2068ff4770": "Этот мод создан для другой версии T3.",
   "ed38c1c5b6d93e3c": "Адаптировать с агентом",
-  "2757a250104b4b7e": "Дополнительно",
-  "debfcb6951632122": "Открытие мода…",
-  "d266af83cdce0e1d": "Импортировать файл",
-  "eb826fa440e30d78": "Открытие окна…",
-  "acd78e60ed98165e": "Открыть в отдельном окне",
-  "d1f24bfbd2a95788": "Создание ярлыка…",
-  "734f661c01040102": "Ярлык приложения добавлен на Mac.",
-  "27022c231ddf10c2": "Добавить ярлык приложения на Mac",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "В однострочном режиме названия проектов и имена компьютеров скрыты.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -7826,6 +7809,9 @@
   "52f49309ee8fa342": "Could not deliver this question to the assistant. Please try again.",
   "46dae7e064a17ca3": "Blender",
   "fad33b2ec4ae1203": "Could not deliver this comment to the assistant. Please try again.",
+  "ca656b7ba4d81404": "Get latest version",
+  "5e0e2614707c1580": "Restore previous version",
+  "2757a250104b4b7e": "Дополнительно",
   "259a3947a6ac6f79": "DBeaver",
   "c260477553964179": "Круг",
   "ce36ede1322b36be": "Эллипс",
@@ -14397,10 +14383,26 @@
   "a16b48709357a5a7": "Управление использованием",
   "a00e74aaa421c524": "осталось",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "через ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Ни один провайдер в выбранных окружениях не сообщает лимиты подписки.",
   "87f5d0c61b335f38": "Смотрите использование в ChatGPT через подключённый аккаунт.",

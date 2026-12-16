@@ -581,30 +581,13 @@ export async function openEditorMods(app: ArtcraftApp) {
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
   return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
 }
-const MIN_APP_PANE_WIDTH = 300;
-/** The app pane keeps this much width when the Mods drawer opens beside the chat. */
-function appPaneFitsBesideModsAndChat(
-  surfaceWidth: number,
-  chatWidth: number,
-  drawerWidth: number,
-) {
-  return surfaceWidth - chatWidth - drawerWidth >= MIN_APP_PANE_WIDTH;
-}
-function chatFitsBesideDrawer() {
-  const surface = document.querySelector<HTMLElement>("[data-launcher-surface]");
-  const chat = surface?.querySelector<HTMLElement>("[data-app-split-chat]");
-  if (!surface || !chat) return false;
-  // Matches the drawer's --launcher-pane width: a quarter of the window, 300px to 360px.
-  const drawer = Math.max(300, Math.min(360, Math.round(window.innerWidth * 0.25)));
-  return appPaneFitsBesideModsAndChat(surface.clientWidth, chat.offsetWidth, drawer);
-}
 export function toggleDrawer() {
   if (session.panel === "mods") {
     patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
     return;
   }
-  const beside = isChatShown(session) && chatFitsBesideDrawer();
-  patch({ panel: "mods", modsBesideChat: beside });
+  // The conversation and its draft stay in view at every width.
+  patch({ panel: "mods", modsBesideChat: isChatShown(session) });
 }
 export function openDrawingChat() {
   if (session.active !== excalidraw.id || session.appPaneHidden) return;

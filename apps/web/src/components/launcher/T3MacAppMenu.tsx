@@ -7,6 +7,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { HistorySlot } from "./CheckpointPopover";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import { formatLauncherError } from "./launcherError";
 import { hasT3Shortcut, source } from "./sourceClient";
 
@@ -111,6 +112,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
             {history.item}
           </>
         )}
+        <AdvancedMenuItems appId="t3" />
       </MenuPopup>
     </Menu>
   );

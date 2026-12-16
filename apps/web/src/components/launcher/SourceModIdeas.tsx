@@ -1,7 +1,6 @@
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import {
-  ArrowUpRightIcon,
   AudioLinesIcon,
   BracesIcon,
   BrushIcon,
@@ -19,7 +18,6 @@ import {
   StarIcon,
   TableIcon,
 } from "lucide-react";
-import { Button } from "../ui/button";
 
 const ideas = new Map(
   Object.entries({
@@ -208,43 +206,4 @@ export function editorPatchIdea(appId: string, sha256?: string) {
     if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
   }
   return null;
-}
-
-export function SourceModIdeas({
-  appId,
-  appName,
-  onChoose,
-}: {
-  appId: string;
-  appName: string;
-  onChoose: (idea: { name: string; instructions: string }) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const options = ideas.get(appId);
-  if (!options) return null;
-  return (
-    <section className="space-y-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
-      {options.map(({ name, icon: Icon, instructions }) => (
-        <Button
-          key={instructions}
-          size="compact"
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() =>
-            onChoose({
-              name: m(name),
-              // Draft rows use the first line of the prompt as their title.
-              instructions: `${m(name)} · ${appName}\n\nEdit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
-            })
-          }
-        >
-          <Icon />
-          <span className="ms-1 flex-1 truncate text-left">{m(name)}</span>
-          <ArrowUpRightIcon className="text-muted-foreground" />
-        </Button>
-      ))}
-    </section>
-  );
 }

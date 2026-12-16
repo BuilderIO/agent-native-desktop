@@ -414,7 +414,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
               </Tooltip>
             )}
             {history && (selected || (current?.id !== "excalidraw" && current?.id !== "t3")) && (
-              <AppMoreMenu slot={history} />
+              <AppMoreMenu slot={history} appId={current?.id} />
             )}
           </>
         )}

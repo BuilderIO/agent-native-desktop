@@ -4062,15 +4062,6 @@
     " stängdes"
   ],
   "dff97202cbdaec5b": "Visa app",
-  "705cf2b2ee4e0e42": [
-    "Appen ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " lämnade sin sida och stoppades"
-  ],
   "796b81c4875c4feb": [
     "Appen ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     "-server i den här miljön. Uppdatera servern för att använda den."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Appen ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " lämnade sin sida och stoppades"
   ],
   "5ef18e4d39b398bf": [
     "Det gick inte att läsa in appen ",
@@ -6712,7 +6712,6 @@
   "cc1e07e36df0e86d": "Installing verified DBeaver…",
   "0a184e197fecbd00": "Install DBeaver",
   "c39995385494c8fb": "Launch DBeaver",
-  "5e1701d2d5cefa60": "Dela modden",
   "8198d915d6ca2e4f": "Moddar för {name}",
   "a97f58a54e0c65e4": "Tillbaka till moddar",
   "891d49136648bf5c": "Egna moddar",
@@ -6729,13 +6728,8 @@
   "cd1cf628c6e53f38": "No source changes found.",
   "7a9dce416ca7c3bb": "Could not read changes. Keep edits inside the allowed {name} source folders.",
   "fc56e43a5ed3f869": "Could not read changes. Keep edits inside the editor web and crate source folders.",
-  "1a408d52453a1586": "Reading mod file…",
-  "090a1e7024c978c3": "Imported from a file. The team has not reviewed it.",
-  "e4a0ceccdb227bdb": "Could not read that mod file. Choose a file made for {name}.",
   "1e6a5eb44d7db175": "Building {name} preview…",
   "8cf2408afe8b7aba": "Your edits changed. Review them again before building.",
-  "32651e37a14a4108": "{name} preview is ready",
-  "b9db18cc3b66d9fd": "Return to Mods to keep or discard this build.",
   "c546bc157bea6c29": "Could not build this preview. Ask your agent to fix any compiler errors and try again.",
   "8ab8402e3f4e1306": "Updating {name}…",
   "ebbea79ca9394641": "Your edits changed. Review them again before discarding.",
@@ -6763,18 +6757,17 @@
   "30dcd49967de6831": "Förhandsvisningen bygger och kör koden lokalt. Bygg bara ändringar som du litar på.",
   "114013f1f2f3b59e": "Bygg förhandsversion",
   "bf5602410d695db3": "Kasta ändringar",
-  "e880959d9520231a": "Granska ändringar",
   "65ca6ca43f7d2d66": "Behåll",
-  "e5b6aad9736b97d6": "Skapa en egen modd",
-  "bdab3d76db7a0179": "Import mod file",
-  "d3228297ff606248": "Redigera med agenten",
-  "c594aa9a65d767c2": "Återställ tidigare version",
+  "9b66f2d0e8c07e31": "No custom mods yet.",
+  "02ede98c50356d0a": "Create a mod",
   "d512751f5bbb4a8b": "Kasta osparade stiländringar?",
   "42c50f7d86cd79f5": "Be din agent att rätta till stilarna eller ignorera ändringarna.",
   "b0e97e652baf407a": "Egna stilar",
   "8720d51442974a1b": "Appen har uppdaterats. Förhandsvisa stilarna igen innan du sparar dem.",
   "d89a29d82f4ea2cd": "Det gick inte att tillämpa stilarna. Försök igen.",
   "971b8841d2375008": "Det gick inte att öppna arbetsytan för stilar.",
+  "e5b6aad9736b97d6": "Skapa en egen modd",
+  "d3228297ff606248": "Redigera med agenten",
   "5d8212844f27c738": "Kopiera ritningen från webbplatsen till den tomma lokala ritytan? Den här modden kan läsa kopian. Originalet på webbplatsen förblir separat.",
   "1d73b28886a58126": "Det finns redan en ritning på den lokala ritytan. Inget har ersatts.",
   "e89aa48f01897986": "Det gick inte att bekräfta kopieringen. Kontrollera båda ritningarna innan du försöker igen.",
@@ -6927,10 +6920,10 @@
   "c904157ad16a709c": "Det gick inte att öppna appens arbetsyta.",
   "cfae93a63222523a": "Det gick inte att bygga förhandsvisningen. Kontrollera ändringarna med agenten och försök igen.",
   "ef40f4b33146f012": "Det gick inte att förhandsvisa appen. Be agenten kontrollera public/index.html och försök igen.",
+  "0e47b7825d166892": "Det gick inte att öppna appen igen. Försök från Mina appar.",
   "47e857a346c288e9": "Ta bort {name} från Mina appar? Källfilerna finns kvar på den här datorn.",
   "8f6a5fe36b8980f3": "Kasta ändringarna och återställ den sparade appen?",
   "0e253329ed5a6c60": "Kasta utkastet? Källfilerna finns kvar på den här datorn.",
-  "0e47b7825d166892": "Det gick inte att öppna appen igen. Försök från Mina appar.",
   "b38da6b2296af1f3": "Det gick inte att spara den här versionen. Förhandsvisa ändringarna igen.",
   "6a27f66938ed036a": "Spara eller kasta ändringarna innan du återställer den föregående versionen.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7065,6 +7058,7 @@
   "86522c53dd8e09d1": "Arbetar…",
   "91ad768bf4bccd93": "Använd",
   "66c5b50c7eeeb105": "Visa kod",
+  "e880959d9520231a": "Granska ändringar",
   "5c36b448d7a563ea": "Behöver dig",
   "1f676d506c57f61e": "Väntande flikar",
   "c42b35d6f28f280d": "Classic UI",
@@ -7096,7 +7090,6 @@
   "046b4113d46fa0b4": "See every task across Inbox, projects and backlog in one filterable master list.",
   "4fdada2f7fa0c202": "Overdue Fresh Start",
   "7a4aa2403eb90303": "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  "c80f2ee83daec8f6": "Skapa utkast med agenten",
   "9b8830152f92f4f4": "Checking source changes…",
   "28802a83d682bf10": "Earlier edits were cleared. No source changes remain.",
   "2ba7a892b810a83f": "Source edits available for review.",
@@ -7767,21 +7760,11 @@
   "1642cd44339db842": "Det gick inte att läsa in moddar för T3. Uppdatera listan för att försöka igen.",
   "fbbf3e2068ff4770": "Den här modden skapades för en annan version av T3.",
   "ed38c1c5b6d93e3c": "Anpassa med agenten",
-  "2757a250104b4b7e": "Avancerat",
-  "debfcb6951632122": "Öppnar modden…",
-  "d266af83cdce0e1d": "Importera fil",
-  "eb826fa440e30d78": "Öppnar fönster…",
-  "acd78e60ed98165e": "Öppna i eget fönster",
-  "d1f24bfbd2a95788": "Skapar genväg…",
-  "734f661c01040102": "Genväg till Mac-appen tillagd.",
-  "27022c231ddf10c2": "Lägg till en appgenväg på Mac",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "Enradslayouten döljer projekt- och datornamn.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -7826,6 +7809,9 @@
   "52f49309ee8fa342": "Could not deliver this question to the assistant. Please try again.",
   "46dae7e064a17ca3": "Blender",
   "fad33b2ec4ae1203": "Could not deliver this comment to the assistant. Please try again.",
+  "ca656b7ba4d81404": "Get latest version",
+  "5e0e2614707c1580": "Restore previous version",
+  "2757a250104b4b7e": "Avancerat",
   "259a3947a6ac6f79": "DBeaver",
   "c260477553964179": "Cirkel",
   "ce36ede1322b36be": "Ellips",
@@ -14402,10 +14388,26 @@
   "a16b48709357a5a7": "Hantera användning",
   "a00e74aaa421c524": "kvar",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "om ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",
