@@ -39,7 +39,11 @@ import {
   formatCodexModelName,
 } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { codexAppServerArgs, resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
+import {
+  codexAppServerArgs,
+  codexStatusAppServerArgs,
+  resolveCodexLaunchArgs,
+} from "./codexLaunchArgs.ts";
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
@@ -643,13 +647,16 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   readonly homePath?: string | undefined;
   readonly launchArgs?: string | undefined;
   readonly cwd: string;
+  readonly statusCheck?: boolean;
   readonly environment?: NodeJS.ProcessEnv | undefined;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const environment = yield* codexProcessEnvironment(input);
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
-    codexAppServerArgs(input.launchArgs),
+    input.statusCheck
+      ? codexStatusAppServerArgs(input.launchArgs)
+      : codexAppServerArgs(input.launchArgs),
     { env: environment, extendEnv: true },
   );
   const child = yield* spawner
@@ -726,12 +733,20 @@ const readCodexRateLimits = (
     ),
   );
 
+// The shared provider snapshot must not inherit project configuration or skills.
+// Keep the directory alive until its child exits, including deferred startup cleanup.
+const codexStatusDirectory = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs
+    .makeTempDirectoryScoped({ prefix: "t3-codex-status-" })
+    .pipe(Effect.mapError((cause) => new CodexErrors.CodexAppServerSpawnError({ cause })));
+});
+
 const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(function* (input: {
   readonly probeTimeoutMs: number;
   readonly binaryPath: string;
   readonly homePath?: string;
   readonly launchArgs?: string;
-  readonly cwd: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly skipNativeUsage?: boolean;
 }) {
@@ -749,7 +764,10 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
           Effect.asVoid,
         ),
   );
-  const opened = yield* withCodexAppServerClient(input).pipe(Scope.provide(processScope));
+  const cwd = yield* codexStatusDirectory.pipe(Scope.provide(processScope));
+  const opened = yield* withCodexAppServerClient({ ...input, cwd, statusCheck: true }).pipe(
+    Scope.provide(processScope),
+  );
   pid = opened.pid;
   const { client, initialize } = opened;
 
@@ -770,7 +788,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   const deadlineMs = spawnedAtMs + input.probeTimeoutMs - CODEX_DISCOVERY_MARGIN_MS;
   const [skillsResponse, models, { config, nativeUsage, rateLimits }] = yield* Effect.all(
     [
-      withCodexDiscoveryDeadline(client.request("skills/list", { cwds: [input.cwd] }), deadlineMs),
+      withCodexDiscoveryDeadline(client.request("skills/list", { cwds: [cwd] }), deadlineMs),
       accountResponse.account?.type === "chatgpt"
         ? requestCodexChatGptModels({
             client,
@@ -822,7 +840,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     cyberAccessProgramsUnavailable:
       accountResponse.account?.type === "apiKey" &&
       (config === undefined || cyberAccess?.features?.api_key_cyber_access_programs === false),
-    skills: skillsResponse ? parseCodexSkillsListResponse(skillsResponse, input.cwd) : [],
+    skills: skillsResponse ? parseCodexSkillsListResponse(skillsResponse, cwd) : [],
   } satisfies CodexAppServerProviderSnapshot;
 });
 
@@ -831,7 +849,6 @@ const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
   function* (input: {
     readonly binaryPath: string;
     readonly homePath?: string | undefined;
-    readonly cwd: string;
     readonly environment?: NodeJS.ProcessEnv | undefined;
   }) {
     const environment = yield* codexProcessEnvironment(input);
@@ -842,7 +859,7 @@ const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
     const result = yield* spawnAndCollect(
       input.binaryPath,
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        cwd: input.cwd,
+        cwd: yield* codexStatusDirectory,
         env: environment,
         extendEnv: true,
         forceKillAfter: CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER,
@@ -858,6 +875,7 @@ const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
         resolveProviderProbeTimeoutMs("codex", DEFAULT_TIMEOUT_MS, input.environment),
       ),
     ),
+  Effect.scoped,
   Effect.map(Option.getOrNull),
   Effect.catch((cause) =>
     Effect.logDebug("Codex --version fallback failed.", { cause }).pipe(Effect.as(null)),
@@ -1016,7 +1034,6 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     readonly binaryPath: string;
     readonly homePath?: string;
     readonly launchArgs?: string;
-    readonly cwd: string;
     readonly environment?: NodeJS.ProcessEnv;
     readonly skipNativeUsage?: boolean;
   }) => Effect.Effect<
@@ -1057,12 +1074,17 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     CODEX_AUTH_PROBE_TIMEOUT_MS,
     resolvedEnvironment,
   );
+  // Resolve an explicitly relative executable before changing the probe directory.
+  const path = yield* Path.Path;
+  const binaryPath =
+    codexSettings.binaryPath.includes("/") || codexSettings.binaryPath.includes(path.sep)
+      ? path.resolve(codexSettings.binaryPath)
+      : codexSettings.binaryPath;
   const probeResult = yield* probe({
     probeTimeoutMs,
-    binaryPath: codexSettings.binaryPath,
+    binaryPath,
     homePath: codexSettings.homePath,
     launchArgs: resolveCodexLaunchArgs(codexSettings.launchArgs, resolvedEnvironment),
-    cwd: process.cwd(),
     environment: resolvedEnvironment,
     ...(managedAuth ? { skipNativeUsage: true } : {}),
   }).pipe(
@@ -1077,9 +1099,8 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     const installed = !isCodexAppServerSpawnError(error);
     const version = installed
       ? yield* probeCodexCliVersion({
-          binaryPath: codexSettings.binaryPath,
+          binaryPath,
           homePath: codexSettings.homePath,
-          cwd: process.cwd(),
           environment: resolvedEnvironment,
         })
       : null;
