@@ -16,7 +16,7 @@ export function noteSourceSuccess(app: string, workspace: string, changeId: stri
   attempts.delete(key(app, workspace));
 }
 
-export function lastGoodChange(app: string, workspace: string) {
+function lastGoodChange(app: string, workspace: string) {
   return lastGood.get(key(app, workspace));
 }
 
