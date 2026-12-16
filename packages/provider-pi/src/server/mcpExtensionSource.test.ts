@@ -551,6 +551,27 @@ describe("Pi MCP tool exposure", () => {
     assert.notInclude(bridge.getActiveTools(), "grep");
   });
 
+  it("activates builtin source search tools even without MCP credentials", async () => {
+    const bridge = await loadMcpBridge({
+      sourceWorkspace: "editor",
+      withoutMcp: true,
+      localTools: [
+        { name: "ls", sourceInfo: { path: "builtin:ls" } },
+        { name: "grep", sourceInfo: { path: "builtin:grep" } },
+      ],
+    });
+    const notices: string[] = [];
+    await bridge.handlers.get("session_start")!(
+      { systemPrompt: "" },
+      { ui: { notify: (message) => notices.push(message) } },
+    );
+    assert.includeMembers(bridge.getActiveTools(), ["read", "ls", "grep"]);
+    assert.lengthOf(notices, 1);
+    bridge.restoreActiveTools(["read"]);
+    await bridge.handlers.get("session_tree")!({ systemPrompt: "" }, discoveryContext);
+    assert.includeMembers(bridge.getActiveTools(), ["read", "ls", "grep"]);
+  });
+
   it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
     const bridge = await loadMcpBridge({
       localTools: [{ name: "ls", sourceInfo: { path: "builtin:ls" } }],

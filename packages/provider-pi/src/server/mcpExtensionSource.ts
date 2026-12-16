@@ -498,7 +498,29 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);
   if (endpoint === undefined || token === undefined) {
+    const activateSourceSearch = () => {
+      if (
+        !SOURCE_WORKSPACE ||
+        typeof pi.getActiveTools !== "function" ||
+        typeof pi.setActiveTools !== "function"
+      ) {
+        return;
+      }
+      const current = pi.getActiveTools();
+      const missing = SOURCE_SEARCH_TOOLS.filter(
+        (name) => hasBuiltin(name) && !current.includes(name),
+      );
+      if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
+    };
+    if (SOURCE_WORKSPACE) {
+      pi.on("session_tree", activateSourceSearch);
+      pi.on("model_select", activateSourceSearch);
+      pi.on("before_agent_start", () => {
+        activateSourceSearch();
+      });
+    }
     pi.on("session_start", async (_event, ctx) => {
+      activateSourceSearch();
       ctx.ui.notify(
         "t3-code MCP unavailable: T3_MCP_URL or T3_MCP_BEARER_TOKEN is missing.",
         "warning",

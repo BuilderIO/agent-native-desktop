@@ -47,6 +47,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { handoffBudget } from "@t3tools/provider-core/server/handoffBudget";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { toolOutputImages, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import {
@@ -5700,9 +5701,17 @@ describe("PiAdapterV2", () => {
         ["ui-ext", "Deploy to staging?", "command"],
       ] as const) {
         yield* fake.emit({ type: "extension_ui_request", id, method: "confirm", title });
+        const request = yield* takeEvent(
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+        );
         const item = yield* takeEvent(
           (event) =>
             event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
+        );
+        assert.isTrue(
+          request.type === "runtime_request.updated" && request.runtimeRequest.kind === requestKind,
+          `${title} runtimeRequest.kind should be ${requestKind}`,
         );
         assert.isTrue(
           item.type === "turn_item.updated" &&
@@ -5712,6 +5721,44 @@ describe("PiAdapterV2", () => {
         );
       }
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "derives source workspace mode when stateDir and cwd differ through a symlink",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const host = yield* ProviderHost.ProviderHost;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-source-symlink-" });
+        const realStateDir = `${root}/real-state`;
+        const linkedStateDir = `${root}/linked-state`;
+        const checkout = `${realStateDir}/launcher-packages/editor-source/excalidraw/workspace`;
+        yield* fs.makeDirectory(checkout, { recursive: true });
+        yield* fs.symlink(realStateDir, linkedStateDir);
+        const canonicalCheckout = yield* fs.realPath(checkout);
+        const fake = yield* makeFakePi;
+        const adapter = yield* makeAdapter(fake).pipe(
+          Effect.provideService(
+            ProviderHost.ProviderHost,
+            ProviderHost.ProviderHost.of({
+              ...host,
+              paths: { ...host.paths, stateDir: linkedStateDir },
+            }),
+          ),
+        );
+        yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "auto",
+            interactionMode: "default",
+            cwd: canonicalCheckout,
+          }),
+        });
+        assert.equal(fake.lastSpawn().env["T3_PI_SOURCE_WORKSPACE"], "editor");
+        assert.equal(fake.lastSpawn().env["T3_PI_RUNTIME_MODE"], "approval-required");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("reads a thread snapshot from pi's active branch", () =>
