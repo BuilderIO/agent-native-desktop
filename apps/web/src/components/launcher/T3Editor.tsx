@@ -1,4 +1,5 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
+import { ModRowsSkeleton } from "./StoreSkeleton";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
@@ -431,9 +432,7 @@ export function T3Editor({
                   </Button>
                 </div>
               ) : !catalog ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {gt("Loading mods…")}
-                </p>
+                <ModRowsSkeleton />
               ) : (
                 <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
                   {status.updatePending && !status.previewing && (!review || requestedMod) ? (

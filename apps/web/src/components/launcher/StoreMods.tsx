@@ -1,4 +1,4 @@
-import { DiscoverSkeleton } from "./StoreSkeleton";
+import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
@@ -231,10 +231,11 @@ function subscribeNetwork(notify: () => void) {
 export function T3CatalogStatus({ loading }: { loading: boolean }) {
   const gt = useGT();
   const online = useSyncExternalStore(subscribeNetwork, () => navigator.onLine);
-  if (!loading && online) return null;
+  if (loading && online) return <ModRowsSkeleton />;
+  if (online) return null;
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {loading ? gt("Loading mods…") : gt("You appear to be offline.")}
+      {gt("You appear to be offline.")}
     </p>
   );
 }
@@ -759,16 +760,21 @@ export function BuiltInMods({
 }
 export function StoreMods({
   children,
+  header,
   onManage,
   query,
 }: {
+  readonly header?: ReactNode;
   readonly onManage: () => void;
   readonly query: string;
   readonly children?: ((active: string) => ReactNode) | undefined;
 }) {
   return (
-    <BuiltInMods store onManage={onManage} query={query}>
-      {children}
-    </BuiltInMods>
+    <div className="space-y-6">
+      {header}
+      <BuiltInMods store onManage={onManage} query={query}>
+        {children}
+      </BuiltInMods>
+    </div>
   );
 }

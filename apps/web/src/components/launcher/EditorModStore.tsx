@@ -1,4 +1,5 @@
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
+import { ModRowsSkeleton } from "./StoreSkeleton";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -228,9 +229,7 @@ export function EditorModStore(props: Props) {
       <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <ModCollection>
           {available && reviewed.loading && !listings.length ? (
-            <p role="status" className="py-4 text-muted-foreground">
-              {gt("Loading mods…")}
-            </p>
+            <ModRowsSkeleton />
           ) : (
             !results.length &&
             !options.length &&

@@ -1,0 +1,183 @@
+import { useGT, T } from "gt-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
+import styles from "./launcher-art.module.css";
+
+const ROTATE_MS = 6000;
+
+function reducedMotion() {
+  return typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    : false;
+}
+
+function mulberry32(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function shuffled<T>(items: readonly T[], seed: number): T[] {
+  const next = mulberry32(seed);
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index--) {
+    const other = Math.floor(next() * (index + 1));
+    [result[index], result[other]] = [result[other]!, result[index]!];
+  }
+  return result;
+}
+
+// One random start per mount. Tests and reduced-motion users keep the curated order.
+export function useShuffled<T>(items: readonly T[]): readonly T[] {
+  const [seed] = useState(() =>
+    import.meta.env.MODE === "test" || reducedMotion()
+      ? undefined
+      : Math.floor(Math.random() * 2 ** 32),
+  );
+  return seed === undefined ? items : shuffled(items, seed);
+}
+
+export function FeaturedRail({
+  children,
+  label,
+  interval = ROTATE_MS,
+}: {
+  readonly children: ReactNode;
+  readonly label?: string;
+  readonly interval?: number;
+}) {
+  const gt = useGT();
+  const rail = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ first: true, last: false });
+  const [paused, setPaused] = useState(false);
+  function scrollCards(direction: number) {
+    const track = rail.current;
+    if (!track) return;
+    const slot = track.children[1]?.getBoundingClientRect().left;
+    const start = track.firstElementChild?.getBoundingClientRect().left;
+    if (slot === undefined || start === undefined) return;
+    track.scrollBy({ left: (slot - start) * direction });
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
+  useEffect(() => {
+    if (paused || reducedMotion()) return;
+    const timer = window.setInterval(() => {
+      const track = rail.current;
+      if (!track || document.hidden) return;
+      const end = Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1;
+      if (end) track.scrollTo({ left: 0 });
+      else scrollCards(1);
+    }, interval);
+    return () => window.clearInterval(timer);
+  }, [paused, interval]);
+  return (
+    <section
+      aria-label={label ?? gt("Featured")}
+      className="space-y-3"
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">
+          <T>Featured</T>
+        </h2>
+        <div className="flex gap-1">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            disabled={edges.first}
+            aria-label={gt("Previous featured app")}
+            onClick={() => scrollCards(-1)}
+          >
+            <ChevronLeftIcon />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            disabled={edges.last}
+            aria-label={gt("Next featured app")}
+            onClick={() => scrollCards(1)}
+          >
+            <ChevronRightIcon />
+          </Button>
+        </div>
+      </div>
+      <div
+        ref={rail}
+        onScroll={(event) => {
+          const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+          const first = Math.abs(scrollLeft) < 1;
+          const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
+          if (first !== edges.first || last !== edges.last) setEdges({ first, last });
+        }}
+        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// The one promo tile for apps and mods: Discover, Apps and Mods all render this.
+export function PromoCard({
+  id,
+  name,
+  pitch,
+  image,
+  mod = false,
+  cta,
+  ctaVisible = false,
+  onSelect,
+  action,
+}: {
+  readonly id: string;
+  readonly name: string;
+  readonly pitch?: string | undefined;
+  readonly image?: string | undefined;
+  readonly mod?: boolean;
+  readonly cta: ReactNode;
+  readonly ctaVisible?: boolean;
+  readonly onSelect: (trigger: HTMLElement) => void;
+  readonly action?: ReactNode;
+}) {
+  const dom = `feature-${mod ? "mod-" : ""}${id}`;
+  return (
+    <article className="@container flex min-w-0 snap-start">
+      <div
+        className={cn(styles.cover, "w-full")}
+        {...(mod ? { "data-mod": id } : { "data-art": id })}
+      >
+        <button
+          type="button"
+          className={styles.feature}
+          aria-labelledby={`${dom}-name ${dom}-action`}
+          aria-describedby={`${dom}-pitch`}
+          onClick={(event) => onSelect(event.currentTarget)}
+        >
+          <span id={`${dom}-name`} className={styles.coverName}>
+            {name}
+          </span>
+          <span id={`${dom}-pitch`} className={styles.coverPitch}>
+            {pitch}
+          </span>
+          <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
+            {cta}
+          </span>
+          {image ? <img className={styles.screen} src={image} alt="" /> : null}
+        </button>
+        {action ? <div className={styles.action}>{action}</div> : null}
+      </div>
+    </article>
+  );
+}

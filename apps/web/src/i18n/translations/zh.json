@@ -3476,7 +3476,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "位于打开此页面的计算机上"]
+      "c": [
+        " ",
+        "位于打开此页面的计算机上"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3488,7 +3491,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
+      "c": [
+        " ",
+        "· 运行它的任何人都会获得此访问权限"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -6703,7 +6709,6 @@
   "54d4e882d84410ec": "关闭模组",
   "ddcf3f8b91dd3037": "搜索模组",
   "701964090d7b3438": "清除搜索",
-  "64473494f17be5b6": "正在加载模组…",
   "46f899961c6b1e24": "Built-in options",
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
@@ -6766,6 +6771,10 @@
   "5290919ff143eb06": "网站绘图",
   "6de68bd56c5f6f27": "本地版",
   "4ebe8c205d65e0be": "复制网站绘图",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "未保存的更改",
   "12ae35a2ef6b7a10": "请先在 FigCraft 中保存此文件，再将其关闭。",
   "c45814157f5a8cf4": "此应用中的聊天保持私密，无法分享。",
@@ -6850,9 +6859,6 @@
   "95da9ed05d1e67ff": "仅提供源代码",
   "cb97511eccaebdf4": "要卸载 {name} 吗？",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "正在创建…",
   "5683510e567065c7": "Create app",
@@ -6868,7 +6874,10 @@
   "4dd012e9559bc62b": "Agent Native 会在打开下载文件之前验证它是否与固定版本一致。",
   "58481e3ce5d72b8e": "Uninstall...",
   "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
   "a01e407d8e5ef285": "See all mods",
+  "eb70b879e8ec2ab3": "查看 {name}",
+  "902890ab306f0338": "View",
   "7109e406b7a5267d": "所有应用",
   "650408c027f2a274": "排序方式",
   "e44870bff2865e77": "分类",
@@ -6885,9 +6894,10 @@
   "3a4426bf70b45962": "Agent Native 为 FigCraft 添加了文档标签页。",
   "a311c368e4e6213f": "Agent Native 为 PhotoCraft 添加了图片导入功能。",
   "cc0e82d6578ff61e": "卸载",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "未找到应用。",
   "dc10c7d2c90e98b7": "查看应用",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "GitHub 星标数",
   "c1194aad095674f3": "开源应用",
   "a43743393ed2bf77": "你的工作区",
@@ -7731,7 +7741,7 @@
   "4b586859a1240b50": "无法检查工作区模组。",
   "4dbfd0ee3d87bbcb": "所有应用",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "查看 {name}",
+  "64473494f17be5b6": "正在加载模组…",
   "1cdd46299fb03c40": "Loading apps…",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "无法显示 T3。",
@@ -8016,6 +8026,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "优先收件箱",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "应用",
   "3cc7159b902f36ec": "访问权限",
@@ -8255,7 +8269,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "优先收件箱",
   "ffb881531f547694": "先查看需要你关注的对话。",
   "af4546df127d3bd2": "收件箱对话及其重要程度",
   "288034c26af15713": "显示优先收件箱",
@@ -8293,7 +8306,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",

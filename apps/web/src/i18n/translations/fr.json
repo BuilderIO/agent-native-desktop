@@ -3472,7 +3472,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3484,7 +3487,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -6697,7 +6703,6 @@
   "54d4e882d84410ec": "Fermer les mods",
   "ddcf3f8b91dd3037": "Rechercher des mods",
   "701964090d7b3438": "Effacer la recherche",
-  "64473494f17be5b6": "Chargement des mods…",
   "46f899961c6b1e24": "Built-in options",
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
@@ -6760,6 +6765,10 @@
   "5290919ff143eb06": "Dessin du site web",
   "6de68bd56c5f6f27": "Version locale",
   "4ebe8c205d65e0be": "Copier le dessin du site web",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "Modifications non enregistrées",
   "12ae35a2ef6b7a10": "Enregistrez ce fichier dans FigCraft avant de le fermer.",
   "c45814157f5a8cf4": "Les discussions de cette application restent privées et ne peuvent pas être partagées.",
@@ -6844,9 +6853,6 @@
   "95da9ed05d1e67ff": "Code source uniquement",
   "cb97511eccaebdf4": "Désinstaller {name} ?",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "Création…",
   "5683510e567065c7": "Create app",
@@ -6862,7 +6868,10 @@
   "4dd012e9559bc62b": "Agent Native vérifie que le téléchargement correspond à la version épinglée avant de l’ouvrir.",
   "58481e3ce5d72b8e": "Uninstall...",
   "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
   "a01e407d8e5ef285": "See all mods",
+  "eb70b879e8ec2ab3": "Voir {name}",
+  "902890ab306f0338": "View",
   "7109e406b7a5267d": "Toutes les applications",
   "650408c027f2a274": "Trier par",
   "e44870bff2865e77": "Catégorie",
@@ -6879,9 +6888,10 @@
   "3a4426bf70b45962": "Agent Native ajoute des onglets de documents à FigCraft.",
   "a311c368e4e6213f": "Agent Native ajoute l’importation d’images à PhotoCraft.",
   "cc0e82d6578ff61e": "Désinstaller",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "Aucune app trouvée.",
   "dc10c7d2c90e98b7": "Voir l’app",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "Étoiles sur GitHub",
   "c1194aad095674f3": "Applications open source",
   "a43743393ed2bf77": "Dans votre espace de travail",
@@ -7725,7 +7735,7 @@
   "4b586859a1240b50": "Impossible de vérifier les mods de l’espace de travail.",
   "4dbfd0ee3d87bbcb": "Toutes les applications",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "Voir {name}",
+  "64473494f17be5b6": "Chargement des mods…",
   "1cdd46299fb03c40": "Loading apps…",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "Impossible d’afficher T3.",
@@ -8010,6 +8020,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "Boîte de réception prioritaire",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "App",
   "3cc7159b902f36ec": "Accès",
@@ -8249,7 +8263,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "Boîte de réception prioritaire",
   "ffb881531f547694": "Voyez d’abord les conversations qui requièrent votre attention.",
   "af4546df127d3bd2": "Conversations de la boîte de réception et leur importance",
   "288034c26af15713": "Afficher la boîte de réception prioritaire",
@@ -8287,7 +8300,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",

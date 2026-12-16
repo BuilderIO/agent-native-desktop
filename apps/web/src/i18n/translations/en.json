@@ -3472,7 +3472,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3484,7 +3487,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -6698,7 +6704,6 @@
   "54d4e882d84410ec": "Close mods",
   "ddcf3f8b91dd3037": "Search mods",
   "701964090d7b3438": "Clear search",
-  "64473494f17be5b6": "Loading mods…",
   "46f899961c6b1e24": "Built-in options",
   "c97bb18ae63f4ab5": "Could not read source status. Try again.",
   "769c77c10571b0cf": "Could not set up {name} source. Check your connection and free space, then try again.",
@@ -6761,6 +6766,10 @@
   "5290919ff143eb06": "Website drawing",
   "6de68bd56c5f6f27": "Local edition",
   "4ebe8c205d65e0be": "Copy website drawing",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "Unsaved changes",
   "12ae35a2ef6b7a10": "Save this file in FigCraft before closing it.",
   "c45814157f5a8cf4": "Chats in this app stay private and cannot be shared.",
@@ -6845,9 +6854,6 @@
   "95da9ed05d1e67ff": "Source only",
   "cb97511eccaebdf4": "Uninstall {name}?",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "Creating…",
   "5683510e567065c7": "Create app",
@@ -6863,7 +6869,10 @@
   "4dd012e9559bc62b": "Agent Native checks the download against the pinned release before opening it.",
   "58481e3ce5d72b8e": "Uninstall...",
   "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
   "a01e407d8e5ef285": "See all mods",
+  "eb70b879e8ec2ab3": "View {name}",
+  "902890ab306f0338": "View",
   "7109e406b7a5267d": "All apps",
   "650408c027f2a274": "Sort by",
   "e44870bff2865e77": "Category",
@@ -6880,9 +6889,10 @@
   "3a4426bf70b45962": "Agent Native adds document tabs to FigCraft.",
   "a311c368e4e6213f": "Agent Native adds image import to PhotoCraft.",
   "cc0e82d6578ff61e": "Uninstall",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "No apps found.",
   "dc10c7d2c90e98b7": "View app",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "GitHub stars",
   "c1194aad095674f3": "Open-source apps",
   "a43743393ed2bf77": "In your workspace",
@@ -7726,7 +7736,7 @@
   "4b586859a1240b50": "Could not check workspace mods.",
   "4dbfd0ee3d87bbcb": "All apps",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "View {name}",
+  "64473494f17be5b6": "Loading mods…",
   "1cdd46299fb03c40": "Loading apps…",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "Could not display T3.",
@@ -8011,6 +8021,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "Priority Inbox",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "App",
   "3cc7159b902f36ec": "Access",
@@ -8250,7 +8264,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "Priority Inbox",
   "ffb881531f547694": "See the conversations that need your attention first.",
   "af4546df127d3bd2": "Inbox conversations and their importance",
   "288034c26af15713": "Show the priority inbox",
@@ -8288,7 +8301,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",
