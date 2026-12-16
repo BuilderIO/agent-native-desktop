@@ -1,8 +1,8 @@
 diff --git a/examples/index.html b/examples/index.html
-index cbc7b8c..08da26e 100644
+index cbc7b8c..a39d8a8 100644
 --- a/examples/index.html
 +++ b/examples/index.html
-@@ -4,21 +4,12 @@
+@@ -4,21 +4,14 @@
          <meta charset="UTF-8" />
          <meta content="width=device-width, initial-scale=1.0" name="viewport" />
          <link href="/favicon.svg" rel="icon" />
@@ -23,49 +23,220 @@ index cbc7b8c..08da26e 100644
 -        <div aria-live="polite" class="workbench-status" hidden id="workbench-status" role="status"></div>
          <main id="app"></main>
 -        <script src="/src/main.ts" type="module"></script>
-+        <div id="local-tools"></div>
-+        <div aria-live="polite" id="local-status" role="status" hidden></div>
++        <footer id="local-bar">
++            <div id="local-tools"></div>
++            <div aria-live="polite" id="local-status" role="status" hidden></div>
++        </footer>
 +        <script src="/src/saved/main.ts" type="module"></script>
      </body>
  </html>
+diff --git a/examples/src/saved/__tests__/autosave.spec.ts b/examples/src/saved/__tests__/autosave.spec.ts
+new file mode 100644
+index 0000000..2a3a054
+--- /dev/null
++++ b/examples/src/saved/__tests__/autosave.spec.ts
+@@ -0,0 +1,87 @@
++import { CommandType } from '@univerjs/core';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { startAutosave } from '../autosave';
++import type { SaveState } from '../autosave';
++
++function setup(save: ReturnType<typeof vi.fn>) {
++    let command: ((event: { type: number }) => void) | undefined;
++    const listeners = new Map<string, () => void>();
++    const document = {
++        visibilityState: 'visible' as DocumentVisibilityState,
++        addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
++        removeEventListener: (name: string) => listeners.delete(name),
++    };
++    const window = { addEventListener: (name: string, listener: () => void) => listeners.set(name, listener), removeEventListener: (name: string) => listeners.delete(name) };
++    let revision = 0;
++    const univerAPI = {
++        Event: { CommandExecuted: 'CommandExecuted' },
++        addEvent: (_name: string, handler: (event: { type: number }) => void) => {
++            command = handler;
++            return { dispose: () => undefined };
++        },
++        getActiveWorkbook: () => ({ save: () => ({ id: 'wb', revision }) }),
++    };
++    const states: SaveState[] = [];
++    const stop = startAutosave(univerAPI as never, (state) => states.push(state), { document, window, save } as never);
++    return {
++        states,
++        stop,
++        edit: () => {
++            revision += 1;
++            command?.({ type: CommandType.MUTATION });
++        },
++        hide: () => {
++            document.visibilityState = 'hidden';
++            listeners.get('visibilitychange')?.();
++        },
++    };
++}
++
++describe('startAutosave', () => {
++    beforeEach(() => vi.useFakeTimers());
++    afterEach(() => vi.useRealTimers());
++
++    it('saves after a pause and says so', async () => {
++        const save = vi.fn().mockResolvedValue(undefined);
++        const { edit, states } = setup(save);
++        edit();
++        await vi.advanceTimersByTimeAsync(900);
++        expect(save).toHaveBeenCalledTimes(1);
++        expect(states.at(-1)).toBe('saved');
++    });
++
++    it('saves committed edits at once when the page is hidden', () => {
++        const save = vi.fn().mockResolvedValue(undefined);
++        const { edit, hide } = setup(save);
++        edit();
++        hide();
++        expect(save).toHaveBeenCalledTimes(1);
++    });
++
++    it('keeps the edits unsaved after a failure and retries until the save works', async () => {
++        const save = vi.fn().mockRejectedValueOnce(new Error('full')).mockRejectedValueOnce(new Error('full')).mockResolvedValue(undefined);
++        const { edit, states } = setup(save);
++        edit();
++        await vi.advanceTimersByTimeAsync(900);
++        expect(states.at(-1)).toBe('failed');
++        await vi.advanceTimersByTimeAsync(2100);
++        expect(states.at(-1)).toBe('failed');
++        await vi.advanceTimersByTimeAsync(5100);
++        expect(save).toHaveBeenCalledTimes(3);
++        expect(states.at(-1)).toBe('saved');
++    });
++
++    it('does not report saved while newer edits are waiting', async () => {
++        let finish: (() => void) | undefined;
++        const save = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve))).mockResolvedValue(undefined);
++        const { edit, states } = setup(save);
++        edit();
++        await vi.advanceTimersByTimeAsync(900);
++        edit();
++        finish?.();
++        await vi.advanceTimersByTimeAsync(0);
++        expect(states.at(-1)).toBe('saving');
++        await vi.advanceTimersByTimeAsync(900);
++        expect(states.at(-1)).toBe('saved');
++    });
++});
+diff --git a/examples/src/saved/__tests__/store.spec.ts b/examples/src/saved/__tests__/store.spec.ts
+new file mode 100644
+index 0000000..41700b2
+--- /dev/null
++++ b/examples/src/saved/__tests__/store.spec.ts
+@@ -0,0 +1,24 @@
++import { describe, expect, it } from 'vitest';
++import { isWorkbookData } from '../store';
++
++const sheet = { id: 's1', name: 'Sheet1' };
++
++describe('isWorkbookData', () => {
++    it('accepts a saved workbook', () => {
++        expect(isWorkbookData({ id: 'wb', sheetOrder: ['s1'], sheets: { s1: sheet } })).toBe(true);
++    });
++
++    it.each([
++        ['null', null],
++        ['a string', 'sheet'],
++        ['an array', []],
++        ['an empty object', {}],
++        ['no sheets listed', { id: 'wb', sheetOrder: [], sheets: {} }],
++        ['a listed sheet that is missing', { id: 'wb', sheetOrder: ['s1'], sheets: {} }],
++        ['a sheet that is not an object', { id: 'wb', sheetOrder: ['s1'], sheets: { s1: 3 } }],
++        ['sheets stored as a list', { id: 'wb', sheetOrder: ['s1'], sheets: [sheet] }],
++        ['no id', { sheetOrder: ['s1'], sheets: { s1: sheet } }],
++    ])('refuses %s so it is never opened or saved over', (_name, value) => {
++        expect(isWorkbookData(value)).toBe(false);
++    });
++});
 diff --git a/examples/src/saved/autosave.ts b/examples/src/saved/autosave.ts
 new file mode 100644
-index 0000000..a05db1f
+index 0000000..44cd309
 --- /dev/null
 +++ b/examples/src/saved/autosave.ts
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,105 @@
 +import type { FUniver } from '@univerjs/core/facade';
 +import { CommandType } from '@univerjs/core';
 +import { saveWorkbook } from './store';
 +
 +export type SaveState = 'saving' | 'saved' | 'failed';
 +
-+const DELAY_MS = 800;
++interface AutosaveEnv {
++    document: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>;
++    window: Pick<Window, 'addEventListener' | 'removeEventListener'>;
++    save: typeof saveWorkbook;
++}
 +
-+// Every edit reaches the workbook as a mutation. Saving waits for a pause, and always runs before the page hides.
-+export function startAutosave(univerAPI: FUniver, onState: (state: SaveState) => void): () => void {
++const DELAY_MS = 800;
++const RETRY_MS = [2000, 5000, 15_000, 30_000];
++
++// Every committed edit reaches the workbook as a mutation. A save waits for a short pause, starts at once when the
++// page is hidden, and a failed save keeps the edits marked unsaved and is tried again until it works.
++export function startAutosave(
++    univerAPI: FUniver,
++    onState: (state: SaveState) => void,
++    env: AutosaveEnv = { document, window, save: saveWorkbook }
++): () => void {
 +    let timer: ReturnType<typeof setTimeout> | undefined;
 +    let dirty = false;
-+    let queue = Promise.resolve();
++    let inFlight = 0;
++    let failures = 0;
++    let stopped = false;
++
++    function schedule(delay: number): void {
++        clearTimeout(timer);
++        timer = setTimeout(() => void flush(), delay);
++    }
++
++    function settle(): void {
++        if (stopped || inFlight > 0) {
++            return;
++        }
++        onState(failures > 0 ? 'failed' : dirty ? 'saving' : 'saved');
++    }
 +
 +    function flush(): Promise<void> {
 +        clearTimeout(timer);
 +        timer = undefined;
 +        if (!dirty) {
-+            return queue;
++            return Promise.resolve();
 +        }
-+        dirty = false;
 +        const workbook = univerAPI.getActiveWorkbook();
 +        if (!workbook) {
-+            return queue;
++            return Promise.resolve();
 +        }
-+        const snapshot = workbook.save();
++        let snapshot: ReturnType<typeof workbook.save>;
++        try {
++            snapshot = workbook.save();
++        } catch {
++            failures += 1;
++            schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
++            settle();
++            return Promise.resolve();
++        }
++        dirty = false;
++        inFlight += 1;
 +        onState('saving');
-+        queue = queue.then(() => saveWorkbook(snapshot)).then(
-+            () => onState(dirty ? 'saving' : 'saved'),
-+            () => onState('failed')
++        return env.save(snapshot).then(
++            () => {
++                inFlight -= 1;
++                failures = 0;
++                settle();
++            },
++            () => {
++                inFlight -= 1;
++                dirty = true;
++                failures += 1;
++                if (timer === undefined) {
++                    schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
++                }
++                settle();
++            }
 +        );
-+        return queue;
 +    }
 +
 +    const subscription = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (event) => {
@@ -73,42 +244,59 @@ index 0000000..a05db1f
 +            return;
 +        }
 +        dirty = true;
-+        clearTimeout(timer);
-+        timer = setTimeout(() => void flush(), DELAY_MS);
++        schedule(DELAY_MS);
 +    });
 +    const onHidden = () => {
-+        if (document.visibilityState === 'hidden') {
++        if (env.document.visibilityState === 'hidden') {
 +            void flush();
 +        }
 +    };
 +    const onPageHide = () => void flush();
-+    document.addEventListener('visibilitychange', onHidden);
-+    window.addEventListener('pagehide', onPageHide);
++    env.document.addEventListener('visibilitychange', onHidden);
++    env.window.addEventListener('pagehide', onPageHide);
 +
 +    return () => {
++        stopped = true;
 +        subscription.dispose();
-+        document.removeEventListener('visibilitychange', onHidden);
-+        window.removeEventListener('pagehide', onPageHide);
++        env.document.removeEventListener('visibilitychange', onHidden);
++        env.window.removeEventListener('pagehide', onPageHide);
 +        void flush();
++        clearTimeout(timer);
 +    };
 +}
 diff --git a/examples/src/saved/local.css b/examples/src/saved/local.css
 new file mode 100644
-index 0000000..cb44561
+index 0000000..7035aea
 --- /dev/null
 +++ b/examples/src/saved/local.css
-@@ -0,0 +1,63 @@
-+#local-status {
-+    position: fixed;
+@@ -0,0 +1,103 @@
++/* The bar sits below the sheet, so it never covers the sheet tabs, the zoom control or any cell. */
++#local-bar {
++    position: relative;
 +    z-index: 30;
-+    right: 12px;
-+    bottom: 8px;
++    display: flex;
++    min-height: 32px;
++    flex: 0 0 auto;
++    align-items: center;
++    justify-content: space-between;
++    gap: 12px;
++    padding: 0 12px;
++    border-top: 1px solid #e2e8f0;
++    background: #fff;
++}
++
++html.univer-dark #local-bar {
++    border-top-color: #334155;
++    background: #111827;
++}
++
++#local-status {
 +    padding: 2px 8px;
 +    border-radius: 6px;
 +    color: #64748b;
 +    font-size: 12px;
 +    line-height: 1.5;
-+    pointer-events: none;
++    text-align: end;
 +}
 +
 +html.univer-dark #local-status {
@@ -128,10 +316,7 @@ index 0000000..cb44561
 +}
 +
 +#local-tools {
-+    position: fixed;
-+    z-index: 30;
-+    bottom: 8px;
-+    left: 12px;
++    position: relative;
 +    display: flex;
 +    gap: 6px;
 +}
@@ -161,16 +346,45 @@ index 0000000..cb44561
 +html.univer-dark #local-tools button:hover {
 +    background: #334155;
 +}
++
++.recovery {
++    max-width: 480px;
++    margin: 12vh auto 0;
++    padding: 20px;
++    border: 1px solid #fecaca;
++    border-radius: 10px;
++    color: #7f1d1d;
++    background: #fef2f2;
++    line-height: 1.5;
++}
++
++.recovery h1 {
++    margin: 0 0 8px;
++    font-size: 16px;
++}
++
++.recovery p {
++    margin: 0;
++    font-size: 13px;
++}
++
++html.univer-dark .recovery {
++    border-color: #7f1d1d;
++    color: #fecaca;
++    background: #450a0a;
++}
 diff --git a/examples/src/saved/main.ts b/examples/src/saved/main.ts
 new file mode 100644
-index 0000000..5f7d665
+index 0000000..0d67f7a
 --- /dev/null
 +++ b/examples/src/saved/main.ts
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,50 @@
 +import type { WorkbenchLocale } from '../workbench-settings';
 +import { getDefaultWorkbenchSettings, getWorkbenchTheme, WORKBENCH_LOCALE_META, WORKBENCH_LOCALES } from '../workbench-settings';
 +import { mount } from '../sheets/mount';
 +import '../global.css';
++import { showRecovery } from './recovery';
++import { StoredSheetError } from './store';
 +import './local.css';
 +
 +const host = document.querySelector<HTMLElement>('#app');
@@ -207,23 +421,61 @@ index 0000000..5f7d665
 +import.meta.glob('../mods/*.ts', { eager: true });
 +
 +mount(host, settings).then(() => document.dispatchEvent(new Event('univer-ready'))).catch((error: unknown) => {
++    if (error instanceof StoredSheetError) {
++        showRecovery(host, error);
++        return;
++    }
 +    status.hidden = false;
 +    status.dataset.error = 'true';
 +    status.textContent = error instanceof Error ? error.message : String(error);
 +});
+diff --git a/examples/src/saved/recovery.ts b/examples/src/saved/recovery.ts
+new file mode 100644
+index 0000000..03dd09d
+--- /dev/null
++++ b/examples/src/saved/recovery.ts
+@@ -0,0 +1,26 @@
++import { StoredSheetError } from './store';
++
++const COPY = {
++    unreadable: {
++        title: 'Your sheet could not be opened',
++        body: 'This Mac would not let the app read your saved sheet, so nothing was opened and nothing was changed. Close other windows of this app and open it again. If this keeps happening, free some disk space.',
++    },
++    damaged: {
++        title: 'Your saved sheet looks damaged',
++        body: 'The saved copy is not a readable sheet. It has been left exactly as it was, and no new sheet was started over it, so nothing can be lost by opening the app again. Ask your agent to help recover it before you start a new sheet.',
++    },
++} as const;
++
++export function showRecovery(host: HTMLElement, error: StoredSheetError): void {
++    const copy = COPY[error.kind];
++    const panel = document.createElement('section');
++    panel.className = 'recovery';
++    panel.setAttribute('role', 'alert');
++    panel.dataset.kind = error.kind;
++    const title = document.createElement('h1');
++    title.textContent = copy.title;
++    const body = document.createElement('p');
++    body.textContent = copy.body;
++    panel.append(title, body);
++    host.replaceChildren(panel);
++}
 diff --git a/examples/src/saved/status.ts b/examples/src/saved/status.ts
 new file mode 100644
-index 0000000..ebaa76e
+index 0000000..17906b8
 --- /dev/null
 +++ b/examples/src/saved/status.ts
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,20 @@
 +import type { SaveState } from './autosave';
 +
 +const COPY: Record<SaveState, string> = {
 +    saved: 'Saved on this Mac',
 +    saving: 'Saving…',
-+    failed: 'Could not save. Free some space and keep this window open.',
++    failed: 'Not saved yet. Keep this window open. We keep trying, and your edits are still here.',
 +};
++
++const NOTE = 'Each finished edit is saved. A cell you are still typing in is saved once you press Enter or click away.';
 +
 +export function showSaveState(state: SaveState): void {
 +    const status = document.querySelector<HTMLElement>('#local-status');
@@ -232,54 +484,124 @@ index 0000000..ebaa76e
 +    }
 +    status.hidden = false;
 +    status.dataset.state = state;
++    status.title = NOTE;
 +    status.textContent = COPY[state];
 +}
 diff --git a/examples/src/saved/store.ts b/examples/src/saved/store.ts
 new file mode 100644
-index 0000000..17b9597
+index 0000000..900fbf8
 --- /dev/null
 +++ b/examples/src/saved/store.ts
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,107 @@
 +import type { IWorkbookData } from '@univerjs/core';
 +
 +const DATABASE = 'univer-local';
 +const STORE = 'workbooks';
 +const KEY = 'current';
 +
-+function open(): Promise<IDBDatabase> {
-+    return new Promise((resolve, reject) => {
-+        const request = indexedDB.open(DATABASE, 1);
-+        request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-+        request.onsuccess = () => resolve(request.result);
-+        request.onerror = () => reject(request.error ?? new Error('Could not open local storage.'));
-+    });
-+}
-+
-+async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-+    const database = await open();
-+    try {
-+        return await new Promise<T>((resolve, reject) => {
-+            const transaction = database.transaction(STORE, mode);
-+            const request = work(transaction.objectStore(STORE));
-+            transaction.oncomplete = () => resolve(request.result);
-+            transaction.onerror = () => reject(transaction.error ?? new Error('Could not use local storage.'));
-+            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
-+        });
-+    } finally {
-+        database.close();
++// 'unreadable': the browser could not read local storage. 'damaged': a saved copy exists but is not a sheet.
++// Either way the saved copy is left exactly as it is.
++export class StoredSheetError extends Error {
++    constructor(
++        readonly kind: 'unreadable' | 'damaged',
++        message: string
++    ) {
++        super(message);
++        this.name = 'StoredSheetError';
 +    }
 +}
 +
-+export async function loadWorkbook(): Promise<Partial<IWorkbookData> | undefined> {
-+    const value = await run<unknown>('readonly', (store) => store.get(KEY));
-+    return value && typeof value === 'object' ? (value as Partial<IWorkbookData>) : undefined;
++let connection: Promise<IDBDatabase> | undefined;
++let ready: IDBDatabase | undefined;
++
++function forget(): void {
++    connection = undefined;
++    ready = undefined;
 +}
 +
-+export async function saveWorkbook(data: IWorkbookData): Promise<void> {
-+    await run('readwrite', (store) => store.put(data, KEY));
++// One connection serves every save, so a save can start in the same tick as the page being hidden.
++function connect(): Promise<IDBDatabase> {
++    connection ??= new Promise<IDBDatabase>((resolve, reject) => {
++        const request = indexedDB.open(DATABASE, 1);
++        request.onupgradeneeded = () => request.result.createObjectStore(STORE);
++        request.onsuccess = () => {
++            const database = request.result;
++            database.onclose = forget;
++            database.onversionchange = () => {
++                database.close();
++                forget();
++            };
++            ready = database;
++            resolve(database);
++        };
++        request.onerror = () => {
++            forget();
++            reject(request.error ?? new Error('Could not open local storage.'));
++        };
++        request.onblocked = () => {
++            forget();
++            reject(new Error('Local storage is busy.'));
++        };
++    });
++    return connection;
++}
++
++export function isWorkbookData(value: unknown): value is IWorkbookData {
++    if (!value || typeof value !== 'object') {
++        return false;
++    }
++    const { id, sheetOrder, sheets } = value as Record<string, unknown>;
++    if (typeof id !== 'string' || !Array.isArray(sheetOrder) || sheetOrder.length === 0) {
++        return false;
++    }
++    if (!sheets || typeof sheets !== 'object' || Array.isArray(sheets)) {
++        return false;
++    }
++    return sheetOrder.every((sheetId) => typeof sheetId === 'string' && typeof (sheets as Record<string, unknown>)[sheetId] === 'object' && (sheets as Record<string, unknown>)[sheetId] !== null);
++}
++
++export async function loadWorkbook(): Promise<IWorkbookData | undefined> {
++    let value: unknown;
++    try {
++        const database = await connect();
++        value = await new Promise<unknown>((resolve, reject) => {
++            const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
++            request.onsuccess = () => resolve(request.result);
++            request.onerror = () => reject(request.error ?? new Error('Could not read local storage.'));
++        });
++    } catch {
++        forget();
++        throw new StoredSheetError('unreadable', 'Your saved sheet could not be read from storage on this Mac.');
++    }
++    if (value === undefined) {
++        return undefined;
++    }
++    if (!isWorkbookData(value)) {
++        throw new StoredSheetError('damaged', 'The saved copy of your sheet is not a readable sheet.');
++    }
++    return value;
++}
++
++function put(database: IDBDatabase, data: IWorkbookData): Promise<void> {
++    return new Promise<void>((resolve, reject) => {
++        try {
++            const transaction = database.transaction(STORE, 'readwrite');
++            transaction.objectStore(STORE).put(data, KEY);
++            transaction.oncomplete = () => resolve();
++            transaction.onerror = () => reject(transaction.error ?? new Error('Could not use local storage.'));
++            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
++        } catch (error) {
++            forget();
++            reject(error);
++        }
++    });
++}
++
++export function saveWorkbook(data: IWorkbookData): Promise<void> {
++    return ready ? put(ready, data) : connect().then((database) => put(database, data));
 +}
 diff --git a/examples/src/sheets/mount.ts b/examples/src/sheets/mount.ts
-index c1cb547..e535d08 100644
+index c1cb547..4ac1de7 100644
 --- a/examples/src/sheets/mount.ts
 +++ b/examples/src/sheets/mount.ts
 @@ -25,7 +25,9 @@ import type { IWorkbenchMountOptions } from '../workbench-settings';
@@ -289,41 +611,38 @@ index c1cb547..e535d08 100644
 -import { createSheetFixture } from './create-sheet-fixture';
 +import { startAutosave } from '../saved/autosave';
 +import { showSaveState } from '../saved/status';
-+import { loadWorkbook } from '../saved/store';
++import { loadWorkbook, StoredSheetError } from '../saved/store';
  import './global.css';
  
  const UNIVER_LOCALES = {
-@@ -71,7 +73,7 @@ const MOBILE_PLUGINS = new Map<string, PluginCtor<Plugin>>([
+@@ -71,7 +73,9 @@ const MOBILE_PLUGINS = new Map<string, PluginCtor<Plugin>>([
  MOBILE_PLUGINS.set(UniverUIPlugin.pluginName, UniverMobileUIPlugin);
  
  export const mount: MountExample = async (host, options) => {
 -    const { darkMode, direction, locale, ribbonType, theme, zoomRatio } = options;
 +    const { darkMode, direction, locale, ribbonType, theme } = options;
++    // A saved sheet that cannot be read stops here, before anything is created that could be saved over it.
++    const saved = await loadWorkbook();
      const univerLocale = UNIVER_LOCALES[locale];
      const localePack = await loadSheetLocale(locale);
      const presets = [
-@@ -101,8 +103,18 @@ export const mount: MountExample = async (host, options) => {
+@@ -101,8 +105,13 @@ export const mount: MountExample = async (host, options) => {
  
      try {
          applyWorkbenchUIChrome(univerAPI, options.uiChrome);
 -        univerAPI.createWorkbook(createSheetFixture(univerLocale, direction, zoomRatio));
 -        return createMountedUniver(
-+        // A sheet that could not be read stays untouched: saving only starts once the stored copy was read.
-+        let saved: Awaited<ReturnType<typeof loadWorkbook>>;
-+        let readable = true;
 +        try {
-+            saved = await loadWorkbook();
++            univerAPI.createWorkbook(saved ?? {});
 +        } catch {
-+            readable = false;
-+            showSaveState('failed');
++            throw saved ? new StoredSheetError('damaged', 'The saved copy of your sheet could not be opened.') : new Error('The sheet could not start.');
 +        }
-+        univerAPI.createWorkbook(saved ?? {});
-+        const stopAutosave = readable ? startAutosave(univerAPI, showSaveState) : () => {};
++        const stopAutosave = startAutosave(univerAPI, showSaveState);
 +        const mounted = createMountedUniver(
              host,
              univer,
              univerAPI,
-@@ -110,6 +122,13 @@ export const mount: MountExample = async (host, options) => {
+@@ -110,6 +119,13 @@ export const mount: MountExample = async (host, options) => {
              loadSheetLocale,
              (nextOptions) => applyWorkbookZoom(univerAPI, nextOptions)
          );

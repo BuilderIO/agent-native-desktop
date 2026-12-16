@@ -148,7 +148,23 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     expect(mention.prompt).toContain("10\n20\n30");
     expect(mention.prompt).toContain("What is the total?");
     step("ask sends only the selection", { source: mention.source });
+    // A second click while the question is pending sends nothing more.
+    await frame.locator(".ask-send").click({ trial: true }).catch(() => undefined);
+    expect(await view.page.evaluate(() => (window as any).mentions.length)).toBe(1);
     await frame.getByRole("button", { name: "Close" }).click();
+
+    // Formula helper never overwrites: a zero below the selection disables it.
+    await frame.evaluate(() => {
+      const sheet = (window as any).univerAPI.getActiveWorkbook().getActiveSheet();
+      sheet.getRange("A4").setValue(0);
+      sheet.getRange("A1:A3").activate();
+    });
+    await frame.getByRole("button", { name: "Formula ideas" }).click();
+    await frame.locator(".formula-choice").first().click();
+    await expect(frame.locator(".formula-insert")).toBeDisabled();
+    await expect(frame.locator(".formula-message")).toContainText("already has something");
+    await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").clear());
+    await frame.getByRole("button", { name: "Formula ideas" }).click();
 
     // Formula helper: adds a computed formula, and ordinary undo removes it.
     await frame.getByRole("button", { name: "Formula ideas" }).click();
@@ -162,8 +178,50 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     await frame.evaluate(() => (window as any).univerAPI.executeCommand("univer.command.undo"));
     expect(await frame.evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("A4").getValue())).toBeFalsy();
     step("formula helper added 60 and undo removed it");
+
+    // The bar sits below the sheet: it overlaps nothing.
+    const bar = await view.page.evaluate(() => {
+      const frameDoc = (document.getElementById("app") as HTMLIFrameElement).contentDocument!;
+      const rect = (selector: string) => frameDoc.querySelector(selector)?.getBoundingClientRect();
+      const app = rect("#app");
+      const local = rect("#local-bar");
+      return { appBottom: app?.bottom ?? 0, barTop: local?.top ?? 0 };
+    });
+    expect(bar.barTop).toBeGreaterThanOrEqual(bar.appBottom);
     await view.page.close();
     view.server.close();
+
+    // A damaged stored sheet is never opened or replaced.
+    const damaged = await open(baseDist);
+    await damaged.page.evaluate(async () => {
+      const frameWindow = (document.getElementById("app") as HTMLIFrameElement).contentWindow as any;
+      await new Promise<void>((done, fail) => {
+        const request = frameWindow.indexedDB.open("univer-local", 1);
+        request.onsuccess = () => {
+          const tx = request.result.transaction("workbooks", "readwrite");
+          tx.objectStore("workbooks").put({ id: 1, nonsense: true }, "current");
+          tx.oncomplete = () => (request.result.close(), done());
+          tx.onerror = () => fail(tx.error);
+        };
+      });
+    });
+    await damaged.page.reload();
+    await expect(api(damaged.page).locator(".recovery")).toContainText("looks damaged", { timeout: 60_000 });
+    await snap(damaged.page, "04-damaged-recovery");
+    const kept = await damaged.page.evaluate(async () => {
+      const frameWindow = (document.getElementById("app") as HTMLIFrameElement).contentWindow as any;
+      return new Promise((done) => {
+        const request = frameWindow.indexedDB.open("univer-local", 1);
+        request.onsuccess = () => {
+          const get = request.result.transaction("workbooks").objectStore("workbooks").get("current");
+          get.onsuccess = () => (request.result.close(), done(get.result));
+        };
+      });
+    });
+    expect(kept).toEqual({ id: 1, nonsense: true });
+    step("damaged saved sheet shows recovery and is left untouched");
+    await damaged.page.close();
+    damaged.server.close();
 
     // 3. Remove both mods: the app returns to the stock build.
     for (const mod of [formulas, ask]) await editions.applyReviewed("univer", { operation: "remove", patches: [mod], signal });

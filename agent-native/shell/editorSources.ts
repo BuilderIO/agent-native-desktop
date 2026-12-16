@@ -182,13 +182,13 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec = {
   workspacePrereqs: [],
   build: { program: "pnpm", args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"] },
   distDir: "dist",
-  reviewedPatchSha256: "ce2ad0c95f93b9832f2ebbff74dbd0a44f474b757dcc7208700440b9b987848c",
+  reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",
   additionalReviewedPatches: [
     {
       name: "Formula Helper",
       description:
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
-      sha256: "572f88353c59ab33cd4dafbe403a0064f866d5ccc005004841b4c13fc8e7ef49",
+      sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
     },
   ],
 };

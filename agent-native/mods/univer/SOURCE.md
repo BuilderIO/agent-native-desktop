@@ -17,9 +17,10 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
   - `Ask about selection` (`fbd23961232b6704a14c4ff91ab567f20d89023e.patch`): adds an
     Ask button that shows the exact selected cells before anything is sent, then asks
     one of your local agents about only those cells.
-  - `Formula Helper` (`572f88353c59ab33cd4dafbe403a0064f866d5ccc005004841b4c13fc8e7ef49.patch`):
+  - `Formula Helper` (`bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086.patch`):
     adds a searchable list of everyday formulas that fills in your selected cells and
-    adds the formula below them on request. It never reads cell contents.
+    adds the formula below them on request. It only checks whether the one cell it
+    would write to is empty and never overwrites anything.
 
 Agent Native does not redistribute a prebuilt Univer. Get fetches the pinned upstream
 revision, applies `001-local.patch`, builds the sheet on your computer and keeps the
@@ -33,8 +34,10 @@ collaboration, charts and other Pro features) are not included and are never con
 
 - Starts the Sheets workbench alone, without the Docs workbench, its header or its
   development settings, in your language and light or dark appearance.
-- Saves the sheet in this window's local storage a moment after each change and when
-  the window hides, restores it on the next open, and shows "Saved on this Mac".
-  If the saved copy cannot be read, the sheet stays untouched and says so.
-- Leaves a small tools row where mods can add controls, and loads any file placed in
+- Saves the sheet in this window's local storage a moment after each finished edit and
+  at once when the window hides, restores it on the next open, and shows "Saved on this
+  Mac". A failed save keeps the edits marked unsaved and is tried again. If the saved copy
+  cannot be read or is damaged, nothing is opened or overwritten and a recovery message
+  says which.
+- Leaves a small bar below the sheet, clear of the tabs and zoom, where mods can add controls, and loads any file placed in
   `examples/src/mods/` when the sheet is ready.

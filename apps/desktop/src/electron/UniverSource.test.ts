@@ -14,6 +14,14 @@ import { validEditorPatch } from "./EditorSourceEditions.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/univer");
 const read = (...parts: string[]) => NodeFS.readFileSync(NodePath.join(root, ...parts), "utf8");
+const allPatches = () =>
+  [
+    read("001-local.patch"),
+    read("reviewed", `${univerEditorSpec.revision}.patch`),
+    ...(univerEditorSpec.additionalReviewedPatches ?? []).map(({ sha256 }) =>
+      read("reviewed", `${sha256}.patch`),
+    ),
+  ].join("\n");
 
 describe("Univer source edition", () => {
   it("stays out of the Store until it is enabled", () => {
@@ -56,17 +64,69 @@ describe("Univer source edition", () => {
     }
   });
 
-  it("never reaches a server, and the formula helper never reads cell contents", () => {
-    const patches = [
-      read("001-local.patch"),
-      read("reviewed", `${univerEditorSpec.revision}.patch`),
-      ...(univerEditorSpec.additionalReviewedPatches ?? []).map(({ sha256 }) =>
-        read("reviewed", `${sha256}.patch`),
-      ),
-    ].join("\n");
-    expect(patches).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+  it("never reaches a server", () => {
+    expect(allPatches()).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+  });
 
+  it("limits the formula helper to a yes or no about the one cell it would write to", () => {
     const formulas = read("reviewed", `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`);
-    expect(formulas).not.toMatch(/getValues|getDisplayValues|getFormulas|getCellData/);
+    expect(formulas).not.toMatch(/getValues|getDisplayValues|getFormulas|getDisplayValue\(/);
+    expect(formulas).toContain("getCellData()");
+  });
+
+  describe("release regressions", () => {
+    const ask = () => read("reviewed", `${univerEditorSpec.revision}.patch`);
+    const formulas = () => read("reviewed", `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`);
+
+    it("never overwrites: the helper checks room and the target again right before writing", () => {
+      const text = formulas();
+      expect(text).toMatch(/getMaxRows\(\)/);
+      expect(text).toMatch(/isPartOfMerge\(\)/);
+      expect(text).toMatch(/cell\.v !== undefined && cell\.v !== null && cell\.v !== ''/);
+      expect(text).toMatch(/const place = sync\(false\);\n\+\s+if \(!place\.ok/);
+      expect(text).toContain("insert.disabled = true;");
+      expect(text).not.toMatch(/VLOOKUP|INDEX\(\{range\}/);
+    });
+
+    it("keeps unsaved edits and retries, on one open connection, saving at once when hidden", () => {
+      const base = read("001-local.patch");
+      expect(base).toContain("RETRY_MS");
+      expect(base).toContain("dirty = true;");
+      expect(base).toContain("visibilitychange");
+      expect(base).toContain("ready ? put(ready, data)");
+    });
+
+    it("fails closed on a damaged or unreadable saved sheet and says which", () => {
+      const base = read("001-local.patch");
+      expect(base).toContain("StoredSheetError('damaged'");
+      expect(base).toContain("StoredSheetError('unreadable'");
+      expect(base).toContain("isWorkbookData(value)");
+      expect(base).toMatch(/const saved = await loadWorkbook\(\);/);
+      expect(base).not.toContain("let readable");
+      expect(base).toContain("setAttribute('role', 'alert')");
+    });
+
+    it("gives the ask dialog a pending guard, timeouts, cleanup and an origin check", () => {
+      const text = ask();
+      expect(text).toContain("RESULT_TIMEOUT_MS");
+      expect(text).toContain("REPLY_TIMEOUT_MS");
+      expect(text).toContain("ancestorOrigins");
+      expect(text).toContain("pending?.stop()");
+      expect(text).toContain("escapeCell");
+      expect(text).toMatch(/more than can be shared at once/);
+    });
+
+    it("keeps the tools bar below the sheet so it cannot cover tabs or zoom", () => {
+      const base = read("001-local.patch");
+      expect(base).toContain('<footer id="local-bar">');
+      expect(base).not.toMatch(/#local-(tools|status) \{\n\+\s+position: fixed/);
+    });
+
+    it("ships unit specs for every guard", () => {
+      const all = allPatches();
+      for (const spec of ["store.spec.ts", "autosave.spec.ts", "selection.spec.ts", "bridge.spec.ts", "place.spec.ts"]) {
+        expect(all).toContain(spec);
+      }
+    });
   });
 });

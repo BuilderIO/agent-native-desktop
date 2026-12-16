@@ -920,7 +920,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     [
       msg("Spreadsheets"),
       msg("Build sheets with formulas, formatting, filters, sorting and comments."),
-      msg("Your sheet saves on this Mac as you work and is there when you open it again."),
+      msg("Each finished edit saves on this Mac, so your sheet is there when you open it again."),
     ],
     [
       msg("Local customization"),
