@@ -5,6 +5,7 @@ import {
   answerModJob,
   askModJobAgent,
   attachModJobChat,
+  bindOpeningModJobs,
   decideModJob,
   resumeModJobChats,
   type ModJobGateway,
@@ -324,6 +325,34 @@ describe("mod job conversation", () => {
     expect(sent).toContain("What went wrong?");
     expect(sent).not.toContain("/etc");
     expect(store.get(job.id)?.asked).toBe(true);
+  });
+
+  it("binds only this opening's jobs and leaves an in-flight Ask with its own thread", async () => {
+    const store = createModJobStore(memory());
+    const begin = (id: string) => {
+      const job = store.begin([id], [item({ id })])!;
+      store.patch(job.id, (j) => ({ ...j, chat: "on-demand" }));
+      return job.id;
+    };
+    const selected = begin("t3:sidebar");
+    const asked = begin("t3:inbox");
+    const unrelated = begin("t3:other");
+    const cancelled = begin("t3:cancelled");
+    store.patch(cancelled, (j) => ({ ...j, status: "cancelled" }));
+    const opening = new Set([selected, asked, cancelled]);
+    const thread = { environmentId: "env", threadId: "app" };
+    const api = gateway();
+    const answer = askModJobAgent(store, asked, "Is it ready?", api);
+    expect(bindOpeningModJobs(store, opening, thread)).toBe(true);
+    await answer;
+    expect(store.get(selected)).toMatchObject({ thread, chat: "ready", asked: false });
+    expect(store.get(asked)).toMatchObject({ thread: { threadId: "thread-1" }, asked: true });
+    expect(store.get(unrelated)?.thread).toBeUndefined();
+    expect(store.get(cancelled)?.thread).toBeUndefined();
+    expect(bindOpeningModJobs(store, opening, { ...thread, threadId: "other" })).toBe(false);
+    expect(store.get(selected)?.thread).toEqual(thread);
+    expect(api.createThread).toHaveBeenCalledOnce();
+    expect(api.sendTurn).toHaveBeenCalledOnce();
   });
 
   it("restores an on-demand job without a scratch chat and still handles explicit Ask", async () => {
