@@ -192,6 +192,9 @@ export const getLocalEnvironmentBootstraps = DesktopIpc.makeSyncIpcMethod({
         });
         continue;
       }
+      // The first run's port is only a probe result until the server reports ready. Another copy
+      // of the app can already own it, so a renderer must not be pointed there yet.
+      if (isPrimary && !snapshot.ready && snapshot.restartAttempt === 0) continue;
       const { bootstrap, httpBaseUrl } = config.value;
       const runningDistro = config.value.runningDistro ?? null;
       bootstraps.push({

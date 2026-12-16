@@ -162,6 +162,32 @@ describe("getLocalEnvironmentBootstraps", () => {
     ),
   );
 
+  it.effect("withholds the primary's probed port until its first run reports ready", () => {
+    const primary = (ready: boolean, restartAttempt: number) => ({
+      ...defaultWslInstance,
+      id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
+      label: Effect.succeed("Local environment"),
+      currentConfig: Effect.succeedSome({ ...readyWslConfig, runningDistro: undefined }),
+      snapshot: Effect.succeed({
+        desiredRunning: true,
+        ready,
+        activePid: Option.some(123),
+        restartAttempt,
+        restartScheduled: false,
+      }),
+    });
+    const urls = (instance: DesktopBackendManager.DesktopBackendInstance) =>
+      getLocalEnvironmentBootstraps.handler().pipe(
+        Effect.map((result) => result.map((entry) => entry.httpBaseUrl)),
+        Effect.provide(bootstrapsLayer([instance])),
+      );
+    return Effect.gen(function* () {
+      assert.deepEqual(yield* urls(primary(false, 0)), []);
+      assert.deepEqual(yield* urls(primary(true, 0)), ["http://127.0.0.1:3774/"]);
+      assert.deepEqual(yield* urls(primary(false, 1)), ["http://127.0.0.1:3774/"]);
+    });
+  });
+
   it.effect("publishes a pending bootstrap only while a transient retry is scheduled", () => {
     const retryingConfig: DesktopBackendManager.DesktopBackendStartConfig = {
       ...readyWslConfig,
