@@ -2,6 +2,7 @@
 import {
   adaptedChange,
   adaptationFor,
+  carryAdapted,
   readAdapted,
   writeAdapted,
   type AdaptedMod,
@@ -1379,8 +1380,8 @@ export function createEditorSourceEditions(
 
       async function build(
         before: string,
-        latest?: string,
-        mods: readonly AdaptedMod[] = [],
+        latest: string | undefined,
+        mods: readonly AdaptedMod[],
         recovery?: { signal: AbortSignal; retrying: boolean },
       ): Promise<Edition> {
         let warm = false;
@@ -1802,7 +1803,9 @@ export function createEditorSourceEditions(
               )
             : false;
           if (!stockOk) {
-            const stock = await trackJob("prepare", async () => repo.build(await repo.baseTree()));
+            const stock = await trackJob("prepare", async () =>
+              repo.build(await repo.baseTree(), undefined, []),
+            );
             await publish(current, { ...current, stock });
           }
         }
@@ -1837,7 +1840,8 @@ export function createEditorSourceEditions(
           if (patchedBase !== rootTree) {
             await repo.replace(rootTree, patchedBase);
           }
-          const stock = spec.kind === "node-angular" ? await repo.build(patchedBase) : undefined;
+          const stock =
+            spec.kind === "node-angular" ? await repo.build(patchedBase, undefined, []) : undefined;
           try {
             await publish(state, { active: ref, ...(stock ? { stock } : {}) });
           } catch (error) {
@@ -1873,15 +1877,18 @@ export function createEditorSourceEditions(
       // Match against the saved checkout's own base. Listing mods must never build.
       const mismatch = state && state.active.revision !== spec.revision;
       let installed = false;
-      if (state?.saved && !mismatch) {
+      if (state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
-        const actual =
-          records.find((mod) => mod.id === id + ":" + NodeCrypto.hash("sha256", text))?.patch ??
-          text;
-        installed = (await matchesReviewed(checkout(state.active), state.saved, [actual])).has(
-          actual,
+        const receipt = records.find(
+          (mod) => mod.id === id + ":" + NodeCrypto.hash("sha256", text),
         );
+        const actual = receipt?.patch ?? (mismatch ? undefined : text);
+        if (actual) {
+          installed = (await matchesReviewed(checkout(state.active), state.saved, [actual])).has(
+            actual,
+          );
+        }
       }
       return {
         text,
@@ -2117,14 +2124,20 @@ export function createEditorSourceEditions(
           loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
         ),
       );
+      const storedForCheck = state?.saved ? await readAdapted(paths.dir(state.saved)) : [];
+      const adaptedMatch =
+        !!addition ||
+        change.operation === "undo" ||
+        (change.operation === "remove" &&
+          change.patches.every((item) => storedForCheck.some((mod) => mod.id === item.id)));
       if (
         !state ||
-        state.active.revision !== spec.revision ||
+        (!adaptedMatch && state.active.revision !== spec.revision) ||
         change.patches.some((item, index) => item.patch !== trusted[index])
       )
         throw new Error("The reviewed patch or editor version changed.");
       const base = await loadBasePatches(spec, basePatchesDir(id));
-      if (state.active.basePatchDigest !== base.digest) {
+      if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
         if (addition || expectedOriginal || change.operation === "update")
@@ -2360,7 +2373,10 @@ export function createEditorSourceEditions(
         throw new Error("The draft changed. Review it again before building.");
       }
       if (!latest) throw new Error("No source changes found to preview.");
-      const candidate = await trackJob("preview", () => active.build(before, latest));
+      const adapted = state.saved
+        ? await carryAdapted(await readAdapted(paths.dir(state.saved)), active, before)
+        : [];
+      const candidate = await trackJob("preview", () => active.build(before, latest, adapted));
       try {
         if (applyWorkspace !== undefined) {
           await verify(candidate);
@@ -2389,7 +2405,7 @@ export function createEditorSourceEditions(
       if (before !== (await active.baseTree())) {
         throw new Error("Review or discard your source changes before installing.");
       }
-      const candidate = await trackJob("preview", () => active.build(before));
+      const candidate = await trackJob("preview", () => active.build(before, undefined, []));
       try {
         await publish(state, { ...state, preview: candidate });
         previewing.add(id);
@@ -2552,13 +2568,16 @@ export function createEditorSourceEditions(
         await candidate.checkWorkspace();
         stock =
           spec.kind === "node-angular"
-            ? await trackJob("upgrade", () => candidate.build(patchedBase))
+            ? await trackJob("upgrade", () => candidate.build(patchedBase, undefined, []))
             : undefined;
         const merged = state.saved
           ? await candidate.replay(state.active, state.saved, expected)
           : undefined;
         install?.signal.throwIfAborted();
-        const mods = sameRevision && state.saved ? await readAdapted(paths.dir(state.saved)) : [];
+        const mods =
+          sameRevision && state.saved && merged
+            ? await carryAdapted(await readAdapted(paths.dir(state.saved)), candidate, merged)
+            : [];
         if (merged) {
           if ((await candidate.snapshot()) !== merged) {
             throw new Error(`The ${spec.name} update changed during setup.`);
@@ -2917,7 +2936,7 @@ export function createEditorSourceEditions(
         const result = await adaptSource(state, marked, state.active.revision, original, request);
         if (request.action !== "reviewedApply") return result;
         const target = request.mods[0];
-        if (!result.patch || !target || target.app !== id || target.base !== state.active.revision)
+        if (!result.patch || !target || target.app !== id || target.base !== spec.revision)
           throw new Error("This adaptation no longer matches the editor.");
         const addition = await adaptationFor(
           target,

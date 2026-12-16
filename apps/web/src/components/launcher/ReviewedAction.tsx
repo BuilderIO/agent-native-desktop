@@ -8,8 +8,11 @@ import { Button, InlineButton } from "../ui/button";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
-function previewLocked(item: ReviewedMod) {
-  return item.disabledReason === "Keep or discard your preview first.";
+export function previewLocked(item: Pick<ReviewedMod, "disabledReason">) {
+  return (
+    item.disabledReason === "Keep or discard your preview first." ||
+    item.disabledReason === "Keep or discard your T3 preview first."
+  );
 }
 
 export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[] }) {

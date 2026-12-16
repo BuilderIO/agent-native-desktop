@@ -20,7 +20,12 @@ type Task = {
   error?: string;
   conflicts?: string[];
 };
-type Batch = { controller: AbortController; ids: string[]; operation: Operation };
+type Batch = {
+  controller: AbortController;
+  ids: string[];
+  operation: Operation;
+  publishing?: boolean;
+};
 type Action =
   | "reviewedList"
   | "reviewedInstall"
@@ -112,7 +117,15 @@ export function createReviewedInstaller(driver: {
           tasks.set(id, { operation, phase: "building" });
           return { ...find(id)! };
         });
-        await driver.apply(appId, { operation, patches, signal });
+        await driver.apply(appId, {
+          operation,
+          patches,
+          signal,
+          beforePublish: () => {
+            signal.throwIfAborted();
+            batch.publishing = true;
+          },
+        });
       });
       compiler = build.catch(() => undefined);
       await build;
@@ -199,6 +212,7 @@ export function createReviewedInstaller(driver: {
         const appId = find(id)!.appId;
         const batch = running.get(appId);
         if (task.operation === "undo") {
+          if (batch?.operation === "undo" && batch.publishing) continue;
           // Undo is atomic for an app's last group change; cancelling one card cancels the whole undo.
           for (const [key, entry] of tasks) {
             if (entry.operation === "undo" && pending(entry) && find(key)?.appId === appId) {
@@ -208,6 +222,7 @@ export function createReviewedInstaller(driver: {
           if (batch?.operation === "undo") batch.controller.abort();
           continue;
         }
+        if (batch?.ids.includes(id) && batch.publishing) continue;
         tasks.set(id, { operation: task.operation, phase: "cancelled" });
         if (batch?.ids.includes(id)) batch.controller.abort();
       }

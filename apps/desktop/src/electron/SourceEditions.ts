@@ -4,6 +4,7 @@ import { withLocalModWork } from "./LocalModActivity.ts";
 import {
   adaptedChange,
   adaptationFor,
+  carryAdapted,
   readAdapted,
   writeAdapted,
   type AdaptedMod,
@@ -505,7 +506,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest?: string, mods: readonly AdaptedMod[] = []) {
+    async function build(before: string, latest: string | undefined, mods: readonly AdaptedMod[]) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -610,7 +611,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return active.workspace;
   }
 
-  async function upgrade(automatic = false): Promise<void> {
+  async function upgrade(automatic = false): Promise<"updated" | "skipped"> {
     const state = await recover(await read());
     const old = checkout(state.active);
     if (
@@ -618,7 +619,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       (automatic && state.skipAutomatic === pin) ||
       !(await old.prepared())
     )
-      return;
+      return "skipped";
     await tools.command("pnpm");
     await initialize();
     const expected = await old.assertClean(state.saved);
@@ -636,7 +637,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       if (merged) {
         if ((await candidate.snapshot()) !== merged)
           throw new Error("The update changed during setup.");
-        saved = await candidate.build(merged);
+        saved = await candidate.build(merged, undefined, []);
       }
       await candidate.assertClean(saved);
       await old.assertClean(state.saved);
@@ -646,6 +647,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         previous: state.saved,
         prior: state.saved ? state.active : undefined,
       });
+      return "updated";
     } catch (error) {
       if (saved) await NodeFSP.rm(dir(saved), { recursive: true, force: true });
       await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
@@ -684,7 +686,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const latest = await active.patch(await active.savedTree(state.saved), before);
     if (reviewedPatch !== undefined && reviewedPatch !== latest)
       throw new Error("The draft changed. Review it again before building.");
-    const candidate = await active.build(before, latest);
+    const adapted = state.saved
+      ? await carryAdapted(await readAdapted(dir(state.saved)), active, before)
+      : [];
+    const candidate = await active.build(before, latest, adapted);
     try {
       if (applyWorkspace !== undefined) {
         await verify(candidate);
@@ -760,9 +765,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await history.unstage().catch(() => undefined);
   }
 
-  async function verifiedSaved(readOnlyCatalog = false) {
+  async function verifiedSaved(readOnlyCatalog = false, allowRevisionMismatch = false) {
     const { active, saved } = await read();
-    if (!saved || active.revision !== pin) return;
+    if (!saved || (!allowRevisionMismatch && active.revision !== pin)) return;
     await verify(saved);
     const repo = checkout(active);
     // The catalog reads the verified saved tree in a private index. An unrelated
@@ -770,18 +775,21 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (readOnlyCatalog) await repo.checkCheckout();
     else await repo.checkWorkspace();
     await repo.savedTree(saved);
-    return { repo, saved };
+    return { repo, saved, active };
   }
   async function installedPatches(patches: readonly string[]): Promise<string[]> {
-    const verified = await verifiedSaved(true).catch(() => undefined);
+    const verified = await verifiedSaved(true, true).catch(() => undefined);
     if (!verified) return [];
     const adapted = await readAdapted(dir(verified.saved));
+    const mismatch = verified.active.revision !== pin;
     const installed: string[] = [];
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
       try {
         const id = "t3:" + NodeCrypto.hash("sha256", pin + text);
-        const actual = adapted.find((mod) => mod.id === id)?.patch ?? text;
+        const receipt = adapted.find((mod) => mod.id === id);
+        if (mismatch && !receipt) continue;
+        const actual = receipt?.patch ?? text;
         await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], actual);
         installed.push(text);
       } catch {
@@ -859,11 +867,19 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
     const state = await read();
-    if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
+    const stored = await readAdapted(state.saved && dir(state.saved));
+    const adaptedMatch =
+      !!addition ||
+      change.operation === "undo" ||
+      (change.operation === "remove" &&
+        change.patches.every((item) => stored.some((mod) => mod.id === item.id)));
+    if (
+      (!adaptedMatch && state.active.revision !== pin) ||
+      change.patches.some((item) => !validPatch(item.patch))
+    )
       throw new Error("The reviewed patch or T3 version changed.");
     const repo = checkout(state.active);
     await verify(state.saved);
-    const stored = await readAdapted(state.saved && dir(state.saved));
     const resolved = adaptedChange(stored, change, addition);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
@@ -962,6 +978,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return {
         prepared,
         ...(prepared && state.active.revision !== pin ? { updatePending: true } : {}),
+        ...(prepared && state.active.revision !== pin && state.skipAutomatic === pin
+          ? { skipAutomatic: true }
+          : {}),
         ...(loaded && loaded.clientDir !== (state.saved && dist(state.saved))
           ? { reopenRequired: true }
           : {}),
