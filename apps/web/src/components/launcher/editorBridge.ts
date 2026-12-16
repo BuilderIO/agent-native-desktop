@@ -23,6 +23,7 @@ import {
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   activeCraftChat,
@@ -468,7 +469,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                 {
                   type: "reply",
                   deliveryId: message.deliveryId,
-                  text,
+                  text: app === "figcraft" || app === "photocraft" ? plainTextReply(text) : text,
                 },
                 [],
               );

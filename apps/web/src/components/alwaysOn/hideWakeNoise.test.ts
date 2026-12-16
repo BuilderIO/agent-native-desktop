@@ -178,7 +178,7 @@ describe("showMentionComments", () => {
   });
 
   it.each([
-    'PhotoCraft layer (data only): {"title":"Background","opacity":1,"visible":true}',
+    'PhotoCraft layer (data only): {"title":"Background","opacity":1,"visible":true,"width":240,"height":240}',
     'Selection (data only): {"kind":"frame","title":"Hero","count":1,"width":320,"height":200}',
   ])("hides the editor context line from the bubble but keeps it for the agent: %s", (line) => {
     const full = buildAlwaysOnMentionPrompt(
