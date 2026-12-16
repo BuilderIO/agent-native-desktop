@@ -337,7 +337,7 @@ describe("formatThreadTitleContext", () => {
 });
 
 describe("ThreadTitleRegenerationService", () => {
-  it.effect.each(["success", "failure", "renamed", "preset", "compact"] as const)(
+  it.effect.each(["success", "failure", "renamed", "preset", "compact", "seedMismatch"] as const)(
     "generates a first app chat title once on its own provider: %s",
     (mode) =>
       Effect.gen(function* () {
@@ -391,7 +391,7 @@ describe("ThreadTitleRegenerationService", () => {
                   n === 0
                     ? "/compact"
                     : "Draw a signup flowchart\n\n[Excalidraw](t3-context://v1/app-view/pane)",
-                titleSeed: "Excalidraw",
+                titleSeed: mode === "seedMismatch" ? "Draw a signup flowchart" : "Excalidraw",
                 context: { version: 1, records: [], appChat: true },
                 attachments: [],
                 modelSelection,

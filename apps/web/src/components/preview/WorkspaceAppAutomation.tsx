@@ -28,15 +28,25 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
+import { buildSourceEdits } from "../launcher/applySourceDraft";
+import { visibleChatEditor, visibleSourceWorkspace } from "../launcher/library";
+import { latestSourceDigest, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
   editVisibleSelection,
   readSelectedChart,
+  readVisibleScene,
+  setVisibleBackground,
+  updateVisibleScene,
 } from "../launcher/editorBridge";
 import {
+  EditorApplySourceRequest,
+  EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
+  EditorSceneReadRequest,
+  EditorSceneUpdateRequest,
   EditorSelectionRequest,
   GitContextRequest,
   WorkspaceAppPaneInput,
@@ -53,8 +63,12 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     EditorContentRequest,
     EditorSelectionRequest,
+    EditorSceneUpdateRequest,
+    EditorBackgroundRequest,
+    EditorSceneReadRequest,
     GitContextRequest,
     EditorChartReadRequest,
+    EditorApplySourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -120,6 +134,19 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "applySource") {
+              // Builds the visible side chat's checkout (its mod workspace, or the checkout this
+              // chat's first turn prepared) only when the turn started clean; earlier unsaved
+              // edits fall back to Review.
+              const id = visibleThread ? visibleChatEditor() : null;
+              const workspace =
+                id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              response =
+                !id || !workspace
+                  ? { applied: false, reason: "failed" }
+                  : latestSourceDigest(id, workspace) === ""
+                    ? await buildSourceEdits(id, workspace)
+                    : { applied: false, reason: "changed" };
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
@@ -129,6 +156,22 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "updateElements") {
+              response = {
+                applied: await updateVisibleScene(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "setBackground") {
+              response = {
+                applied: await setVisibleBackground(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "readElements") {
+              response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {
               const visiblePane = () =>
                 effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;

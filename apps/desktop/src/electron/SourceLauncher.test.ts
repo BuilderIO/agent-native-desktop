@@ -8,6 +8,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { createLocalApps } from "./LocalApps.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -2000,6 +2001,28 @@ it("reports source preparation only after approval and only to the requesting wi
   const channel = "desktop:launcher-source-preparing";
   const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
   try {
+    const stages = () =>
+      vi
+        .mocked(owner.send)
+        .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+        .map(([, update]) => update);
+    let atPrompt: unknown;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      atPrompt = stages();
+      return { response: 1 };
+    });
+    expect(await app.handle({ action: "editorInstall", id: request.id }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(atPrompt).toEqual([
+      { app: request.id, stage: "approval", startedAt: expect.any(Number) },
+    ]);
+    expect(reports()).toEqual([]);
+    expect(stages()).toEqual([
+      expect.objectContaining({ app: request.id, stage: "approval" }),
+      expect.objectContaining({ app: request.id, stage: null }),
+    ]);
+
     desktop.showMessageBox.mockImplementationOnce(async () => {
       expect(reports()).toEqual([]);
       return { response: 1 };
@@ -2955,6 +2978,23 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    // An imported app can rewrite these same files during an ordinary edit.
+    const apps = createLocalApps(NodePath.join(dir.path, "projects"));
+    const repo = "example/counter";
+    const revision = "a".repeat(40);
+    await apps.setGithub(id, { repo, revision, pinned: false, isPrivate: false });
+    const before = await launcher.handle({ action: "communityStamp", id });
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "public/index.html"),
+      "<h1>Orbit Counter</h1>",
+    );
+    await NodeFSP.writeFile(NodePath.join(workspace, "app.yaml"), "build: npm run build\n");
+    expect(await launcher.handle({ action: "communityStamp", id })).toEqual(before);
+    expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
+      listing: { repo, revision, recipe: "build: npm run build\n" },
+    });
+    expect(requests).toHaveLength(2);
   } finally {
     await launcher.dispose();
   }

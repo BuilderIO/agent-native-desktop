@@ -174,7 +174,10 @@ export function showMentionComments(entries: TimelineEntry[]): TimelineEntry[] {
     const mention = readAlwaysOnMentionPrompt(entry.message.text);
     if (mention === null) return entry;
     changed = true;
-    return { ...entry, message: { ...entry.message, text: mention.text } };
+    return {
+      ...entry,
+      message: { ...entry.message, text: mention.text, appSelection: mention.selection },
+    };
   });
   const shown = changed ? result : entries;
   mentionShown.set(entries, shown);

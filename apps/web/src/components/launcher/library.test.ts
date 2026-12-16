@@ -672,6 +672,32 @@ it.each([
   expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe(version);
 });
 
+it.each(["excalidraw", "squoosh"])(
+  "opens the edition installed while the first %s mod picker was open",
+  async (id) => {
+    const { saved } = setup();
+    let installed = false;
+    const source = vi.fn(async () =>
+      installed ? { editionUrl: `t3code://${id}.artcraft.invalid/`, activeVersion: "1.0" } : {},
+    );
+    vi.stubGlobal("launcherPackages", { source });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    const choice = Promise.withResolvers<void>();
+    const opening = library.acquire(app, "open", undefined, false, () => choice.promise);
+    await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+    expect(library.activeEditor()).toBeNull();
+
+    installed = true;
+    library.noteModChanges([{ appId: id, id: "first-mod" }]);
+    choice.resolve();
+    await opening;
+    expect(library.activeEditor()).toBe(id);
+    expect(saved().installed[id].version).toBe("1.0");
+    expect(source).toHaveBeenCalledExactlyOnceWith({ action: "editorStatus", id });
+  },
+);
+
 it("opens one Studio tab, keeps it on tab switches and closes only its own runtime", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({ version: "0.10.42" }));

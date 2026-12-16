@@ -86,9 +86,10 @@ Object.defineProperty(HTMLElement.prototype, "getURL", {
 // The first-paint probe runs in the guest. A browser fixture cannot paint an
 // Electron document, so the default resolves the injected script as painted;
 // tests that need to defer, reject, or hide the bridge override it per guest.
+// The unsaved-changes probe is the one script that must not read as "true".
 Object.defineProperty(HTMLElement.prototype, "executeJavaScript", {
   configurable: true,
-  value: async () => true,
+  value: async (script?: string) => !script?.includes("beforeunload"),
 });
 
 // Let the buffered paint probe's microtask chain settle while inside act().
@@ -1258,7 +1259,7 @@ it("clears the Meetings loader after reopening a note and after App Reload", asy
   await act(async () => {
     expect(reloadWorkspaceApp()).toBe(true);
   });
-  expect(loader()?.textContent).toContain("Loading Meetings");
+  await vi.waitFor(() => expect(loader()?.textContent).toContain("Loading Meetings"));
   await screen.rerender(surface({ ...meetings }));
   await act(async () => reloadPaint(true));
   expect(loader()).toBeNull();
@@ -1368,6 +1369,91 @@ it("reports a named main-frame load failure but ignores subframes and aborts", a
   expect(
     appSurface(screen.container, entry).querySelector('[role="alert"]')?.textContent,
   ).toContain(entry.displayName);
+});
+
+it("reloads the open launcher iframe app and asks first when it has unsaved changes", async () => {
+  const frame = document.createElement("iframe");
+  frame.title = "FigCraft";
+  frame.setAttribute("data-launcher-app-frame", "");
+  frame.src = "about:blank";
+  document.body.append(frame);
+  await vi.waitFor(() => expect(frame.contentWindow?.document.readyState).toBe("complete"));
+  const mark = () => {
+    const win = frame.contentWindow as Window & { loaded?: boolean };
+    win.loaded = true;
+    return win;
+  };
+  const loaded = () => (frame.contentWindow as Window & { loaded?: boolean }).loaded === true;
+  const confirm = vi.spyOn(window, "confirm");
+  try {
+    mark().addEventListener("beforeunload", (event) => event.preventDefault());
+    confirm.mockReturnValue(false);
+    expect(reloadWorkspaceApp()).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(
+      "Reload FigCraft? You have unsaved changes that will be lost.",
+    );
+    expect(loaded()).toBe(true);
+
+    confirm.mockReturnValue(true);
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+
+    mark();
+    confirm.mockClear();
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+    frame.remove();
+  }
+});
+
+it("asks before App Reload discards unsaved changes in the active app", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const reload = vi.fn();
+  let dirty = true;
+  Object.defineProperty(guest, "reload", { configurable: true, value: reload });
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: vi.fn(async () => dirty),
+  });
+  const confirm = vi.spyOn(window, "confirm");
+
+  confirm.mockReturnValue(false);
+  await act(async () => {
+    expect(reloadWorkspaceApp()).toBe(true);
+  });
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(
+      `Reload ${entry.displayName}? You have unsaved changes that will be lost.`,
+    ),
+  );
+  expect(reload).not.toHaveBeenCalled();
+
+  confirm.mockReturnValue(true);
+  await act(async () => {
+    reloadWorkspaceApp();
+  });
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+  dirty = false;
+  confirm.mockClear();
+  await act(async () => {
+    reloadWorkspaceApp();
+  });
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore();
 });
 
 it("reloads the failed attached guest in place when Retry is pressed", async () => {
@@ -2377,7 +2463,7 @@ function deferPaint(guest: Element): (painted: boolean) => void {
         ? new Promise<boolean>((resolve) => {
             resolvePaint = resolve;
           })
-        : Promise.resolve(true),
+        : Promise.resolve(!code.includes("beforeunload")),
   });
   return (painted) => resolvePaint(painted);
 }

@@ -56,6 +56,8 @@ import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
+import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
+import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -381,28 +383,46 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         <TooltipPopup>{gt("New tab")}</TooltipPopup>
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
-      {current?.id === "excalidraw" && !pickerOpen && <ExcalidrawEditionMenu />}
-      {current && <WindowModeMenu appId={current.id} />}
-      {current?.id === "t3" && <T3MacAppMenu />}
-      {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
-      {supportsMods && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant={drawer ? "secondary" : "ghost"}
-                aria-label={gt("Mods")}
-                aria-expanded={drawer}
-                onClick={toggleDrawer}
-              />
-            }
-          >
-            <PuzzleIcon className="size-4" />
-          </TooltipTrigger>
-          <TooltipPopup>{gt("Mods")}</TooltipPopup>
-        </Tooltip>
-      )}
+      <AppHistory
+        current={current}
+        selected={selected}
+        enabled={selected ? !pickerOpen : supportsMods === true}
+      >
+        {(history) => (
+          <>
+            {current?.id === "excalidraw" && !pickerOpen && (
+              <ExcalidrawEditionMenu history={history} />
+            )}
+            {current && <WindowModeMenu appId={current.id} />}
+            {current?.id === "t3" && <T3MacAppMenu history={history} />}
+            {selected && !pickerOpen && (
+              <WorkspaceAppNavButtons key={`nav-${selectedKey}`} app={selected} />
+            )}
+            {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
+            {supportsMods && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant={drawer ? "secondary" : "ghost"}
+                      aria-label={gt("Mods")}
+                      aria-expanded={drawer}
+                      onClick={toggleDrawer}
+                    />
+                  }
+                >
+                  <PuzzleIcon className="size-4" />
+                </TooltipTrigger>
+                <TooltipPopup>{gt("Mods")}</TooltipPopup>
+              </Tooltip>
+            )}
+            {history && (selected || (current?.id !== "excalidraw" && current?.id !== "t3")) && (
+              <AppMoreMenu slot={history} />
+            )}
+          </>
+        )}
+      </AppHistory>
       {current && isLocalApp(current) && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
       )}

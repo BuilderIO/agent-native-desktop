@@ -11,6 +11,8 @@ export interface CdpRelayTarget {
   readonly sessionDetached?: (owner: string) => void;
   /** Whether a page session, by owner as `send` names it, gets the page's screencast frames. */
   readonly receivesScreencast: (owner: string | undefined) => boolean;
+  /** A page session acknowledged its outstanding frame, distinct from native pacing. */
+  readonly onFrameAck?: () => void;
   /** Acknowledges a native screencast frame, letting Chromium send the next one. */
   readonly ackScreencastFrame: (frameId: number) => void;
   /** The page's own CDP target id; Playwright keys the main frame by it. */
@@ -225,7 +227,7 @@ export function createCdpRelayConnection(
       // A restart keeps the slot too, or restarting would let frames past an unacknowledged one.
       const sessionId = command.sessionId!;
       if (unackedFrames.get(sessionId) === command.params?.["sessionId"]) {
-        unackedFrames.delete(sessionId);
+        if (unackedFrames.delete(sessionId)) target.onFrameAck?.();
         const skipped = skippedFrames.get(sessionId);
         skippedFrames.delete(sessionId);
         if (

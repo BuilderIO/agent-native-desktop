@@ -1,10 +1,14 @@
 import {
   AppActionReceipt,
   EditorChartReadResult,
+  type EditorBackgroundRequest,
   type EditorContentRequest,
+  type EditorSceneReadRequest,
+  type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   GitContextResult,
   AppUpdateSuggestion,
+  isRuntimeModeAbove,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
@@ -984,7 +988,10 @@ export const readGitContext = Effect.fn("AgentNativeAppsToolkit.readGitContext")
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
     | Omit<typeof EditorSelectionRequest.Type, "confirm">
-    | Omit<typeof EditorContentRequest.Type, "confirm">,
+    | Omit<typeof EditorContentRequest.Type, "confirm">
+    | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
+    | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
@@ -1019,7 +1026,54 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
-  return asRecord(result)?.applied === true;
+  return asRecord(result);
+});
+
+// Builds the visible side chat's edited checkout and reloads the running app within the turn. A
+// build runs a compiler, so allow it well past the broker's default wait.
+const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Building app source is unavailable in plan mode.",
+    });
+  // Auto and full access build in the turn; stricter modes leave the edits for the user to review.
+  if (
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return {
+      applied: false,
+      message:
+        "Saved for review. Tell the user to choose Review changes below this reply to build and apply them.",
+    };
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = asRecord(
+    yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: { operation: "applySource" },
+        timeoutMs: 600_000,
+        updateCurrentTab: false,
+      })
+      .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
+  );
+  if (result?.applied === true)
+    return { applied: true, message: "Built, saved and reloaded the app with your changes." };
+  return {
+    applied: false,
+    message:
+      result?.reason === "clean"
+        ? "No source changes found in this app's checkout."
+        : result?.reason === "changed"
+          ? "The source changed during the build. Call this tool again once your edits are done."
+          : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
+  };
 });
 
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
@@ -1028,7 +1082,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "createContent" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "createContent" }))?.applied === true;
       return {
         applied,
         message: applied
@@ -1039,13 +1094,52 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "editSelection" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "editSelection" }))?.applied === true;
       return {
         applied,
         message: applied
           ? "Edited the selection. Use Undo in the editor to revert."
           : "Edit not confirmed. Check the visible selection and approval before trying again.",
       };
+    }),
+  ),
+  agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
+  agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "updateElements" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Updated the elements. Use Undo in the editor to revert."
+          : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "setBackground" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Changed the canvas background. Use Undo in the editor to revert."
+          : "Background change not confirmed. Check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_read_elements: McpToolAccess.actsAsCaller(() =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ operation: "readElements" });
+      const elements = Array.isArray(result?.elements) ? result.elements : undefined;
+      return elements
+        ? {
+            available: true,
+            ...(typeof result?.background === "string" ? { background: result.background } : {}),
+            elements,
+          }
+        : { available: false, elements: [] };
     }),
   ),
   agent_native_apps: McpToolAccess.reads(() =>

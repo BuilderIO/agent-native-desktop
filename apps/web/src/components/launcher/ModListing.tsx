@@ -1,7 +1,8 @@
 import { useGT } from "gt-react";
 import type { ReactNode, Ref } from "react";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
+import { ModManageMenu } from "./ModManageMenu";
 import grid from "./icons/mods/alignment-grid.svg";
 import guides from "./icons/mods/layout-guides.svg";
 import frame from "./icons/mods/device-frame.svg";
@@ -29,33 +30,45 @@ export function ModAction({
   installed,
   disabled,
   onChange,
+  onRemove,
   pause = false,
 }: {
   name: string;
   installed: boolean;
   disabled?: boolean;
   onChange: (enable: boolean) => void;
+  onRemove?: () => void;
   pause?: boolean;
 }) {
   const gt = useGT();
-  const label = installed
-    ? pause
-      ? gt("Pause {name}", { name })
-      : gt("Remove {name}", { name })
-    : pause
-      ? gt("Resume {name}", { name })
-      : gt("Get {name}", { name });
+  if (!installed && !pause)
+    return (
+      <StoreActionButton
+        installed={false}
+        className="min-w-14 shrink-0"
+        aria-label={gt("Get {name}", { name })}
+        disabled={disabled}
+        onClick={() => onChange(true)}
+      >
+        {gt("Get")}
+      </StoreActionButton>
+    );
+  const remove = pause ? onRemove : () => onChange(false);
   return (
-    <Button
-      size="sm-pill"
-      variant={installed ? "outline" : "secondary"}
-      className="min-w-14 shrink-0"
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!installed)}
-    >
-      {installed ? (pause ? gt("Pause") : gt("Remove")) : pause ? gt("Resume") : gt("Get")}
-    </Button>
+    <ModManageMenu
+      name={name}
+      disabled={disabled ?? false}
+      items={[
+        ...(pause
+          ? [
+              installed
+                ? { label: gt("Pause"), onSelect: () => onChange(false) }
+                : { label: gt("Resume"), onSelect: () => onChange(true) },
+            ]
+          : []),
+        ...(remove ? [{ label: gt("Remove"), onSelect: remove }] : []),
+      ]}
+    />
   );
 }
 

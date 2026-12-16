@@ -250,6 +250,7 @@ const locateFrame = async (
 };
 
 const pointerCommands = new WeakMap<Electron.WebContents, Promise<unknown>>();
+export const hasPendingPointer = (guest: Electron.WebContents) => pointerCommands.has(guest);
 
 /** Focus capture crosses processes; later pointer events must not overtake the press. */
 const sendPointerCommand = async (

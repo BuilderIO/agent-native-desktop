@@ -43,22 +43,15 @@ export function AppSelectionChip({
   if (!visible) return null;
   const highlighted = visible.kind === "text" && visible.id === "highlight";
   const label = highlighted ? gt("Selected text") : visible.title;
-  const Icon =
-    visible.kind === "text"
-      ? TextCursorIcon
-      : visible.kind.toLowerCase() === "frame"
-        ? FrameIcon
-        : visible.kind.toLowerCase() === "layer"
-          ? LayersIcon
-          : ["object", "scene"].includes(visible.kind.toLowerCase())
-            ? BoxIcon
-            : MousePointer2Icon;
   return (
-    <div className="flex min-w-0 px-3 pt-2" data-app-selection="">
-      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
+    <div
+      className="mx-[var(--chat-composer-drawer-inset,0.75rem)] flex min-w-0 pt-2 pb-1"
+      data-app-selection=""
+    >
+      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
-            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <SelectionIcon kind={visible.kind} />
             <span className="truncate font-medium">{label}</span>
           </TooltipTrigger>
           <TooltipPopup>
@@ -74,6 +67,29 @@ export function AppSelectionChip({
           <XIcon className="size-3" />
         </Button>
       </div>
+    </div>
+  );
+}
+
+function SelectionIcon({ kind }: { kind: string }) {
+  const lower = kind.toLowerCase();
+  const className = "size-3.5 shrink-0 text-muted-foreground";
+  if (lower === "text") return <TextCursorIcon className={className} aria-hidden="true" />;
+  if (lower === "frame") return <FrameIcon className={className} aria-hidden="true" />;
+  if (lower === "layer") return <LayersIcon className={className} aria-hidden="true" />;
+  if (lower === "object" || lower === "scene")
+    return <BoxIcon className={className} aria-hidden="true" />;
+  return <MousePointer2Icon className={className} aria-hidden="true" />;
+}
+
+/** The composer's chip as it reads in a sent message: same look, nothing to remove. */
+export function SentSelectionChip({ kind, title }: { kind: string; title: string }) {
+  return (
+    <div className="mb-1.5 flex min-w-0" data-app-selection="sent">
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-xs">
+        <SelectionIcon kind={kind} />
+        <span className="truncate font-medium">{title}</span>
+      </span>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { acquire, toggleMod } from "./library";
@@ -35,7 +36,8 @@ it.each(["FigCraft", "PhotoCraft"])("offers a removable mention mod for %s", asy
   expect(acquire).not.toHaveBeenCalled();
   state.installed = { [id]: { mods: ["agent-mentions"] } };
   await screen.rerender(view());
-  await button("Remove " + name).click();
+  await button("Manage " + name).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   expect(toggleMod).toHaveBeenLastCalledWith(id, "agent-mentions", false);
   const setup = Promise.withResolvers<void>();
   vi.mocked(acquire).mockReturnValueOnce(setup.promise);

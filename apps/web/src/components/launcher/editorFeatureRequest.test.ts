@@ -24,6 +24,8 @@ vi.mock("~/composerDraftStore", () => ({
 
 const toolbarRequest =
   "Add a labeled toolbar at the top of FigCraft with a Classic tools option in the View menu.";
+// The clean checkout each started turn records as its source baseline.
+const baseline = { digest: "", stamp: undefined };
 
 it.each([
   "Please add a labelled toolbar to FigCraft with an option in the View menu.",
@@ -69,6 +71,20 @@ it.each([
     "Customize the FigCraft app in code. Change the top-right Share button label to “Share file”.",
   ],
   ["figcraft", "excalidraw", "Customize FigCraft so the Share button reads “Share file”."],
+  [
+    "photocraft",
+    "excalidraw",
+    "Change the blue New… button on PhotoCraft’s home screen to say “New canvas…”. Keep the same action and layout.",
+  ],
+  ["excalidraw", "figcraft", "Change Excalidraw so the Share button reads Share file"],
+  ["excalidraw", "figcraft", "Make the Share button in Excalidraw say Share file"],
+  ["excalidraw", "figcraft", "Edit the Excalidraw source so the Share button reads Share file"],
+  ["super-productivity", "figcraft", "Make the Start button in Super Productivity say “Begin”"],
+  [
+    "figcraft",
+    "excalidraw",
+    "Change FigCraft so the Share button says “Share file”. Leave the canvas untouched.",
+  ],
   ["super-productivity", "figcraft", "Please customize Super Productivity so tasks start paused."],
   [
     "figcraft",
@@ -95,6 +111,13 @@ it.each([
   "Add a label to the toolbar in this frame",
   "Add a labeled toolbar to FigCraft with a View menu option as HTML markup",
   toolbarRequest + " `<button>Classic tools</button>`",
+  "Change the blue New… button on FigCraft’s home screen mockup to say “New canvas…”",
+  "Change the blue New… button on FigCraft’s home screen to say “New canvas…” in this frame",
+  "Change FigCraft so the selected rectangle is blue",
+  "Change the FigCraft drawing so the Share button reads Share file",
+  "Make the selected Share button in FigCraft say Share file",
+  "Make the Share button in FigCraft say Share file on this canvas",
+  "Edit the FigCraft source text so it fits in this frame",
   "Customize the color of this rectangle",
   "Customize this rectangle so its fill matches the background",
   "Customize the FigCraft mockup so its Share button is blue",
@@ -175,7 +198,12 @@ it("starts one turn with the original request and only the verified workspace", 
     [{ action: "editorPrepare", id: "figcraft" }],
     [{ action: "sourceDraft", id: "figcraft", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("prepares T3 from ordinary chat and starts the same guarded source turn", async () => {
@@ -193,7 +221,12 @@ it("prepares T3 from ordinary chat and starts the same guarded source turn", asy
     [{ action: "prepare" }],
     [{ action: "sourceDraft", id: "t3", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...input, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...input,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("preserves the current model, permission mode and thread on a failed start and retry", async () => {
@@ -209,8 +242,8 @@ it("preserves the current model, permission mode and thread on a failed start an
   await expect(attempt()).rejects.toThrow("offline");
   expect(await attempt()).toBe("started");
   expect(send.mock.calls).toEqual([
-    [{ ...original, workspace, isCurrent }],
-    [{ ...original, workspace, isCurrent }],
+    [{ ...original, workspace, isCurrent, baseline }],
+    [{ ...original, workspace, isCurrent, baseline }],
   ]);
 });
 
@@ -224,7 +257,7 @@ it("reuses the same source session for follow-up features after verifying its fo
     id: request.appId,
     workspace,
   });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent, baseline });
 });
 
 it("refuses to edit an unreviewed draft and never discards or stages changes", async () => {

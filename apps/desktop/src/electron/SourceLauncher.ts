@@ -64,6 +64,7 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
+import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
@@ -109,6 +110,14 @@ import {
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
+import { CheckpointConflictError } from "./Checkpoints.ts";
+
+// A version that no longer fits is an answer the History list shows, not a failure.
+const isCheckpointConflict = Schema.is(CheckpointConflictError);
+function conflictReply(error: unknown): { conflict: true } {
+  if (isCheckpointConflict(error)) return { conflict: true };
+  throw error;
+}
 
 // The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
 async function proposalStamp(folder: string, names: readonly string[]) {
@@ -344,6 +353,9 @@ export const sourceRequest = Schema.Struct({
     "editorSave",
     "editorDiscard",
     "editorRollback",
+    "editorCheckpoints",
+    "editorCheckpointSave",
+    "editorCheckpointRestore",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -362,6 +374,9 @@ export const sourceRequest = Schema.Struct({
     "save",
     "discard",
     "rollback",
+    "checkpoints",
+    "checkpointSave",
+    "checkpointRestore",
     "apply",
     "submit",
     "sync",
@@ -373,6 +388,9 @@ export const sourceRequest = Schema.Struct({
     "nativeSelection",
     "windowWidth",
     "shortcut",
+    "macAppStatus",
+    "macAppInstall",
+    "macAppRemove",
     "shortcutPreference",
     "desktopShortcut",
     "standaloneStatus",
@@ -454,9 +472,19 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  macApp: Schema.optional(
+    Schema.Struct({
+      name: Schema.String.check(Schema.isMaxLength(120)),
+      url: Schema.String.check(Schema.isMaxLength(2048)),
+      icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
+    }),
+  ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  checkpointId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
+  ),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -792,7 +820,7 @@ export function createSourceLauncher(
   const requesters = new Map<string, Electron.WebContents>();
   function reportGetStage(
     app: string,
-    stage: GetStage | null,
+    stage: GetStage | "approval" | null,
     startedAt: number,
     explicitOwner?: Electron.WebContents,
   ) {
@@ -1458,10 +1486,12 @@ export function createSourceLauncher(
       version: release,
       workspace: expectedWorkspace,
       enabled,
+      macApp,
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
       receiptId,
+      checkpointId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1727,6 +1757,8 @@ export function createSourceLauncher(
           "save",
           "discard",
           "rollback",
+          "checkpointSave",
+          "checkpointRestore",
           "studioRemove",
           "opencodeRemove",
         ].includes(action))
@@ -1744,6 +1776,16 @@ export function createSourceLauncher(
     }
     if (action === "standaloneStatus") {
       return standaloneStatus();
+    }
+    if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
+      if (!macApp) throw new Error("Choose an app.");
+      const result =
+        action === "macAppStatus"
+          ? await macAppStatus(macApp.name, macApp.url)
+          : action === "macAppInstall"
+            ? await installMacApp(macApp)
+            : await removeMacApp(macApp.name);
+      return { macApp: result };
     }
     if (action === "desktopShortcut") {
       const standalone =
@@ -2018,8 +2060,12 @@ export function createSourceLauncher(
       if (action === "githubStatus") return { github: await github.metadata(id) };
       if (action === "githubUpdate") return github.prepareUpdate(id);
       await apps.open(id);
-      if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      const imported = await github.metadata(id);
+      if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
       if (action === "communityStamp") {
+        // Imported builds can rewrite listing assets during ordinary edits.
+        // Keep their listing behind the explicit Publish action.
+        if (imported) return { proposalStamp: "" };
         const dir = await apps.workspace(id);
         return {
           proposalStamp: await proposalStamp(dir, [
@@ -2073,8 +2119,7 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await github.save(id, reviewedUrl);
-          break;
+          return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
           await github.discard(id);
           break;
@@ -2157,8 +2202,19 @@ export function createSourceLauncher(
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
-            const approved = !disposed && (await confirmEditorSetup(plan, owner));
-            cancelled = !approved || disposed;
+            const showApproval =
+              !disposed &&
+              owner &&
+              (action === "editorInstall" || (action === "editorPrepare" && !requestId));
+            // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
+            const startedAt = Date.now();
+            if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
+            try {
+              const approved = !disposed && (await confirmEditorSetup(plan, owner));
+              cancelled = !approved || disposed;
+            } finally {
+              if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
+            }
             if (!cancelled) reportPreparing();
             return !cancelled;
           });
@@ -2242,6 +2298,19 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorCheckpoints":
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointSave":
+          await editorEditions.saveCheckpoint(id);
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointRestore": {
+          if (!checkpointId) throw new Error("Choose a version to restore.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          return await editorEditions
+            .restoreCheckpoint(id, checkpointId)
+            .then(withEditionUrl, conflictReply);
+        }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
           return { share: (await editorEditions.shareDiff(id)) ?? null };
@@ -2590,6 +2659,23 @@ export function createSourceLauncher(
           installing = undefined;
           await production();
           break;
+        case "checkpoints":
+          return await editions.checkpoints();
+        case "checkpointSave":
+          await editions.saveCheckpoint();
+          return await editions.checkpoints();
+        case "checkpointRestore": {
+          if (!checkpointId || previewing) throw new Error("Keep or discard the preview first.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          const restored = await editions
+            .restoreCheckpoint(checkpointId)
+            .then((clientDir) => ({ clientDir }), conflictReply);
+          if (!("clientDir" in restored)) return restored;
+          await publishT3Client(restored.clientDir);
+          appliedDraft = true;
+          return { applied: true };
+        }
         case "discard":
           await editions.discard(reviewedPatch);
           installing = undefined;

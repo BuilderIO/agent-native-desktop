@@ -610,6 +610,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         },
         update?.pending ? { finishUpdate: true } : undefined,
       );
+      return !unchanged;
     }),
 
     async open(id: string) {
