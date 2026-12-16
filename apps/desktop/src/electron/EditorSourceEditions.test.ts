@@ -3297,3 +3297,39 @@ it("preserves adapted mod receipts across an unrelated Preview and Keep in a man
   expect(await NodeFSP.readFile(NodePath.join(cwd, menu), "utf8")).toContain("Default");
   expect(await NodeFSP.readFile(secondFile, "utf8")).toContain("// user edit");
 });
+
+it("rebuilds saved production for an editor without promoting a preview or changing draft bytes", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-rebuild-"),
+  );
+  const harness = await createTestHarness(root.path);
+  const id = "figcraft";
+  const mgr = harness.makeManager();
+  await mgr.ensureTools(id, async () => true);
+  const workspace = await mgr.prepare(id);
+  const patch = await mgr.stageReviewed(id);
+  await mgr.applyDraft(id, workspace, patch);
+  const saved = await mgr.activeDist(id);
+  const file = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.appendFile(file, "// draft\n");
+  await expect(mgr.rebuild(id)).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(file, "utf8")).toContain("// draft");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.discard(id, await mgr.diff(id));
+  const failed = harness.makeManager(async () => {
+    throw new Error("compiler failed");
+  });
+  await expect(failed.rebuild(id)).rejects.toThrow("compiler failed");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.rebuild(id);
+  const cold = harness.makeManager();
+  const active = await cold.activeDist(id);
+  expect(active?.dir).not.toBe(saved?.dir);
+  expect(active?.preview).toBe(false);
+  expect(await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Custom V1",
+  );
+  expect((await cold.shareDiff(id))?.patch).toBe(patch);
+  await cold.rollback(id);
+  expect(await cold.activeDist(id)).toBeUndefined();
+});

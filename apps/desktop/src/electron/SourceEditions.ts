@@ -9,6 +9,7 @@ import {
   writeAdapted,
   type AdaptedMod,
 } from "./AdaptedMods.ts";
+import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -934,6 +935,19 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     shareDiff: serial(shareDiff),
     teamUpdatePatch: serial(teamUpdatePatch),
     apply: mutation(apply),
+    rebuild: mutation(async () => {
+      const state = await read();
+      if (!state.saved || state.preview || state.pendingTree || state.active.revision !== pin)
+        throw new Error("Finish reviewing or updating T3 before rebuilding.");
+      const active = checkout(state.active);
+      const candidate = await rebuildSaved(state.saved, dir, {
+        clean: () => active.assertClean(state.saved),
+        build: active.build,
+        verify,
+        publish: (saved) => publish(state, { ...state, saved }),
+      });
+      return dist(candidate);
+    }),
     preview: mutation((patch?: string) => preview(patch)),
     applyDraft: mutation((workspace: string, patch: string) => preview(patch, workspace)),
     save: mutation(save),

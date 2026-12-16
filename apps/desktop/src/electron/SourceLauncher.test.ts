@@ -75,6 +75,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  rebuild: vi.fn(async () => "rebuilt"),
   applyDraft: vi.fn(async (): Promise<string | undefined> => undefined),
   applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
@@ -3023,5 +3024,58 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
+  }
+});
+
+it("persists the production build pause per app and publishes a manual rebuild once while paused", async () => {
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const request = (command: string, id = "t3") =>
+    decode({ action: "productionBuild", id, command });
+  expect(() => request("typo")).toThrow();
+  await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
+  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
+    paused: false,
+    building: false,
+  });
+  const cold = createSourceLauncher(app.root);
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await cold.handle({ action: "open" }, owner);
+    await expect(desktop.onOpen.mock.calls[0]![0]()).resolves.toBe(false);
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    expect(desktop.rebuild).not.toHaveBeenCalled();
+    expect(desktop.ensureTools).not.toHaveBeenCalled();
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+    const start = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<string>();
+    desktop.rebuild.mockImplementationOnce(() => {
+      start.resolve();
+      return release.promise;
+    });
+    const first = cold.handle(request("rebuild"), owner);
+    const second = cold.handle(request("rebuild"), owner);
+    await start.promise;
+    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    expect(desktop.load).toHaveBeenCalledTimes(1);
+    desktop.current.mockResolvedValueOnce("rebuilt");
+    release.resolve("rebuilt");
+    await expect(Promise.all([first, second])).resolves.toEqual(
+      Array.from({ length: 2 }, () => ({ paused: true, building: false })),
+    );
+    expect(desktop.rebuild).toHaveBeenCalledOnce();
+    expect(desktop.load).toHaveBeenCalledTimes(2);
+    expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
+    await expect(cold.handle(request("resume"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+    await expect(app.handle(request("status"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+  } finally {
+    await cold.dispose();
   }
 });

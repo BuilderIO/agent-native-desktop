@@ -7,6 +7,7 @@ import {
   writeAdapted,
   type AdaptedMod,
 } from "./AdaptedMods.ts";
+import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
@@ -3043,6 +3044,26 @@ export function createEditorSourceEditions(
       baseInfo,
       shareDiff,
       stageImported,
+      async rebuild() {
+        const state = await read();
+        if (
+          !state?.saved ||
+          state.preview ||
+          state.pendingTree ||
+          state.pendingDraft ||
+          state.active.revision !== spec.revision ||
+          state.active.basePatchDigest !== (await loadBasePatches(spec, basePatchesDir(id))).digest
+        )
+          throw new Error("Finish reviewing or updating the app before rebuilding.");
+        const active = checkout(state.active);
+        await rebuildSaved(state.saved, paths.dir, {
+          clean: () => active.assertClean(state.saved),
+          build: (tree, latest, mods) =>
+            trackJob("preview", () => active.build(tree, latest, mods)),
+          verify,
+          publish: (saved) => publish(state, { ...state, saved }),
+        });
+      },
       preview,
       installBase,
       save,
@@ -3076,6 +3097,7 @@ export function createEditorSourceEditions(
 
   return {
     supported: (id: string) => !!resolveSpec(id),
+    building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>
       resolveSpec(id)?.kind === "npm-vite" && !skylineIdentityReady() ? "identity" : undefined,
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
@@ -3116,6 +3138,7 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).preview(reviewedPatch)),
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
+    rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>
