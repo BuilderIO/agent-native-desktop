@@ -1,6 +1,7 @@
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
 import { msg, useGT, useMessages } from "gt-react";
 import {
+  ApertureIcon,
   ArrowUpRightIcon,
   AudioLinesIcon,
   BracesIcon,
@@ -67,6 +68,16 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Darkroom Layout"),
+        patchSha256: "86d9b12c6a414464b9f84bf8a370939ed89686ab433801929173cdab3157a400",
+        patchSummary: msg(
+          "Open on a graphite Mac-style workspace with a quiet canvas surround, softer panels and blue highlights.",
+        ),
+        icon: ApertureIcon,
+        instructions:
+          "Make a Darkroom theme the default dark look: graphite chrome and docks, a darker canvas surround, rounded cards and the Graphite blue accent. Keep every tool, panel, shortcut and saved theme choice unchanged.",
       },
       {
         name: msg("Masked adjustment"),

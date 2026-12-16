@@ -1,0 +1,161 @@
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index 96a0bf4..a024d4e 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -98,7 +98,7 @@ pub fn start() {
+                     let ctx = cc.egui_ctx.clone();
+                     let wake = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || ctx.request_repaint());
+                     set_wake(wake.into_js_value());
+-                    PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::pro());
++                    PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::darkroom());
+                     let inbox: Inbox = Arc::default();
+                     let place_inbox: PlaceInbox = Arc::default();
+                     let served: Served = Arc::default();
+@@ -121,7 +121,7 @@ pub fn start() {
+                         );
+                     }
+                     listen_pen(&pen_target, app.stylus.feed.clone());
+-                    app.set_theme(&cc.egui_ctx, AppTheme::pro());
++                    app.set_theme(&cc.egui_ctx, AppTheme::darkroom());
+                     if let Some(rs) = cc.wgpu_render_state.clone()
+                         && !force_cpu
+                     {
+diff --git a/crates/ui-egui/src/prefs/prefs_ui/appearance.rs b/crates/ui-egui/src/prefs/prefs_ui/appearance.rs
+index a51de37..2478564 100644
+--- a/crates/ui-egui/src/prefs/prefs_ui/appearance.rs
++++ b/crates/ui-egui/src/prefs/prefs_ui/appearance.rs
+@@ -77,8 +77,8 @@ pub(crate) fn step_brightness(app: &mut PhotocraftApp, ctx: &egui::Context, ligh
+ pub fn theme_menu(app: &PhotocraftApp) -> ThemeMenu {
+     let interface = &app.session.prefs().interface;
+     let mut rows = Vec::new();
+-    for (row, dark) in [(AppTheme::light_row(), false), (AppTheme::dark_row(), true)] {
+-        for theme in &row {
++    for (row, dark) in [(&AppTheme::light_row()[..], false), (&AppTheme::dark_row()[..], true)] {
++        for theme in row {
+             rows.push(ThemeRow::new(theme.id().clone(), dark, app.framework.theme_name(theme.id(), dark)));
+         }
+     }
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 62d3e8b..45be632 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -53,10 +53,12 @@ enum Palette {
+     SoftDark,
+     /// A low-contrast light theme: pale violet-grey surfaces, softened dark text and a periwinkle accent.
+     SoftLight,
++    /// Darkroom: the suite's Graphite seeds as a Mac-style dark editor on the Studio layout.
++    Darkroom,
+ }
+ 
+ impl Palette {
+-    const ALL: [Palette; 14] = [
++    const ALL: [Palette; 15] = [
+         Palette::Pro,
+         Palette::ProMedium,
+         Palette::ProLightGray,
+@@ -71,6 +73,7 @@ impl Palette {
+         Palette::BreezeDark,
+         Palette::SoftDark,
+         Palette::SoftLight,
++        Palette::Darkroom,
+     ];
+ 
+     /// The suite theme id and mode the palette draws.
+@@ -90,6 +93,7 @@ impl Palette {
+             Palette::BreezeDark => ("craft.breeze", true),
+             Palette::SoftDark => ("craft.soft", true),
+             Palette::SoftLight => ("craft.soft", false),
++            Palette::Darkroom => ("craft.graphite", true),
+         }
+     }
+ 
+@@ -109,6 +113,7 @@ impl Palette {
+             Palette::BreezeDark => "Breeze Dark",
+             Palette::SoftDark => "Soft Dark",
+             Palette::SoftLight => "Soft Light",
++            Palette::Darkroom => "Darkroom",
+         }
+     }
+ 
+@@ -117,8 +122,8 @@ impl Palette {
+         [Palette::ProLight, Palette::ProLightGray, Palette::StudioLight, Palette::Classic, Palette::Adwaita, Palette::BreezeLight, Palette::SoftLight];
+ 
+     /// The Dark Theme row, in PhotoCraft's order.
+-    const DARK_ROW: [Palette; 7] =
+-        [Palette::ProMedium, Palette::Pro, Palette::Studio, Palette::SolarizedDark, Palette::AdwaitaDark, Palette::BreezeDark, Palette::SoftDark];
++    const DARK_ROW: [Palette; 8] =
++        [Palette::Darkroom, Palette::ProMedium, Palette::Pro, Palette::Studio, Palette::SolarizedDark, Palette::AdwaitaDark, Palette::BreezeDark, Palette::SoftDark];
+ 
+     /// Photoshop's four interface brightnesses, darkest first.
+     const BRIGHTNESSES: [Palette; 4] = [Palette::Pro, Palette::ProMedium, Palette::ProLightGray, Palette::ProLight];
+@@ -182,12 +187,12 @@ palette_themes! {
+     pro => Pro, pro_medium => ProMedium, pro_light_gray => ProLightGray, pro_light => ProLight,
+     studio => Studio, studio_light => StudioLight, classic => Classic, solarized_dark => SolarizedDark,
+     adwaita => Adwaita, adwaita_dark => AdwaitaDark, breeze_light => BreezeLight, breeze_dark => BreezeDark,
+-    soft_dark => SoftDark, soft_light => SoftLight,
++    soft_dark => SoftDark, soft_light => SoftLight, darkroom => Darkroom,
+ }
+ 
+ impl AppTheme {
+     /// The themes PhotoCraft has palettes for, in the order of its Appearance settings.
+-    pub fn all() -> [AppTheme; 14] {
++    pub fn all() -> [AppTheme; 15] {
+         Palette::ALL.map(AppTheme::from)
+     }
+ 
+@@ -197,7 +202,7 @@ impl AppTheme {
+     }
+ 
+     /// The themes the Dark Theme row offers, in its order.
+-    pub fn dark_row() -> [AppTheme; 7] {
++    pub fn dark_row() -> [AppTheme; 8] {
+         Palette::DARK_ROW.map(AppTheme::from)
+     }
+ 
+@@ -831,6 +836,46 @@ impl Tokens {
+                 caption_close_text: Color32::WHITE,
+                 scrim: Color32::from_black_alpha(90),
+             },
++            // Darkroom: graphite surfaces that step lighter towards the controls, a quiet canvas
++            // surround and the suite's Graphite blue accent, with soft macOS-like radii.
++            Palette::Darkroom => Tokens {
++                dark: kind.is_dark(),
++                chrome: Color32::from_rgb(44, 44, 48),
++                canvas: Color32::from_rgb(28, 28, 31),
++                dock: Color32::from_rgb(36, 36, 40),
++                card: Color32::from_rgb(44, 44, 48),
++                card_border: Color32::from_rgb(58, 58, 64),
++                field: Color32::from_rgb(30, 30, 34),
++                field_border: Color32::from_rgb(70, 70, 77),
++                hover: Color32::from_rgb(56, 56, 62),
++                pressed: Color32::from_rgb(66, 66, 73),
++                text: Color32::from_rgb(236, 236, 240),
++                text_dim: Color32::from_rgb(196, 196, 202),
++                text_faint: Color32::from_rgb(160, 160, 168),
++                icon: Color32::from_rgb(214, 214, 220),
++                accent: Color32::from_rgb(75, 139, 245),
++                accent_soft: Color32::from_rgba_unmultiplied(75, 139, 245, 56),
++                accent_border: Color32::from_rgba_unmultiplied(75, 139, 245, 160),
++                accent_text: Color32::from_rgb(176, 204, 255),
++                separator: Color32::from_rgb(22, 22, 25),
++                shadow: Color32::from_black_alpha(130),
++                primary_bg: Color32::from_rgb(52, 116, 230),
++                primary_text: Color32::WHITE,
++                danger: Color32::from_rgb(255, 98, 89),
++                warning: Color32::from_rgb(255, 193, 77),
++                radius_sm: 6.0,
++                radius: 8.0,
++                radius_lg: 12.0,
++                bevel: false,
++                pro: false,
++                tab_strip: Color32::TRANSPARENT,
++                row_selected: Color32::TRANSPARENT,
++                histogram_bg: Color32::from_rgb(28, 28, 31),
++                histogram_level: 220,
++                caption_close: Color32::from_rgb(224, 68, 62),
++                caption_close_text: Color32::WHITE,
++                scrim: Color32::from_black_alpha(110),
++            },
+             // Ethan Schoonover's Solarized Dark palette: base03 canvas, base02 surfaces, base0
+             // body text and the Solarized blue accent. https://ethanschoonover.com/solarized/
+             // (MIT; see LICENSE-solarized.txt)
