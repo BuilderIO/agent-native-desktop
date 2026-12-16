@@ -16,6 +16,7 @@ import {
   hasUnseenCompletion,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
+  resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -1804,5 +1805,31 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("resolveAdjacentThreadId", () => {
+  const ids = ["pinned", "recent-1", "recent-2"];
+  const step = (currentThreadId: string | null, direction: "previous" | "next") =>
+    resolveAdjacentThreadId({ threadIds: ids, currentThreadId, direction });
+
+  it("moves through the list in order and stops at the ends", () => {
+    expect(step("pinned", "next")).toBe("recent-1");
+    expect(step("recent-1", "previous")).toBe("pinned");
+    expect(step("recent-2", "next")).toBeNull();
+    expect(step("pinned", "previous")).toBeNull();
+  });
+
+  it("enters at the near end when no listed chat is active", () => {
+    expect(step(null, "next")).toBe("pinned");
+    expect(step(null, "previous")).toBe("recent-2");
+    expect(step("not-listed", "next")).toBe("pinned");
+    expect(step("not-listed", "previous")).toBe("recent-2");
+  });
+
+  it("returns null for an empty list", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: [], currentThreadId: null, direction: "next" }),
+    ).toBeNull();
   });
 });
