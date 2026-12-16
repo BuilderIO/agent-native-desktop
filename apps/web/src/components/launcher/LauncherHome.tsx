@@ -17,12 +17,11 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useId, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
-import { AppDetailAgents } from "./AppDetailAgents";
 import { RequiresAccount, StoreCapability } from "./StoreCapability";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -41,6 +40,7 @@ import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
 import { StoreListings, StoreMods } from "./StoreMods";
+import { hiddenFromStore } from "./storeHidden";
 import {
   acquire,
   canGet,
@@ -484,21 +484,10 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
-      <StoreCapability
-        app={app}
-        placement="detail"
-        importing={!installed && canImportEditor(app)}
-      />
+      <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
-        agents={
-          app.id === posthogApp.id ? (
-            <AppDetailAgents name={app.name} />
-          ) : isGitDesktopApp(app) ? (
-            <AppDetailAgents name={app.name} diff />
-          ) : undefined
-        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -512,11 +501,11 @@ function Detail({
                 : gt("Requires Agent Native on an Apple silicon Mac")
               : app.id === "plannotator"
                 ? canLaunch(app)
-                  ? gt("Local review · 50 MB download")
+                  ? gt("50 MB download")
                   : gt("Requires Agent Native on an Apple silicon Mac")
                 : app.id === "opencode"
                   ? canLaunch(app)
-                    ? gt("Local app · 118 MB download")
+                    ? gt("118 MB download")
                     : gt("Requires Agent Native on an Apple silicon Mac")
                   : app.id === "hyperframes"
                     ? canLaunch(app)
@@ -735,7 +724,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const query = search.trim().toLowerCase();
   const builtin = entries
     .filter(
-      (a) => a.appId !== "browser" && !(inStore && a.catalogId === "merge-2" && isWorkspaceApp(a)),
+      (a) =>
+        a.appId !== "browser" && !(inStore && hiddenFromStore(a.catalogId) && isWorkspaceApp(a)),
     )
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
@@ -765,19 +755,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void acquire(app, "open");
     } else setDetail(app);
   }
-  const scopeId = useId();
   function row(app: App) {
     const workspaceDetails = "appId" in app && inStore && hasWorkspaceDetail(app);
-    const showScope = inStore && ("appId" in app ? isWorkspaceApp(app) : !isLocalApp(app));
-    const description = showScope ? scopeId + key(app) : undefined;
     return (
       <div
         key={key(app)}
         className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
-          aria-labelledby={description ? `${description}-name ${description}-meta` : undefined}
-          aria-describedby={description}
           onClick={() => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app);
@@ -789,24 +774,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           <AppTile app={app} />
           <span className="min-w-0">
-            <span
-              id={description && description + "-name"}
-              className="block truncate font-semibold tracking-tight"
-            >
-              {label(app)}
-            </span>
+            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span
-                id={description && description + "-meta"}
-                className="flex min-w-0 items-center gap-2"
-              >
+              <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate">
                   {"appId" in app ? app.workspaceName : app.category}
                 </span>
                 {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
                 {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
               </span>
-              {showScope && <StoreCapability id={description} app={app} placement="row" />}
               <RequiresAccount app={app} />
             </span>
           </span>

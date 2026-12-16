@@ -2,7 +2,6 @@ import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
-import { Badge } from "../ui/badge";
 import {
   canLaunch,
   canOpenSourceEdition,
@@ -65,47 +64,9 @@ export function RequiresAccount({ app }: { app: Listing }) {
   );
 }
 
-export function StoreCapability({
-  app,
-  id,
-  placement,
-  importing,
-}: {
-  app: Listing;
-  importing?: boolean;
-  id?: string | undefined;
-  placement: "row" | "detail";
-}) {
+export function StoreCapability({ app, importing }: { app: Listing; importing?: boolean }) {
   const gt = useGT();
   const kind = importing ? "github" : scope(app);
-  const reviewed = kind === "reviewed" || kind === "switch";
-  function label() {
-    switch (kind) {
-      case "reviewed":
-      case "switch":
-        return gt("Reviewed mods");
-      case "source":
-        return gt("Source only");
-      case "plan":
-      case "git":
-        return gt("Local review");
-      case "website":
-      case "publisher":
-        return gt("Website only");
-      case "editor":
-        return gt("Mods in Preview");
-      default:
-        return gt("Preview");
-    }
-  }
-
-  const badge = (
-    <Badge id={id} size="sm" variant={reviewed ? "info" : "secondary"}>
-      {label()}
-    </Badge>
-  );
-  if (placement === "row") return badge;
-
   function explanation() {
     switch (kind) {
       case "github":
@@ -158,13 +119,6 @@ export function StoreCapability({
         return null;
     }
   }
-  return (
-    <div className="space-y-1 text-sm text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {badge}
-        {explanation()}
-      </div>
-      {(reviewed || kind === "editor" || kind === "studio") && <ModPreviewNote />}
-    </div>
-  );
+  const note = explanation();
+  return note ? <p className="text-sm text-muted-foreground">{note}</p> : null;
 }

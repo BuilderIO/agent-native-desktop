@@ -1,5 +1,6 @@
 import {
   getPinnedAppKeys,
+  isPreviewWorkspaceApp,
   setWorkspaceSettingsHandler,
   togglePinnedApp,
   workspaceAppEntries,
@@ -26,6 +27,16 @@ it("shows app tiles without an open-in-new-tab arrow on hover and opens the app 
   expect(tileElement.querySelector(".lucide-arrow-up-right")).toBeNull();
   await tile.click();
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(first);
+});
+
+it("lists a Preview app without a Preview badge", async () => {
+  const entries = workspaceAppEntries().filter((entry) => isPreviewWorkspaceApp(entry));
+  expect(entries.length).toBeGreaterThan(0);
+  await using screen = await render(<WorkspaceAppsLauncher entries={entries} onOpen={() => {}} />);
+  await expect
+    .element(screen.getByRole("button", { name: entries[0]!.displayName, exact: true }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Preview");
 });
 
 it("keeps Browser out of the Apps launcher", async () => {

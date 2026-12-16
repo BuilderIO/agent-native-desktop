@@ -622,7 +622,7 @@ it("keeps My Apps outside the Store tabs", async () => {
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
 });
 
-it("keeps the limits for each Store listing visible on both tabs", async () => {
+it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
     ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
@@ -633,13 +633,20 @@ it("keeps the limits for each Store listing visible on both tabs", async () => {
       /^Preview motion graphics/,
       /Rendering and export aren’t available/,
     ],
-    ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
-    ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
-    ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
+    ["Apps", /^PdfCraft /, null, /Mods run in a local web build/],
+    ["Apps", /^Squoosh /, null, /Save your file before switching/],
+    ["Apps", /^FilmCraft /, null, /Use the original app/],
   ] as const) {
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
-    await expect.element(listing).toHaveAccessibleDescription(scope);
+    // Rows carry no capability badge. Each app's limits stay on its page.
+    if (scope) await expect.element(listing).toHaveAccessibleDescription(scope);
+    else {
+      await expect.element(listing).not.toHaveAccessibleDescription();
+      expect(listing.element().textContent).not.toMatch(
+        /Reviewed mods|Mods in Preview|Local review|Source only|Website only|Preview/,
+      );
+    }
     await listing.click();
     await expect.element(screen.getByText(note)).toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
@@ -897,7 +904,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await expect.element(screen.getByRole("button", { name: "Mail Agent Native" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))
-    .toBeVisible();
+    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Calendar Agent Native" }))
     .not.toBeInTheDocument();
@@ -936,7 +943,7 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
   await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
 });
 
-it("lists Super Productivity in the Store with Get, Reviewed mods and all three Before/After mod cards", async () => {
+it("lists Super Productivity in the Store with Get, its mod limits as text and all three Before/After mod cards", async () => {
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
@@ -1005,7 +1012,8 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
     await expect
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
-    await expect.element(screen.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/^Mods run in a local web build/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Reviewed mods");
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {

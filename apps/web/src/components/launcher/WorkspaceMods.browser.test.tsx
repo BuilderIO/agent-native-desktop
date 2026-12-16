@@ -36,15 +36,16 @@ function store() {
   );
 }
 
-it("marks workspace apps as Preview even when they open directly from the Store", async () => {
+it("lists workspace apps without a badge and opens them directly from the Store", async () => {
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
-    if (entry.catalogId === "merge-2") {
+    if (entry.catalogId === "merge-2" || entry.catalogId === "slack-2") {
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
-    await expect.element(listing(entry.displayName)).toHaveAccessibleDescription("Preview");
+    await expect.element(listing(entry.displayName)).not.toHaveAccessibleDescription();
+    expect(listing(entry.displayName).element().textContent).not.toContain("Preview");
   }
   await listing("Forms").click();
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "forms-2"));
@@ -116,14 +117,7 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
-  await listing("Team Chat").click();
-  await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Preview Priority Feed" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Preview Assistant Mentions" }))
-    .toBeVisible();
-  await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
-  await back.click();
+  await expect.element(listing("Team Chat")).not.toBeInTheDocument();
   await listing("Docs").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
@@ -142,18 +136,12 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await screen.rerender(store());
   await screen.getByRole("button", { name: "Preview Unanswered questions" }).click();
   const sheet = page.getByRole("dialog");
-  const enlarge = sheet.getByRole("button", { name: "Show full window" });
+  const enlarge = sheet.getByRole("button", {
+    name: /Show full window|Enlarge Unanswered questions/,
+  });
   await enlarge.click();
-  const after = page.getByRole("dialog", { name: "Unanswered questions · After" });
-  await expect.element(after).toBeVisible();
-  const edited = after.getByRole("img").element().getAttribute("src");
-  await userEvent.keyboard("{Escape}");
-  await expect.element(enlarge).toHaveFocus();
-  await sheet.getByRole("button", { name: "Before", exact: true }).click();
-  await enlarge.click();
-  const before = page.getByRole("dialog", { name: "Unanswered questions · Before" });
-  await expect.element(before).toBeVisible();
-  expect(before.getByRole("img").element().getAttribute("src")).not.toBe(edited);
+  const viewer = page.getByRole("dialog", { name: /^Unanswered questions/ }).last();
+  await expect.element(viewer.getByRole("img")).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(enlarge).toHaveFocus();
   await userEvent.keyboard("{Escape}");

@@ -43,8 +43,8 @@ it("says a PostHog account is required on the card and on the detail page", asyn
     .toHaveTextContent("Requires PostHog account");
   await expect.element(screen.getByText("Built on this device")).toBeVisible();
   await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
-  await screen.getByRole("tab", { name: "Agents" }).click();
-  await expect.element(screen.getByText(/never your sign-in or other data/)).toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "Agents" })).not.toBeInTheDocument();
+  expect(screen.container.textContent).not.toMatch(/never your sign-in or other data/);
 });
 
 it("does not mark other apps as needing a PostHog account", async () => {

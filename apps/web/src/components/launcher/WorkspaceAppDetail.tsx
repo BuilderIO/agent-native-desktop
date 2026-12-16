@@ -74,7 +74,7 @@ export function WorkspaceAppDetail({
           <T>Open</T>
         </Button>
       </div>
-      <StoreCapability app={detail} placement="detail" />
+      <StoreCapability app={detail} />
       <AppDetailTabs
         name={detail.displayName}
         mods={
