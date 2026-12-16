@@ -348,8 +348,8 @@ type Session = {
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
-  // A saved app is starting. The pane and chat layout show at once, before the tab exists.
-  opening: { id: string; name: string; chat: boolean } | null;
+  // A Recent restores its saved chat layout. Store Open has no chat until the app is ready.
+  opening: { id: string; name: string; chat?: boolean } | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -1023,23 +1023,34 @@ async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
   }
 }
 
+let captureStore: ((appId: string) => () => void) | undefined;
+export function onStoreOpen(capture: (appId: string) => () => void) {
+  captureStore = capture;
+  return () => {
+    if (captureStore === capture) captureStore = undefined;
+  };
+}
+
 export async function acquire(
   app: ArtcraftApp,
-  action: "get" | "open" | "check",
+  request: "get" | "open" | "storeOpen" | "check",
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
+  const action = request === "storeOpen" ? "open" : request;
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (current && prerequisite) return;
+  const rememberStore = request === "storeOpen" ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenAppFlowy) {
     if (modId) toggleMod(app.id, modId, true);
     if (action !== "open" && app.id !== t3App.id) return;
+    rememberStore?.();
     recordLaunch(app.id);
     setEditor(app.id);
     return;
@@ -1059,7 +1070,9 @@ export async function acquire(
     ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
     : null;
   if (readiness) openingForMods.set(app.id, readiness);
-  patch({ busy: app.id, error: "" });
+  const opening =
+    request === "storeOpen" && !isNativeApp(app) ? { id: app.id, name: app.name } : null;
+  patch({ busy: app.id, error: "", ...(opening && { opening }) });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
@@ -1214,6 +1227,7 @@ export async function acquire(
     const openAfterGet =
       action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
+      rememberStore?.();
       if (reopenAppFlowy) {
         recordLaunch(app.id);
         setEditor(app.id);
@@ -1237,9 +1251,10 @@ export async function acquire(
         /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
           ? m(msg("Could not download {name}"), { name: app.name })
           : reason,
-      retry: () => void acquire(app, action, modId, true),
+      retry: () => void acquire(app, request, modId, true),
     });
   } finally {
+    if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {
       readiness.resolve(false);
