@@ -16,6 +16,7 @@ import {
 } from "./library";
 import { SourceMods } from "./StoreMods";
 import { TeamShare } from "./TeamMods";
+import { ReviewedActivation } from "./ReviewedActivation";
 import { T3Editor } from "./T3Editor";
 import type { SourceMod } from "./sourceClient";
 
@@ -758,6 +759,59 @@ it("opens T3 directly on first use and on return, and shows mods only on request
     await expect.element(mods).not.toBeInTheDocument();
     expect(teamCalls()).toEqual([]);
   } finally {
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
+});
+
+it("does not offer Reopen on the first drawer frame after T3 confirmed activation", async () => {
+  function ActivatingSurface() {
+    const pending = useLibrary().tabs.find((tab) => tab.app.id === t3App.id)?.pendingMods;
+    return (
+      <>
+        <Surface />
+        {pending?.size ? <ReviewedActivation appId="t3" pending={pending} /> : null}
+      </>
+    );
+  }
+  vi.clearAllMocks();
+  const state = edition();
+  state.reopenRequired = true;
+  const catalog = Promise.withResolvers<void>();
+  const original = mocks.call.getMockImplementation()!;
+  let hold = false;
+  mocks.call.mockImplementation(async (request) => {
+    if (hold && request.action === "catalog") await catalog.promise;
+    return original(request);
+  });
+  await openEditorMods(t3App);
+  try {
+    await using screen = await render(<ActivatingSurface />);
+    const reopen = button("Reopen");
+    await expect.element(reopen).toBeVisible();
+    await act(() => toggleDrawer());
+    await expect.element(reopen).not.toBeInTheDocument();
+    await act(() => noteModChanges([{ appId: t3App.id, id: "t3:inbox" }]));
+    await vi.waitFor(() => expect(state.reopenRequired).toBe(false));
+    hold = true;
+    await act(() => toggleDrawer());
+    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    expect(reopen.query()).toBeNull();
+
+    // A later blocked activation still needs a manual action, even during the same slow read.
+    state.reopenBlocked = true;
+    await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
+    await expect.element(reopen).toBeVisible();
+    await act(async () => {
+      catalog.resolve();
+      await catalog.promise;
+    });
+    await expect.element(reopen).toBeVisible();
+    expect(mocks.call.mock.calls.filter(([request]) => request.action === "reopenT3")).toHaveLength(
+      2,
+    );
+  } finally {
+    catalog.resolve();
     closeEditor(t3App.id);
     await removeEditor(t3App);
   }
