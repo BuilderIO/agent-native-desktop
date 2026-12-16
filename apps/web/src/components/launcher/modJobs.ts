@@ -87,16 +87,6 @@ function keyOf(job: Pick<ModJob, "kind" | "items">) {
   );
 }
 
-/** A mod is an update when its app already has a different reviewed patch installed. */
-function jobKind(ids: readonly string[], items: readonly InstallerItem[]): ModJobKind {
-  const requested = items.filter((item) => ids.includes(item.id));
-  return requested.some((item) =>
-    items.some((other) => other.appId === item.appId && other.installed && other.id !== item.id),
-  )
-    ? "update"
-    : "install";
-}
-
 function mintId(now: number, random: () => number) {
   return `modjob-${now.toString(36)}-${Math.floor(random() * 36 ** 5)
     .toString(36)
@@ -109,6 +99,7 @@ function displayName(item: Pick<InstallerItem, "appId" | "id" | "name">) {
 }
 
 function newJob(
+  kind: ModJobKind,
   ids: readonly string[],
   items: readonly InstallerItem[],
   now = Date.now(),
@@ -117,7 +108,7 @@ function newJob(
   const requested = [...new Set(ids)].flatMap((id) => items.find((item) => item.id === id) ?? []);
   return {
     id: mintId(now, random),
-    kind: jobKind(ids, items),
+    kind,
     status: "running",
     items: requested.map((item) => ({
       id: item.id,
@@ -303,9 +294,9 @@ export function createModJobStore(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    /** An explicit install or update; repeats of a running request share one job. */
+    /** Get installs the selected mods even if the app already has other mods. */
     begin(ids: readonly string[], items: readonly InstallerItem[]): ModJob | undefined {
-      const job = newJob(ids, items);
+      const job = newJob("install", ids, items);
       if (!job.items.length) return undefined;
       const running = jobs.find(
         (other) => other.status === "running" && keyOf(other) === keyOf(job),
@@ -349,7 +340,7 @@ export function createModJobStore(
     beginT3Update(): ModJob {
       const running = jobs.find((job) => job.kind === "t3-update" && job.status === "running");
       if (running) return running;
-      const job: ModJob = { ...newJob([], []), kind: "t3-update" };
+      const job = newJob("t3-update", [], []);
       set([job, ...jobs]);
       return job;
     },

@@ -173,8 +173,7 @@ async function request(action: Command, ids: readonly string[] = [], queuedJobId
   const previousItems = state.items;
   if (action === "reviewedList" && !state.items.length && !state.loading)
     update({ ...state, loading: true });
-  // Reuse the click-time identity. A sibling can finish before dispatch and
-  // change how the catalog would classify this same install.
+  // Keep the original job and chat even if the catalog changed while Get was queued.
   const job = queuedJobId
     ? modJobStore.get(queuedJobId)
     : action === "reviewedRetry" &&
