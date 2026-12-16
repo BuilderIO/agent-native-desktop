@@ -66,7 +66,9 @@ it("shows verified Blender and opt-in Get card while keeping live controls hidde
     </GTProvider>,
   );
 
-  await expect.element(screen.getByText("Official 5.3.1 · Verified")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Mods" })).toBeVisible();
+  await expect.element(screen.getByText("Bridge idle")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Verified/)).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Launch Blender" })).toBeVisible();
   await expect.element(screen.getByText(/temporarily paused/i)).not.toBeInTheDocument();
   await expect.element(screen.getByText(/safety verification/i)).not.toBeInTheDocument();
